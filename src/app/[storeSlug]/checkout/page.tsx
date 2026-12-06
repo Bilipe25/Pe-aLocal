@@ -39,7 +39,7 @@ export async function generateMetadata({ params }: CheckoutPageProps): Promise<M
   }
 
   return {
-    title: `Finalizar pedido | ${store.name}`,
+    title: 'Finalizar pedido',
     description: `Revise e confirme seu pedido na ${store.name}.`,
     robots: { index: false, follow: false, noarchive: true, nocache: true },
   };

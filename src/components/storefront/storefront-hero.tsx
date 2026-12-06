@@ -5,7 +5,10 @@ import Image from 'next/image';
 import { useState } from 'react';
 
 import { StoreInfoSheet, type StoreInfoAddress } from '@/components/storefront/store-info-sheet';
-import type { EffectiveStoreAvailability } from '@/features/stores/availability';
+import {
+  customerAvailabilityDetail,
+  type EffectiveStoreAvailability,
+} from '@/features/stores/availability';
 import { formatCurrency } from '@/lib/utils';
 import type { StoreCustomizationConfig } from '@/schemas/customization';
 
@@ -45,7 +48,7 @@ export interface StorefrontHeroProps {
 
 const STATUS_CONFIG = {
   OPEN: { label: 'Aberta agora', classes: 'storefront-status-open' },
-  CLOSED_BY_SCHEDULE: { label: 'Fechada agora', classes: 'storefront-status-closed' },
+  CLOSED_BY_SCHEDULE: { label: 'Fechada', classes: 'storefront-status-closed' },
   MANUALLY_CLOSED: { label: 'Fechada', classes: 'storefront-status-closed' },
   PAUSED: { label: 'Pedidos pausados', classes: 'storefront-status-paused' },
   TENANT_SUSPENDED: { label: 'Temporariamente indisponível', classes: 'storefront-status-closed' },
@@ -139,8 +142,12 @@ export function StorefrontHero({
         : pickupEnabled
           ? 'Retirada disponível'
           : null;
+  // O preparo estimado só faz sentido quando dá para pedir agora.
+  const showEstimate = Boolean(
+    showEstimatedTimeInHero && estimatedTime && availability.acceptingOrders,
+  );
   const heroOperationalItems = [
-    showEstimatedTimeInHero && estimatedTime,
+    showEstimate,
     showFulfillmentInHero && fulfillmentLabel,
     showMinOrderValueInHero && minOrderValue > 0,
     showOpeningHoursInHero && openingHours.length > 0,
@@ -206,19 +213,17 @@ export function StorefrontHero({
         {summary && <p className="storefront-hero-description">{summary}</p>}
 
         <div className="storefront-hero-status-row">
-          <span className={`storefront-status ${statusInfo.classes}`} title={availability.reason}>
-            {statusInfo.label}
-          </span>
+          <span className={`storefront-status ${statusInfo.classes}`}>{statusInfo.label}</span>
           {!availability.acceptingOrders && (
             <p className="storefront-hero-unavailable" role="status">
-              {availability.reason}
+              {customerAvailabilityDetail(availability)}
             </p>
           )}
         </div>
 
         {hasOperationalInfo && (
           <div className="storefront-operational-info" aria-label="Informações para pedir">
-            {showEstimatedTimeInHero && estimatedTime && (
+            {showEstimate && estimatedTime && (
               <span
                 className="storefront-operational-item"
                 aria-label={`Preparo estimado: ${estimatedTime}`}

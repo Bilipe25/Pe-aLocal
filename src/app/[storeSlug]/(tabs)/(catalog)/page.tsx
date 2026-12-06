@@ -3,7 +3,6 @@ import { Suspense } from 'react';
 
 import { CatalogView } from '@/components/storefront/catalog-view';
 import { ConsumerRepurchaseLoader } from '@/components/storefront/consumer-repurchase-loader';
-import { StoreClosedBanner } from '@/components/storefront/store-closed-banner';
 import { StorefrontHero } from '@/components/storefront/storefront-hero';
 import { buildMenuJsonLd, serializeJsonLd } from '@/lib/storefront/jsonld';
 import { getStorefrontCanonicalUrl } from '@/lib/storefront/urls';
@@ -79,10 +78,6 @@ export default async function StorePage({ params, searchParams }: StorePageProps
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: serializeJsonLd(menuJsonLd) }}
         />
-      )}
-
-      {!store.availability.acceptingOrders && (
-        <StoreClosedBanner availability={store.availability} />
       )}
 
       <StorefrontHero

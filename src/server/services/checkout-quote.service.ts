@@ -133,7 +133,7 @@ function safeAdd(left: number, right: number) {
     if (!(error instanceof MoneyArithmeticError)) throw error;
     throw new CheckoutError(
       'CART_INVALID',
-      'O valor do carrinho excede o limite permitido. Revise as quantidades.',
+      'O valor da sacola excede o limite permitido. Revise as quantidades.',
     );
   }
 }
@@ -145,7 +145,7 @@ function safeMultiply(left: number, right: number) {
     if (!(error instanceof MoneyArithmeticError)) throw error;
     throw new CheckoutError(
       'CART_INVALID',
-      'O valor do carrinho excede o limite permitido. Revise as quantidades.',
+      'O valor da sacola excede o limite permitido. Revise as quantidades.',
     );
   }
 }
@@ -168,7 +168,7 @@ export function assertQuoteFinancialInvariants(quote: {
     if (!(error instanceof MoneyArithmeticError)) throw error;
     throw new CheckoutError(
       'CART_INVALID',
-      'Não foi possível validar os totais do pedido. Atualize o carrinho e tente novamente.',
+      'Não foi possível validar os totais do pedido. Atualize a sacola e tente novamente.',
     );
   }
 }
@@ -959,7 +959,7 @@ export async function calculateCheckoutQuote(
     issues.push({
       code: 'CART_INVALID',
       message:
-        'Uma promoção do carrinho está com configuração conflitante. Tente novamente em instantes.',
+        'Uma promoção da sacola está com configuração conflitante. Tente novamente em instantes.',
     });
   }
   const canonicalItemOfferByProduct = new Map<string, (typeof activeCanonicalOffers)[number]>();
@@ -1039,7 +1039,7 @@ export async function calculateCheckoutQuote(
         code: 'PRODUCT_UNAVAILABLE',
         message: product
           ? `${product.name} não está disponível no momento.`
-          : 'Um produto do carrinho não está mais disponível.',
+          : 'Um produto da sacola não está mais disponível.',
         lineId: reportedLineId,
       });
       return null;
@@ -1195,7 +1195,7 @@ export async function calculateCheckoutQuote(
         lineId: item.lineId,
         message: combo
           ? `${combo.name} não está disponível para este pedido.`
-          : 'Um combo do carrinho não está mais disponível.',
+          : 'Um combo da sacola não está mais disponível.',
       });
       continue;
     }

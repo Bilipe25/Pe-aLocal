@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { updateSession } from '@/lib/supabase/proxy';
+import { shouldRefreshStaffSession } from '@/lib/supabase/session-scope';
 
 const LEGACY_COOKIE = 'pedidolocal_session';
 
@@ -16,9 +17,15 @@ export async function middleware(request: NextRequest) {
   let response: NextResponse;
   let isAuthenticated = false;
 
-  try {
-    ({ response, isAuthenticated } = await updateSession(request));
-  } catch {
+  // Só consulta o Supabase nas áreas da equipe e com cookie de login. O cardápio
+  // público e visitantes anônimos seguem direto, sem ida extra ao Supabase.
+  if (shouldRefreshStaffSession(request)) {
+    try {
+      ({ response, isAuthenticated } = await updateSession(request));
+    } catch {
+      response = NextResponse.next({ request });
+    }
+  } else {
     response = NextResponse.next({ request });
   }
 

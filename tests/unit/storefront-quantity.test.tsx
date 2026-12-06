@@ -140,7 +140,8 @@ describe('limite de quantidade no storefront', () => {
     expect(
       document.querySelector('.storefront-product-modal-media .storefront-product-image-preview'),
     ).toHaveAttribute('src', '/imagem-legada.jpg');
-    expect(screen.getByText('A partir de')).toBeVisible();
+    // Sem adicionais pagos, o preço é exato: nada de "A partir de".
+    expect(screen.queryByText('A partir de')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Adicionar/ })).toHaveTextContent('R$ 25,00');
 
     fireEvent.click(screen.getByRole('button', { name: 'Aumentar quantidade' }));
@@ -183,6 +184,41 @@ describe('limite de quantidade no storefront', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
     expect(onRetry).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    { price: 300, expected: true },
+    { price: 0, expected: false },
+  ])(
+    'mostra "A partir de" só quando um adicional custa mais (preço $price)',
+    ({ price, expected }) => {
+      render(
+        <ProductModal
+          product={productSummary}
+          detail={{
+            ...productDetail,
+            optionGroups: [
+              {
+                id: 'group-a',
+                title: 'Adicionais',
+                description: null,
+                isRequired: false,
+                isMultiple: true,
+                minSelections: 0,
+                maxSelections: 2,
+                options: [{ id: 'option-a', name: 'Queijo extra', price }],
+              },
+            ],
+          }}
+          detailStatus="success"
+          onRetry={vi.fn()}
+          onClose={vi.fn()}
+          storeOpen
+        />,
+      );
+
+      expect(Boolean(screen.queryByText('A partir de'))).toBe(expected);
+    },
+  );
 
   it('edita o item preservando quantidade, observação e adicionais atuais', async () => {
     const option = { id: 'option-a', name: 'Queijo extra', price: 300 };

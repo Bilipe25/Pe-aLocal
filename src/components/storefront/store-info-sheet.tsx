@@ -19,7 +19,10 @@ import Image from 'next/image';
 import { type ReactNode, useId, useState, useSyncExternalStore } from 'react';
 
 import { StorefrontShareButton } from '@/components/storefront/storefront-share-button';
-import type { EffectiveStoreAvailability } from '@/features/stores/availability';
+import {
+  customerAvailabilityDetail,
+  type EffectiveStoreAvailability,
+} from '@/features/stores/availability';
 import { formatPhone, formatZipCode, normalizePhone } from '@/lib/brazil';
 import { formatCurrency } from '@/lib/utils';
 
@@ -185,11 +188,6 @@ function buildAddressLines(address: StoreInfoAddress) {
   ].filter((line): line is string => Boolean(line));
 }
 
-function availabilityDetail(availability: EffectiveStoreAvailability) {
-  const detail = availability.reason.replace(/^[^.]+[.]\s*/, '').trim();
-  return detail || availability.reason;
-}
-
 function getTodayKey() {
   return JS_DAY_TO_KEY[new Date().getDay()] ?? '';
 }
@@ -285,8 +283,8 @@ export function StoreInfoSheet(props: StoreInfoSheetProps) {
             >
               <StoreInfoStat
                 icon={Store}
-                label={isOpen ? 'Aberta agora' : 'Fechada agora'}
-                value={availabilityDetail(props.availability)}
+                label={isOpen ? 'Aberta agora' : 'Fechada'}
+                value={customerAvailabilityDetail(props.availability)}
                 tone={isOpen ? 'success' : undefined}
               />
               {props.estimatedTime ? (

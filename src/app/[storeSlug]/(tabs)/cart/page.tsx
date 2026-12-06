@@ -4,24 +4,15 @@ import { notFound, redirect } from 'next/navigation';
 import { CartView } from '@/components/storefront/cart-view';
 import { getPublicCartStoreBySlug, getPublicOffers } from '@/server/queries/public-store';
 
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ storeSlug: string }>;
-}): Promise<Metadata> {
-  const { storeSlug } = await params;
-  const store = await getPublicCartStoreBySlug(storeSlug);
-
-  return {
-    title: store ? `Sua sacola | ${store.name}` : 'Sua sacola',
-    robots: {
-      index: false,
-      follow: false,
-      noarchive: true,
-      nocache: true,
-    },
-  };
-}
+export const metadata: Metadata = {
+  title: 'Sua sacola',
+  robots: {
+    index: false,
+    follow: false,
+    noarchive: true,
+    nocache: true,
+  },
+};
 
 export default async function CartPage({ params }: { params: Promise<{ storeSlug: string }> }) {
   const { storeSlug } = await params;

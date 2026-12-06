@@ -16,7 +16,7 @@ vi.mock('@/server/queries/public-store', () => ({
   getPublicStorefrontSitemapEntries: mocks.getPublicStorefrontSitemapEntries,
 }));
 
-import { generateMetadata as generateCartMetadata } from '@/app/[storeSlug]/(tabs)/cart/page';
+import { metadata as cartMetadata } from '@/app/[storeSlug]/(tabs)/cart/page';
 import { generateMetadata as generateCheckoutMetadata } from '@/app/[storeSlug]/checkout/page';
 import robots from '@/app/robots';
 import sitemap from '@/app/sitemap';
@@ -58,9 +58,6 @@ describe('rotas SEO públicas', () => {
     mocks.getPublicCartStoreBySlug.mockResolvedValue({ name: 'Loja 1' });
     mocks.getPublicPurchaseStoreBySlug.mockResolvedValue({ name: 'Loja 1' });
 
-    const cartMetadata = await generateCartMetadata({
-      params: Promise.resolve({ storeSlug: 'loja-1' }),
-    });
     const checkoutMetadata = await generateCheckoutMetadata({
       params: Promise.resolve({ storeSlug: 'loja-1' }),
       searchParams: Promise.resolve({}),
@@ -72,6 +69,9 @@ describe('rotas SEO públicas', () => {
       noarchive: true,
       nocache: true,
     });
+    // O layout da loja aplica o modelo "%s | Loja"; a página não repete o nome.
+    expect(cartMetadata.title).toBe('Sua sacola');
+    expect(checkoutMetadata.title).toBe('Finalizar pedido');
     expect(checkoutMetadata.robots).toMatchObject({
       index: false,
       follow: false,

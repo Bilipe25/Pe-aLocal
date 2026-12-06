@@ -26,7 +26,7 @@ export const dynamic = 'force-dynamic';
 const MAX_CHECKOUT_QUOTE_BODY_BYTES = 256 * 1_024;
 
 function payloadTooLarge() {
-  return new CheckoutError('CART_INVALID', 'O carrinho enviado excede o limite permitido.', 413);
+  return new CheckoutError('CART_INVALID', 'A sacola enviada excede o limite permitido.', 413);
 }
 
 function assertDeclaredBodySize(request: Request) {
@@ -111,7 +111,7 @@ export async function POST(
       );
     }
     if (!rateLimit.allowed) {
-      throw new RateLimitError('Muitas atualizações do carrinho. Aguarde alguns segundos.');
+      throw new RateLimitError('Muitas atualizações da sacola. Aguarde alguns segundos.');
     }
 
     const rawInput = await readLimitedJsonBody(request);

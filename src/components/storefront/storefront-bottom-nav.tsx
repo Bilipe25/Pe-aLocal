@@ -115,7 +115,7 @@ export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavP
 
   const navItems = [
     { key: 'catalog' as const, href: catalogPath, label: 'Cardápio', icon: BookOpen },
-    { key: 'cart' as const, href: cartPath, label: 'Carrinho', icon: ShoppingBag },
+    { key: 'cart' as const, href: cartPath, label: 'Sacola', icon: ShoppingBag },
     { key: 'order' as const, href: ordersPath, label: 'Pedidos', icon: ReceiptText },
     { key: 'more' as const, href: morePath, label: 'Mais', icon: CircleEllipsis },
   ];
@@ -136,7 +136,7 @@ export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavP
               aria-current={confirmed ? 'page' : undefined}
               aria-label={
                 isCartItem && scopedCartItemCount > 0
-                  ? `Carrinho, ${scopedCartItemCount} ${scopedCartItemCount === 1 ? 'item' : 'itens'}`
+                  ? `Sacola, ${scopedCartItemCount} ${scopedCartItemCount === 1 ? 'item' : 'itens'}`
                   : item.label
               }
             >

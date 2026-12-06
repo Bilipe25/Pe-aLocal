@@ -7909,6 +7909,21 @@ button.storefront-cart-line-row:focus-visible {
   padding: 0;
 }
 
+.storefront-product-image-placeholder .storefront-product-image-monogram {
+  max-width: none;
+  color: color-mix(in srgb, var(--store-primary) 55%, var(--store-text-muted));
+  font-family: var(--store-heading-font, var(--font-bricolage)), system-ui, sans-serif;
+  font-size: clamp(1.5rem, 30cqi, 2.5rem);
+  font-weight: 700;
+  line-height: 1;
+  opacity: 0.55;
+}
+
+.storefront-product-image-frame:is(.is-missing, .is-error) {
+  container-type: inline-size;
+  background: color-mix(in srgb, var(--store-primary) 7%, var(--store-surface-muted));
+}
+
 .storefront-product-image-shimmer {
   position: absolute;
   inset: 0;
@@ -8468,9 +8483,13 @@ button.storefront-cart-line-row:focus-visible {
   box-shadow: none;
 }
 
-.storefront-product-modal-cta:disabled {
-  color: var(--store-text-muted);
-  background: var(--store-surface-muted);
+/* `.storefront-primary-action` força a cor com !important; sem repetir aqui o
+   botão desabilitado (ex.: "Loja fechada") continuava com aparência de clicável. */
+.storefront-product-modal-cta:disabled,
+.storefront-primary-action.storefront-product-modal-cta:disabled {
+  color: var(--store-text-muted) !important;
+  background: var(--store-surface-muted) !important;
+  cursor: not-allowed;
   opacity: 1;
 }
 

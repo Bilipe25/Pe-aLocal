@@ -182,15 +182,17 @@ describe('storefront mobile — fase 1', () => {
   it.each([
     {
       state: 'CLOSED_BY_SCHEDULE' as const,
-      label: 'Fechada agora',
+      label: 'Fechada',
       reason: 'Fechada agora pelo horário. Abre amanhã, 11:00.',
+      detail: 'Abre amanhã, 11:00.',
     },
     {
       state: 'PAUSED' as const,
       label: 'Pedidos pausados',
       reason: 'Os pedidos estão pausados temporariamente.',
+      detail: 'Volte em alguns minutos.',
     },
-  ])('explica o estado $state sem depender apenas da cor', ({ state, label, reason }) => {
+  ])('explica o estado $state sem depender apenas da cor', ({ state, label, reason, detail }) => {
     render(
       <StorefrontHero
         {...baseHeroProps}
@@ -204,7 +206,10 @@ describe('storefront mobile — fase 1', () => {
     );
 
     expect(screen.getByText(label)).toBeVisible();
-    expect(screen.getByRole('status')).toHaveTextContent(reason);
+    // Um único aviso curto: sem repetir "Fechada agora" e sem prometer tempo de preparo.
+    expect(screen.getByRole('status')).toHaveTextContent(detail);
+    expect(screen.queryByText(/Fechada agora/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Preparo estimado/)).not.toBeInTheDocument();
   });
 
   it('copia o link quando Web Share não está disponível', async () => {
@@ -296,7 +301,7 @@ describe('storefront mobile — fase 1', () => {
     render(<CartFab storeId="store-1" />);
 
     const link = screen.getByRole('link', {
-      name: /Ver carrinho com 2 itens, total R\$\s63,80/,
+      name: /Ver sacola com 2 itens, total R\$\s63,80/,
     });
     expect(link).toHaveAttribute('href', '/loja-teste/cart');
     expect(screen.getByText('2 itens')).toBeVisible();

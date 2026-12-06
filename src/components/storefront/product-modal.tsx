@@ -90,6 +90,10 @@ export function ProductModal({
   const unitPrice = effectiveBasePrice + optionsPrice;
   const totalPrice = unitPrice * quantity;
   const hasProductImage = Boolean(resolvedProduct.imageAssetId || resolvedProduct.imageUrl);
+  // "A partir de" só quando alguma opção pode aumentar o preço.
+  const priceCanIncrease = optionGroups.some((group) =>
+    group.options.some((option) => option.price > 0),
+  );
   const favoriteFeedback = useFavoriteFeedback(isFavorite);
 
   const incompleteRequiredGroups = optionGroups.filter(
@@ -240,7 +244,11 @@ export function ProductModal({
                   </Dialog.Description>
                 )}
                 <p className="storefront-product-modal-price">
-                  <span>{promotionalPrice != null ? 'Preço promocional' : 'A partir de'}</span>
+                  {promotionalPrice != null ? (
+                    <span>Preço promocional</span>
+                  ) : priceCanIncrease ? (
+                    <span>A partir de</span>
+                  ) : null}
                   {promotionalPrice != null ? (
                     <>
                       <s className="text-text-muted mr-2 text-sm">

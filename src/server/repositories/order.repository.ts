@@ -390,7 +390,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
       ) {
         throw new CheckoutError(
           'CART_INVALID',
-          'Sua conta expirou. Continue como visitante para não perder o carrinho.',
+          'Sua conta expirou. Continue como visitante para não perder a sacola.',
           409,
         );
       }
@@ -682,7 +682,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
                       : 'CART_INVALID';
         throw new CheckoutError(
           code,
-          issue?.message ?? 'Revise o carrinho antes de confirmar o pedido.',
+          issue?.message ?? 'Revise a sacola antes de confirmar o pedido.',
           code === 'STORE_UNAVAILABLE' ? 409 : 422,
           [{ quote: publicQuote }],
         );

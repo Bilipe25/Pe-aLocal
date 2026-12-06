@@ -22,20 +22,15 @@ interface MorePageProps {
   params: Promise<{ storeSlug: string }>;
 }
 
-export async function generateMetadata({ params }: MorePageProps): Promise<Metadata> {
-  const { storeSlug } = await params;
-  const store = await getPublicStoreBySlug(storeSlug);
-
-  return {
-    title: store ? `Mais | ${store.name}` : 'Mais',
-    robots: {
-      index: false,
-      follow: false,
-      noarchive: true,
-      nocache: true,
-    },
-  };
-}
+export const metadata: Metadata = {
+  title: 'Mais',
+  robots: {
+    index: false,
+    follow: false,
+    noarchive: true,
+    nocache: true,
+  },
+};
 
 function formatStorefrontEstimate(minMinutes: number, maxMinutes: number) {
   return minMinutes === maxMinutes

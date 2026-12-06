@@ -350,7 +350,7 @@ export function CartRecommendations({ storeSlug, storeOpen }: CartRecommendation
                 const added = addedProductId === recommendation.id;
                 const actionLabel = recommendation.requiresConfiguration
                   ? `Configurar ${recommendation.name} por ${formatCurrency(recommendation.basePrice)}`
-                  : `Adicionar ${recommendation.name} ao carrinho por ${formatCurrency(recommendation.basePrice)}`;
+                  : `Adicionar ${recommendation.name} à sacola por ${formatCurrency(recommendation.basePrice)}`;
 
                 return (
                   <li key={recommendation.id} className="storefront-cart-recommendation-card">
@@ -369,7 +369,7 @@ export function CartRecommendations({ storeSlug, storeOpen }: CartRecommendation
                       type="button"
                       className={`storefront-cart-recommendation-add ${added ? 'is-added' : ''}`}
                       aria-label={
-                        added ? `${recommendation.name} adicionado ao carrinho` : actionLabel
+                        added ? `${recommendation.name} adicionado à sacola` : actionLabel
                       }
                       aria-busy={pending}
                       disabled={pending}
@@ -409,7 +409,7 @@ export function CartRecommendations({ storeSlug, storeOpen }: CartRecommendation
         </section>
       )}
       <span className="sr-only" role="status" aria-live="polite">
-        {addedProductName ? `${addedProductName} adicionado ao carrinho.` : ''}
+        {addedProductName ? `${addedProductName} adicionado à sacola.` : ''}
       </span>
 
       {selectedRecommendation && (

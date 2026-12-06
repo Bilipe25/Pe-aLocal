@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { notFound } from 'next/navigation';
 
 import { getStorefrontThemeStyle, storefrontLayoutClass } from '@/features/customization/theme';
-import { getStorefrontCanonicalUrl } from '@/lib/storefront/urls';
+import { getSiteUrl, getStorefrontCanonicalUrl } from '@/lib/storefront/urls';
 import { getPublicStoreBySlug, getPublicStoreShellBySlug } from '@/server/queries/public-store';
 import { getPublicStorePwaBySlug } from '@/server/queries/public-store-pwa';
 import { storePwaIconUrl } from '@/features/assets/urls';
@@ -41,6 +41,9 @@ export async function generateMetadata({ params }: StoreLayoutProps): Promise<Me
   });
 
   return {
+    // Sem metadataBase as imagens relativas (/api/store-assets/...) não viram URL absoluta
+    // e o WhatsApp/Facebook não mostram a prévia do link.
+    metadataBase: getSiteUrl(),
     title: { default: title, template: `%s | ${store.name}` },
     description,
     alternates: canonical ? { canonical } : undefined,
@@ -75,7 +78,16 @@ export async function generateMetadata({ params }: StoreLayoutProps): Promise<Me
       title,
       description,
       type: 'website',
-      images: socialImage ? [{ url: socialImage }] : undefined,
+      siteName: store.name,
+      locale: 'pt_BR',
+      url: canonical ?? `/${encodeURIComponent(store.slug)}`,
+      images: socialImage ? [{ url: socialImage, alt: store.name }] : undefined,
+    },
+    twitter: {
+      card: socialImage ? 'summary_large_image' : 'summary',
+      title,
+      description,
+      images: socialImage ? [socialImage] : undefined,
     },
   };
 }

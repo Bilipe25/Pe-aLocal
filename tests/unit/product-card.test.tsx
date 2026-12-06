@@ -56,7 +56,9 @@ describe('imagem responsiva do produto', () => {
     expect(
       container.querySelector('[aria-label="Imagem indisponível para Burger da casa"]'),
     ).toHaveClass('storefront-product-image-frame', 'is-error');
-    expect(screen.getByText('Imagem indisponível')).toBeVisible();
+    // Monograma neutro no lugar do ícone de imagem quebrada.
+    expect(container.querySelector('.storefront-product-image-monogram')).toHaveTextContent('B');
+    expect(screen.queryByText('Imagem indisponível')).not.toBeInTheDocument();
   });
 
   it('transita para is-loaded quando o next/image dispara onLoad', async () => {
@@ -76,11 +78,9 @@ describe('imagem responsiva do produto', () => {
       <ProductCard {...baseProps} imageUrl={null} imageAssetId={null} />,
     );
 
-    expect(container.querySelector('[aria-label="Burger da casa está sem imagem"]')).toHaveClass(
-      'storefront-product-image-frame',
-      'is-missing',
-    );
-    expect(screen.getByText('Sem imagem')).toBeVisible();
+    expect(container.querySelector('.storefront-product-image-frame')).toHaveClass('is-missing');
+    expect(container.querySelector('.storefront-product-image-monogram')).toHaveTextContent('B');
+    expect(screen.queryByText('Sem imagem')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Ver produto: Burger da casa' })).toBeEnabled();
   });
 

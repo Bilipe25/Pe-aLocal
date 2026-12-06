@@ -139,11 +139,11 @@ test.describe('storefront mobile — fase 3', () => {
     delayCartNavigation = true;
 
     const navigation = page.getByRole('navigation', { name: 'Navegação da loja' });
-    const navigationPromise = navigation.getByRole('link', { name: /Carrinho/ }).click();
+    const navigationPromise = navigation.getByRole('link', { name: /Sacola/ }).click();
 
     await expect(navigation.locator('.storefront-bottom-nav-item.is-pending')).toHaveCount(1);
     await expect(
-      navigation.getByRole('link', { name: /Carrinho/ }).locator('.is-pending'),
+      navigation.getByRole('link', { name: /Sacola/ }).locator('.is-pending'),
     ).toHaveCount(1);
     await navigationPromise;
     await expect(page).toHaveURL(`/${storeSlug}/cart`);
@@ -177,7 +177,7 @@ test.describe('storefront mobile — fase 3', () => {
 
   test('não repete a tela de hidratação local do carrinho na segunda visita', async ({ page }) => {
     const navigation = page.getByRole('navigation', { name: 'Navegação da loja' });
-    await navigation.getByRole('link', { name: /Carrinho/ }).click();
+    await navigation.getByRole('link', { name: /Sacola/ }).click();
     await expect(page).toHaveURL(`/${storeSlug}/cart`);
     await expect(page.getByText('Carregando sua sacola…')).toHaveCount(0);
 
@@ -190,7 +190,7 @@ test.describe('storefront mobile — fase 3', () => {
     await page
       .getByRole('navigation', { name: 'Navegação da loja' })
       .getByRole('link', {
-        name: /Carrinho/,
+        name: /Sacola/,
       })
       .click();
     await expect(page).toHaveURL(`/${storeSlug}/cart`);

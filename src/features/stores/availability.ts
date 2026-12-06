@@ -202,3 +202,25 @@ export function evaluateEffectiveStoreAvailability(
 
   return unavailable('CLOSED_BY_SCHEDULE', 'Fechada agora pelo horário de funcionamento.');
 }
+
+/**
+ * Complemento curto, voltado ao cliente, para acompanhar o selo de status.
+ * Evita repetir "Fechada agora" e não usa termos internos como "fechada manualmente".
+ */
+export function customerAvailabilityDetail(availability: EffectiveStoreAvailability): string {
+  switch (availability.state) {
+    case 'OPEN':
+    case 'CLOSED_BY_SCHEDULE': {
+      // "Aberta agora. Fecha …" / "Fechada agora pelo horário. Abre …" → só a transição.
+      const transition = availability.reason.replace(/^[^.]+[.]\s*/, '').trim();
+      if (transition) return transition;
+      return availability.state === 'OPEN' ? 'Recebendo pedidos.' : 'Confira os horários.';
+    }
+    case 'MANUALLY_CLOSED':
+      return 'Não está recebendo pedidos agora.';
+    case 'PAUSED':
+      return 'Volte em alguns minutos.';
+    default:
+      return availability.reason;
+  }
+}

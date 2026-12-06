@@ -38,7 +38,7 @@ const securityHeaders = {
 } as const;
 
 function invalidRequest() {
-  return new ValidationError('Os itens do carrinho são inválidos.');
+  return new ValidationError('Os itens da sacola são inválidos.');
 }
 
 function assertDeclaredBodySize(request: Request) {
