@@ -1,0 +1,61 @@
+'use client';
+
+import { useEffect } from 'react';
+
+import './globals.css';
+
+/**
+ * Último recurso: substitui o layout raiz quando ele próprio falha.
+ * Precisa declarar <html> e <body> e não depende de nenhum provider da aplicação.
+ */
+export default function GlobalError({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  useEffect(() => {
+    console.error('[GLOBAL_ERROR]', { digest: error.digest ?? 'unavailable' });
+  }, [error.digest]);
+
+  return (
+    <html lang="pt-BR">
+      <body className="bg-surface-secondary text-text-primary">
+        <main className="flex min-h-dvh items-center justify-center px-4 py-12">
+          <section
+            role="alert"
+            className="border-border bg-surface w-full max-w-xl rounded-xl border p-6 shadow-sm"
+          >
+            <h1 className="text-xl font-semibold">O PedidoLocal não carregou</h1>
+            <p className="text-text-secondary mt-2 text-sm">
+              Algo falhou do nosso lado e nada foi alterado. Tente novamente em instantes.
+            </p>
+            {error.digest && (
+              <p className="text-text-muted mt-3 text-xs">
+                Código para o suporte: <span className="font-mono">{error.digest}</span>
+              </p>
+            )}
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+              <button
+                type="button"
+                onClick={reset}
+                className="bg-brand-600 min-h-11 rounded-lg px-4 text-sm font-medium text-white"
+              >
+                Tentar novamente
+              </button>
+              {/* Navegação completa de propósito: o roteador pode estar quebrado. */}
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+              <a
+                href="/"
+                className="border-border inline-flex min-h-11 items-center justify-center rounded-lg border px-4 text-sm font-medium"
+              >
+                Ir para o início
+              </a>
+            </div>
+          </section>
+        </main>
+      </body>
+    </html>
+  );
+}

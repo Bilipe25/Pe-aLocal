@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Eye, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, Plus, Search, X } from 'lucide-react';
 import Link from 'next/link';
 
 import { TenantStatusBadge } from '@/components/admin/tenant-status-badge';
@@ -39,12 +39,17 @@ export default async function AdminTenantsPage({ searchParams }: { searchParams:
 
   return (
     <div className="space-y-6">
-      <header>
-        <p className="text-brand-600 text-sm font-medium">Administração geral</p>
-        <h1 className="text-text-primary text-2xl font-bold text-balance">Estabelecimentos</h1>
-        <p className="text-text-secondary mt-1 max-w-3xl text-sm text-pretty">
-          Encontre um estabelecimento pelo nome da empresa, da loja ou pelo endereço do cardápio.
-        </p>
+      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <p className="text-brand-600 text-sm font-medium">Administração geral</p>
+          <h1 className="text-text-primary text-2xl font-bold text-balance">Estabelecimentos</h1>
+          <p className="text-text-secondary mt-1 max-w-3xl text-sm text-pretty">
+            Encontre um estabelecimento pelo nome da empresa, da loja ou pelo endereço do cardápio.
+          </p>
+        </div>
+        <Link href="/admin/tenants/new" className={cn(buttonVariants(), 'min-h-11 shrink-0')}>
+          <Plus aria-hidden="true" /> Novo estabelecimento
+        </Link>
       </header>
 
       <form

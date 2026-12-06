@@ -343,8 +343,8 @@ export default async function AdminPage({
             <h2 className="text-text-primary text-lg font-semibold">Ferramentas de suporte</h2>
           </div>
           <p className="text-text-secondary mt-2 text-sm">
-            Diagnóstico somente leitura. Alterações operacionais permanecem restritas às ações de
-            status auditadas.
+            Na página de cada estabelecimento é possível criar lojas, dar acessos à equipe e ativar
+            ou suspender o cadastro. Todas essas ações ficam na auditoria.
           </p>
           <ul className="mt-5 space-y-3 text-sm">
             <li className="bg-surface-secondary text-text-secondary flex items-center gap-2 rounded-lg p-3">

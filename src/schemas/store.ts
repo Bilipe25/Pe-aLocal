@@ -49,6 +49,16 @@ const RESERVED_SLUGS = [
   'favicon.ico',
   'robots.txt',
   'sitemap.xml',
+  // Rotas de primeiro nível da própria aplicação.
+  'auth',
+  'q',
+  'offline',
+  'access-denied',
+  'access-pending',
+  'access-help',
+  'forgot-password',
+  'reset-password',
+  'manifest.webmanifest',
 ];
 
 export const slugSchema = z
