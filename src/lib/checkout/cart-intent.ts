@@ -6,9 +6,14 @@ export function cartItemToCheckoutLine(item: CartItem) {
       kind: 'COMBO' as const,
       lineId: item.id,
       comboId: item.comboId,
+      intentVersion: item.comboComponents.some((component) => component.unitIndex !== undefined)
+        ? (2 as const)
+        : undefined,
       quantity: item.quantity,
       components: item.comboComponents.map((component) => ({
         comboItemId: component.comboItemId,
+        groupId: component.groupId,
+        unitIndex: component.unitIndex,
         notes: component.notes,
         optionIds: component.selectedOptions.map((option) => option.id),
       })),

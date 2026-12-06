@@ -8,6 +8,8 @@ import {
 import { requireSuperAdmin, requireSuperAdminStoreAccess } from '@/server/auth';
 import { getDb } from '@/server/database/client';
 import { ConflictError, NotFoundError, ValidationError } from '@/server/errors';
+import { requireActiveStoreContext } from '@/server/services/store-context.service';
+import { Permission } from '@/server/permissions';
 import * as assetRepo from '@/server/repositories/store-asset.repository';
 import {
   ensureStoreEntitlement,
@@ -21,6 +23,17 @@ import {
 
 function serializeAsset<T extends { id: string }>(asset: T) {
   return { ...asset, url: storeAssetUrl(asset.id), previewUrl: storeAssetUrl(asset.id, 384) };
+}
+
+/** Upload to the active store's library; association is validated when saving the offer. */
+export async function uploadOfferImageForActiveStore(file: File, altText: string) {
+  const { session, store } = await requireActiveStoreContext(Permission.MANAGE_OFFERS);
+  if (!store.entitlement?.combosPromotionsEnabled)
+    throw new ConflictError('Ofertas não habilitadas nesta loja.');
+  return _runUpload(session.tenantId, store.id, session.userId, file, {
+    assetType: 'PRODUCT_IMAGE',
+    altText,
+  });
 }
 
 export async function listAdminStoreAssets(tenantId: string, storeId: string) {
@@ -194,11 +207,13 @@ export async function uploadProductImageAsTenantMember(input: {
   const replacedAssetId = product.imageAssetId;
   let releasesReplacedAsset = false;
   if (replacedAssetId) {
-    const [productReferences, historicalReferences] = await Promise.all([
+    const [productReferences, historicalReferences, offerReferences] = await Promise.all([
       getDb().product.count({ where: { imageAssetId: replacedAssetId } }),
       getDb().orderItem.count({ where: { imageAssetId: replacedAssetId } }),
+      getDb().storeOffer.count({ where: { imageAssetId: replacedAssetId } }),
     ]);
-    releasesReplacedAsset = productReferences === 1 && historicalReferences === 0;
+    releasesReplacedAsset =
+      productReferences === 1 && historicalReferences === 0 && offerReferences === 0;
   }
   const asset = await _runUpload(
     input.tenantId,
@@ -251,11 +266,17 @@ export async function uploadProductImageAsTenantMember(input: {
         });
 
         if (replacedAssetId) {
-          const [remainingProductReferences, historicalReferences] = await Promise.all([
-            tx.product.count({ where: { imageAssetId: replacedAssetId } }),
-            tx.orderItem.count({ where: { imageAssetId: replacedAssetId } }),
-          ]);
-          if (remainingProductReferences === 0 && historicalReferences === 0) {
+          const [remainingProductReferences, historicalReferences, offerReferences] =
+            await Promise.all([
+              tx.product.count({ where: { imageAssetId: replacedAssetId } }),
+              tx.orderItem.count({ where: { imageAssetId: replacedAssetId } }),
+              tx.storeOffer.count({ where: { imageAssetId: replacedAssetId } }),
+            ]);
+          if (
+            remainingProductReferences === 0 &&
+            historicalReferences === 0 &&
+            offerReferences === 0
+          ) {
             const deletedAt = new Date();
             await tx.storeAsset.updateMany({
               where: {

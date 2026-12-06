@@ -74,7 +74,7 @@ export function useCheckoutQuote({
           } satisfies QuoteError;
         }
 
-        if (sequence === requestSequence.current) {
+        if (sequence === requestSequence.current && !signal?.aborted) {
           setQuote(body as CheckoutQuoteDto);
           setLastUpdatedAt(Date.now());
           setError(null);
@@ -122,6 +122,31 @@ export function useCheckoutQuote({
       controller.abort();
     };
   }, [debounceMs, enabled, input, requestQuote]);
+
+  useEffect(() => {
+    if (!enabled || !input) return;
+    let lastRefresh = 0;
+    const controller = new AbortController();
+    const refresh = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - lastRefresh < 750) return;
+      lastRefresh = Date.now();
+      void requestQuote(controller.signal);
+    };
+    const resume = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh();
+    };
+    window.addEventListener('focus', refresh);
+    window.addEventListener('pageshow', resume);
+    document.addEventListener('visibilitychange', refresh);
+    const timer = window.setInterval(refresh, 60_000);
+    return () => {
+      controller.abort();
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('pageshow', resume);
+      document.removeEventListener('visibilitychange', refresh);
+      window.clearInterval(timer);
+    };
+  }, [enabled, input, requestQuote]);
 
   return {
     quote: enabled && input ? quote : null,

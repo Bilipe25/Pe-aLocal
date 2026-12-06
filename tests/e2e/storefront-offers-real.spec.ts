@@ -6,6 +6,41 @@ const storeSlug = process.env.E2E_OFFERS_STORE_SLUG;
 const comboName = process.env.E2E_OFFERS_COMBO_NAME ?? 'Combo XIS';
 const componentFixture = process.env.E2E_OFFERS_COMPONENT_FIXTURE === 'true';
 
+test.describe('gestão de ofertas — componente real isolado', () => {
+  test.skip(!componentFixture, 'Usa somente a fixture sem escrita remota.');
+  for (const width of [390, 1280])
+    test(`revisão e recuperação em ${width}px`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto('/management.html');
+      await expect(page.getByRole('heading', { name: 'Gestão de ofertas' })).toBeVisible();
+      await expect(
+        page.getByRole('link', { name: 'Editar Entrega grátis para aproveitar o fim de semana' }),
+      ).toHaveAttribute('href', '/dashboard/offers/offer');
+      await page.getByRole('button', { name: 'Revisar oferta' }).click();
+      const review = page.getByRole('region', { name: 'Confira antes de salvar' });
+      await expect(review).toBeVisible();
+      await expect(review).toContainText('2026-09-11');
+      await expect(page.getByLabel('Nome para a equipe e para o cliente')).toHaveValue(
+        'Entrega grátis para aproveitar o fim de semana',
+      );
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await page.screenshot({
+        path: testInfo.outputPath(`management-${width}.png`),
+        fullPage: true,
+      });
+      expect(
+        (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+          .violations,
+      ).toEqual([]);
+      await page.getByRole('button', { name: 'Confirmar alterações' }).click();
+      await expect(
+        page.getByText('Ambiente visual isolado: nenhuma alteração foi enviada.', { exact: true }),
+      ).toBeVisible();
+    });
+});
+
 test.describe(
   componentFixture ? 'componentes reais de ofertas — fixture isolada' : 'ofertas na aplicação real',
   () => {
@@ -39,6 +74,18 @@ test.describe(
           .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
           .toBe(true);
         await offer.scrollIntoViewIfNeeded();
+        if (componentFixture) {
+          const notices = page.getByRole('region', { name: 'Condições das ofertas' });
+          await notices.scrollIntoViewIfNeeded();
+          await expect(notices.getByRole('link')).toHaveAttribute('href', '/offers-preview/orders');
+          const noticeAccessibility = await new AxeBuilder({ page })
+            .include('.storefront-offer-eligibility')
+            .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+            .analyze();
+          expect(noticeAccessibility.violations).toEqual([]);
+          await page.screenshot({ path: testInfo.outputPath(`eligibility-${viewport.width}.png`) });
+          await offer.scrollIntoViewIfNeeded();
+        }
         await page.screenshot({ path: testInfo.outputPath(`offers-${viewport.width}.png`) });
 
         await offer.click();
@@ -58,6 +105,7 @@ test.describe(
             ctaBottom: ctaRect.bottom,
             ctaHeight: ctaRect.height,
             closeBottom: closeRect.bottom,
+            scrollTop: scroll.getBoundingClientRect().top,
             height: innerHeight,
           };
         });
@@ -67,6 +115,8 @@ test.describe(
         expect(geometry.ctaBottom).toBeLessThanOrEqual(geometry.height);
         expect(geometry.ctaHeight).toBeGreaterThanOrEqual(44);
         expect(geometry.closeBottom).toBeLessThanOrEqual(geometry.height);
+        if (componentFixture)
+          expect(geometry.scrollTop).toBeGreaterThanOrEqual(geometry.closeBottom);
         for (const control of await dialog
           .getByRole('group', { name: 'Quantidade de combos' })
           .getByRole('button')
@@ -86,6 +136,23 @@ test.describe(
           .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
           .analyze();
         expect(accessibility.violations).toEqual([]);
+        if (componentFixture) {
+          const units = dialog.getByRole('region', { name: /item [12] de 2/ });
+          await units.nth(0).getByRole('radio', { name: 'Bem passado' }).click();
+          await units
+            .nth(0)
+            .getByRole('checkbox', { name: /Bacon extra/ })
+            .click();
+          await units.nth(0).getByRole('textbox').fill('Sem cebola');
+          await expect(
+            units.nth(1).getByRole('checkbox', { name: /Bacon extra/ }),
+          ).not.toBeChecked();
+          await expect(add).toBeDisabled();
+          await units.nth(1).getByRole('radio', { name: 'Ao ponto' }).click();
+          await expect(add).toBeEnabled();
+          await expect(add).toContainText('23,00');
+          await expect(add).toBeInViewport();
+        }
         await dialog.getByRole('button', { name: `Fechar configuração de ${comboName}` }).click();
         await expect(dialog).not.toBeVisible();
         await expect(offer).toBeFocused();

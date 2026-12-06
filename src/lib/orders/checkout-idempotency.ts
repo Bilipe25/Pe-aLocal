@@ -27,13 +27,20 @@ async function fingerprintPayload(payload: CheckoutFingerprintInput) {
           ? {
               kind: 'COMBO' as const,
               id: item.comboId,
+              intentVersion: item.intentVersion,
               quantity: item.quantity,
               selections: item.components
                 .map((component) => ({
                   id: component.comboItemId,
+                  groupId: component.groupId,
+                  unitIndex: component.unitIndex,
                   optionIds: [...component.optionIds].sort(),
                 }))
-                .sort((left, right) => left.id.localeCompare(right.id)),
+                .sort((left, right) =>
+                  `${left.groupId ?? ''}:${left.unitIndex ?? ''}:${left.id}`.localeCompare(
+                    `${right.groupId ?? ''}:${right.unitIndex ?? ''}:${right.id}`,
+                  ),
+                ),
             }
           : {
               kind: 'PRODUCT' as const,

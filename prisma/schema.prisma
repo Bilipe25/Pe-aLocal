@@ -919,6 +919,7 @@ model StoreAsset {
   createdBy     User?         @relation("StoreAssetCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   banners       StoreBanner[]
   productImages Product[]     @relation("ProductImageAsset")
+  offerImages   StoreOffer[]  @relation("OfferImageAsset")
 
   @@unique([id, tenantId, storeId])
   @@index([tenantId, storeId, status, createdAt])
@@ -1361,6 +1362,7 @@ model StoreOffer {
   kind                    StoreOfferKind
   name                    String               @db.VarChar(120)
   description             String?              @db.VarChar(500)
+  imageAssetId            String?
   isActive                Boolean              @default(true)
   sortOrder               Int                  @default(0)
   version                 Int                  @default(0)
@@ -1384,6 +1386,7 @@ model StoreOffer {
   cartDiscount  StoreOfferCartDiscount?
   freeDelivery  StoreOfferFreeDelivery?
   usages        StoreOfferUsage[]
+  imageAsset    StoreAsset? @relation("OfferImageAsset", fields: [imageAssetId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
   tenant        Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   store         Store                    @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
   posShortcuts  StorePosShortcut[]
@@ -1391,6 +1394,7 @@ model StoreOffer {
   @@unique([id, tenantId, storeId])
   @@index([tenantId, storeId, isActive, archivedAt, sortOrder, id])
   @@index([tenantId, storeId, kind, updatedAt, id])
+  @@index([imageAssetId, tenantId, storeId])
   @@map("store_offers")
 }
 
@@ -1515,27 +1519,30 @@ model StoreOfferFreeDelivery {
 }
 
 model StoreOfferUsage {
-  id               String                @id @default(uuid())
-  tenantId         String
-  storeId          String
-  offerId          String
-  orderId          String
-  customerId       String?
-  status           StoreOfferUsageStatus @default(RESERVED)
-  applicationCount Int                   @default(1)
-  discountAmount   Int
-  expiresAt        DateTime?
-  consumedAt       DateTime?
-  releasedAt       DateTime?
-  createdAt        DateTime              @default(now())
-  updatedAt        DateTime              @updatedAt
+  id                 String                @id @default(uuid())
+  tenantId           String
+  storeId            String
+  offerId            String
+  orderId            String
+  customerId         String?
+  consumerIdentityId String?
+  status             StoreOfferUsageStatus @default(RESERVED)
+  applicationCount   Int                   @default(1)
+  discountAmount     Int
+  expiresAt          DateTime?
+  consumedAt         DateTime?
+  releasedAt         DateTime?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
 
-  offer StoreOffer @relation(fields: [offerId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Cascade)
+  offer            StoreOffer        @relation(fields: [offerId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Cascade)
+  consumerIdentity ConsumerIdentity? @relation(fields: [consumerIdentityId], references: [id], onDelete: Restrict)
 
   @@unique([offerId, orderId])
   @@index([tenantId, storeId, status, expiresAt])
   @@index([offerId, status, createdAt])
   @@index([customerId, offerId, status])
+  @@index([tenantId, storeId, offerId, consumerIdentityId, status], map: "store_offer_usages_identity_quota_idx")
   @@index([orderId])
   @@map("store_offer_usages")
 }
@@ -1640,6 +1647,7 @@ model ConsumerIdentity {
   updatedAt       DateTime  @updatedAt
 
   customers                   Customer[]
+  offerUsages                 StoreOfferUsage[]
   sessions                    ConsumerSession[]
   challenges                  ConsumerVerificationChallenge[]
   favorites                   ConsumerFavorite[]

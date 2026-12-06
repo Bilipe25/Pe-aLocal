@@ -6,16 +6,19 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 
 import { ProductCard } from '@/components/storefront/product-card';
+import { useLiveOffers } from '@/hooks/use-live-offers';
+import { productPromotionPrices } from '@/features/storefront/offer-presentation';
 import { useOptionalStorefrontClientState } from '@/components/storefront/storefront-client-state-provider';
 import type { StoreCustomizationConfig } from '@/schemas/customization';
 import { useFavoritesStore } from '@/stores/favorites-store';
-import type { PublicStorefrontCategoryDto } from '@/types/storefront';
+import type { PublicStorefrontCategoryDto, PublicStorefrontOfferDto } from '@/types/storefront';
 
 interface StorefrontFavoritesProps {
   storeId: string;
   storeSlug: string;
   categories: PublicStorefrontCategoryDto[];
   customization: StoreCustomizationConfig;
+  offers?: PublicStorefrontOfferDto[];
 }
 
 function subscribeToHydration() {
@@ -27,8 +30,11 @@ export function StorefrontFavorites({
   storeSlug,
   categories,
   customization,
+  offers: initialOffers,
 }: StorefrontFavoritesProps) {
   const router = useRouter();
+  const offers = useLiveOffers(storeSlug, initialOffers);
+  const promotionalPrices = productPromotionPrices(offers);
   const shellState = useOptionalStorefrontClientState();
   const shellManagesStore = shellState?.storeId === storeId && shellState.storeSlug === storeSlug;
   const locallyHydrated = useSyncExternalStore(
@@ -88,6 +94,7 @@ export function StorefrontFavorites({
     <div className="storefront-favorites-grid" aria-label="Produtos favoritos">
       {favoriteProducts.map((product) => (
         <ProductCard
+          promotionalPrice={promotionalPrices.get(product.id)}
           key={product.id}
           name={product.name}
           description={product.description}

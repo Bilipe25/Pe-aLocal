@@ -89,6 +89,7 @@ export function useCartQuote({
         );
         const payload: unknown = await response.json().catch(() => null);
         if (!response.ok) throw new Error(responseErrorMessage(payload));
+        if (controller.signal.aborted) return;
         setQuote(payload as CheckoutQuoteDto);
         setStatus('success');
       } catch (caught) {
@@ -106,6 +107,30 @@ export function useCartQuote({
       controller.abort();
     };
   }, [canRequest, quoteEndpoint, requestKey, retryKey, revision, storeSlug]);
+
+  useEffect(() => {
+    if (!canRequest) return;
+    let lastRefresh = 0;
+    const refresh = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - lastRefresh < 750) return;
+      lastRefresh = Date.now();
+      setResolvedRequestKey(null);
+      setRetryKey((current) => current + 1);
+    };
+    const resume = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh();
+    };
+    window.addEventListener('focus', refresh);
+    window.addEventListener('pageshow', resume);
+    document.addEventListener('visibilitychange', refresh);
+    const timer = window.setInterval(refresh, 60_000);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('pageshow', resume);
+      document.removeEventListener('visibilitychange', refresh);
+      window.clearInterval(timer);
+    };
+  }, [canRequest]);
 
   const visibleState =
     !enabled || !canRequest || resolvedRequestKey !== requestKey

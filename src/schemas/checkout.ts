@@ -44,12 +44,20 @@ export const checkoutComboItemSchema = z
     kind: z.literal('COMBO'),
     lineId: z.uuid(),
     comboId: z.guid(),
+    intentVersion: z.literal(2).optional(),
     quantity: z.number().int().min(1).max(MAX_CHECKOUT_ITEM_QUANTITY),
     components: z
       .array(
         z
           .object({
             comboItemId: z.guid(),
+            groupId: z.guid().optional(),
+            unitIndex: z
+              .number()
+              .int()
+              .min(0)
+              .max(MAX_CHECKOUT_TOTAL_UNITS - 1)
+              .optional(),
             notes: boundedTrimmedString(500).optional().default(''),
             optionIds: z.array(z.guid()).max(MAX_CHECKOUT_OPTIONS_PER_LINE).default([]),
           })
@@ -60,14 +68,32 @@ export const checkoutComboItemSchema = z
           }),
       )
       .min(2, 'O combo deve ter pelo menos dois componentes.')
-      .max(MAX_CHECKOUT_LINES)
+      .max(MAX_CHECKOUT_TOTAL_UNITS)
       .refine(
         (components) =>
-          new Set(components.map((component) => component.comboItemId)).size === components.length,
+          new Set(
+            components.map(
+              (component) =>
+                `${component.groupId ?? ''}:${component.unitIndex ?? ''}:${component.comboItemId}`,
+            ),
+          ).size === components.length,
         { message: 'O combo possui componentes repetidos.' },
       ),
   })
-  .strict();
+  .strict()
+  .superRefine((item, ctx) => {
+    const valid = item.components.every((component) =>
+      item.intentVersion === 2
+        ? component.groupId !== undefined && component.unitIndex !== undefined
+        : component.groupId === undefined && component.unitIndex === undefined,
+    );
+    if (!valid)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['components'],
+        message: 'Revise a configuração individual dos itens do combo.',
+      });
+  });
 
 export const checkoutCartLineSchema = z.union([checkoutItemSchema, checkoutComboItemSchema]);
 
@@ -80,6 +106,7 @@ const checkoutCartShape = {
 } as const;
 
 const checkoutQuoteShape = {
+  useVerifiedOffers: z.boolean().optional(),
   modality: z.enum(['DELIVERY', 'PICKUP']),
   loyaltyRewardId: z.guid().optional(),
   // O PostgreSQL aceita UUIDs legados sem bits RFC 4122 (usados pelo seed).

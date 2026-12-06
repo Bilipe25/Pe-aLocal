@@ -26,7 +26,8 @@ const mocks = vi.hoisted(() => {
     orderItem: { create: vi.fn() },
     orderPriceAdjustment: { createMany: vi.fn() },
     storeOffer: { findMany: vi.fn() },
-    storeOfferUsage: { count: vi.fn(), createMany: vi.fn() },
+    storeOfferUsage: { count: vi.fn(), groupBy: vi.fn(), createMany: vi.fn() },
+    consumerSession: { findFirst: vi.fn() },
     coupon: { findUnique: vi.fn(), update: vi.fn() },
     couponUsage: { create: vi.fn() },
     couponReservation: { create: vi.fn() },
@@ -203,6 +204,8 @@ describe('OrderRepository checkout v2', () => {
     mocks.tx.orderPriceAdjustment.createMany.mockResolvedValue({ count: 1 });
     mocks.tx.storeOffer.findMany.mockResolvedValue([]);
     mocks.tx.storeOfferUsage.count.mockResolvedValue(0);
+    mocks.tx.storeOfferUsage.groupBy.mockResolvedValue([]);
+    mocks.tx.consumerSession.findFirst.mockResolvedValue(null);
     mocks.tx.storeOfferUsage.createMany.mockResolvedValue({ count: 0 });
     mocks.tx.coupon.update.mockResolvedValue({ id: 'coupon-a' });
     mocks.tx.coupon.findUnique.mockResolvedValue({
@@ -564,6 +567,7 @@ describe('OrderRepository checkout v2', () => {
       timeout: 15_000,
     });
     expect(mocks.calculateCheckoutQuote).toHaveBeenCalledWith('loja-a', input, {
+      verifiedOfferIdentityId: null,
       client: mocks.tx,
       now,
       savedAddress: null,
@@ -679,6 +683,154 @@ describe('OrderRepository checkout v2', () => {
       ],
     });
     expect(mocks.tx.order.create.mock.calls[0][0].data).not.toHaveProperty('items');
+  });
+
+  it('reserva aplicações da oferta, não a quantidade de parcelas do rateio', async () => {
+    const sourceId = '70000000-0000-4000-8000-000000000001';
+    mocks.tx.storeOffer.findMany.mockResolvedValue([
+      { id: sourceId, maxTotalUses: null, maxUsesPerCustomer: null },
+    ]);
+    mocks.calculateCheckoutQuote.mockResolvedValueOnce({
+      ...quote,
+      lines: [
+        quote.lines[0],
+        { ...quote.lines[0], lineId: 'second-line', notes: 'Outra configuração' },
+      ],
+      subtotal: 4000,
+      discount: 1001,
+      automaticDiscount: 1001,
+      total: 2999,
+      adjustments: [
+        {
+          type: 'QUANTITY_PROMOTION',
+          sourceId,
+          sourceVersion: 1,
+          label: 'Oferta',
+          amount: 501,
+          lineId: quote.lines[0].lineId,
+          applicationCount: 1,
+        },
+        {
+          type: 'QUANTITY_PROMOTION',
+          sourceId,
+          sourceVersion: 1,
+          label: 'Oferta',
+          amount: 500,
+          lineId: 'second-line',
+          applicationCount: 0,
+        },
+      ],
+    });
+    await createOrder(params);
+    expect(mocks.tx.storeOfferUsage.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          offerId: sourceId,
+          orderId: 'order-a',
+          applicationCount: 1,
+          discountAmount: 1001,
+          status: 'RESERVED',
+        }),
+      ],
+    });
+  });
+
+  it('não reserva oferta pessoal para visitante mesmo com cotação adulterada', async () => {
+    mocks.tx.storeOffer.findMany.mockResolvedValue([
+      { id: 'personal', maxUsesPerCustomer: 1, maxTotalUses: null },
+    ]);
+    mocks.calculateCheckoutQuote.mockResolvedValue({
+      ...quote,
+      automaticDiscount: 500,
+      discount: 500,
+      total: 1500,
+      adjustments: [
+        {
+          sourceId: 'personal',
+          type: 'PRODUCT_PROMOTION',
+          amount: 500,
+          sourceVersion: 1,
+          label: 'Oferta',
+          lineId: quote.lines[0].lineId,
+          applicationCount: 1,
+        },
+      ],
+    });
+    await expect(createOrder(params)).rejects.toMatchObject({
+      code: 'CART_INVALID',
+      statusCode: 409,
+    });
+    expect(mocks.tx.order.create).not.toHaveBeenCalled();
+    expect(mocks.tx.storeOfferUsage.createMany).not.toHaveBeenCalled();
+  });
+
+  it('registra a identidade da sessão e confere seu limite novamente ao reservar', async () => {
+    mocks.tx.store.findUnique.mockResolvedValue({
+      ...(await mocks.tx.store.findUnique()),
+      entitlement: { onlinePaymentsEnabled: false, consumerIdentityEnabled: true },
+    });
+    mocks.tx.consumerSession.findFirst.mockResolvedValue({
+      consumerIdentity: {
+        id: 'verified-a',
+        customers: [
+          {
+            id: 'customer-a',
+            name: 'Cliente',
+            phone: '(85) 99999-9999',
+            phoneNormalized: '85999999999',
+          },
+        ],
+      },
+    });
+    mocks.tx.storeOffer.findMany.mockResolvedValue([
+      { id: 'personal', maxUsesPerCustomer: 1, maxTotalUses: null },
+    ]);
+    mocks.calculateCheckoutQuote.mockResolvedValue({
+      ...quote,
+      automaticDiscount: 500,
+      discount: 500,
+      total: 1500,
+      adjustments: [
+        {
+          sourceId: 'personal',
+          type: 'PRODUCT_PROMOTION',
+          amount: 500,
+          sourceVersion: 1,
+          label: 'Oferta',
+          lineId: quote.lines[0].lineId,
+          applicationCount: 1,
+        },
+      ],
+    });
+    await createOrder({
+      ...params,
+      input: { ...input, identityMode: 'AUTHENTICATED' },
+      consumerSessionTokenHash: 'a'.repeat(64),
+    });
+    expect(mocks.tx.consumerSession.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          revokedAt: null,
+          consumerIdentity: expect.objectContaining({
+            OR: [{ phoneVerifiedAt: { not: null } }, { emailVerifiedAt: { not: null } }],
+          }),
+        }),
+      }),
+    );
+    expect(mocks.tx.storeOfferUsage.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          consumerIdentityId: 'verified-a',
+          customerId: 'customer-a',
+          status: 'RESERVED',
+        }),
+      ],
+    });
+    expect(mocks.calculateCheckoutQuote).toHaveBeenCalledWith(
+      'loja-a',
+      expect.anything(),
+      expect.objectContaining({ verifiedOfferIdentityId: 'verified-a' }),
+    );
   });
 
   it('persiste posição e grupo dos adicionais sem consultar o catálogo novamente', async () => {
@@ -908,6 +1060,7 @@ describe('OrderRepository checkout v2', () => {
       now: expect.any(Date),
     });
     expect(mocks.calculateCheckoutQuote).toHaveBeenCalledWith('loja-a', deliveryInput, {
+      verifiedOfferIdentityId: null,
       client: mocks.tx,
       now: expect.any(Date),
       savedAddress: { ...resolvedAddress, mappedDeliveryZoneId: 'zone-a' },

@@ -1,5 +1,6 @@
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { shiftOfferDate } from '@/domain/offers/editor';
 
 const WEEKDAYS = [
   ['MONDAY', 'Seg'],
@@ -52,11 +53,15 @@ export function OfferScheduleFields({
           <Label htmlFor={`${prefix}-ends-on`}>Data final</Label>
           <Input
             id={`${prefix}-ends-on`}
-            name="endsOnExclusive"
+            name="endsOnInclusive"
             type="date"
-            defaultValue={initialValue?.endsOnExclusive ?? ''}
+            defaultValue={
+              initialValue?.endsOnExclusive ? shiftOfferDate(initialValue.endsOnExclusive, -1) : ''
+            }
           />
-          <p className="text-text-secondary text-sm">A oferta encerra no início desta data.</p>
+          <p className="text-text-secondary text-sm">
+            Inclui este dia, respeitando os horários abaixo.
+          </p>
         </div>
       </div>
       <div>

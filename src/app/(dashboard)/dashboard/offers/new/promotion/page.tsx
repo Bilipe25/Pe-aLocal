@@ -1,5 +1,5 @@
 import { PageHeader } from '@/components/shared/page-header';
-import { PromotionForm } from '@/features/offers/components/promotion-form';
+import { CanonicalOfferForm } from '@/features/offers/components/canonical-offer-form';
 import { getOfferEditorProducts } from '@/server/services/offer.service';
 
 export const metadata = { title: 'Criar promoção' };
@@ -21,7 +21,7 @@ export default async function NewPromotionPage() {
         description="Preço promocional do produto-base com agenda simples."
         backHref="/dashboard/offers/new"
       />
-      <PromotionForm products={products} />
+      <CanonicalOfferForm products={products} initialKind="PRODUCT_FIXED_PRICE" />
     </div>
   );
 }

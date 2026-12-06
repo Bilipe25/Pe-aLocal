@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Minus, Plus } from 'lucide-react';
 import { toast } from 'sonner';
@@ -13,9 +13,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { createCanonicalOfferAction } from '@/features/offers/actions';
+import { createCanonicalOfferAction, updateCanonicalOfferAction } from '@/features/offers/actions';
+import type { CanonicalOfferEditorData } from '@/domain/offers/editor';
 import type { OfferEditorProduct } from '@/features/offers/components/combo-form';
 import { OfferScheduleFields } from '@/features/offers/components/offer-schedule-fields';
+import { OfferImageField } from '@/features/offers/components/offer-image-field';
 import { formatCurrency } from '@/lib/utils';
 import type { z } from 'zod';
 import { canonicalOfferKindSchema } from '@/schemas/offers';
@@ -23,6 +25,7 @@ import { canonicalOfferKindSchema } from '@/schemas/offers';
 type CanonicalKind = z.infer<typeof canonicalOfferKindSchema>;
 
 const KIND_OPTIONS: Array<{ value: CanonicalKind; label: string }> = [
+  { value: 'COMBO_FIXED', label: 'Combo com produtos definidos' },
   { value: 'COMBO_FLEXIBLE', label: 'Montar um combo com escolhas' },
   { value: 'PRODUCT_FIXED_PRICE', label: 'Reduzir o preço de um produto' },
   { value: 'QUANTITY_FIXED_PRICE', label: 'Leve uma quantidade por preço fixo' },
@@ -65,18 +68,42 @@ function newGroup(position: number): FlexibleGroupDraft {
 export function CanonicalOfferForm({
   products,
   initialKind = 'PRODUCT_FIXED_PRICE',
+  offer,
+  initialProductIds = [],
 }: {
   products: OfferEditorProduct[];
   initialKind?: CanonicalKind;
+  offer?: CanonicalOfferEditorData;
+  initialProductIds?: string[];
 }) {
   const router = useRouter();
-  const [kind, setKind] = useState<CanonicalKind>(initialKind);
+  const [kind, setKind] = useState<CanonicalKind>(offer?.kind ?? initialKind);
   const [error, setError] = useState<string | null>(null);
-  const [fixedPrice, setFixedPrice] = useState(0);
-  const [groups, setGroups] = useState<FlexibleGroupDraft[]>(() => [newGroup(0), newGroup(1)]);
+  const [fixedPrice, setFixedPrice] = useState(offer?.fixedPrice ?? 0);
+  const [groups, setGroups] = useState<FlexibleGroupDraft[]>(
+    () =>
+      offer?.groups?.map((group) => ({
+        ...group,
+        key: crypto.randomUUID(),
+        choices: group.choices.map((choice) => ({ ...choice, key: crypto.randomUUID() })),
+      })) ??
+      (initialProductIds.length >= 2
+        ? initialProductIds.map((productId, index) => ({
+            ...newGroup(index),
+            name:
+              products.find((p) => p.id === productId)?.name.slice(0, 80) ?? `Item ${index + 1}`,
+            choices: [{ ...newChoice(), productId }],
+          }))
+        : [newGroup(0), newGroup(1)]),
+  );
+  const [review, setReview] = useState<FormData | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [imageAssetId, setImageAssetId] = useState(offer?.imageAssetId ?? null);
+  const [uploading, setUploading] = useState(false);
+  const savingRef = useRef(false);
   const byId = useMemo(() => new Map(products.map((product) => [product.id, product])), [products]);
   const productOffer = ['PRODUCT_FIXED_PRICE', 'QUANTITY_FIXED_PRICE', 'BOGO'].includes(kind);
-  const flexibleCombo = kind === 'COMBO_FLEXIBLE';
+  const flexibleCombo = kind === 'COMBO_FLEXIBLE' || kind === 'COMBO_FIXED';
   const minimumNetRegularPrice =
     flexibleCombo &&
     groups.every((group) => group.choices.some((choice) => byId.has(choice.productId)))
@@ -112,6 +139,7 @@ export function CanonicalOfferForm({
   }
 
   async function submit(formData: FormData) {
+    if (uploading || savingRef.current) return;
     setError(null);
     if (flexibleCombo) {
       formData.set(
@@ -128,19 +156,44 @@ export function CanonicalOfferForm({
         ),
       );
     }
-    const result = await createCanonicalOfferAction(formData);
-    if (!result.success) {
-      setError(result.error.message);
-      toast.error(result.error.message);
-      return;
+    setReview(formData);
+    requestAnimationFrame(() => document.getElementById('offer-review')?.focus());
+  }
+
+  async function saveReviewed() {
+    if (!review || uploading || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      const result = offer
+        ? await updateCanonicalOfferAction(offer.id, offer.version, review)
+        : await createCanonicalOfferAction(review);
+      if (!result.success) {
+        setError(result.error.message);
+        toast.error(result.error.message);
+        return;
+      }
+      toast.success(offer ? 'Oferta atualizada.' : 'Oferta salva.');
+      router.push('/dashboard/offers');
+      router.refresh();
+    } catch {
+      setError('Não foi possível salvar. Seus dados foram mantidos; tente novamente.');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
-    toast.success('Oferta publicada.');
-    router.push('/dashboard/offers');
-    router.refresh();
   }
 
   return (
-    <form action={submit} className="space-y-7">
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit(new FormData(event.currentTarget));
+      }}
+      onChangeCapture={() => setReview(null)}
+      className="space-y-7"
+    >
       <FormMessage message={error} />
       <section className="border-border bg-surface space-y-6 rounded-xl border p-4 sm:p-6">
         <div className="grid gap-5 md:grid-cols-2">
@@ -150,7 +203,15 @@ export function CanonicalOfferForm({
               id="offer-kind"
               name="kind"
               value={kind}
-              onChange={(event) => setKind(event.target.value as CanonicalKind)}
+              disabled={Boolean(offer) || saving}
+              onChange={(event) => {
+                const next = event.target.value as CanonicalKind;
+                setKind(next);
+                if (next === 'COMBO_FIXED')
+                  setGroups((current) =>
+                    current.map((g) => ({ ...g, choices: [{ ...g.choices[0], priceDelta: 0 }] })),
+                  );
+              }}
               className="border-border bg-surface text-text-primary focus-visible:ring-brand-500 h-11 w-full rounded-lg border px-3 text-base focus-visible:ring-2 focus-visible:outline-none"
             >
               {KIND_OPTIONS.map((option) => (
@@ -159,12 +220,21 @@ export function CanonicalOfferForm({
                 </option>
               ))}
             </select>
+            {offer && (
+              <>
+                <input type="hidden" name="kind" value={offer.kind} />
+                <p className="text-text-secondary text-sm">
+                  O tipo não pode ser alterado; crie outra oferta para mudar a estratégia.
+                </p>
+              </>
+            )}
           </div>
           <div className="space-y-2">
             <Label htmlFor="offer-name">Nome para a equipe e para o cliente</Label>
             <Input
               id="offer-name"
               name="name"
+              defaultValue={offer?.name}
               required
               maxLength={120}
               placeholder="Ex.: Terça em dobro"
@@ -173,7 +243,13 @@ export function CanonicalOfferForm({
         </div>
         <div className="space-y-2">
           <Label htmlFor="offer-description">Descrição opcional</Label>
-          <Textarea id="offer-description" name="description" maxLength={500} rows={3} />
+          <Textarea
+            id="offer-description"
+            name="description"
+            maxLength={500}
+            rows={3}
+            defaultValue={offer?.description ?? ''}
+          />
         </div>
 
         {productOffer && (
@@ -182,6 +258,7 @@ export function CanonicalOfferForm({
             <select
               id="offer-product"
               name="productId"
+              defaultValue={offer?.productId ?? ''}
               required
               className="border-border bg-surface text-text-primary focus-visible:ring-brand-500 h-11 w-full rounded-lg border px-3 text-base focus-visible:ring-2 focus-visible:outline-none"
             >
@@ -212,6 +289,7 @@ export function CanonicalOfferForm({
               <Button
                 type="button"
                 variant="outline"
+                disabled={groups.length >= 20}
                 onClick={() => setGroups((current) => [...current, newGroup(current.length)])}
               >
                 <Plus aria-hidden="true" /> Adicionar grupo
@@ -289,7 +367,7 @@ export function CanonicalOfferForm({
                                   productId: event.target.value,
                                 })
                               }
-                              className="border-border bg-surface text-text-primary focus-visible:ring-brand-500 h-11 w-full rounded-lg border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
+                              className="border-border bg-surface text-text-primary focus-visible:ring-brand-500 h-11 w-full rounded-lg border px-3 text-base focus-visible:ring-2 focus-visible:outline-none"
                             >
                               <option value="">Selecione um produto</option>
                               {products.map((product) => (
@@ -309,6 +387,7 @@ export function CanonicalOfferForm({
                               id={`choice-delta-${choice.key}`}
                               name={`choiceDelta-${choice.key}`}
                               defaultPrice={choice.priceDelta / 100}
+                              readOnly={kind === 'COMBO_FIXED'}
                               onChange={(event) =>
                                 updateChoice(group.key, choice.key, {
                                   priceDelta: Math.max(
@@ -348,6 +427,7 @@ export function CanonicalOfferForm({
                     <Button
                       type="button"
                       variant="ghost"
+                      disabled={kind === 'COMBO_FIXED' || group.choices.length >= 20}
                       onClick={() =>
                         setGroups((current) =>
                           current.map((candidate) =>
@@ -368,9 +448,7 @@ export function CanonicalOfferForm({
         )}
 
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {(kind === 'COMBO_FLEXIBLE' ||
-            kind === 'PRODUCT_FIXED_PRICE' ||
-            kind === 'QUANTITY_FIXED_PRICE') && (
+          {(flexibleCombo || kind === 'PRODUCT_FIXED_PRICE' || kind === 'QUANTITY_FIXED_PRICE') && (
             <div className="space-y-2">
               <Label htmlFor="offer-fixed-price">
                 {flexibleCombo ? 'Preço-base do combo' : 'Preço promocional'}
@@ -378,6 +456,7 @@ export function CanonicalOfferForm({
               <PriceInput
                 id="offer-fixed-price"
                 name="fixedPrice"
+                defaultPrice={(offer?.fixedPrice ?? 0) / 100}
                 required
                 onChange={(event) =>
                   setFixedPrice(Math.max(0, Math.round((Number(event.target.value) || 0) * 100)))
@@ -400,7 +479,7 @@ export function CanonicalOfferForm({
                 type="number"
                 min={2}
                 max={99}
-                defaultValue={3}
+                defaultValue={offer?.requiredQuantity ?? 3}
                 required
               />
             </div>
@@ -415,7 +494,7 @@ export function CanonicalOfferForm({
                   type="number"
                   min={1}
                   max={99}
-                  defaultValue={1}
+                  defaultValue={offer?.buyQuantity ?? 1}
                   required
                 />
               </div>
@@ -427,7 +506,7 @@ export function CanonicalOfferForm({
                   type="number"
                   min={1}
                   max={99}
-                  defaultValue={1}
+                  defaultValue={offer?.getQuantity ?? 1}
                   required
                 />
               </div>
@@ -436,13 +515,22 @@ export function CanonicalOfferForm({
           {kind === 'CART_FIXED_DISCOUNT' && (
             <div className="space-y-2">
               <Label htmlFor="offer-discount">Valor do desconto</Label>
-              <PriceInput id="offer-discount" name="discountValue" required />
+              <PriceInput
+                id="offer-discount"
+                name="discountValue"
+                defaultPrice={(offer?.discountValue ?? 0) / 100}
+                required
+              />
             </div>
           )}
           {(kind === 'CART_FIXED_DISCOUNT' || kind === 'FREE_DELIVERY') && (
             <div className="space-y-2">
               <Label htmlFor="offer-min-subtotal">Pedido mínimo</Label>
-              <PriceInput id="offer-min-subtotal" name="minSubtotal" defaultPrice={0} />
+              <PriceInput
+                id="offer-min-subtotal"
+                name="minSubtotal"
+                defaultPrice={(offer?.minSubtotal ?? 0) / 100}
+              />
               <p className="text-text-secondary text-xs">Deixe R$ 0 para aplicar sem mínimo.</p>
             </div>
           )}
@@ -455,7 +543,7 @@ export function CanonicalOfferForm({
                 type="number"
                 min={1}
                 max={99}
-                defaultValue={99}
+                defaultValue={offer?.maxApplicationsPerOrder ?? 99}
                 required
               />
             </div>
@@ -465,11 +553,28 @@ export function CanonicalOfferForm({
             <Input
               id="offer-max-total-uses"
               name="maxTotalUses"
+              defaultValue={offer?.maxTotalUses ?? ''}
               type="number"
               min={1}
               max={2147483647}
               placeholder="Sem limite"
             />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="offer-max-personal">Pedidos por pessoa</Label>
+            <Input
+              id="offer-max-personal"
+              name="maxUsesPerCustomer"
+              type="number"
+              min={1}
+              max={2147483647}
+              defaultValue={offer?.maxUsesPerCustomer ?? ''}
+              placeholder="Sem limite"
+            />
+            <p className="text-text-secondary text-sm">
+              Exige confirmação de acesso habilitada na loja. Telefone informado não comprova
+              identidade.
+            </p>
           </div>
         </div>
 
@@ -495,7 +600,13 @@ export function CanonicalOfferForm({
                     key={value}
                     className="text-text-primary flex min-h-11 items-center gap-2 text-sm"
                   >
-                    <input type="checkbox" name="modalities" value={value} className="h-4 w-4" />
+                    <input
+                      type="checkbox"
+                      name="modalities"
+                      value={value}
+                      defaultChecked={offer?.modalities.includes(value)}
+                      className="h-4 w-4"
+                    />
                     {label}
                   </label>
                 ))}
@@ -503,7 +614,7 @@ export function CanonicalOfferForm({
             </>
           )}
         </fieldset>
-        <OfferScheduleFields prefix="canonical" />
+        <OfferScheduleFields prefix="canonical" initialValue={offer} />
       </section>
 
       <div className="border-border bg-surface flex min-h-16 items-center justify-between gap-4 rounded-xl border px-4">
@@ -514,14 +625,144 @@ export function CanonicalOfferForm({
           </p>
         </div>
         <input type="hidden" name="isActive" value="false" />
-        <Switch id="offer-active" name="isActive" value="true" defaultChecked />
+        <Switch
+          id="offer-active"
+          name="isActive"
+          value="true"
+          defaultChecked={offer?.isActive ?? true}
+        />
+      </div>
+      <div className="border-border bg-surface rounded-xl border p-4 sm:p-6">
+        <OfferImageField
+          value={imageAssetId}
+          onBusy={(busy) => {
+            setUploading(busy);
+            setReview(null);
+          }}
+          onChange={(value) => {
+            setImageAssetId(value);
+            setReview(null);
+          }}
+        />
       </div>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button type="button" variant="ghost" onClick={() => router.push('/dashboard/offers/new')}>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={saving || uploading}
+          onClick={() => router.push('/dashboard/offers')}
+        >
           Cancelar
         </Button>
-        <FormSubmitButton pendingLabel="Publicando oferta…">Publicar oferta</FormSubmitButton>
+        <FormSubmitButton disabled={saving || uploading} pendingLabel="Preparando revisão…">
+          Revisar oferta
+        </FormSubmitButton>
       </div>
+      {review && (
+        <section
+          id="offer-review"
+          tabIndex={-1}
+          aria-labelledby="offer-review-title"
+          className="border-border bg-surface space-y-4 rounded-xl border p-4 sm:p-6"
+        >
+          <h2 id="offer-review-title" className="text-lg font-semibold">
+            Confira antes de {offer ? 'salvar' : 'publicar'}
+          </h2>
+          <p className="text-text-secondary">
+            Prévia das condições. O preço final considera adicionais e elegibilidade na sacola.
+          </p>
+          <h3 className="text-xl font-semibold break-words">{String(review.get('name') ?? '')}</h3>
+          <p className="break-words">{String(review.get('description') ?? '')}</p>
+          <dl className="grid gap-3 sm:grid-cols-2">
+            {[
+              ['Tipo', KIND_OPTIONS.find((option) => option.value === kind)?.label],
+              [
+                'Preço / desconto',
+                review.get('fixedPrice') || review.get('discountValue')
+                  ? formatCurrency(
+                      Number(review.get('fixedPrice') || review.get('discountValue')) * 100,
+                    )
+                  : kind === 'FREE_DELIVERY'
+                    ? 'Entrega grátis'
+                    : `Compre ${review.get('buyQuantity')} e ganhe ${review.get('getQuantity')}`,
+              ],
+              ['Quantidade por grupo', review.get('requiredQuantity') || 'Conforme composição'],
+              ['Pedido mínimo', formatCurrency(Number(review.get('minSubtotal') || 0) * 100)],
+              ['Máximo por pedido', review.get('maxApplicationsPerOrder') || '1'],
+              ['Limite total', review.get('maxTotalUses') || 'Sem limite'],
+              ['Pedidos por pessoa', review.get('maxUsesPerCustomer') || 'Sem limite'],
+              [
+                'Dias da semana',
+                review
+                  .getAll('weekdays')
+                  .map(
+                    (day) =>
+                      ({
+                        MONDAY: 'Segunda',
+                        TUESDAY: 'Terça',
+                        WEDNESDAY: 'Quarta',
+                        THURSDAY: 'Quinta',
+                        FRIDAY: 'Sexta',
+                        SATURDAY: 'Sábado',
+                        SUNDAY: 'Domingo',
+                      })[String(day)],
+                  )
+                  .join(', ') || 'Todos os dias',
+              ],
+              [
+                'Horário local da loja',
+                review.get('startTime') && review.get('endTimeExclusive')
+                  ? `${review.get('startTime')} até ${review.get('endTimeExclusive')} (pode atravessar a meia-noite)`
+                  : 'Dia inteiro',
+              ],
+              [
+                'Imagem',
+                review.get('imageAssetId')
+                  ? 'Imagem própria selecionada'
+                  : 'Foto do produto, quando disponível',
+              ],
+              [
+                'Modalidades',
+                review
+                  .getAll('modalities')
+                  .map(
+                    (v) =>
+                      ({ DELIVERY: 'Entrega', PICKUP: 'Retirada', DINE_IN: 'Mesa' })[String(v)],
+                  )
+                  .join(', ') || 'Todas',
+              ],
+              [
+                'Datas',
+                `${review.get('startsOn') || 'A partir de agora'} até ${review.get('endsOnInclusive') || 'sem data final'} (inclusive)`,
+              ],
+              [
+                'Publicação',
+                review.getAll('isActive').includes('true') ? 'Ativa conforme agenda' : 'Pausada',
+              ],
+            ].map(([label, value]) => (
+              <div key={String(label)}>
+                <dt className="text-text-secondary text-sm">{String(label)}</dt>
+                <dd className="font-medium break-words">{String(value)}</dd>
+              </div>
+            ))}
+          </dl>
+          {flexibleCombo && (
+            <ul>
+              {groups.map((group) => (
+                <li key={group.key}>
+                  {group.quantity}× {group.name}:{' '}
+                  {group.choices
+                    .map((c) => byId.get(c.productId)?.name ?? 'Produto não selecionado')
+                    .join(' ou ')}
+                </li>
+              ))}
+            </ul>
+          )}
+          <Button type="button" disabled={saving || uploading} onClick={saveReviewed}>
+            {saving ? 'Salvando…' : offer ? 'Confirmar alterações' : 'Confirmar publicação'}
+          </Button>
+        </section>
+      )}
     </form>
   );
 }

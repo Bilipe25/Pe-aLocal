@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 
 import { FormActions } from '@/components/shared/form-actions';
+import { PreservingForm } from '@/components/shared/preserving-form';
 import { FormMessage } from '@/components/shared/form-message';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -134,7 +135,7 @@ export function StorefrontDisplaySettingsForm({
   ].filter((item) => item !== null);
 
   return (
-    <form ref={formRef} action={handleSubmit} className="space-y-6">
+    <PreservingForm ref={formRef} action={handleSubmit} className="space-y-6">
       <FormMessage message={formError} fieldErrors={fieldErrors} />
 
       <fieldset disabled={readOnly} className="space-y-6">
@@ -359,6 +360,6 @@ export function StorefrontDisplaySettingsForm({
       {!readOnly && (
         <FormActions isDirty={isDirty} onRestore={restoreValues} submitLabel="Salvar exibição" />
       )}
-    </form>
+    </PreservingForm>
   );
 }

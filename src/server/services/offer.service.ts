@@ -1,6 +1,9 @@
 import { Prisma } from '@prisma/client';
 
-import { isOfferScheduleActive, offerSchedulesOverlap } from '@/domain/offers/schedule';
+import { isOfferScheduleActive } from '@/domain/offers/schedule';
+import { isOfferEnded } from '@/domain/offers/status';
+import { getOfferUsageEligibility } from '@/server/services/offer-usage.service';
+import { assertOfferWindowAvailable } from '@/server/services/offer-conflict.service';
 import { MoneyArithmeticError, multiplyCents, sumCents } from '@/domain/money';
 import {
   canonicalOfferAdminInputSchema,
@@ -20,7 +23,6 @@ import { getDb } from '@/server/database/client';
 import {
   BusinessRuleError,
   ConcurrencyError,
-  ConflictError,
   NotFoundError,
   ValidationError,
 } from '@/server/errors';
@@ -197,7 +199,12 @@ async function validatePromotionProduct(
   return product;
 }
 
-function promotionSchedule(input: ParsedProductPromotionAdminInput) {
+function promotionSchedule(
+  input: Pick<
+    ParsedProductPromotionAdminInput,
+    'startsOn' | 'endsOnExclusive' | 'weekdays' | 'startTime' | 'endTimeExclusive'
+  >,
+) {
   return {
     startsOn: input.startsOn,
     endsOnExclusive: input.endsOnExclusive,
@@ -215,20 +222,18 @@ async function assertPromotionWindowAvailable(
   excludeId?: string,
 ) {
   if (!input.isActive) return;
-  await offerRepo.lockPromotionProduct(tx, storeId, input.productId);
-  const candidates = await offerRepo.listConflictingPromotionSchedules(
+  await assertOfferWindowAvailable(
     tx,
     tenantId,
     storeId,
-    input.productId,
+    {
+      ...promotionSchedule(input),
+      kind: 'PRODUCT_FIXED_PRICE',
+      productId: input.productId,
+      modalities: [],
+    },
     excludeId,
   );
-  const conflict = candidates.find((candidate) =>
-    offerSchedulesOverlap(promotionSchedule(input), candidate),
-  );
-  if (conflict) {
-    throw new ConflictError(`A agenda se sobrepõe a outra promoção de ${conflict.product.name}.`);
-  }
 }
 
 function statusWhere(status: 'ALL' | 'ACTIVE' | 'PAUSED' | 'ARCHIVED') {
@@ -271,6 +276,8 @@ export async function listOffersForActiveStore(rawQuery: Record<string, unknown>
         isActive: true,
         version: true,
         modalities: true,
+        maxTotalUses: true,
+        maxUsesPerCustomer: true,
         startsOn: true,
         endsOnExclusive: true,
         weekdays: true,
@@ -288,7 +295,23 @@ export async function listOffersForActiveStore(rawQuery: Record<string, unknown>
     }),
     getDb().storeOffer.count({ where }),
   ]);
-  const offers = records.map((offer) => ({ kind: 'CANONICAL' as const, offer }));
+  const denied = await getOfferUsageEligibility(
+    getDb(),
+    { tenantId: session.tenantId, storeId: store.id },
+    records,
+    null,
+  );
+  const offers = records.map((offer) => ({
+    kind: 'CANONICAL' as const,
+    offer,
+    ended: isOfferEnded(offer, store.timeZone),
+    unavailableReason:
+      denied.get(offer.id)?.code === 'IDENTITY_REQUIRED'
+        ? !store.entitlement?.consumerIdentityEnabled
+          ? 'Confirmação de acesso não habilitada nesta loja.'
+          : null
+        : (denied.get(offer.id)?.message ?? null),
+  }));
 
   return {
     session,
@@ -510,11 +533,78 @@ export async function getProductPromotionForActiveStore(rawId: unknown) {
 }
 
 export async function createCanonicalOfferForActiveStore(rawInput: CanonicalOfferAdminInput) {
+  return writeCanonicalOffer(rawInput);
+}
+
+export async function updateCanonicalOfferForActiveStore(
+  rawId: unknown,
+  rawVersion: unknown,
+  rawInput: CanonicalOfferAdminInput,
+) {
+  return writeCanonicalOffer(rawInput, { id: parseId(rawId), version: parseVersion(rawVersion) });
+}
+
+export async function getCanonicalOfferForActiveStore(rawId: unknown) {
+  const { session, store } = await requireActiveStoreContext(Permission.MANAGE_OFFERS);
+  assertEntitled(store.entitlement);
+  const offer = await getDb().storeOffer.findFirst({
+    where: { id: parseId(rawId), tenantId: session.tenantId, storeId: store.id, archivedAt: null },
+    include: {
+      combo: {
+        include: {
+          groups: {
+            orderBy: [{ position: 'asc' }, { id: 'asc' }],
+            include: { choices: { orderBy: [{ position: 'asc' }, { id: 'asc' }] } },
+          },
+        },
+      },
+      productPrice: true,
+      quantityPrice: true,
+      bogo: true,
+      cartDiscount: true,
+      freeDelivery: true,
+    },
+  });
+  if (!offer) throw new NotFoundError('Oferta');
+  return { store, offer };
+}
+
+async function writeCanonicalOffer(
+  rawInput: CanonicalOfferAdminInput,
+  editing?: { id: string; version: number },
+) {
   const { session, store } = await requireActiveStoreContext(Permission.MANAGE_OFFERS);
   assertEntitled(store.entitlement);
   const input = parseCanonicalOffer(rawInput);
   const offer = await serializableTransaction(async (tx) => {
-    const productId = input.productId;
+    if (input.imageAssetId) {
+      const asset = await tx.storeAsset.findFirst({
+        where: {
+          id: input.imageAssetId,
+          tenantId: session.tenantId,
+          storeId: store.id,
+          status: 'ACTIVE',
+          deletedAt: null,
+          assetType: { in: ['PRODUCT_IMAGE', 'BANNER'] },
+        },
+        select: { id: true },
+      });
+      if (!asset)
+        throw new BusinessRuleError('A imagem selecionada não está disponível nesta loja.');
+    }
+    if (editing) {
+      const previous = await tx.storeOffer.findFirst({
+        where: { id: editing.id, tenantId: session.tenantId, storeId: store.id, archivedAt: null },
+        select: { kind: true, version: true },
+      });
+      if (!previous) throw new NotFoundError('Oferta');
+      if (previous.version !== editing.version) throw new ConcurrencyError('Oferta');
+      if (previous.kind !== input.kind)
+        throw new BusinessRuleError('O tipo da oferta não pode ser alterado. Crie outra oferta.');
+    }
+    const productId = ['PRODUCT_FIXED_PRICE', 'QUANTITY_FIXED_PRICE', 'BOGO'].includes(input.kind)
+      ? input.productId
+      : null;
     const product = productId
       ? (await offerRepo.findScopedProducts(tx, session.tenantId, store.id, [productId]))[0]
       : null;
@@ -534,7 +624,7 @@ export async function createCanonicalOfferForActiveStore(rawInput: CanonicalOffe
         );
       }
     }
-    if (input.kind === 'COMBO_FLEXIBLE') {
+    if (input.kind === 'COMBO_FLEXIBLE' || input.kind === 'COMBO_FIXED') {
       const groups = input.groups!;
       const productIds = [
         ...new Set(groups.flatMap((group) => group.choices.map((choice) => choice.productId))),
@@ -582,57 +672,22 @@ export async function createCanonicalOfferForActiveStore(rawInput: CanonicalOffe
       }
     }
 
-    const lockKey = productId ? `${store.id}:product:${productId}` : `${store.id}:${input.kind}`;
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
-    const conflicts =
-      input.kind === 'COMBO_FLEXIBLE'
-        ? []
-        : await tx.storeOffer.findMany({
-            where: {
-              tenantId: session.tenantId,
-              storeId: store.id,
-              isActive: true,
-              archivedAt: null,
-              ...(productId
-                ? {
-                    OR: [
-                      { productPrice: { productId } },
-                      { quantityPrice: { productId } },
-                      { bogo: { productId } },
-                    ],
-                  }
-                : { kind: input.kind }),
-            },
-            select: {
-              id: true,
-              name: true,
-              startsOn: true,
-              endsOnExclusive: true,
-              weekdays: true,
-              startMinute: true,
-              endMinuteExclusive: true,
-            },
-          });
-    if (
-      input.isActive &&
-      conflicts.some((candidate) =>
-        offerSchedulesOverlap(
-          {
-            startsOn: input.startsOn,
-            endsOnExclusive: input.endsOnExclusive,
-            weekdays: input.weekdays,
-            startMinute: input.startTime,
-            endMinuteExclusive: input.endTimeExclusive,
-          },
-          candidate,
-        ),
-      )
-    ) {
-      throw new ConflictError('A agenda se sobrepõe a outra oferta automática deste escopo.');
-    }
+    if (input.isActive)
+      await assertOfferWindowAvailable(
+        tx,
+        session.tenantId,
+        store.id,
+        {
+          ...promotionSchedule(input),
+          kind: input.kind,
+          productId,
+          modalities: input.modalities,
+        },
+        editing?.id,
+      );
 
     const subtype =
-      input.kind === 'COMBO_FLEXIBLE'
+      input.kind === 'COMBO_FLEXIBLE' || input.kind === 'COMBO_FIXED'
         ? {
             combo: {
               create: {
@@ -689,29 +744,59 @@ export async function createCanonicalOfferForActiveStore(rawInput: CanonicalOffe
                 : {
                     freeDelivery: { create: { minSubtotal: input.minSubtotal ?? 0 } },
                   };
-    const created = await tx.storeOffer.create({
-      data: {
-        tenantId: session.tenantId,
-        storeId: store.id,
-        kind: input.kind,
-        name: input.name,
-        description: input.description,
-        isActive: input.isActive,
-        modalities: input.kind === 'FREE_DELIVERY' ? ['DELIVERY'] : input.modalities,
-        maxApplicationsPerOrder: input.maxApplicationsPerOrder,
-        maxTotalUses: input.maxTotalUses ?? null,
-        maxUsesPerCustomer: input.maxUsesPerCustomer ?? null,
-        ...canonicalScheduleWriteData(input as ParsedCanonicalOfferAdminInput),
-        ...subtype,
-      },
-      select: { id: true, name: true, kind: true },
-    });
+    const data = {
+      imageAssetId: input.imageAssetId ?? null,
+      tenantId: session.tenantId,
+      storeId: store.id,
+      kind: input.kind,
+      name: input.name,
+      description: input.description,
+      isActive: input.isActive,
+      modalities: input.kind === 'FREE_DELIVERY' ? ['DELIVERY' as const] : input.modalities,
+      maxApplicationsPerOrder: input.maxApplicationsPerOrder,
+      maxTotalUses: input.maxTotalUses ?? null,
+      maxUsesPerCustomer: input.maxUsesPerCustomer ?? null,
+      ...canonicalScheduleWriteData(input as ParsedCanonicalOfferAdminInput),
+    };
+    let created;
+    if (editing) {
+      const updated = await tx.storeOffer.updateMany({
+        where: {
+          id: editing.id,
+          tenantId: session.tenantId,
+          storeId: store.id,
+          version: editing.version,
+          archivedAt: null,
+        },
+        data: { ...data, version: { increment: 1 } },
+      });
+      if (updated.count !== 1) throw new ConcurrencyError('Oferta');
+      const where = { offerId: editing.id, tenantId: session.tenantId, storeId: store.id };
+      if (input.kind.startsWith('COMBO_')) await tx.storeOfferCombo.deleteMany({ where });
+      else if (input.kind === 'PRODUCT_FIXED_PRICE')
+        await tx.storeOfferProductPrice.deleteMany({ where });
+      else if (input.kind === 'QUANTITY_FIXED_PRICE')
+        await tx.storeOfferQuantityPrice.deleteMany({ where });
+      else if (input.kind === 'BOGO') await tx.storeOfferBogo.deleteMany({ where });
+      else if (input.kind === 'CART_FIXED_DISCOUNT')
+        await tx.storeOfferCartDiscount.deleteMany({ where });
+      else await tx.storeOfferFreeDelivery.deleteMany({ where });
+      created = await tx.storeOffer.update({
+        where: { id: editing.id },
+        data: subtype,
+        select: { id: true, name: true, kind: true },
+      });
+    } else
+      created = await tx.storeOffer.create({
+        data: { ...data, ...subtype },
+        select: { id: true, name: true, kind: true },
+      });
     await createAuditLog(
       {
         tenantId: session.tenantId,
         storeId: store.id,
         userId: session.userId,
-        action: 'PRODUCT_PROMOTION_CREATED',
+        action: editing ? 'PRODUCT_PROMOTION_UPDATED' : 'PRODUCT_PROMOTION_CREATED',
         entity: 'StoreOffer',
         entityId: created.id,
         metadata: { kind: created.kind, name: created.name },
@@ -1089,17 +1174,18 @@ export async function setProductPromotionActiveForActiveStore(
     if (!previous || previous.archivedAt) throw new NotFoundError('Promoção');
     if (previous.version !== expectedVersion) throw new ConcurrencyError('Promoção');
     if (isActive) {
-      await offerRepo.lockPromotionProduct(tx, store.id, previous.productId);
-      const candidates = await offerRepo.listConflictingPromotionSchedules(
+      await assertOfferWindowAvailable(
         tx,
         session.tenantId,
         store.id,
-        previous.productId,
+        {
+          ...previous,
+          kind: 'PRODUCT_FIXED_PRICE',
+          productId: previous.productId,
+          modalities: [],
+        },
         id,
       );
-      if (candidates.some((candidate) => offerSchedulesOverlap(previous, candidate))) {
-        throw new ConflictError('A agenda se sobrepõe a outra promoção ativa deste produto.');
-      }
     }
     await tx.storeProductPromotion.update({
       where: { id },
@@ -1137,10 +1223,39 @@ export async function setCanonicalOfferActiveForActiveStore(
   await serializableTransaction(async (tx) => {
     const previous = await tx.storeOffer.findFirst({
       where: { id, tenantId: session.tenantId, storeId: store.id, archivedAt: null },
-      select: { id: true, kind: true, name: true, isActive: true, version: true },
+      select: {
+        id: true,
+        kind: true,
+        name: true,
+        isActive: true,
+        version: true,
+        modalities: true,
+        startsOn: true,
+        endsOnExclusive: true,
+        weekdays: true,
+        startMinute: true,
+        endMinuteExclusive: true,
+        productPrice: { select: { productId: true } },
+        quantityPrice: { select: { productId: true } },
+        bogo: { select: { productId: true } },
+      },
     });
     if (!previous) throw new NotFoundError('Oferta');
     if (previous.version !== expectedVersion) throw new ConcurrencyError('Oferta');
+    if (isActive)
+      await assertOfferWindowAvailable(
+        tx,
+        session.tenantId,
+        store.id,
+        {
+          ...previous,
+          productId:
+            previous.productPrice?.productId ??
+            previous.quantityPrice?.productId ??
+            previous.bogo?.productId,
+        },
+        id,
+      );
     const updated = await tx.storeOffer.updateMany({
       where: { id, tenantId: session.tenantId, storeId: store.id, version: expectedVersion },
       data: { isActive, version: { increment: 1 } },

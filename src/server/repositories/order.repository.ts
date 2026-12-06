@@ -1,4 +1,5 @@
 import 'server-only';
+import { assertOfferUsageAvailable } from '@/server/services/offer-usage.service';
 
 import { Prisma } from '@prisma/client';
 
@@ -358,6 +359,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
                 expiresAt: { gt: now },
                 consumerIdentity: {
                   customers: { some: { tenantId: store.tenantId } },
+                  OR: [{ phoneVerifiedAt: { not: null } }, { emailVerifiedAt: { not: null } }],
                 },
               },
               select: {
@@ -604,6 +606,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
         {
           client: tx,
           now,
+          verifiedOfferIdentityId: authenticatedIdentity?.consumerIdentity.id ?? null,
           savedAddress: posSavedAddress
             ? {
                 id: posSavedAddress.id,
@@ -949,44 +952,12 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
               orderBy: { id: 'asc' },
             })
           : [];
-      if (canonicalOffers.length > 0) {
-        await tx.$queryRaw`
-          SELECT "id" FROM "store_offers"
-          WHERE "id" IN (${Prisma.join(canonicalOffers.map((offer) => offer.id))})
-            AND "tenantId" = ${store.tenantId}
-            AND "storeId" = ${store.id}
-          ORDER BY "id"
-          FOR UPDATE
-        `;
-        for (const offer of canonicalOffers) {
-          const totalUsageCount = await tx.storeOfferUsage.count({
-            where: { offerId: offer.id, status: { in: ['RESERVED', 'CONSUMED'] } },
-          });
-          if (offer.maxTotalUses != null && totalUsageCount >= offer.maxTotalUses) {
-            throw new CheckoutError(
-              'CART_INVALID',
-              'Uma oferta acabou de atingir o limite de usos.',
-              409,
-            );
-          }
-          if (offer.maxUsesPerCustomer != null && resolvedIdentity.customerId) {
-            const customerUsageCount = await tx.storeOfferUsage.count({
-              where: {
-                offerId: offer.id,
-                customerId: resolvedIdentity.customerId,
-                status: { in: ['RESERVED', 'CONSUMED'] },
-              },
-            });
-            if (customerUsageCount >= offer.maxUsesPerCustomer) {
-              throw new CheckoutError(
-                'CART_INVALID',
-                'Esta oferta já atingiu seu limite por cliente.',
-                409,
-              );
-            }
-          }
-        }
-      }
+      await assertOfferUsageAvailable(
+        tx,
+        { tenantId: store.tenantId, storeId: store.id },
+        canonicalOffers,
+        authenticatedIdentity?.consumerIdentity.id ?? null,
+      );
       const requiresSeparatedItems =
         offerGroups.length > 0 || adjustments.some((adjustment) => adjustment.lineId != null);
       const offerGroupIdByLineId = new Map(
@@ -1176,8 +1147,12 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
               offerId: offer.id,
               orderId: order.id,
               customerId: resolvedIdentity.customerId,
+              consumerIdentityId: authenticatedIdentity?.consumerIdentity.id ?? null,
               status: 'RESERVED' as const,
-              applicationCount: offerAdjustments.length,
+              applicationCount: offerAdjustments.reduce(
+                (total, adjustment) => total + (adjustment.applicationCount ?? 1),
+                0,
+              ),
               discountAmount: offerAdjustments.reduce(
                 (total, adjustment) => addCents(total, adjustment.amount),
                 0,

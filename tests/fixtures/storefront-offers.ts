@@ -96,5 +96,11 @@ export const flexibleOffer: Extract<PublicStorefrontOfferDto, { kind: 'FLEXIBLE_
         { choiceId: 'classic', priceDelta: 0, product: offerProduct },
       ],
     },
+    {
+      groupId: 'drink',
+      name: 'Bebida',
+      quantity: 1,
+      choices: [{ choiceId: 'coke', priceDelta: 0, product: fixedOffer.components[1].product }],
+    },
   ],
 };

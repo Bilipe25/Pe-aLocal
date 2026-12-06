@@ -5,6 +5,9 @@ import type { Prisma } from '@prisma/client';
 
 import { storeAssetUrl } from '@/features/assets/urls';
 import { isOfferScheduleActive } from '@/domain/offers/schedule';
+import { allocateOfferDiscount, calculateItemOfferDiscount } from '@/domain/offers/item-discount';
+import { resolveComboSelection } from '@/domain/offers/combo-selection';
+import { getOfferUsageEligibility } from '@/server/services/offer-usage.service';
 import {
   addCents,
   assertCheckoutFinancialInvariants,
@@ -76,6 +79,7 @@ type QuoteClient = Pick<
   | 'storeCombo'
   | 'storeProductPromotion'
   | 'storeOffer'
+  | 'storeOfferUsage'
   | 'deliveryZone'
   | 'deliveryZonePostalRange'
   | 'coupon'
@@ -584,6 +588,8 @@ export async function calculateCheckoutQuote(
     savedAddress?: ResolvedSavedCheckoutAddress | null;
     diningTable?: ResolvedDiningTableQuoteContext | null;
     channel?: 'STOREFRONT' | 'POS';
+    /** Server-resolved, never read from the submitted cart. */
+    verifiedOfferIdentityId?: string | null;
   } = {},
 ): Promise<ResolvedCheckoutQuote | null> {
   const client = options.client ?? getDb();
@@ -606,7 +612,11 @@ export async function calculateCheckoutQuote(
         },
       },
       entitlement: {
-        select: { dineInQrEnabled: true, combosPromotionsEnabled: true },
+        select: {
+          dineInQrEnabled: true,
+          combosPromotionsEnabled: true,
+          consumerIdentityEnabled: true,
+        },
       },
     },
   });
@@ -662,11 +672,6 @@ export async function calculateCheckoutQuote(
   const productInputs = input.items.filter((item) => item.kind !== 'COMBO');
   const comboInputs = input.items.filter((item) => item.kind === 'COMBO');
   const comboIds = [...new Set(comboInputs.map((item) => item.comboId))];
-  const requestedComboChoiceIds = [
-    ...new Set(
-      comboInputs.flatMap((item) => item.components.map((component) => component.comboItemId)),
-    ),
-  ];
   const combos =
     store.entitlement?.combosPromotionsEnabled && comboIds.length > 0
       ? await client.storeCombo.findMany({
@@ -702,12 +707,16 @@ export async function calculateCheckoutQuote(
             id: { in: comboIds },
             tenantId: store.tenantId,
             storeId: store.id,
-            kind: 'COMBO_FLEXIBLE',
-            archivedAt: null,
+            kind: { in: ['COMBO_FIXED', 'COMBO_FLEXIBLE'] },
           },
           select: {
             id: true,
             name: true,
+            kind: true,
+            archivedAt: true,
+            maxApplicationsPerOrder: true,
+            maxTotalUses: true,
+            maxUsesPerCustomer: true,
             isActive: true,
             version: true,
             modalities: true,
@@ -726,7 +735,6 @@ export async function calculateCheckoutQuote(
                     quantity: true,
                     position: true,
                     choices: {
-                      where: { id: { in: requestedComboChoiceIds } },
                       select: { id: true, productId: true, priceDelta: true },
                     },
                   },
@@ -746,9 +754,9 @@ export async function calculateCheckoutQuote(
     const combo = comboMap.get(item.comboId);
     const flexibleCombo = flexibleComboMap.get(item.comboId);
     if (!combo && !flexibleCombo?.combo) continue;
-    const unitsPerCombo = combo
-      ? combo.items.reduce((total, component) => safeAdd(total, component.quantity), 0)
-      : flexibleCombo!.combo!.groups.reduce((total, group) => safeAdd(total, group.quantity), 0);
+    const unitsPerCombo = flexibleCombo?.combo
+      ? flexibleCombo.combo.groups.reduce((total, group) => safeAdd(total, group.quantity), 0)
+      : (combo?.items.reduce((total, component) => safeAdd(total, component.quantity), 0) ?? 0);
     expandedUnits = safeAdd(expandedUnits, safeMultiply(unitsPerCombo, item.quantity));
   }
   if (expandedUnits > MAX_CHECKOUT_TOTAL_UNITS) {
@@ -826,8 +834,6 @@ export async function calculateCheckoutQuote(
         where: {
           tenantId: store.tenantId,
           storeId: store.id,
-          isActive: true,
-          archivedAt: null,
           kind: {
             in: [
               'PRODUCT_FIXED_PRICE',
@@ -837,11 +843,13 @@ export async function calculateCheckoutQuote(
               'FREE_DELIVERY',
             ],
           },
-          OR: [{ modalities: { isEmpty: true } }, { modalities: { has: input.modality } }],
         },
         select: {
           id: true,
           kind: true,
+          isActive: true,
+          archivedAt: true,
+          modalities: true,
           name: true,
           version: true,
           startsOn: true,
@@ -850,6 +858,8 @@ export async function calculateCheckoutQuote(
           startMinute: true,
           endMinuteExclusive: true,
           maxApplicationsPerOrder: true,
+          maxTotalUses: true,
+          maxUsesPerCustomer: true,
           productPrice: { select: { productId: true, fixedPrice: true } },
           quantityPrice: {
             select: { productId: true, requiredQuantity: true, groupFixedPrice: true },
@@ -863,13 +873,49 @@ export async function calculateCheckoutQuote(
         orderBy: [{ id: 'asc' }],
       })
     : [];
-  const activeCanonicalOffers = canonicalOfferCandidates.filter((offer) =>
-    isOfferScheduleActive(offer, store.timeZone, now),
+  // Retain inactive/ineligible IDs so stale legacy mirrors cannot revive an offer.
+  const canonicalOfferIds = new Set(canonicalOfferCandidates.map((offer) => offer.id));
+  const requestedProductIds = new Set(productInputs.map((item) => item.productId));
+  const scheduledCanonicalOffers = canonicalOfferCandidates.filter((offer) => {
+    const productId =
+      offer.productPrice?.productId ?? offer.quantityPrice?.productId ?? offer.bogo?.productId;
+    return (
+      offer.isActive !== false &&
+      !offer.archivedAt &&
+      (!offer.modalities?.length || offer.modalities.includes(input.modality)) &&
+      (!productId || requestedProductIds.has(productId)) &&
+      (!offer.freeDelivery || input.modality === 'DELIVERY') &&
+      isOfferScheduleActive(offer, store.timeZone, now)
+    );
+  });
+  const deniedOfferUsage = await getOfferUsageEligibility(
+    client,
+    { tenantId: store.tenantId, storeId: store.id },
+    [
+      ...scheduledCanonicalOffers,
+      ...flexibleCombos.filter(
+        (offer) =>
+          offer.isActive &&
+          !offer.archivedAt &&
+          (!offer.modalities.length || offer.modalities.includes(input.modality)) &&
+          isOfferScheduleActive(offer, store.timeZone, now),
+      ),
+    ],
+    store.entitlement?.consumerIdentityEnabled ? (options.verifiedOfferIdentityId ?? null) : null,
   );
+  const activeCanonicalOffers = scheduledCanonicalOffers.filter(
+    (offer) => !deniedOfferUsage.has(offer.id),
+  );
+  if (!store.entitlement?.consumerIdentityEnabled)
+    for (const notice of deniedOfferUsage.values()) {
+      if (notice.code === 'IDENTITY_REQUIRED') {
+        notice.code = 'IDENTITY_UNAVAILABLE';
+        notice.message =
+          'Esta oferta depende de confirmação de acesso, que ainda não está disponível nesta loja.';
+      }
+    }
   const promotionCandidates =
-    store.entitlement?.combosPromotionsEnabled &&
-    activeCanonicalOffers.length === 0 &&
-    productInputs.length > 0
+    store.entitlement?.combosPromotionsEnabled && productInputs.length > 0
       ? await client.storeProductPromotion.findMany({
           where: {
             tenantId: store.tenantId,
@@ -894,6 +940,7 @@ export async function calculateCheckoutQuote(
   const activePromotionByProduct = new Map<string, (typeof promotionCandidates)[number]>();
   const conflictingPromotionProducts = new Set<string>();
   for (const promotion of promotionCandidates) {
+    if (canonicalOfferIds.has(promotion.id)) continue;
     if (!isOfferScheduleActive(promotion, store.timeZone, now)) continue;
     if (activePromotionByProduct.has(promotion.productId)) {
       conflictingPromotionProducts.add(promotion.productId);
@@ -926,6 +973,10 @@ export async function calculateCheckoutQuote(
       offer.bogo?.productId ??
       null;
     if (productId) {
+      if (activePromotionByProduct.has(productId) || conflictingPromotionProducts.has(productId)) {
+        activePromotionByProduct.delete(productId);
+        conflictingCanonicalProducts.add(productId);
+      }
       if (canonicalItemOfferByProduct.has(productId)) {
         canonicalItemOfferByProduct.delete(productId);
         conflictingCanonicalProducts.add(productId);
@@ -1091,229 +1142,97 @@ export async function calculateCheckoutQuote(
           lineId: line.lineId,
         });
       }
-      const canonicalOffer = canonicalItemOfferByProduct.get(item.productId);
-      if (canonicalOffer && product) {
-        let amount = 0;
-        let applications = 0;
-        let type: CheckoutQuoteAdjustmentDto['type'] | null = null;
-        if (
-          canonicalOffer.productPrice &&
-          canonicalOffer.productPrice.fixedPrice < product.basePrice
-        ) {
-          applications = Math.min(item.quantity, canonicalOffer.maxApplicationsPerOrder);
-          amount = safeMultiply(
-            product.basePrice - canonicalOffer.productPrice.fixedPrice,
-            applications,
-          );
-          type = 'PRODUCT_PROMOTION';
-        } else if (canonicalOffer.quantityPrice) {
-          applications = Math.min(
-            Math.floor(item.quantity / canonicalOffer.quantityPrice.requiredQuantity),
-            canonicalOffer.maxApplicationsPerOrder,
-          );
-          const regularGroupPrice = safeMultiply(
-            product.basePrice,
-            canonicalOffer.quantityPrice.requiredQuantity,
-          );
-          if (canonicalOffer.quantityPrice.groupFixedPrice < regularGroupPrice) {
-            amount = safeMultiply(
-              regularGroupPrice - canonicalOffer.quantityPrice.groupFixedPrice,
-              applications,
-            );
-            type = 'QUANTITY_PROMOTION';
-          }
-        } else if (canonicalOffer.bogo) {
-          const groupQuantity = safeAdd(
-            canonicalOffer.bogo.buyQuantity,
-            canonicalOffer.bogo.getQuantity,
-          );
-          applications = Math.min(
-            Math.floor(item.quantity / groupQuantity),
-            canonicalOffer.maxApplicationsPerOrder,
-          );
-          amount = safeMultiply(
-            safeMultiply(product.basePrice, canonicalOffer.bogo.getQuantity),
-            applications,
-          );
-          type = 'BOGO';
-        }
-        if (type && amount > 0 && applications > 0) {
-          automaticDiscount = safeAdd(automaticDiscount, amount);
-          adjustments.push({
-            type,
-            sourceId: canonicalOffer.id,
-            sourceVersion: canonicalOffer.version,
-            label: canonicalOffer.name,
-            amount,
-            lineId: line.lineId,
-          });
-        }
-      }
       continue;
     }
 
-    const combo = comboMap.get(item.comboId);
-    const flexibleCombo = flexibleComboMap.get(item.comboId);
-    if (!combo && flexibleCombo?.combo) {
-      const modalityAllowed =
-        flexibleCombo.modalities.length === 0 || flexibleCombo.modalities.includes(input.modality);
-      if (
-        !flexibleCombo.isActive ||
-        !modalityAllowed ||
-        !isOfferScheduleActive(flexibleCombo, store.timeZone, now)
-      ) {
-        issues.push({
-          code: 'OFFER_UNAVAILABLE',
-          message: `${flexibleCombo.name} não está disponível para este pedido.`,
-          lineId: item.lineId,
-        });
-        continue;
-      }
-
-      const requestedComponents = new Map(
-        item.components.map((component) => [component.comboItemId, component]),
-      );
-      const validSelection =
-        flexibleCombo.combo.groups.length >= 2 &&
-        requestedComponents.size === flexibleCombo.combo.groups.length &&
-        flexibleCombo.combo.groups.every(
-          (group) => group.choices.length === 1 && requestedComponents.has(group.choices[0]!.id),
-        );
-      if (!validSelection) {
-        console.warn('[FLEXIBLE_COMBO_INVALID_SELECTION]', {
-          storeId: store.id,
-          offerId: flexibleCombo.id,
-          requestedChoiceCount: requestedComponents.size,
-        });
-        issues.push({
-          code: 'OFFER_UNAVAILABLE',
-          message: `${flexibleCombo.name} mudou. Faça novamente as escolhas do combo.`,
-          lineId: item.lineId,
-        });
-        continue;
-      }
-
-      const groupLines: CheckoutQuoteLineDto[] = [];
-      let regularBaseAmount = 0;
-      let priceDeltaPerCombo = 0;
-      for (const group of flexibleCombo.combo.groups) {
-        const choice = group.choices[0]!;
-        const requested = requestedComponents.get(choice.id)!;
-        const quantity = safeMultiply(group.quantity, item.quantity);
-        const product = productMap.get(choice.productId);
-        const componentLineId = `${item.lineId}:${choice.id}`;
-        const line = resolveProductLine(
-          product,
-          {
-            lineId: componentLineId,
-            productId: choice.productId,
-            quantity,
-            notes: requested.notes,
-            optionIds: requested.optionIds,
-          },
-          {
-            sourceLineId: item.lineId,
-            offerGroupLineId: item.lineId,
-            offerComponentPosition: group.position,
-          },
-          item.lineId,
-        );
-        if (!line || !product) continue;
-        groupLines.push(line);
-        regularBaseAmount = safeAdd(regularBaseAmount, safeMultiply(product.basePrice, quantity));
-        priceDeltaPerCombo = safeAdd(
-          priceDeltaPerCombo,
-          safeMultiply(choice.priceDelta, group.quantity),
-        );
-      }
-      if (groupLines.length !== flexibleCombo.combo.groups.length) continue;
-
-      const offerUnitBaseAmount = safeAdd(flexibleCombo.combo.fixedPrice, priceDeltaPerCombo);
-      const offerBaseAmount = safeMultiply(offerUnitBaseAmount, item.quantity);
-      if (regularBaseAmount <= offerBaseAmount) {
-        issues.push({
-          code: 'OFFER_UNAVAILABLE',
-          message: `${flexibleCombo.name} está sendo atualizado e perdeu a economia.`,
-          lineId: item.lineId,
-        });
-        continue;
-      }
-      const discountAmount = regularBaseAmount - offerBaseAmount;
-      const group: CheckoutQuoteOfferGroupDto = {
+    const legacyCombo = comboMap.get(item.comboId);
+    const canonicalCombo = flexibleComboMap.get(item.comboId);
+    const deniedCombo = deniedOfferUsage.get(item.comboId);
+    if (deniedCombo) {
+      issues.push({
+        code: 'OFFER_UNAVAILABLE',
         lineId: item.lineId,
-        comboId: flexibleCombo.id,
-        comboVersion: flexibleCombo.version,
-        name: flexibleCombo.name,
-        quantity: item.quantity,
-        regularBaseAmount,
-        offerBaseAmount,
-        discountAmount,
-        components: flexibleCombo.combo.groups.map((comboGroup) => ({
-          lineId: `${item.lineId}:${comboGroup.choices[0]!.id}`,
-          comboItemId: comboGroup.choices[0]!.id,
-          position: comboGroup.position,
-        })),
-      };
-      lines.push(...groupLines);
-      offerGroups.push(group);
-      for (const line of groupLines) subtotal = safeAdd(subtotal, line.itemTotal);
-      automaticDiscount = safeAdd(automaticDiscount, discountAmount);
-      adjustments.push({
-        type: 'COMBO',
-        sourceId: flexibleCombo.id,
-        sourceVersion: flexibleCombo.version,
-        label: `Combo: ${flexibleCombo.name}`,
-        amount: discountAmount,
-        offerGroupLineId: item.lineId,
+        message: `${deniedCombo.name}: ${deniedCombo.message} Você também pode remover o combo e comprar os produtos separadamente.`,
       });
       continue;
     }
+    const combo = canonicalCombo
+      ? {
+          ...canonicalCombo,
+          specialPrice: canonicalCombo.combo?.fixedPrice ?? 0,
+          groups:
+            canonicalCombo.combo?.groups.map((group) => ({
+              ...group,
+              choices: group.choices.map((choice) => ({
+                ...choice,
+                id: canonicalCombo.kind === 'COMBO_FIXED' ? group.id : choice.id,
+              })),
+            })) ?? [],
+        }
+      : legacyCombo
+        ? {
+            ...legacyCombo,
+            archivedAt: null,
+            modalities: [] as string[],
+            maxApplicationsPerOrder: 99,
+            groups: legacyCombo.items.map((component) => ({
+              id: component.id,
+              quantity: component.quantity,
+              position: component.position,
+              choices: [{ id: component.id, productId: component.productId, priceDelta: 0 }],
+            })),
+          }
+        : null;
     if (
-      !store.entitlement?.combosPromotionsEnabled ||
       !combo ||
       !combo.isActive ||
+      combo.archivedAt ||
+      (combo.modalities.length > 0 && !combo.modalities.includes(input.modality)) ||
       !isOfferScheduleActive(combo, store.timeZone, now)
     ) {
       issues.push({
         code: 'OFFER_UNAVAILABLE',
-        message: combo
-          ? `${combo.name} não está disponível no momento.`
-          : 'Um combo do carrinho não está mais disponível.',
         lineId: item.lineId,
+        message: combo
+          ? `${combo.name} não está disponível para este pedido.`
+          : 'Um combo do carrinho não está mais disponível.',
       });
       continue;
     }
-
-    const requestedComponents = new Map(
-      item.components.map((component) => [component.comboItemId, component]),
-    );
-    if (
-      requestedComponents.size !== combo.items.length ||
-      combo.items.some((component) => !requestedComponents.has(component.id))
-    ) {
+    const requestedQuantity = comboInputs
+      .filter((candidate) => candidate.comboId === item.comboId)
+      .reduce((sum, candidate) => sum + candidate.quantity, 0);
+    if (requestedQuantity > (combo.maxApplicationsPerOrder ?? 99)) {
       issues.push({
         code: 'OFFER_UNAVAILABLE',
-        message: `${combo.name} mudou. Revise as opções do combo para continuar.`,
         lineId: item.lineId,
+        message: `${combo.name}: limite de ${combo.maxApplicationsPerOrder} combos por pedido. Reduza a quantidade para continuar.`,
       });
       continue;
     }
-
+    const selection = resolveComboSelection(combo.groups, item.components, item.intentVersion);
+    if (!selection) {
+      issues.push({
+        code: 'OFFER_UNAVAILABLE',
+        lineId: item.lineId,
+        message: `${combo.name} mudou. Revise as opções do combo para continuar.`,
+      });
+      continue;
+    }
     const groupLines: CheckoutQuoteLineDto[] = [];
     let regularBaseAmount = 0;
-    for (const component of combo.items) {
-      const requested = requestedComponents.get(component.id)!;
-      const quantity = safeMultiply(component.quantity, item.quantity);
+    let choicesDelta = 0;
+    for (const component of selection) {
       const product = productMap.get(component.productId);
-      const componentLineId = `${item.lineId}:${component.id}`;
+      const quantity = safeMultiply(component.quantity, item.quantity);
       const line = resolveProductLine(
         product,
         {
-          lineId: componentLineId,
+          lineId: `${item.lineId}:${component.id}`,
           productId: component.productId,
           quantity,
-          notes: requested.notes,
-          optionIds: requested.optionIds,
+          notes: component.notes,
+          optionIds: component.optionIds,
         },
         {
           sourceLineId: item.lineId,
@@ -1325,20 +1244,21 @@ export async function calculateCheckoutQuote(
       if (!line || !product) continue;
       groupLines.push(line);
       regularBaseAmount = safeAdd(regularBaseAmount, safeMultiply(product.basePrice, quantity));
+      choicesDelta = safeAdd(choicesDelta, safeMultiply(component.priceDelta, component.quantity));
     }
-    if (groupLines.length !== combo.items.length) continue;
-
-    const offerBaseAmount = safeMultiply(combo.specialPrice, item.quantity);
+    if (groupLines.length !== selection.length) continue;
+    const offerBaseAmount = safeMultiply(safeAdd(combo.specialPrice, choicesDelta), item.quantity);
     if (regularBaseAmount <= offerBaseAmount) {
       issues.push({
         code: 'OFFER_UNAVAILABLE',
-        message: `${combo.name} está sendo atualizado e perdeu a economia.`,
         lineId: item.lineId,
+        message: `${combo.name} está sendo atualizado e perdeu a economia.`,
       });
       continue;
     }
     const discountAmount = regularBaseAmount - offerBaseAmount;
-    const group: CheckoutQuoteOfferGroupDto = {
+    lines.push(...groupLines);
+    offerGroups.push({
       lineId: item.lineId,
       comboId: combo.id,
       comboVersion: combo.version,
@@ -1347,14 +1267,12 @@ export async function calculateCheckoutQuote(
       regularBaseAmount,
       offerBaseAmount,
       discountAmount,
-      components: combo.items.map((component) => ({
+      components: selection.map((component) => ({
         lineId: `${item.lineId}:${component.id}`,
-        comboItemId: component.id,
+        comboItemId: component.comboItemId,
         position: component.position,
       })),
-    };
-    lines.push(...groupLines);
-    offerGroups.push(group);
+    });
     for (const line of groupLines) subtotal = safeAdd(subtotal, line.itemTotal);
     automaticDiscount = safeAdd(automaticDiscount, discountAmount);
     adjustments.push({
@@ -1363,8 +1281,35 @@ export async function calculateCheckoutQuote(
       sourceVersion: combo.version,
       label: `Combo: ${combo.name}`,
       amount: discountAmount,
+      applicationCount: item.quantity,
       offerGroupLineId: item.lineId,
     });
+  }
+
+  for (const [productId, offer] of canonicalItemOfferByProduct) {
+    const product = productMap.get(productId);
+    if (!product) continue;
+    const productLines = lines.filter(
+      (line) => line.productId === productId && !line.offerGroupLineId,
+    );
+    const quantity = productLines.reduce((sum, line) => sum + line.quantity, 0);
+    const discount = calculateItemOfferDiscount(offer, product.basePrice, quantity);
+    if (discount.amount <= 0) continue;
+    automaticDiscount = safeAdd(automaticDiscount, discount.amount);
+    const allocations = allocateOfferDiscount(discount.amount, productLines).filter(
+      (allocation) => allocation.amount > 0,
+    );
+    for (const [index, allocation] of allocations.entries()) {
+      adjustments.push({
+        type: discount.type,
+        sourceId: offer.id,
+        sourceVersion: offer.version,
+        label: offer.name,
+        amount: allocation.amount,
+        lineId: allocation.lineId,
+        applicationCount: index === 0 ? discount.applications : 0,
+      });
+    }
   }
 
   let deliveryFee = 0;
@@ -1559,6 +1504,7 @@ export async function calculateCheckoutQuote(
       automaticDiscount = safeAdd(automaticDiscount, cartDiscount);
       adjustments.push({
         type: 'CART_DISCOUNT',
+        applicationCount: 1,
         sourceId: cartOffer.id,
         sourceVersion: cartOffer.version,
         label: cartOffer.name,
@@ -1576,6 +1522,7 @@ export async function calculateCheckoutQuote(
     automaticDiscount = safeAdd(automaticDiscount, deliveryFee);
     adjustments.push({
       type: 'FREE_DELIVERY',
+      applicationCount: 1,
       sourceId: freeDeliveryOffer.id,
       sourceVersion: freeDeliveryOffer.version,
       label: freeDeliveryOffer.name,
@@ -1698,6 +1645,7 @@ export async function calculateCheckoutQuote(
 
   return {
     quoteFingerprint: fingerprint,
+    offerNotices: [...deniedOfferUsage.values()],
     storeId: store.id,
     storeSlug: store.slug,
     tenantId: store.tenantId,

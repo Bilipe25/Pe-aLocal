@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { updateStoreAction } from '@/features/stores/actions';
 import { FieldMessage, FormMessage } from '@/components/shared/form-message';
 import { FormActions } from '@/components/shared/form-actions';
+import { PreservingForm } from '@/components/shared/preserving-form';
 import { useStoreForm } from '@/features/stores/use-store-form';
 import { formatPhone } from '@/lib/brazil';
 
@@ -45,7 +46,7 @@ export function StoreGeneralForm({
   }
 
   return (
-    <form ref={formRef} action={handleSubmit} onChange={markDirty} className="space-y-4">
+    <PreservingForm ref={formRef} action={handleSubmit} onChange={markDirty} className="space-y-4">
       <FormMessage message={formError} fieldErrors={fieldErrors} />
       <fieldset disabled={readOnly} className="space-y-4">
         <div className="space-y-2">
@@ -132,6 +133,6 @@ export function StoreGeneralForm({
       {!readOnly && (
         <FormActions isDirty={isDirty} onRestore={restore} submitLabel="Salvar alterações" />
       )}
-    </form>
+    </PreservingForm>
   );
 }

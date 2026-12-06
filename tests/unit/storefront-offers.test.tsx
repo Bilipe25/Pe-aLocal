@@ -121,6 +121,108 @@ describe('ofertas do cardápio', () => {
     expect(screen.getByRole('button', { name: /Adicionar/ })).toHaveTextContent(/20,00/);
   });
 
+  it.each(['fixo', 'flexível'])(
+    'personaliza duas unidades separadamente e restaura edição no combo %s',
+    (kind) => {
+      const fixed = {
+        ...fixedOffer,
+        components: fixedOffer.components.map((component, index) => ({
+          ...component,
+          quantity: index === 0 ? 2 : 1,
+        })),
+      };
+      const flexible = {
+        ...flexibleOffer,
+        groups: flexibleOffer.groups.map((group) => ({ ...group, quantity: 2 })),
+      };
+      const props = { storeOpen: true, onClose: vi.fn() };
+      const { unmount } = render(
+        kind === 'fixo' ? (
+          <ComboConfigurator {...props} offer={fixed} />
+        ) : (
+          <FlexibleComboConfigurator {...props} offer={flexible} />
+        ),
+      );
+      const sections = screen.getAllByRole('region', { name: /item [12] de 2/ });
+      fireEvent.click(within(sections[0]).getByRole('radio', { name: 'Bem passado' }));
+      fireEvent.click(within(sections[0]).getByRole('checkbox', { name: /Bacon extra/ }));
+      fireEvent.change(within(sections[0]).getByRole('textbox'), {
+        target: { value: 'Sem cebola' },
+      });
+      expect(within(sections[1]).getByRole('radio', { name: 'Bem passado' })).not.toBeChecked();
+      expect(within(sections[1]).getByRole('checkbox', { name: /Bacon extra/ })).not.toBeChecked();
+      expect(screen.getByRole('button', { name: /Adicionar/ })).toBeDisabled();
+      fireEvent.click(within(sections[1]).getByRole('radio', { name: 'Ao ponto' }));
+      fireEvent.click(screen.getByRole('button', { name: /Adicionar/ }));
+      const item = useCartStore.getState().items[0];
+      expect(item.unitPrice).toBe(2300);
+      expect(item.comboComponents?.slice(0, 2)).toMatchObject([
+        {
+          unitIndex: 0,
+          quantity: 1,
+          notes: 'Sem cebola',
+          selectedOptions: [{ id: 'well' }, { id: 'bacon' }],
+        },
+        { unitIndex: 1, quantity: 1, notes: '', selectedOptions: [{ id: 'medium' }] },
+      ]);
+      unmount();
+      render(
+        kind === 'fixo' ? (
+          <ComboConfigurator {...props} offer={fixed} cartItem={item} />
+        ) : (
+          <FlexibleComboConfigurator {...props} offer={flexible} cartItem={item} />
+        ),
+      );
+      const restored = screen.getAllByRole('region', { name: /item [12] de 2/ });
+      expect(within(restored[0]).getByRole('textbox')).toHaveValue('Sem cebola');
+      expect(within(restored[0]).getByRole('checkbox', { name: /Bacon extra/ })).toBeChecked();
+      expect(within(restored[1]).getByRole('radio', { name: 'Ao ponto' })).toBeChecked();
+      expect(within(restored[1]).getByRole('checkbox', { name: /Bacon extra/ })).not.toBeChecked();
+      expect(screen.getByRole('button', { name: /Atualizar/ })).toHaveTextContent(/23,00/);
+    },
+  );
+
+  it('expande a configuração do carrinho antigo para cada unidade ao editar', () => {
+    const offer = {
+      ...fixedOffer,
+      components: fixedOffer.components.map((component, index) => ({
+        ...component,
+        quantity: index === 0 ? 2 : 1,
+      })),
+    };
+    const legacy = {
+      id: 'legacy',
+      kind: 'COMBO' as const,
+      comboId: offer.id,
+      productId: offer.id,
+      productName: offer.name,
+      quantity: 1,
+      notes: '',
+      basePrice: 5490,
+      unitPrice: 2000,
+      selectedOptions: [],
+      comboComponents: offer.components.map((component) => ({
+        comboItemId: component.comboItemId,
+        productId: component.product.id,
+        productName: component.product.name,
+        quantity: component.quantity,
+        notes: 'Sem cebola',
+        selectedOptions: component.product.allowNotes
+          ? [{ id: 'well', name: 'Bem passado', price: 0 }]
+          : [],
+      })),
+    };
+    render(<ComboConfigurator offer={offer} cartItem={legacy} storeOpen onClose={vi.fn()} />);
+    for (const radio of screen.getAllByRole('radio', { name: 'Bem passado' }))
+      expect(radio).toBeChecked();
+    expect(
+      screen
+        .getAllByRole('textbox')
+        .every((input) => (input as HTMLTextAreaElement).value === 'Sem cebola'),
+    ).toBe(true);
+    expect(screen.getByRole('button', { name: /Atualizar/ })).toBeEnabled();
+  });
+
   it('permite consultar mas não comprar enquanto a loja está fechada', () => {
     render(<ComboConfigurator offer={fixedOffer} storeOpen={false} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('radio', { name: 'Bem passado' }));

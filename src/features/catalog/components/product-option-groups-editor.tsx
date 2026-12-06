@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 
 import { FormMessage } from '@/components/shared/form-message';
 import { FormSubmitButton } from '@/components/shared/form-submit-button';
+import { PreservingForm } from '@/components/shared/preserving-form';
 import { PriceInput } from '@/components/shared/price-input';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -75,7 +76,7 @@ function GroupForm({ productId, group, onCancel, onSaved }: GroupFormProps) {
   }
 
   return (
-    <form action={handleSubmit} className="bg-surface-secondary space-y-4 rounded-xl p-4">
+    <PreservingForm action={handleSubmit} className="bg-surface-secondary space-y-4 rounded-xl p-4">
       <FormMessage message={error} />
       {!group && <input type="hidden" name="productId" value={productId} />}
       <div className="grid gap-4 sm:grid-cols-2">
@@ -168,7 +169,7 @@ function GroupForm({ productId, group, onCancel, onSaved }: GroupFormProps) {
           {group ? 'Salvar grupo' : 'Criar grupo'}
         </FormSubmitButton>
       </div>
-    </form>
+    </PreservingForm>
   );
 }
 
@@ -198,7 +199,7 @@ function OptionForm({ groupId, option, onCancel, onSaved }: OptionFormProps) {
   }
 
   return (
-    <form
+    <PreservingForm
       action={handleSubmit}
       className="border-border bg-surface space-y-3 rounded-lg border p-3"
     >
@@ -246,7 +247,7 @@ function OptionForm({ groupId, option, onCancel, onSaved }: OptionFormProps) {
           </FormSubmitButton>
         </div>
       </div>
-    </form>
+    </PreservingForm>
   );
 }
 

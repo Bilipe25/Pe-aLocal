@@ -48,9 +48,12 @@ export function createPosOrderFingerprint(
             kind: 'COMBO',
             lineId: item.lineId,
             comboId: item.comboId,
+            intentVersion: item.intentVersion,
             quantity: item.quantity,
             components: item.components.map((component) => ({
               comboItemId: component.comboItemId,
+              groupId: component.groupId,
+              unitIndex: component.unitIndex,
               notes: component.notes,
               optionIds: [...component.optionIds].sort(),
             })),

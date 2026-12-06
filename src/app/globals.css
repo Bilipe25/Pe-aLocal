@@ -1,5 +1,41 @@
 @import 'tailwindcss';
 
+.storefront-offer-conditions {
+  padding: 0.75rem 1rem;
+  color: var(--color-text-primary);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.storefront-offer-conditions summary,
+.storefront-offer-card summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.storefront-offer-conditions summary:focus-visible,
+.storefront-offer-card summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.storefront-offer-conditions ul,
+.storefront-offer-card details ul {
+  padding-inline-start: 1rem;
+  list-style: disc;
+}
+.storefront-offer-card details {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.storefront-offer-card button.storefront-offer-action {
+  min-height: 44px;
+  text-align: start;
+}
+
 /*
  * =============================================================================
  * Design Tokens — PedidoLocal
@@ -4837,6 +4873,44 @@ button.storefront-cart-line-row:focus-visible {
   flex: 1;
 }
 
+.storefront-offer-eligibility {
+  margin-block: 1.5rem;
+  border: 1px solid var(--store-border);
+  border-radius: 0.75rem;
+  padding: 1rem;
+  color: var(--store-text);
+  background: var(--store-surface);
+  overflow-wrap: anywhere;
+}
+.storefront-offer-eligibility h2 {
+  font-size: 1rem;
+  font-weight: 700;
+}
+.storefront-offer-eligibility ul {
+  display: grid;
+  gap: 1rem;
+  margin-block: 1rem;
+}
+.storefront-offer-eligibility p {
+  margin-top: 0.375rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.storefront-offer-eligibility a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  margin-top: 0.5rem;
+  color: var(--store-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.storefront-offer-eligibility a:focus-visible {
+  outline: 2px solid var(--store-focus-ring);
+  outline-offset: 3px;
+}
+
 .storefront-cart-line-info h3 {
   color: var(--store-text);
   font-size: 0.875rem;
@@ -4845,7 +4919,8 @@ button.storefront-cart-line-row:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.storefront-cart-line-info p {
+.storefront-cart-line-info p,
+.storefront-cart-line-info ul {
   margin-top: 0.05rem;
   color: var(--store-muted-text);
   font-size: 0.6875rem;
@@ -4855,6 +4930,14 @@ button.storefront-cart-line-row:focus-visible {
 
 .storefront-cart-line-info p.is-note {
   font-style: italic;
+}
+
+.storefront-cart-line-info ul {
+  display: grid;
+  gap: 0.375rem;
+  margin-top: 0.375rem;
+  font-size: 0.8125rem;
+  line-height: 1.4;
 }
 
 .storefront-cart-line-info > em {
@@ -9174,7 +9257,22 @@ button.storefront-more-row:active {
 .storefront-combo-modal .storefront-product-modal-header {
   position: static;
   align-items: flex-start;
-  padding-inline-end: 4rem;
+}
+.storefront-combo-modal > .storefront-combo-actions {
+  position: static;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--store-border);
+  padding: max(0.5rem, env(safe-area-inset-top)) 1rem 0.5rem;
+  background: var(--store-surface);
+}
+.storefront-combo-actions > span {
+  overflow: hidden;
+  color: var(--store-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .storefront-combo-modal .storefront-product-modal-close {
   flex: none;

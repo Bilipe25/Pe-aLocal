@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 
 import { FieldMessage, FormMessage } from '@/components/shared/form-message';
 import { FormSubmitButton } from '@/components/shared/form-submit-button';
+import { PreservingForm } from '@/components/shared/preserving-form';
 import { PriceInput } from '@/components/shared/price-input';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -105,7 +106,7 @@ export function DeliveryZoneForm({
   }
 
   return (
-    <form ref={formRef} action={handleSubmit} className="space-y-5">
+    <PreservingForm ref={formRef} action={handleSubmit} className="space-y-5">
       {zone ? <input type="hidden" name="expectedUpdatedAt" value={zone.updatedAt} /> : null}
       <input type="hidden" name="sortOrder" value={zone?.sortOrder ?? defaultSortOrder} />
 
@@ -339,6 +340,6 @@ export function DeliveryZoneForm({
           {zone ? 'Salvar alterações' : 'Adicionar região'}
         </FormSubmitButton>
       </div>
-    </form>
+    </PreservingForm>
   );
 }
