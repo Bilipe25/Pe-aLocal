@@ -14,6 +14,7 @@ import {
 } from '@/features/catalog/actions';
 import { FormMessage } from '@/components/shared/form-message';
 import { FormSubmitButton } from '@/components/shared/form-submit-button';
+import { PreservingForm } from '@/components/shared/preserving-form';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useState } from 'react';
 
@@ -70,7 +71,7 @@ export function CategoryForm({ category }: CategoryFormProps) {
   }
 
   return (
-    <form action={handleSubmit} className="space-y-4">
+    <PreservingForm action={handleSubmit} className="space-y-4">
       <FormMessage
         message={error}
         action={
@@ -147,6 +148,6 @@ export function CategoryForm({ category }: CategoryFormProps) {
         )}
         <FormSubmitButton>{isEditing ? 'Salvar categoria' : 'Criar categoria'}</FormSubmitButton>
       </div>
-    </form>
+    </PreservingForm>
   );
 }

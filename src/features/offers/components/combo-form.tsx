@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 
 import { FormMessage } from '@/components/shared/form-message';
 import { FormSubmitButton } from '@/components/shared/form-submit-button';
+import { PreservingForm } from '@/components/shared/preserving-form';
 import { PriceInput } from '@/components/shared/price-input';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -107,7 +108,7 @@ export function ComboForm({
   }
 
   return (
-    <form ref={formRef} action={handleSubmit} className="space-y-7">
+    <PreservingForm ref={formRef} action={handleSubmit} className="space-y-7">
       <FormMessage message={error} />
       <section className="border-border bg-surface space-y-5 rounded-xl border p-4 sm:p-6">
         <div>
@@ -291,6 +292,6 @@ export function ComboForm({
           {combo ? 'Salvar alterações' : 'Publicar combo'}
         </FormSubmitButton>
       </div>
-    </form>
+    </PreservingForm>
   );
 }

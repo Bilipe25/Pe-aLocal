@@ -15,6 +15,7 @@ import {
 } from '@/features/catalog/actions';
 import { FormMessage } from '@/components/shared/form-message';
 import { FormSubmitButton } from '@/components/shared/form-submit-button';
+import { PreservingForm } from '@/components/shared/preserving-form';
 import { PriceInput } from '@/components/shared/price-input';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useState } from 'react';
@@ -126,7 +127,7 @@ export function ProductForm({ categories, product }: ProductFormProps) {
   }
 
   return (
-    <form action={handleSubmit} className="space-y-4">
+    <PreservingForm action={handleSubmit} className="space-y-4">
       <FormMessage
         message={error}
         action={
@@ -299,6 +300,6 @@ export function ProductForm({ categories, product }: ProductFormProps) {
         )}
         <FormSubmitButton>{isEditing ? 'Salvar produto' : 'Criar produto'}</FormSubmitButton>
       </div>
-    </form>
+    </PreservingForm>
   );
 }

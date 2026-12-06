@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 
 import { FormMessage } from '@/components/shared/form-message';
 import { FormSubmitButton } from '@/components/shared/form-submit-button';
+import { PreservingForm } from '@/components/shared/preserving-form';
 import { PriceInput } from '@/components/shared/price-input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -63,7 +64,7 @@ export function PromotionForm({
   }
 
   return (
-    <form action={handleSubmit} className="space-y-7">
+    <PreservingForm action={handleSubmit} className="space-y-7">
       <FormMessage message={error} />
       <section className="border-border bg-surface rounded-xl border p-4 sm:p-6">
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
@@ -153,6 +154,6 @@ export function PromotionForm({
           {promotion ? 'Salvar alterações' : 'Publicar promoção'}
         </FormSubmitButton>
       </div>
-    </form>
+    </PreservingForm>
   );
 }

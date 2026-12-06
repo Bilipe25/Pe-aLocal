@@ -14,6 +14,7 @@ import { useState } from 'react';
 
 import { FieldMessage, FormMessage } from '@/components/shared/form-message';
 import { FormActions } from '@/components/shared/form-actions';
+import { PreservingForm } from '@/components/shared/preserving-form';
 import { PriceInput } from '@/components/shared/price-input';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -163,7 +164,7 @@ export function StoreSettingsForm({
   );
 
   return (
-    <form ref={formRef} action={handleSubmit} onChange={markDirty} className="space-y-5">
+    <PreservingForm ref={formRef} action={handleSubmit} onChange={markDirty} className="space-y-5">
       <FormMessage message={formError} fieldErrors={fieldErrors} />
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -464,6 +465,6 @@ export function StoreSettingsForm({
           }
         />
       ) : null}
-    </form>
+    </PreservingForm>
   );
 }

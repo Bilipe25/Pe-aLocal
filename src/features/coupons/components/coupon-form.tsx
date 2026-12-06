@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 
 import { FormMessage } from '@/components/shared/form-message';
 import { FormSubmitButton } from '@/components/shared/form-submit-button';
+import { PreservingForm } from '@/components/shared/preserving-form';
 import { PriceInput } from '@/components/shared/price-input';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -81,7 +82,7 @@ export function CouponForm({ coupon, onCancel, onSaved }: CouponFormProps) {
   }
 
   return (
-    <form ref={formRef} action={handleSubmit} className="space-y-5">
+    <PreservingForm ref={formRef} action={handleSubmit} className="space-y-5">
       <FormMessage message={error} />
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -242,6 +243,6 @@ export function CouponForm({ coupon, onCancel, onSaved }: CouponFormProps) {
           {coupon ? 'Salvar alterações' : 'Criar cupom'}
         </FormSubmitButton>
       </div>
-    </form>
+    </PreservingForm>
   );
 }
