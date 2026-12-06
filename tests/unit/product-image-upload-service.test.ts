@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   productUpdateMany: vi.fn(),
   productCount: vi.fn(),
   orderItemCount: vi.fn(),
+  offerCount: vi.fn(),
   assetAggregate: vi.fn(),
   assetCreate: vi.fn(),
   assetUpdateMany: vi.fn(),
@@ -94,6 +95,7 @@ describe('upload atômico de imagem de produto', () => {
     mocks.productUpdateMany.mockResolvedValue({ count: 1 });
     mocks.productCount.mockResolvedValueOnce(1).mockResolvedValue(0);
     mocks.orderItemCount.mockResolvedValue(0);
+    mocks.offerCount.mockResolvedValue(0);
     mocks.assetUpdateMany.mockResolvedValue({ count: 1 });
 
     const tx = {
@@ -102,6 +104,7 @@ describe('upload atômico de imagem de produto', () => {
         count: mocks.productCount,
       },
       orderItem: { count: mocks.orderItemCount },
+      storeOffer: { count: mocks.offerCount },
       storeAsset: {
         aggregate: mocks.assetAggregate,
         create: mocks.assetCreate,
@@ -112,6 +115,7 @@ describe('upload atômico de imagem de produto', () => {
     mocks.getDb.mockReturnValue({
       product: { findFirst: mocks.productFindFirst, count: mocks.productCount },
       orderItem: { count: mocks.orderItemCount },
+      storeOffer: { count: mocks.offerCount },
       $transaction: (callback: (client: typeof tx) => unknown) => callback(tx),
     });
   });
@@ -187,5 +191,18 @@ describe('upload atômico de imagem de produto', () => {
         data: expect.objectContaining({ status: 'DELETED' }),
       }),
     );
+  });
+  it('preserva imagem compartilhada com uma oferta ao trocar a foto do produto', async () => {
+    mocks.offerCount.mockResolvedValue(1);
+    mocks.lockStoreEntitlement.mockResolvedValue({ maxAssetCount: 2, maxAssetStorageBytes: 6 });
+    await uploadProductImageAsTenantMember({
+      tenantId: 'tenant-1',
+      storeId: 'store-1',
+      productId: 'product-1',
+      userId: 'user-1',
+      file: new File(['webp'], 'produto.webp', { type: 'image/webp' }),
+      altText: 'Imagem de X-Burger',
+    });
+    expect(mocks.assetUpdateMany).not.toHaveBeenCalled();
   });
 });

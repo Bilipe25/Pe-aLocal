@@ -1,6 +1,9 @@
 'use client';
 
 import Link from 'next/link';
+import { useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { shiftOfferDate } from '@/domain/offers/editor';
 import { useRouter } from 'next/navigation';
 import { Archive, Eye, Pause, Pencil, Play, Plus, Tag } from 'lucide-react';
 import { toast } from 'sonner';
@@ -72,6 +75,8 @@ export type OfferListItem = (
     discountAmount: number;
     averageTicket: number;
   };
+  unavailableReason?: string | null;
+  ended?: boolean;
 };
 
 const DAY_LABELS: Record<string, string> = {
@@ -92,7 +97,7 @@ function scheduleLabel(schedule: ScheduleData) {
   const parts: string[] = [];
   if (schedule.startsOn || schedule.endsOnExclusive) {
     parts.push(
-      `${schedule.startsOn ? new Date(`${schedule.startsOn}T12:00:00Z`).toLocaleDateString('pt-BR') : 'agora'}–${schedule.endsOnExclusive ? new Date(`${schedule.endsOnExclusive}T12:00:00Z`).toLocaleDateString('pt-BR') : 'sem fim'}`,
+      `${schedule.startsOn ? new Date(`${schedule.startsOn}T12:00:00Z`).toLocaleDateString('pt-BR') : 'agora'}–${schedule.endsOnExclusive ? new Date(`${shiftOfferDate(schedule.endsOnExclusive, -1)}T12:00:00Z`).toLocaleDateString('pt-BR') : 'sem fim'}`,
     );
   }
   if (schedule.weekdays.length > 0) {
@@ -108,7 +113,9 @@ function scheduleLabel(schedule: ScheduleData) {
 
 function status(offer: OfferListItem) {
   if (offer.archivedAt) return { label: 'Arquivada', variant: 'secondary' as const };
+  if (offer.ended) return { label: 'Encerrada', variant: 'secondary' as const };
   if (!offer.isActive) return { label: 'Pausada', variant: 'warning' as const };
+  if (offer.unavailableReason) return { label: 'Indisponível', variant: 'warning' as const };
   if (offer.activeNow) return { label: 'Ativa agora', variant: 'success' as const };
   return { label: 'Agendada', variant: 'outline' as const };
 }
@@ -127,28 +134,55 @@ export function OffersManager({
   total: number;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const [pending, setPending] = useState<string | null>(null);
+  const pendingRef = useRef(false);
+  function href(patch: Record<string, string>) {
+    const query = new URLSearchParams(searchParams.toString());
+    for (const [key, value] of Object.entries(patch)) query.set(key, value);
+    return `/dashboard/offers?${query}`;
+  }
 
   async function toggle(offer: OfferListItem) {
-    const actionKind = offer.kind === 'CANONICAL' ? (offer.legacyKind ?? offer.kind) : offer.kind;
-    const result = await setOfferActiveAction(actionKind, offer.id, offer.version, !offer.isActive);
-    if (!result.success) return toast.error(result.error.message);
-    toast.success(offer.isActive ? 'Oferta pausada.' : 'Oferta ativada.');
-    router.refresh();
+    if (pendingRef.current) return;
+    pendingRef.current = true;
+    setPending(offer.id);
+    try {
+      const actionKind = offer.kind;
+      const result = await setOfferActiveAction(
+        actionKind,
+        offer.id,
+        offer.version,
+        !offer.isActive,
+      );
+      if (!result.success) return toast.error(result.error.message);
+      toast.success(offer.isActive ? 'Oferta pausada.' : 'Oferta ativada.');
+      router.refresh();
+    } catch {
+      toast.error('Não foi possível atualizar. Tente novamente.');
+    } finally {
+      pendingRef.current = false;
+      setPending(null);
+    }
   }
 
   async function archive(offer: OfferListItem) {
-    if (offer.kind === 'CANONICAL' && offer.legacyKind === 'COMBO') {
-      const result = await archiveComboAction(offer.id, offer.version);
-      if (!result.success) {
-        toast.error(result.error.message);
-        return false;
-      }
-      toast.success('Oferta arquivada.');
-      router.refresh();
-      return true;
+    if (pendingRef.current) return false;
+    pendingRef.current = true;
+    setPending(offer.id);
+    try {
+      return await archiveRequest(offer);
+    } catch {
+      toast.error('Não foi possível arquivar. Tente novamente.');
+      return false;
+    } finally {
+      pendingRef.current = false;
+      setPending(null);
     }
-    if (offer.kind === 'CANONICAL' && offer.legacyKind === 'PRODUCT_PROMOTION') {
-      const result = await archiveProductPromotionAction(offer.id, offer.version);
+  }
+  async function archiveRequest(offer: OfferListItem) {
+    if (offer.kind === 'CANONICAL') {
+      const result = await archiveCanonicalOfferAction(offer.id, offer.version);
       if (!result.success) {
         toast.error(result.error.message);
         return false;
@@ -160,9 +194,7 @@ export function OffersManager({
     const result =
       offer.kind === 'COMBO'
         ? await archiveComboAction(offer.id, offer.version)
-        : offer.kind === 'PRODUCT_PROMOTION'
-          ? await archiveProductPromotionAction(offer.id, offer.version)
-          : await archiveCanonicalOfferAction(offer.id, offer.version);
+        : await archiveProductPromotionAction(offer.id, offer.version);
     if (!result.success) {
       toast.error(result.error.message);
       return false;
@@ -186,6 +218,39 @@ export function OffersManager({
           </Button>
         )}
       </div>
+      <form action="/dashboard/offers" className="flex flex-wrap items-end gap-3">
+        <label className="space-y-1 text-sm">
+          Tipo
+          <select
+            aria-label="Filtrar tipo"
+            name="kind"
+            defaultValue={searchParams.get('kind') ?? 'ALL'}
+            className="border-border bg-surface block min-h-11 rounded-lg border px-3 text-base"
+          >
+            <option value="ALL">Todos</option>
+            <option value="COMBO">Combos</option>
+            <option value="PRODUCT_PROMOTION">Ofertas automáticas</option>
+          </select>
+        </label>
+        <label className="space-y-1 text-sm">
+          Status
+          <select
+            aria-label="Filtrar status"
+            name="status"
+            defaultValue={searchParams.get('status') ?? 'ALL'}
+            className="border-border bg-surface block min-h-11 rounded-lg border px-3 text-base"
+          >
+            <option value="ALL">Todos</option>
+            <option value="ACTIVE">Publicadas</option>
+            <option value="PAUSED">Pausadas</option>
+            <option value="ARCHIVED">Arquivadas</option>
+          </select>
+        </label>
+        <input type="hidden" name="period" value={searchParams.get('period') ?? '30'} />
+        <Button type="submit" variant="outline">
+          Aplicar filtros
+        </Button>
+      </form>
       {!canEdit && (
         <div className="border-info/25 bg-info-light text-text-primary flex items-start gap-3 rounded-lg border p-3 text-sm">
           <Eye className="text-info mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -217,12 +282,13 @@ export function OffersManager({
           {offers.map((offer) => {
             const currentStatus = status(offer);
             const editHref =
-              offer.kind === 'COMBO' || (offer.kind === 'CANONICAL' && offer.legacyKind === 'COMBO')
-                ? `/dashboard/offers/combos/${offer.id}`
-                : offer.kind === 'PRODUCT_PROMOTION' ||
-                    (offer.kind === 'CANONICAL' && offer.legacyKind === 'PRODUCT_PROMOTION')
-                  ? `/dashboard/offers/promotions/${offer.id}`
-                  : null;
+              offer.kind === 'CANONICAL'
+                ? `/dashboard/offers/${offer.id}`
+                : offer.kind === 'COMBO'
+                  ? `/dashboard/offers/combos/${offer.id}`
+                  : offer.kind === 'PRODUCT_PROMOTION'
+                    ? `/dashboard/offers/promotions/${offer.id}`
+                    : null;
             return (
               <article
                 key={`${offer.kind}-${offer.id}`}
@@ -268,6 +334,9 @@ export function OffersManager({
                 <p className="text-text-secondary text-sm">{scheduleLabel(offer.schedule)}</p>
                 <div>
                   <Badge variant={currentStatus.variant}>{currentStatus.label}</Badge>
+                  {offer.unavailableReason && (
+                    <p className="text-text-secondary mt-1 text-sm">{offer.unavailableReason}</p>
+                  )}
                 </div>
                 {canEdit && !offer.archivedAt ? (
                   <div className="flex flex-wrap gap-1 lg:justify-end">
@@ -282,6 +351,7 @@ export function OffersManager({
                       type="button"
                       variant="ghost"
                       size="icon"
+                      disabled={pending !== null}
                       onClick={() => toggle(offer)}
                       aria-label={offer.isActive ? `Pausar ${offer.name}` : `Ativar ${offer.name}`}
                     >
@@ -298,6 +368,7 @@ export function OffersManager({
                           variant="ghost"
                           size="icon"
                           aria-label={`Arquivar ${offer.name}`}
+                          disabled={pending !== null}
                         >
                           <Archive aria-hidden="true" />
                         </Button>
@@ -318,18 +389,14 @@ export function OffersManager({
           className="flex items-center justify-between gap-3 pt-2"
         >
           <Button asChild={page > 1} variant="outline" disabled={page <= 1}>
-            {page > 1 ? (
-              <Link href={`/dashboard/offers?page=${page - 1}`}>Anterior</Link>
-            ) : (
-              'Anterior'
-            )}
+            {page > 1 ? <Link href={href({ page: String(page - 1) })}>Anterior</Link> : 'Anterior'}
           </Button>
           <p className="text-text-secondary text-sm">
             Página {page} de {totalPages}
           </p>
           <Button asChild={page < totalPages} variant="outline" disabled={page >= totalPages}>
             {page < totalPages ? (
-              <Link href={`/dashboard/offers?page=${page + 1}`}>Próxima</Link>
+              <Link href={href({page:String(page+1)})}>Próxima</Link>
             ) : (
               'Próxima'
             )}

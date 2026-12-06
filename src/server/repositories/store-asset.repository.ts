@@ -117,6 +117,9 @@ export async function isStoreAssetReferenced(
       WHERE purchase_order."tenantId" = ${tenantId}
         AND purchase_order."storeId" = ${storeId}
         AND item."imageAssetId" = ${assetId}
+      UNION ALL
+      SELECT 1 FROM "store_offers" offer
+      WHERE offer."tenantId" = ${tenantId} AND offer."storeId" = ${storeId} AND offer."imageAssetId" = ${assetId}
     ) AS "referenced"
   `);
   return rows[0]?.referenced ?? false;

@@ -155,7 +155,24 @@ export async function POST(
           });
         }
 
+        const session =
+          scope && isConsumerSecret(sessionToken)
+            ? await transaction.consumerSession.findFirst({
+                where: {
+                  tokenHash: await hashConsumerSecret(sessionToken),
+                  revokedAt: null,
+                  expiresAt: { gt: new Date() },
+                  consumerIdentity: {
+                    customers: { some: { tenantId: scope.tenantId } },
+                    OR: [{ phoneVerifiedAt: { not: null } }, { emailVerifiedAt: { not: null } }],
+                  },
+                },
+                select: { consumerIdentityId: true },
+              })
+            : null;
         const baseQuote = await calculateCheckoutQuote(storeSlug, parsed.data, {
+          verifiedOfferIdentityId:
+            parsed.data.useVerifiedOffers === false ? null : (session?.consumerIdentityId ?? null),
           client: transaction,
           savedAddress: savedAddress
             ? { ...savedAddress.address, mappedDeliveryZoneId: savedAddress.mappedDeliveryZoneId }
@@ -170,15 +187,6 @@ export async function POST(
             409,
           );
         }
-        const session = await transaction.consumerSession.findFirst({
-          where: {
-            tokenHash: await hashConsumerSecret(sessionToken),
-            revokedAt: null,
-            expiresAt: { gt: new Date() },
-            consumerIdentity: { customers: { some: { tenantId: scope.tenantId } } },
-          },
-          select: { consumerIdentityId: true },
-        });
         if (!session) {
           if (!parsed.data.loyaltyRewardId) return baseQuote;
           throw new CheckoutError(

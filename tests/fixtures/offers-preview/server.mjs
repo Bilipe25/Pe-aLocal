@@ -13,7 +13,13 @@ const server = await createServer({
   root,
   plugins: [react()],
   resolve: {
-    alias: { '@': path.join(workspace, 'src'), 'next/image': path.join(root, 'test-image.tsx') },
+    alias: [
+      { find: '@/features/offers/actions', replacement: path.join(root, 'test-actions.ts') },
+      { find: 'next/navigation', replacement: path.join(root, 'test-navigation.ts') },
+      { find: 'next/link', replacement: path.join(root, 'test-link.tsx') },
+      { find: 'next/image', replacement: path.join(root, 'test-image.tsx') },
+      { find: '@', replacement: path.join(workspace, 'src') },
+    ],
   },
   server: { host: '127.0.0.1', port: 3101, strictPort: true, fs: { allow: [workspace] } },
 });

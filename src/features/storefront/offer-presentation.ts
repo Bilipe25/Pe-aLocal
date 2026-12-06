@@ -28,6 +28,7 @@ export function hasIncompleteOptions(
 }
 
 export function offerStartingPrice(offer: PublicStorefrontOfferDto) {
+  if (offer.kind === 'AUTOMATIC') return 0;
   if (offer.kind === 'PRODUCT_PROMOTION') return offer.offerPrice;
   if (offer.kind === 'COMBO') {
     return (
@@ -58,7 +59,14 @@ export function offerStartingPrice(offer: PublicStorefrontOfferDto) {
 export function productPromotionPrices(offers: readonly PublicStorefrontOfferDto[]) {
   const prices = new Map<string, number>();
   for (const offer of offers) {
-    if (offer.kind !== 'PRODUCT_PROMOTION' || offer.offerPrice >= offer.product.basePrice) continue;
+    if (
+      offer.kind !== 'PRODUCT_PROMOTION' ||
+      offer.offerPrice >= offer.product.basePrice ||
+      offer.modalities?.length ||
+      offer.requiresVerifiedIdentity ||
+      offer.limitedAvailability
+    )
+      continue;
     prices.set(
       offer.product.id,
       Math.min(prices.get(offer.product.id) ?? Infinity, offer.offerPrice),
@@ -74,6 +82,10 @@ export function offerMatchesSearch(offer: PublicStorefrontOfferDto, query: strin
       .toLocaleLowerCase('pt-BR')
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
+  if (offer.kind === 'AUTOMATIC')
+    return normalize(
+      `${offer.name} ${offer.description ?? ''} ${offer.benefitLabel} ${offer.product?.name ?? ''}`,
+    ).includes(normalize(query));
   const text =
     offer.kind === 'PRODUCT_PROMOTION'
       ? `${offer.product.name} ${offer.product.description ?? ''}`

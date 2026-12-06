@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cartItemToCheckoutLine } from '@/lib/checkout/cart-intent';
 
 import {
   getCartStorageKey,
@@ -91,6 +92,44 @@ describe('carrinho por loja', () => {
     expect(useCartStore.getState().items).toEqual([
       expect.objectContaining({ productName: 'Produto B' }),
     ]);
+  });
+
+  it('persiste unidades de combo e envia intenção V2 sem misturar composições', () => {
+    useCartStore.getState().setStore('store-a', 'loja-a');
+    const combo = {
+      ...itemInput(),
+      kind: 'COMBO' as const,
+      comboId: 'combo',
+      comboComponents: [0, 1].map((unitIndex) => ({
+        comboItemId: 'burger',
+        groupId: 'main',
+        unitIndex,
+        productId: 'burger',
+        productName: 'Burger',
+        quantity: 1,
+        notes: unitIndex === 0 ? 'Sem cebola' : '',
+        selectedOptions: [],
+      })),
+    };
+    useCartStore.getState().addItem(combo);
+    useCartStore.getState().addItem({
+      ...combo,
+      comboComponents: combo.comboComponents.map((component) => ({
+        ...component,
+        notes: component.unitIndex === 1 ? 'Sem cebola' : '',
+      })),
+    });
+    expect(useCartStore.getState().items).toHaveLength(2);
+    useCartStore.getState().setStore('store-b', 'loja-b');
+    useCartStore.getState().setStore('store-a', 'loja-a');
+    expect(useCartStore.getState().items[0].comboComponents).toEqual(combo.comboComponents);
+    expect(cartItemToCheckoutLine(useCartStore.getState().items[0])).toMatchObject({
+      intentVersion: 2,
+      components: [
+        { groupId: 'main', unitIndex: 0, notes: 'Sem cebola' },
+        { groupId: 'main', unitIndex: 1, notes: '' },
+      ],
+    });
   });
 
   it('não hidrata automaticamente antes de a loja ativa ser conhecida', () => {

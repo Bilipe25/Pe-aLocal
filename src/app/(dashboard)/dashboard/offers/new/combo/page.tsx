@@ -1,5 +1,5 @@
 import { PageHeader } from '@/components/shared/page-header';
-import { ComboForm } from '@/features/offers/components/combo-form';
+import { CanonicalOfferForm } from '@/features/offers/components/canonical-offer-form';
 import { getOfferEditorProducts } from '@/server/services/offer.service';
 
 export const metadata = { title: 'Criar combo' };
@@ -30,7 +30,11 @@ export default async function NewComboPage({
         description="Componentes reais, preço especial e agenda local."
         backHref="/dashboard/offers/new"
       />
-      <ComboForm products={products} initialProductIds={initialProductIds} />
+      <CanonicalOfferForm
+        products={products}
+        initialProductIds={initialProductIds}
+        initialKind="COMBO_FIXED"
+      />
     </div>
   );
 }

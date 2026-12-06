@@ -8,6 +8,7 @@ import type {
   ProductPromotionAdminInput,
 } from '@/schemas/offers';
 import { CACHE_TAGS } from '@/server/cache';
+import { shiftOfferDate } from '@/domain/offers/editor';
 import { actionError, actionSuccess, type ActionResult, ValidationError } from '@/server/errors';
 import {
   archiveComboForActiveStore,
@@ -15,6 +16,7 @@ import {
   archiveProductPromotionForActiveStore,
   createComboForActiveStore,
   createCanonicalOfferForActiveStore,
+  updateCanonicalOfferForActiveStore,
   createProductPromotionForActiveStore,
   setComboActiveForActiveStore,
   setCanonicalOfferActiveForActiveStore,
@@ -25,6 +27,13 @@ import {
 
 function selectedWeekdays(formData: FormData) {
   return formData.getAll('weekdays').map(String);
+}
+
+function exclusiveEnd(formData: FormData) {
+  const inclusive = formData.get('endsOnInclusive');
+  return typeof inclusive === 'string' && inclusive
+    ? shiftOfferDate(inclusive, 1)
+    : formData.get('endsOnExclusive');
 }
 
 function parseComboItems(formData: FormData) {
@@ -56,7 +65,7 @@ function comboInput(formData: FormData): ComboAdminInput {
     sortOrder: formData.get('sortOrder') ?? 0,
     items: parseComboItems(formData),
     startsOn: formData.get('startsOn'),
-    endsOnExclusive: formData.get('endsOnExclusive'),
+    endsOnExclusive: exclusiveEnd(formData),
     weekdays: selectedWeekdays(formData),
     startTime: formData.get('startTime'),
     endTimeExclusive: formData.get('endTimeExclusive'),
@@ -69,7 +78,7 @@ function promotionInput(formData: FormData): ProductPromotionAdminInput {
     promotionalPrice: formData.get('promotionalPrice'),
     isActive: formData.getAll('isActive').includes('true'),
     startsOn: formData.get('startsOn'),
-    endsOnExclusive: formData.get('endsOnExclusive'),
+    endsOnExclusive: exclusiveEnd(formData),
     weekdays: selectedWeekdays(formData),
     startTime: formData.get('startTime'),
     endTimeExclusive: formData.get('endTimeExclusive'),
@@ -84,6 +93,7 @@ function optionalFormValue(formData: FormData, key: string) {
 function canonicalOfferInput(formData: FormData): CanonicalOfferAdminInput {
   return {
     kind: formData.get('kind'),
+    imageAssetId: formData.get('imageAssetId'),
     name: formData.get('name'),
     description: formData.get('description'),
     isActive: formData.getAll('isActive').includes('true'),
@@ -100,7 +110,7 @@ function canonicalOfferInput(formData: FormData): CanonicalOfferAdminInput {
     maxUsesPerCustomer: optionalFormValue(formData, 'maxUsesPerCustomer'),
     groups: parseFlexibleGroups(formData),
     startsOn: formData.get('startsOn'),
-    endsOnExclusive: formData.get('endsOnExclusive'),
+    endsOnExclusive: exclusiveEnd(formData),
     weekdays: selectedWeekdays(formData),
     startTime: formData.get('startTime'),
     endTimeExclusive: formData.get('endTimeExclusive'),
@@ -145,6 +155,24 @@ export async function updateComboAction(
 ): Promise<ActionResult> {
   try {
     const result = await updateComboForActiveStore(id, version, comboInput(formData));
+    invalidateOffers(result.storeId, result.storeSlug);
+    return actionSuccess(undefined);
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function updateCanonicalOfferAction(
+  id: string,
+  version: number,
+  formData: FormData,
+): Promise<ActionResult> {
+  try {
+    const result = await updateCanonicalOfferForActiveStore(
+      id,
+      version,
+      canonicalOfferInput(formData),
+    );
     invalidateOffers(result.storeId, result.storeSlug);
     return actionSuccess(undefined);
   } catch (error) {

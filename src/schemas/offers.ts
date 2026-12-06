@@ -146,6 +146,7 @@ export const productPromotionAdminInputSchema = z
   .superRefine(validateSchedule);
 
 export const canonicalOfferKindSchema = z.enum([
+  'COMBO_FIXED',
   'COMBO_FLEXIBLE',
   'PRODUCT_FIXED_PRICE',
   'QUANTITY_FIXED_PRICE',
@@ -187,6 +188,10 @@ const flexibleComboGroupSchema = z
 export const canonicalOfferAdminInputSchema = z
   .object({
     kind: canonicalOfferKindSchema,
+    imageAssetId: z.preprocess(
+      (value) => (value === '' ? null : value),
+      z.guid().nullable().optional(),
+    ),
     name: z.string().trim().min(1, 'Informe o nome da oferta.').max(120),
     description: z
       .union([z.string().trim().max(500), z.null(), z.undefined()])
@@ -256,7 +261,19 @@ export const canonicalOfferAdminInputSchema = z
         message: 'Informe o desconto do carrinho.',
       });
     }
-    if (value.kind === 'COMBO_FLEXIBLE') {
+    if (value.kind === 'COMBO_FLEXIBLE' || value.kind === 'COMBO_FIXED') {
+      if (
+        value.kind === 'COMBO_FIXED' &&
+        value.groups?.some(
+          (group) => group.choices.length !== 1 || group.choices[0].priceDelta !== 0,
+        )
+      )
+        context.addIssue({
+          code: 'custom',
+          path: ['groups'],
+          message:
+            'Cada grupo do combo fixo deve ter exatamente um produto, sem adicional de escolha.',
+        });
       if (!value.fixedPrice || value.fixedPrice <= 0) {
         context.addIssue({
           code: 'custom',

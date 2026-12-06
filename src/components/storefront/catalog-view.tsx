@@ -27,6 +27,7 @@ import { ScrollToTop } from '@/components/storefront/scroll-to-top';
 import { StoreBanners } from '@/components/storefront/store-banners';
 import { StorefrontFilters } from '@/components/storefront/storefront-filters';
 import { StorefrontOffers } from '@/components/storefront/storefront-offers';
+import { useLiveOffers } from '@/hooks/use-live-offers';
 import { productPromotionPrices } from '@/features/storefront/offer-presentation';
 import { StorefrontSearch } from '@/components/storefront/storefront-search';
 import { storeAssetUrl } from '@/features/assets/urls';
@@ -143,7 +144,7 @@ function getProductDetailErrorMessage(payload: unknown, status: number) {
 
 export function CatalogView({
   categories,
-  offers = [],
+  offers: initialOffers,
   storeId,
   storeSlug,
   storeOpen,
@@ -251,6 +252,11 @@ export function CatalogView({
     };
   }, [getCatalogMemory, shellManagesStore, updateCatalogMemory]);
 
+  const offers = useLiveOffers(
+    storeSlug,
+    initialOffers,
+    cartHref.startsWith('/q/') ? 'DINE_IN' : undefined,
+  );
   const promotionalPrices = useMemo(() => productPromotionPrices(offers), [offers]);
   const catalogIndex = useMemo(
     () => createCatalogIndex(categories, promotionalPrices),

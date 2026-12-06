@@ -338,7 +338,7 @@ function OfferDialog({
   );
   const [options, setOptions] = useState<Record<string, string[]>>({});
 
-  if (!offer || offer.kind === 'PRODUCT_PROMOTION') return null;
+  if (!offer || (offer.kind !== 'COMBO' && offer.kind !== 'FLEXIBLE_COMBO')) return null;
   const components =
     offer.kind === 'COMBO'
       ? offer.components
@@ -801,7 +801,7 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
     const restored = intent.items.flatMap<CartLine>((line) => {
       if (line.kind === 'COMBO') {
         const offer = initialData.offers.find((candidate) => candidate.id === line.comboId);
-        return offer && offer.kind !== 'PRODUCT_PROMOTION'
+        return offer && (offer.kind === 'COMBO' || offer.kind === 'FLEXIBLE_COMBO')
           ? [{ ...line, label: offer.name, displayPrice: offer.offerPrice }]
           : [];
       }
@@ -1748,7 +1748,9 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
             ))}
           </div>
 
-          {initialData.offers.some((offer) => offer.kind !== 'PRODUCT_PROMOTION') &&
+          {initialData.offers.some(
+            (offer) => offer.kind === 'COMBO' || offer.kind === 'FLEXIBLE_COMBO',
+          ) &&
           !search &&
           !categoryId ? (
             <section className="mt-4" aria-labelledby="pos-combos-heading">
@@ -1757,7 +1759,7 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
               </h2>
               <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {initialData.offers
-                  .filter((offer) => offer.kind !== 'PRODUCT_PROMOTION')
+                  .filter((offer) => offer.kind === 'COMBO' || offer.kind === 'FLEXIBLE_COMBO')
                   .map((offer) => (
                     <button
                       key={offer.id}
@@ -2292,7 +2294,9 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
                     </optgroup>
                     <optgroup label="Ofertas">
                       {initialData.offers
-                        .filter((offer) => offer.kind !== 'PRODUCT_PROMOTION')
+                        .filter(
+                          (offer) => offer.kind === 'COMBO' || offer.kind === 'FLEXIBLE_COMBO',
+                        )
                         .map((offer) => (
                           <option key={offer.id} value={`offer:${offer.id}`}>
                             {offer.name}

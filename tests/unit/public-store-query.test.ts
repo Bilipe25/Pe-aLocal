@@ -771,11 +771,11 @@ describe('queries públicas da loja', () => {
 
     expect(mocks.storeEntitlementFindFirst).toHaveBeenCalledWith({
       where: { tenantId: 'tenant-1', storeId: 'store-1' },
-      select: { combosPromotionsEnabled: true },
+      select: { combosPromotionsEnabled: true, consumerIdentityEnabled: true },
     });
     expect(mocks.unstableCache).toHaveBeenCalledWith(
       expect.any(Function),
-      ['public-store-offer-capabilities', 'store-1', 'tenant-1'],
+      ['public-store-offer-capabilities-v2', 'store-1', 'tenant-1'],
       {
         revalidate: 60,
         tags: ['store-capabilities:store-1'],

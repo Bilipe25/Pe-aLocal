@@ -37,6 +37,7 @@ import {
 } from 'zod/v4-mini';
 
 import { Button } from '@/components/ui/button';
+import { OfferEligibilityNotices } from '@/components/storefront/offer-eligibility-notices';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { createOrderAction } from '@/features/orders/actions';
@@ -972,12 +973,14 @@ export function CheckoutForm({
         modality === 'DELIVERY' && savedAddressReference ? savedAddressReference : undefined,
       couponCode: couponCode.trim() || undefined,
       loyaltyRewardId: selectedLoyaltyRewardId ?? undefined,
+      useVerifiedOffers: identityMode === 'AUTHENTICATED',
       items: items.map(cartItemToCheckoutLine),
     };
   }, [
     activeStoreId,
     couponCode,
     selectedLoyaltyRewardId,
+    identityMode,
     deliveryZoneId,
     items,
     modality,
@@ -1787,6 +1790,7 @@ export function CheckoutForm({
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-8">
         <div className="min-w-0">
+          <OfferEligibilityNotices notices={effectiveQuote?.offerNotices} storeSlug={storeSlug} />
           {step === 'identification' && (
             <section aria-labelledby="identification-title" className="space-y-6">
               <header className="flex items-start gap-3">

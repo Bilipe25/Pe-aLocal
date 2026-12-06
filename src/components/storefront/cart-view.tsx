@@ -1,5 +1,8 @@
 'use client';
 
+import { presentCartCombo } from '@/features/storefront/cart-offer-presentation';
+import { OfferEligibilityNotices } from '@/components/storefront/offer-eligibility-notices';
+
 import {
   ArrowLeft,
   CheckCircle2,
@@ -456,27 +459,33 @@ export function CartView({
             <div className="storefront-cart-lines">
               {items.map((item, index) => {
                 const quotedLine = quoteLines.get(item.id);
+                const comboPresentation =
+                  item.kind === 'COMBO'
+                    ? presentCartCombo(
+                        item,
+                        quoteState.quote?.offerGroups?.find((group) => group.lineId === item.id),
+                        quoteState.quote?.lines ?? [],
+                      )
+                    : null;
                 const itemOfferAdjustment = quoteState.quote?.adjustments?.find(
                   (adjustment) =>
                     ['PRODUCT_PROMOTION', 'QUANTITY_PROMOTION', 'BOGO'].includes(adjustment.type) &&
                     adjustment.lineId === item.id,
                 );
                 const issues = lineIssues.get(item.id) ?? [];
-                const displayName = quotedLine?.productName ?? item.productName;
+                const displayName =
+                  comboPresentation?.name ?? quotedLine?.productName ?? item.productName;
                 const displayOptions =
-                  item.kind === 'COMBO' && item.comboComponents
-                    ? item.comboComponents.map((component) => ({
-                        name: `${component.quantity}× ${component.productName}`,
-                      }))
-                    : (quotedLine?.options ?? item.selectedOptions);
+                  comboPresentation?.components ?? quotedLine?.options ?? item.selectedOptions;
                 const displayUnitPrice = quotedLine
-                  ? quotedLine.unitPrice -
-                    Math.floor((itemOfferAdjustment?.amount ?? 0) / quotedLine.quantity)
-                  : item.unitPrice;
+                  ? quotedLine.unitPrice - (itemOfferAdjustment?.amount ?? 0) / quotedLine.quantity
+                  : (comboPresentation?.unitPrice ?? item.unitPrice);
                 const displayTotal = quotedLine
                   ? quotedLine.itemTotal - (itemOfferAdjustment?.amount ?? 0)
-                  : item.unitPrice * item.quantity;
-                const priceChanged = Boolean(quotedLine && displayUnitPrice !== item.unitPrice);
+                  : (comboPresentation?.total ?? item.unitPrice * item.quantity);
+                const priceChanged = Boolean(
+                  quoteState.status === 'success' && displayUnitPrice !== item.unitPrice,
+                );
 
                 return (
                   <CartLineItem
@@ -484,6 +493,7 @@ export function CartView({
                     itemId={item.id}
                     displayName={displayName}
                     displayOptions={displayOptions}
+                    individualComponents={item.kind === 'COMBO'}
                     displayUnitPrice={displayUnitPrice}
                     displayTotal={displayTotal}
                     quantity={item.quantity}
@@ -597,6 +607,7 @@ export function CartView({
           </section>
 
           <CartRecommendations storeSlug={storeSlug} storeOpen={acceptingOrders} />
+          <OfferEligibilityNotices notices={quoteState.quote?.offerNotices} storeSlug={storeSlug} />
 
           {quoteState.status === 'error' && (
             <div className="storefront-cart-notice is-error" role="alert">
@@ -746,6 +757,7 @@ function CartLineItem({
   itemId,
   displayName,
   displayOptions,
+  individualComponents,
   displayUnitPrice,
   displayTotal,
   quantity,
@@ -763,6 +775,7 @@ function CartLineItem({
   itemId: string;
   displayName: string;
   displayOptions: { name: string }[];
+  individualComponents: boolean;
   displayUnitPrice: number;
   displayTotal: number;
   quantity: number;
@@ -812,9 +825,16 @@ function CartLineItem({
         >
           <div className="storefront-cart-line-info">
             <h3>{displayName}</h3>
-            {displayOptions.length > 0 && (
-              <p>{displayOptions.map((option) => option.name).join(' · ')}</p>
-            )}
+            {displayOptions.length > 0 &&
+              (individualComponents ? (
+                <ul aria-label="Itens do combo">
+                  {displayOptions.map((option, index) => (
+                    <li key={index}>{option.name}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p>{displayOptions.map((option) => option.name).join(' · ')}</p>
+              ))}
             {notes && <p className="is-note">“{notes}”</p>}
             {priceChanged && <em>Preço atualizado</em>}
           </div>
@@ -822,7 +842,9 @@ function CartLineItem({
             <strong>{formatCurrency(displayTotal)}</strong>
             {quantity > 1 && (
               <span className="storefront-cart-line-unit">
-                {formatCurrency(displayUnitPrice)} cada
+                {Number.isInteger(displayUnitPrice)
+                  ? `${formatCurrency(displayUnitPrice)} cada`
+                  : 'Desconto rateado entre as unidades'}
               </span>
             )}
           </div>

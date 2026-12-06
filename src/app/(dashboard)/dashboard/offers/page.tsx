@@ -24,7 +24,7 @@ export default async function OffersPage({
 }) {
   const query = await searchParams;
   const [data, insights] = await Promise.all([
-    listOffersForActiveStore(query),
+    listOffersForActiveStore({ page: query.page, kind: query.kind, status: query.status }),
     getOfferPerformanceAndOpportunities(query.period),
   ]);
   if (data.page > data.totalPages) redirect(`/dashboard/offers?page=${data.totalPages}`);
@@ -75,6 +75,8 @@ export default async function OffersPage({
       isActive: entry.offer.isActive,
       archivedAt: entry.offer.archivedAt?.toISOString() ?? null,
       activeNow: data.isActiveNow(entry),
+      ended: entry.ended,
+      unavailableReason: entry.unavailableReason,
       technicalKind: entry.offer.kind,
       legacyKind:
         entry.offer.kind === 'COMBO_FIXED'

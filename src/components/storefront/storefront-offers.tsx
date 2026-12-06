@@ -94,13 +94,62 @@ export function StorefrontOffers({
           }
         >
           {visibleOffers.map((offer) => {
+            if (offer.kind === 'AUTOMATIC')
+              return (
+                <li key={offer.id}>
+                  <article className="storefront-offer-card">
+                    {showImages && offer.imageUrl && (
+                      <div className="storefront-offer-media">
+                        <ProductImage
+                          name={offer.name}
+                          imageUrl={offer.imageUrl}
+                          imageAssetId={offer.imageAssetId}
+                          width={384}
+                          sizes="(max-width: 639px) 76vw, 280px"
+                        />
+                      </div>
+                    )}
+                    <div className="storefront-offer-copy">
+                      <h3 className="storefront-offer-name">{offer.name}</h3>
+                      <p className="storefront-offer-prices">
+                        <strong>{offer.benefitLabel}</strong>
+                      </p>
+                      {offer.description && (
+                        <p className="storefront-offer-description">{offer.description}</p>
+                      )}
+                      <details>
+                        <summary className="storefront-offer-action">Ver condições</summary>
+                        <ul>
+                          {offer.conditions?.map((condition) => (
+                            <li key={condition}>{condition}</li>
+                          ))}
+                        </ul>
+                        <p>Aplicação automática na sacola. Adicionais são cobrados à parte.</p>
+                      </details>
+                      {offer.product && (
+                        <button
+                          type="button"
+                          className="storefront-offer-action"
+                          onClick={() => onProductClick(offer.product!)}
+                        >
+                          Ver produto
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                </li>
+              );
             const product = offer.kind === 'PRODUCT_PROMOTION' ? offer.product : null;
             const comboOffer = offer.kind === 'PRODUCT_PROMOTION' ? null : offer;
             const name = offer.kind === 'PRODUCT_PROMOTION' ? offer.product.name : offer.name;
             const imageUrl =
-              offer.kind === 'PRODUCT_PROMOTION' ? offer.product.imageUrl : offer.imageUrl;
+              offer.kind === 'PRODUCT_PROMOTION'
+                ? (offer.imageUrl ?? offer.product.imageUrl)
+                : offer.imageUrl;
             const imageAssetId =
-              offer.kind === 'PRODUCT_PROMOTION' ? offer.product.imageAssetId : offer.imageAssetId;
+              offer.kind === 'PRODUCT_PROMOTION'
+                ? (offer.imageAssetId ?? offer.product.imageAssetId)
+                : offer.imageAssetId;
             const description =
               comboOffer?.description ||
               (offer.kind === 'COMBO'
@@ -121,7 +170,15 @@ export function StorefrontOffers({
                     triggerRef.current = event.currentTarget;
                     if (offer.kind === 'COMBO') setSelectedCombo(offer);
                     else if (offer.kind === 'FLEXIBLE_COMBO') setSelectedFlexibleCombo(offer);
-                    else onProductClick(offer.product, offer.offerPrice);
+                    else
+                      onProductClick(
+                        offer.product,
+                        offer.modalities?.length ||
+                          offer.requiresVerifiedIdentity ||
+                          offer.limitedAvailability
+                          ? undefined
+                          : offer.offerPrice,
+                      );
                   }}
                   className="storefront-offer-card"
                 >
@@ -144,6 +201,9 @@ export function StorefrontOffers({
                     )}
                     <h3 className="storefront-offer-name">{name}</h3>
                     <p className="storefront-offer-description">{description}</p>
+                    {offer.requiresVerifiedIdentity && <p>Requer acesso confirmado.</p>}
+                    {!!offer.modalities?.length && <p>{offer.conditions?.[0]}</p>}
+                    {offer.limitedAvailability && <p>Usos limitados. Confira na sacola.</p>}
                     <p className="storefront-offer-prices">
                       {!variablePrice && offer.regularPrice > startingPrice && (
                         <span className="storefront-price-previous">
@@ -168,6 +228,16 @@ export function StorefrontOffers({
                     </span>
                   </div>
                 </button>
+                {!!offer.conditions?.length && (
+                  <details className="storefront-offer-conditions">
+                    <summary>Condições da oferta</summary>
+                    <ul>
+                      {offer.conditions.map((condition) => (
+                        <li key={condition}>{condition}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
               </li>
             );
           })}
@@ -197,129 +267,169 @@ export function StorefrontOffers({
   );
 }
 
-export function FlexibleComboConfigurator({
-  offer,
-  storeOpen,
-  onClose,
-  cartItem,
-}: {
-  offer: Extract<PublicStorefrontOfferDto, { kind: 'FLEXIBLE_COMBO' }>;
+type ComboOffer = Extract<PublicStorefrontOfferDto, { kind: 'COMBO' | 'FLEXIBLE_COMBO' }>;
+type ConfiguratorProps<T extends ComboOffer = ComboOffer> = {
+  offer: T;
   storeOpen: boolean;
   onClose: () => void;
   cartItem?: CartItem;
-}) {
+};
+
+export function FlexibleComboConfigurator(
+  props: ConfiguratorProps<Extract<ComboOffer, { kind: 'FLEXIBLE_COMBO' }>>,
+) {
+  return <IndividualComboConfigurator {...props} />;
+}
+
+export function ComboConfigurator(
+  props: ConfiguratorProps<Extract<ComboOffer, { kind: 'COMBO' }>>,
+) {
+  return <IndividualComboConfigurator {...props} />;
+}
+
+function IndividualComboConfigurator({ offer, storeOpen, onClose, cartItem }: ConfiguratorProps) {
   const addItem = useCartStore((state) => state.addItem);
   const updateItem = useCartStore((state) => state.updateItem);
   const removeQuantity = useCartStore((state) => state.removeQuantity);
   const [quantity, setQuantity] = useState(cartItem?.quantity ?? 1);
-  const [choiceByGroup, setChoiceByGroup] = useState<Map<string, string>>(
+  const groups = useMemo(
+    () =>
+      offer.kind === 'FLEXIBLE_COMBO'
+        ? offer.groups
+        : offer.components.map((component) => ({
+            groupId: component.comboItemId,
+            name: component.product.name,
+            quantity: component.quantity,
+            choices: [
+              { choiceId: component.comboItemId, priceDelta: 0, product: component.product },
+            ],
+          })),
+    [offer],
+  );
+  const slots = useMemo(
+    () =>
+      groups.flatMap((group) =>
+        Array.from({ length: group.quantity }, (_, unitIndex) => ({
+          key: `${group.groupId}:${unitIndex}`,
+          group,
+          unitIndex,
+        })),
+      ),
+    [groups],
+  );
+  function previousComponent(slot: (typeof slots)[number]) {
+    return cartItem?.comboComponents?.find((component) =>
+      component.unitIndex !== undefined
+        ? component.groupId === slot.group.groupId && component.unitIndex === slot.unitIndex
+        : slot.group.choices.some((choice) => choice.choiceId === component.comboItemId),
+    );
+  }
+  const [choices, setChoices] = useState(
     () =>
       new Map(
-        offer.groups.map((group) => {
-          const existing = group.choices.find((choice) =>
-            cartItem?.comboComponents?.some(
-              (component) => component.comboItemId === choice.choiceId,
-            ),
-          );
-          const cheapest = [...group.choices].sort(
-            (left, right) =>
-              left.priceDelta +
-              minimumRequiredOptionsPrice(left.product) -
-              right.priceDelta -
-              minimumRequiredOptionsPrice(right.product),
-          )[0]!;
-          return [group.groupId, existing?.choiceId ?? cheapest.choiceId];
+        slots.map((slot) => {
+          const previous = previousComponent(slot);
+          const choice =
+            slot.group.choices.find((candidate) => candidate.choiceId === previous?.comboItemId) ??
+            [...slot.group.choices].sort(
+              (a, b) =>
+                a.priceDelta +
+                minimumRequiredOptionsPrice(a.product) -
+                b.priceDelta -
+                minimumRequiredOptionsPrice(b.product),
+            )[0];
+          return [slot.key, choice?.choiceId ?? ''];
         }),
       ),
   );
-  const [selected, setSelected] = useState<Map<string, Map<string, SelectedOption[]>>>(() => {
-    const selections = new Map<string, Map<string, SelectedOption[]>>();
-    for (const group of offer.groups) {
-      for (const choice of group.choices) {
-        const cartComponent = cartItem?.comboComponents?.find(
-          (component) => component.comboItemId === choice.choiceId,
-        );
-        if (!cartComponent) continue;
-        selections.set(
-          choice.choiceId,
+  const [selected, setSelected] = useState(() => {
+    const result = new Map<string, Map<string, SelectedOption[]>>();
+    for (const slot of slots) {
+      const previous = previousComponent(slot);
+      const choice = slot.group.choices.find(
+        (candidate) => candidate.choiceId === previous?.comboItemId,
+      );
+      if (choice && previous)
+        result.set(
+          slot.key,
           new Map(
-            choice.product.optionGroups.map((optionGroup) => [
-              optionGroup.id,
-              cartComponent.selectedOptions.filter((option) =>
-                optionGroup.options.some((candidate) => candidate.id === option.id),
+            choice.product.optionGroups.map((group) => [
+              group.id,
+              previous.selectedOptions.filter((option) =>
+                group.options.some((candidate) => candidate.id === option.id),
               ),
             ]),
           ),
         );
-      }
     }
-    return selections;
+    return result;
   });
-  const [notes, setNotes] = useState<Map<string, string>>(
-    () =>
-      new Map(
-        cartItem?.comboComponents?.map((component) => [component.comboItemId, component.notes]) ??
-          [],
-      ),
+  const [notes, setNotes] = useState(
+    () => new Map(slots.map((slot) => [slot.key, previousComponent(slot)?.notes ?? ''])),
   );
-  const chosen = offer.groups.map((group) => ({
-    group,
-    choice: group.choices.find((choice) => choice.choiceId === choiceByGroup.get(group.groupId))!,
+  const chosen = slots.map((slot) => ({
+    ...slot,
+    choice: slot.group.choices.find((choice) => choice.choiceId === choices.get(slot.key)),
   }));
-  const componentOptions = useMemo<CartComboComponent[]>(
-    () =>
-      chosen.map(({ group, choice }) => ({
-        comboItemId: choice.choiceId,
-        productId: choice.product.id,
-        productName: choice.product.name,
-        quantity: group.quantity,
-        notes: choice.product.allowNotes ? (notes.get(choice.choiceId) ?? '') : '',
-        selectedOptions: [...(selected.get(choice.choiceId)?.values() ?? [])].flat(),
-      })),
-    [chosen, notes, selected],
+  const componentOptions: CartComboComponent[] = chosen.flatMap((slot) =>
+    slot.choice
+      ? [
+          {
+            comboItemId: slot.choice.choiceId,
+            groupId: slot.group.groupId,
+            unitIndex: slot.unitIndex,
+            productId: slot.choice.product.id,
+            productName: slot.choice.product.name,
+            quantity: 1,
+            notes: slot.choice.product.allowNotes ? (notes.get(slot.key) ?? '') : '',
+            selectedOptions: [...(selected.get(slot.key)?.values() ?? [])].flat(),
+          },
+        ]
+      : [],
   );
-  const choicesDelta = chosen.reduce(
-    (total, { group, choice }) => total + choice.priceDelta * group.quantity,
+  const missingRequired = chosen.some(
+    (slot) => !slot.choice || hasIncompleteOptions(slot.choice.product, selected.get(slot.key)),
+  );
+  const regularBasePrice = chosen.reduce(
+    (total, slot) => total + (slot.choice?.product.basePrice ?? 0),
     0,
   );
-  const optionsPrice = componentOptions.reduce(
-    (total, component) =>
-      total +
-      component.selectedOptions.reduce((sum, option) => sum + option.price, 0) * component.quantity,
-    0,
-  );
-  const selectedRegularPrice = chosen.reduce(
-    (total, { group, choice }) => total + choice.product.basePrice * group.quantity,
-    0,
-  );
-  const unitPrice = offer.offerPrice + choicesDelta + optionsPrice;
-  const missingRequired = chosen.some(({ choice }) =>
-    hasIncompleteOptions(choice.product, selected.get(choice.choiceId)),
-  );
+  const unitPrice =
+    offer.offerPrice +
+    chosen.reduce((total, slot) => total + (slot.choice?.priceDelta ?? 0), 0) +
+    componentOptions.reduce(
+      (total, component) =>
+        total + component.selectedOptions.reduce((sum, option) => sum + option.price, 0),
+      0,
+    );
   const portalContainer =
     typeof document === 'undefined'
       ? undefined
       : (document.querySelector<HTMLElement>('.storefront-theme') ?? undefined);
 
-  function updateOptions(choiceId: string, groupId: string, options: SelectedOption[]) {
+  function changeChoice(key: string, choiceId: string) {
+    setChoices((current) => new Map(current).set(key, choiceId));
     setSelected((current) => {
       const next = new Map(current);
-      const groups = new Map(next.get(choiceId) ?? []);
-      groups.set(groupId, options);
-      next.set(choiceId, groups);
+      next.delete(key);
       return next;
     });
+    setNotes((current) => new Map(current).set(key, ''));
   }
-
+  function updateOptions(key: string, groupId: string, options: SelectedOption[]) {
+    setSelected((current) =>
+      new Map(current).set(key, new Map(current.get(key) ?? []).set(groupId, options)),
+    );
+  }
   function saveCombo() {
     if (!storeOpen || missingRequired) return;
     const nextItem = {
-      kind: 'COMBO',
+      kind: 'COMBO' as const,
       comboId: offer.id,
       comboComponents: componentOptions,
       productId: offer.id,
       productName: offer.name,
-      basePrice: selectedRegularPrice,
+      basePrice: regularBasePrice,
       quantity,
       notes: '',
       selectedOptions: componentOptions.flatMap((component) => component.selectedOptions),
@@ -327,7 +437,7 @@ export function FlexibleComboConfigurator({
       imageUrl: offer.imageUrl,
       imageAssetId: offer.imageAssetId,
       imageAlt: offer.name,
-    } as const;
+    };
     if (cartItem) {
       const result = updateItem(cartItem.id, nextItem);
       if (result.status === 'quantity-limit')
@@ -338,27 +448,26 @@ export function FlexibleComboConfigurator({
         return;
       }
       toast.success('Combo atualizado na sacola.');
-      onClose();
-      return;
+    } else {
+      const result = addItem(nextItem);
+      if (result.quantityAdded === 0) return toast.error('Limite de 99 combos atingido.');
+      toast.success('Combo adicionado à sacola', {
+        description: `${result.quantityAdded} ${result.quantityAdded === 1 ? 'unidade' : 'unidades'} de ${offer.name}.`,
+        action: {
+          label: 'Desfazer',
+          onClick: () => removeQuantity(result.itemId, result.quantityAdded),
+        },
+      });
     }
-    const result = addItem(nextItem);
-    if (result.quantityAdded === 0) return toast.error('Limite de 99 combos atingido.');
-    toast.success('Combo adicionado à sacola', {
-      description: `${result.quantityAdded} ${result.quantityAdded === 1 ? 'unidade' : 'unidades'} de ${offer.name}.`,
-      action: {
-        label: 'Desfazer',
-        onClick: () => removeQuantity(result.itemId, result.quantityAdded),
-      },
-    });
     onClose();
   }
-
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal container={portalContainer}>
         <Dialog.Overlay className="storefront-product-modal-overlay" />
         <Dialog.Content className="storefront-product-modal storefront-combo-modal">
-          <div className="storefront-product-modal-actions">
+          <div className="storefront-product-modal-actions storefront-combo-actions">
+            <span aria-hidden="true">{offer.name}</span>
             <Dialog.Close
               aria-label={`Fechar configuração de ${offer.name}`}
               className="storefront-product-modal-close"
@@ -371,74 +480,80 @@ export function FlexibleComboConfigurator({
               <div className="storefront-product-modal-heading">
                 <Dialog.Title className="storefront-product-modal-title">{offer.name}</Dialog.Title>
                 <Dialog.Description className="storefront-product-modal-description">
-                  Faça uma escolha em cada etapa. Adicionais aparecem no preço antes de incluir na
-                  sacola.
+                  Personalize cada item do combo. Os adicionais escolhidos entram no total abaixo.
                 </Dialog.Description>
                 <p className="text-tinta mt-3 text-xl font-bold">
                   A partir de {formatCurrency(offerStartingPrice(offer))}
                 </p>
               </div>
             </div>
-            <div className="storefront-product-modal-options space-y-7">
-              {chosen.map(({ group, choice }, groupIndex) => (
-                <section key={group.groupId} className="storefront-combo-component">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <h3 className="text-tinta font-bold">{group.name}</h3>
-                    <span className="text-text-muted text-sm">
-                      Etapa {groupIndex + 1} de {offer.groups.length}
-                    </span>
-                  </div>
-                  <div className="mt-3 grid gap-2" role="radiogroup" aria-label={group.name}>
-                    {group.choices.map((candidate) => (
-                      <label key={candidate.choiceId} className="storefront-combo-choice">
-                        <input
-                          type="radio"
-                          name={`flexible-group-${group.groupId}`}
-                          value={candidate.choiceId}
-                          checked={choice.choiceId === candidate.choiceId}
-                          onChange={() =>
-                            setChoiceByGroup((current) =>
-                              new Map(current).set(group.groupId, candidate.choiceId),
-                            )
-                          }
-                          className="h-4 w-4"
-                        />
-                        <span className="text-tinta min-w-0 flex-1 text-base font-medium break-words">
-                          {candidate.product.name}
-                        </span>
-                        {candidate.priceDelta > 0 && (
-                          <span className="text-text-muted text-sm">
-                            + {formatCurrency(candidate.priceDelta * group.quantity)}
+            <div className="storefront-product-modal-options space-y-6">
+              {chosen.map((slot) => (
+                <section
+                  key={slot.key}
+                  className="storefront-combo-component"
+                  aria-label={`${slot.group.name}, item ${slot.unitIndex + 1} de ${slot.group.quantity}`}
+                >
+                  <h3 className="text-tinta font-bold">
+                    {slot.group.name}
+                    {slot.group.quantity > 1
+                      ? ` · item ${slot.unitIndex + 1} de ${slot.group.quantity}`
+                      : ''}
+                  </h3>
+                  {offer.kind === 'FLEXIBLE_COMBO' && (
+                    <div
+                      className="mt-3 grid gap-2"
+                      role="radiogroup"
+                      aria-label={`${slot.group.name}, item ${slot.unitIndex + 1}`}
+                    >
+                      {slot.group.choices.map((candidate) => (
+                        <label key={candidate.choiceId} className="storefront-combo-choice">
+                          <input
+                            type="radio"
+                            name={`choice-${slot.key}`}
+                            checked={slot.choice?.choiceId === candidate.choiceId}
+                            onChange={() => changeChoice(slot.key, candidate.choiceId)}
+                            className="h-4 w-4"
+                          />
+                          <span className="text-tinta min-w-0 flex-1 text-base font-medium break-words">
+                            {candidate.product.name}
                           </span>
-                        )}
-                      </label>
-                    ))}
-                  </div>
-                  {choice.product.optionGroups.map((optionGroup) => (
+                          {candidate.priceDelta > 0 && (
+                            <span className="text-text-muted text-sm">
+                              + {formatCurrency(candidate.priceDelta)}
+                            </span>
+                          )}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  {!slot.choice && (
+                    <p role="alert">
+                      Este item não está disponível. Feche o combo e tente novamente.
+                    </p>
+                  )}
+                  {slot.choice?.product.optionGroups.map((group) => (
                     <OptionGroupSelector
-                      key={optionGroup.id}
-                      group={optionGroup}
-                      selected={selected.get(choice.choiceId)?.get(optionGroup.id) ?? []}
-                      onChange={(options) =>
-                        updateOptions(choice.choiceId, optionGroup.id, options)
-                      }
+                      key={group.id}
+                      group={group}
+                      selected={selected.get(slot.key)?.get(group.id) ?? []}
+                      onChange={(options) => updateOptions(slot.key, group.id, options)}
                     />
                   ))}
-                  {choice.product.allowNotes && (
+                  {slot.choice?.product.allowNotes && (
                     <div className="storefront-product-modal-notes mt-4">
-                      <label htmlFor={`flexible-note-${choice.choiceId}`}>
-                        Observação para {choice.product.name}
+                      <label htmlFor={`combo-note-${slot.key}`}>
+                        Observação para {slot.choice.product.name}
+                        {slot.group.quantity > 1 ? ` · item ${slot.unitIndex + 1}` : ''}
                       </label>
                       <Textarea
-                        id={`flexible-note-${choice.choiceId}`}
+                        id={`combo-note-${slot.key}`}
                         rows={2}
                         maxLength={500}
                         className="storefront-product-modal-textarea"
-                        value={notes.get(choice.choiceId) ?? ''}
+                        value={notes.get(slot.key) ?? ''}
                         onChange={(event) =>
-                          setNotes((current) =>
-                            new Map(current).set(choice.choiceId, event.target.value),
-                          )
+                          setNotes((current) => new Map(current).set(slot.key, event.target.value))
                         }
                       />
                     </div>
@@ -454,6 +569,12 @@ export function FlexibleComboConfigurator({
             {missingRequired && (
               <p className="storefront-product-modal-message">
                 Selecione os complementos obrigatórios para continuar.
+              </p>
+            )}
+            {quantity > 1 && (
+              <p className="storefront-product-modal-message">
+                As {quantity} unidades repetem esta composição. Para escolhas diferentes, adicione
+                outro combo.
               </p>
             )}
             <div className="storefront-product-modal-purchase">
@@ -476,9 +597,11 @@ export function FlexibleComboConfigurator({
                 <button
                   type="button"
                   onClick={() =>
-                    setQuantity((value) => Math.min(MAX_CART_ITEM_QUANTITY, value + 1))
+                    setQuantity((value) =>
+                      Math.min(offer.maxApplicationsPerOrder ?? MAX_CART_ITEM_QUANTITY, value + 1),
+                    )
                   }
-                  disabled={quantity >= MAX_CART_ITEM_QUANTITY}
+                  disabled={quantity >= (offer.maxApplicationsPerOrder ?? MAX_CART_ITEM_QUANTITY)}
                   aria-label="Aumentar quantidade"
                 >
                   <Plus aria-hidden="true" />
@@ -487,254 +610,6 @@ export function FlexibleComboConfigurator({
               <Button
                 type="button"
                 onClick={saveCombo}
-                disabled={!storeOpen || missingRequired}
-                className="storefront-product-modal-cta"
-              >
-                {cartItem ? 'Atualizar' : 'Adicionar'} · {formatCurrency(unitPrice * quantity)}
-              </Button>
-            </div>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
-
-export function ComboConfigurator({
-  offer,
-  storeOpen,
-  onClose,
-  cartItem,
-}: {
-  offer: Extract<PublicStorefrontOfferDto, { kind: 'COMBO' }>;
-  storeOpen: boolean;
-  onClose: () => void;
-  cartItem?: CartItem;
-}) {
-  const addItem = useCartStore((state) => state.addItem);
-  const updateItem = useCartStore((state) => state.updateItem);
-  const removeQuantity = useCartStore((state) => state.removeQuantity);
-  const [quantity, setQuantity] = useState(cartItem?.quantity ?? 1);
-  const [selected, setSelected] = useState<Map<string, Map<string, SelectedOption[]>>>(() => {
-    const selections = new Map<string, Map<string, SelectedOption[]>>();
-    for (const component of offer.components) {
-      const cartComponent = cartItem?.comboComponents?.find(
-        (candidate) => candidate.comboItemId === component.comboItemId,
-      );
-      if (!cartComponent) continue;
-      selections.set(
-        component.comboItemId,
-        new Map(
-          component.product.optionGroups.map((group) => [
-            group.id,
-            cartComponent.selectedOptions.filter((option) =>
-              group.options.some((candidate) => candidate.id === option.id),
-            ),
-          ]),
-        ),
-      );
-    }
-    return selections;
-  });
-  const [notes, setNotes] = useState<Map<string, string>>(
-    () =>
-      new Map(
-        cartItem?.comboComponents?.map((component) => [component.comboItemId, component.notes]) ??
-          [],
-      ),
-  );
-  const componentOptions = useMemo<CartComboComponent[]>(
-    () =>
-      offer.components.map((component) => ({
-        comboItemId: component.comboItemId,
-        productId: component.product.id,
-        productName: component.product.name,
-        quantity: component.quantity,
-        notes: component.product.allowNotes ? (notes.get(component.comboItemId) ?? '') : '',
-        selectedOptions: [...(selected.get(component.comboItemId)?.values() ?? [])].flat(),
-      })),
-    [notes, offer.components, selected],
-  );
-  const optionsPrice = componentOptions.reduce(
-    (total, component) =>
-      total +
-      component.selectedOptions.reduce((sum, option) => sum + option.price, 0) * component.quantity,
-    0,
-  );
-  const unitPrice = offer.offerPrice + optionsPrice;
-  const missingRequired = offer.components.some((component) =>
-    hasIncompleteOptions(component.product, selected.get(component.comboItemId)),
-  );
-  const portalContainer =
-    typeof document === 'undefined'
-      ? undefined
-      : (document.querySelector<HTMLElement>('.storefront-theme') ?? undefined);
-
-  function updateOptions(componentId: string, groupId: string, options: SelectedOption[]) {
-    setSelected((current) => {
-      const next = new Map(current);
-      const groups = new Map(next.get(componentId) ?? []);
-      groups.set(groupId, options);
-      next.set(componentId, groups);
-      return next;
-    });
-  }
-
-  function addCombo() {
-    if (!storeOpen || missingRequired) return;
-    const nextItem = {
-      kind: 'COMBO',
-      comboId: offer.id,
-      comboComponents: componentOptions,
-      productId: offer.id,
-      productName: offer.name,
-      basePrice: offer.regularPrice,
-      quantity,
-      notes: '',
-      selectedOptions: componentOptions.flatMap((component) => component.selectedOptions),
-      unitPrice,
-      imageUrl: offer.imageUrl,
-      imageAssetId: offer.imageAssetId,
-      imageAlt: offer.name,
-    } as const;
-    if (cartItem) {
-      const result = updateItem(cartItem.id, nextItem);
-      if (result.status === 'quantity-limit') {
-        toast.error('A alteração ultrapassa o limite de 99 combos iguais.');
-        return;
-      }
-      if (result.status === 'not-found') {
-        toast.error('Este combo não está mais na sacola.');
-        onClose();
-        return;
-      }
-      toast.success('Combo atualizado na sacola.');
-      onClose();
-      return;
-    }
-    const result = addItem(nextItem);
-    if (result.quantityAdded === 0) return toast.error('Limite de 99 combos atingido.');
-    toast.success('Combo adicionado à sacola', {
-      description: `${result.quantityAdded} ${result.quantityAdded === 1 ? 'unidade' : 'unidades'} de ${offer.name}.`,
-      action: {
-        label: 'Desfazer',
-        onClick: () => removeQuantity(result.itemId, result.quantityAdded),
-      },
-    });
-    onClose();
-  }
-
-  return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal container={portalContainer}>
-        <Dialog.Overlay className="storefront-product-modal-overlay" />
-        <Dialog.Content className="storefront-product-modal storefront-combo-modal">
-          <div className="storefront-product-modal-actions">
-            <Dialog.Close
-              aria-label={`Fechar configuração de ${offer.name}`}
-              className="storefront-product-modal-close"
-            >
-              <X aria-hidden="true" />
-            </Dialog.Close>
-          </div>
-          <div className="storefront-product-modal-scroll">
-            <div className="storefront-product-modal-header">
-              <div className="storefront-product-modal-heading">
-                <Dialog.Title className="storefront-product-modal-title">{offer.name}</Dialog.Title>
-                <Dialog.Description className="storefront-product-modal-description">
-                  Configure cada produto. O preço especial não inclui adicionais.
-                </Dialog.Description>
-                <p className="mt-3 flex items-baseline gap-2">
-                  <span className="text-text-muted line-through">
-                    <span className="sr-only">Preço anterior: </span>
-                    {formatCurrency(offer.regularPrice)}
-                  </span>
-                  <strong className="text-tinta text-xl">
-                    <span className="sr-only">Preço da oferta: </span>
-                    {formatCurrency(offer.offerPrice)}
-                  </strong>
-                </p>
-              </div>
-            </div>
-            <div className="storefront-product-modal-options space-y-6">
-              {offer.components.map((component) => (
-                <section key={component.comboItemId} className="storefront-combo-component">
-                  <h3 className="text-tinta font-bold">
-                    {component.quantity}× {component.product.name}
-                  </h3>
-                  {component.product.optionGroups.map((group) => (
-                    <OptionGroupSelector
-                      key={group.id}
-                      group={group}
-                      selected={selected.get(component.comboItemId)?.get(group.id) ?? []}
-                      onChange={(options) =>
-                        updateOptions(component.comboItemId, group.id, options)
-                      }
-                    />
-                  ))}
-                  {component.product.allowNotes && (
-                    <div className="storefront-product-modal-notes mt-4">
-                      <label htmlFor={`combo-note-${component.comboItemId}`}>
-                        Observação para {component.product.name}
-                      </label>
-                      <Textarea
-                        id={`combo-note-${component.comboItemId}`}
-                        rows={2}
-                        maxLength={500}
-                        className="storefront-product-modal-textarea"
-                        value={notes.get(component.comboItemId) ?? ''}
-                        onChange={(event) =>
-                          setNotes((current) =>
-                            new Map(current).set(component.comboItemId, event.target.value),
-                          )
-                        }
-                      />
-                    </div>
-                  )}
-                </section>
-              ))}
-            </div>
-          </div>
-          <div className="storefront-product-modal-footer">
-            {!storeOpen && (
-              <p className="storefront-product-modal-message">A loja está fechada agora.</p>
-            )}
-            {missingRequired && (
-              <p className="storefront-product-modal-message">
-                Selecione os complementos obrigatórios para continuar.
-              </p>
-            )}
-            <div className="storefront-product-modal-purchase">
-              <div
-                className="storefront-product-quantity"
-                role="group"
-                aria-label="Quantidade de combos"
-              >
-                <button
-                  type="button"
-                  onClick={() => setQuantity((value) => Math.max(1, value - 1))}
-                  disabled={quantity <= 1}
-                  aria-label="Diminuir quantidade"
-                >
-                  <Minus aria-hidden="true" />
-                </button>
-                <output aria-live="polite" aria-label="Quantidade">
-                  {quantity}
-                </output>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setQuantity((value) => Math.min(MAX_CART_ITEM_QUANTITY, value + 1))
-                  }
-                  disabled={quantity >= MAX_CART_ITEM_QUANTITY}
-                  aria-label="Aumentar quantidade"
-                >
-                  <Plus aria-hidden="true" />
-                </button>
-              </div>
-              <Button
-                type="button"
-                onClick={addCombo}
                 disabled={!storeOpen || missingRequired}
                 className="storefront-product-modal-cta"
               >

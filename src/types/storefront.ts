@@ -152,42 +152,74 @@ export interface PublicStorefrontFlexibleComboGroupDto {
   choices: PublicStorefrontFlexibleComboChoiceDto[];
 }
 
-export type PublicStorefrontOfferDto =
-  | {
-      kind: 'COMBO';
-      id: string;
-      version: number;
-      name: string;
-      description: string | null;
-      regularPrice: number;
-      offerPrice: number;
-      savings: number;
-      imageUrl: string | null;
-      imageAssetId: string | null;
-      components: PublicStorefrontComboComponentDto[];
-    }
-  | {
-      kind: 'PRODUCT_PROMOTION';
-      id: string;
-      version: number;
-      regularPrice: number;
-      offerPrice: number;
-      savings: number;
-      product: PublicStorefrontProductSummaryDto;
-    }
-  | {
-      kind: 'FLEXIBLE_COMBO';
-      id: string;
-      version: number;
-      name: string;
-      description: string | null;
-      regularPrice: number;
-      offerPrice: number;
-      savings: number;
-      imageUrl: string | null;
-      imageAssetId: string | null;
-      groups: PublicStorefrontFlexibleComboGroupDto[];
-    };
+export interface PublicOfferConditions {
+  modalities?: string[];
+  maxApplicationsPerOrder?: number;
+  requiresVerifiedIdentity?: boolean;
+  limitedAvailability?: boolean;
+  conditions?: string[];
+  schedule?: {
+    startsOn: string | null;
+    endsOnExclusive: string | null;
+    weekdays: import('@/domain/offers/schedule').OfferDayOfWeek[];
+    startMinute: number | null;
+    endMinuteExclusive: number | null;
+  };
+  timeZone?: string;
+}
+
+export type PublicStorefrontOfferDto = PublicOfferConditions &
+  (
+    | {
+        kind: 'COMBO';
+        id: string;
+        version: number;
+        name: string;
+        description: string | null;
+        regularPrice: number;
+        offerPrice: number;
+        savings: number;
+        imageUrl: string | null;
+        imageAssetId: string | null;
+        components: PublicStorefrontComboComponentDto[];
+      }
+    | {
+        kind: 'PRODUCT_PROMOTION';
+        imageUrl?: string | null;
+        imageAssetId?: string | null;
+        id: string;
+        version: number;
+        regularPrice: number;
+        offerPrice: number;
+        savings: number;
+        product: PublicStorefrontProductSummaryDto;
+      }
+    | {
+        kind: 'FLEXIBLE_COMBO';
+        id: string;
+        version: number;
+        name: string;
+        description: string | null;
+        regularPrice: number;
+        offerPrice: number;
+        savings: number;
+        imageUrl: string | null;
+        imageAssetId: string | null;
+        groups: PublicStorefrontFlexibleComboGroupDto[];
+      }
+    | {
+        kind: 'AUTOMATIC';
+        technicalKind: 'QUANTITY_FIXED_PRICE' | 'BOGO' | 'CART_FIXED_DISCOUNT' | 'FREE_DELIVERY';
+        id: string;
+        version: number;
+        name: string;
+        description: string | null;
+        benefitLabel: string;
+        product?: PublicStorefrontProductSummaryDto;
+        imageUrl: string | null;
+        imageAssetId: string | null;
+      }
+  );
 
 export interface PublicStorefrontBannerDto {
   id: string;
@@ -277,6 +309,8 @@ export interface CheckoutQuoteAdjustmentDto {
   amount: number;
   lineId?: string;
   offerGroupLineId?: string;
+  /** Counted once per offer application, not once per allocated adjustment. */
+  applicationCount?: number;
 }
 
 export interface CheckoutQuoteCouponDto {
@@ -299,6 +333,7 @@ export interface CheckoutLoyaltyBenefitDto {
 }
 
 export interface CheckoutQuoteDto {
+  offerNotices?: CheckoutOfferNoticeDto[];
   quoteFingerprint: string;
   storeId: string;
   storeSlug: string;
@@ -327,6 +362,13 @@ export interface CheckoutQuoteDto {
   coupon: CheckoutQuoteCouponDto | null;
   issues: CheckoutQuoteIssueDto[];
   canCheckout: boolean;
+}
+
+export interface CheckoutOfferNoticeDto {
+  offerId: string;
+  name: string;
+  code: 'IDENTITY_REQUIRED' | 'IDENTITY_UNAVAILABLE' | 'LIMIT_REACHED' | 'HISTORY_REVIEW_REQUIRED';
+  message: string;
 }
 
 export interface PublicRecentOrderItemDto {

@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   getStoreScope: vi.fn(),
   resolveRecognitionAddressReference: vi.fn(),
   transaction: vi.fn(),
+  session: vi.fn(),
+  rewards: vi.fn(),
 }));
 
 vi.mock('@/server/rate-limit', () => ({
@@ -16,7 +18,9 @@ vi.mock('@/server/rate-limit', () => ({
 vi.mock('@/server/services/checkout-quote.service', () => ({
   calculateCheckoutQuote: mocks.calculateCheckoutQuote,
   toPublicCheckoutQuote: mocks.toPublicCheckoutQuote,
+  attachAuthorizedLoyaltyBenefits: (quote: unknown) => quote,
 }));
+vi.mock('@/server/services/loyalty.service', () => ({ getCheckoutLoyaltyRewards: mocks.rewards }));
 vi.mock('@/server/database/client', () => ({
   getDb: () => ({ $transaction: mocks.transaction }),
 }));
@@ -29,6 +33,10 @@ vi.mock('@/server/services/customer-recognition.service', () => ({
 }));
 
 import { POST } from '@/app/api/storefront/[storeSlug]/checkout/quote/route';
+import {
+  CONSUMER_SESSION_COOKIE,
+  hashConsumerSecret,
+} from '@/server/services/consumer-auth.service';
 
 const context = { params: Promise.resolve({ storeSlug: 'loja-a' }) };
 const validPayload = {
@@ -183,6 +191,7 @@ describe('POST checkout/quote', () => {
       canCheckout: true,
     });
     expect(mocks.calculateCheckoutQuote).toHaveBeenCalledWith('loja-a', validPayload, {
+      verifiedOfferIdentityId: null,
       client: { marker: 'transaction-client' },
       savedAddress: null,
     });
@@ -193,12 +202,85 @@ describe('POST checkout/quote', () => {
     });
   });
 
+  it.each([true, false])(
+    'usa somente a identidade da sessão verificada (participação: %s)',
+    async (useVerifiedOffers) => {
+      const client = { consumerSession: { findFirst: mocks.session } };
+      mocks.transaction.mockImplementation(async (operation) => operation(client));
+      mocks.session.mockResolvedValue({ consumerIdentityId: 'verified-server-identity' });
+      mocks.rewards.mockResolvedValue([]);
+      const token = 'a'.repeat(43);
+      const response = await POST(
+        request(JSON.stringify({ ...validPayload, useVerifiedOffers }), {
+          cookie: `${CONSUMER_SESSION_COOKIE}=${token}`,
+        }),
+        context,
+      );
+      expect(response.status).toBe(200);
+      expect(mocks.session).toHaveBeenCalledWith({
+        where: {
+          tokenHash: await hashConsumerSecret(token),
+          revokedAt: null,
+          expiresAt: { gt: expect.any(Date) },
+          consumerIdentity: {
+            customers: { some: { tenantId: 'tenant-a' } },
+            OR: [{ phoneVerifiedAt: { not: null } }, { emailVerifiedAt: { not: null } }],
+          },
+        },
+        select: { consumerIdentityId: true },
+      });
+      expect(mocks.calculateCheckoutQuote).toHaveBeenCalledWith(
+        'loja-a',
+        expect.any(Object),
+        expect.objectContaining({
+          verifiedOfferIdentityId: useVerifiedOffers ? 'verified-server-identity' : null,
+        }),
+      );
+      expect(await response.text()).not.toContain('verified-server-identity');
+    },
+  );
+
+  it('uma sessão expirada ou revogada não autoriza ofertas pessoais', async () => {
+    mocks.transaction.mockImplementation(async (operation) =>
+      operation({ consumerSession: { findFirst: mocks.session } }),
+    );
+    mocks.session.mockResolvedValue(null);
+    const response = await POST(
+      request(JSON.stringify({ ...validPayload, useVerifiedOffers: true }), {
+        cookie: `${CONSUMER_SESSION_COOKIE}=${'a'.repeat(43)}`,
+      }),
+      context,
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.calculateCheckoutQuote).toHaveBeenCalledWith(
+      'loja-a',
+      expect.any(Object),
+      expect.objectContaining({ verifiedOfferIdentityId: null }),
+    );
+    expect(mocks.rewards).not.toHaveBeenCalled();
+  });
+
+  it('o sinal de participação sem cookie não comprova identidade', async () => {
+    const response = await POST(
+      request(JSON.stringify({ ...validPayload, useVerifiedOffers: true })),
+      context,
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.session).not.toHaveBeenCalled();
+    expect(mocks.calculateCheckoutQuote).toHaveBeenCalledWith(
+      'loja-a',
+      expect.any(Object),
+      expect.objectContaining({ verifiedOfferIdentityId: null }),
+    );
+  });
+
   it('aceita a prévia do carrinho de uma loja somente entrega sem exigir CEP antecipado', async () => {
     const payload = { ...validPayload, modality: 'DELIVERY' };
     const response = await POST(request(JSON.stringify(payload), {}, '?context=cart'), context);
 
     expect(response.status).toBe(200);
     expect(mocks.calculateCheckoutQuote).toHaveBeenCalledWith('loja-a', payload, {
+      verifiedOfferIdentityId: null,
       client: { marker: 'transaction-client' },
       savedAddress: null,
     });

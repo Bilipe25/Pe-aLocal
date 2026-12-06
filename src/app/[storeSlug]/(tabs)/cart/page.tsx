@@ -29,7 +29,7 @@ export default async function CartPage({ params }: { params: Promise<{ storeSlug
   if (!store) notFound();
   if (store.slug !== storeSlug) redirect(`/${store.slug}/cart`);
   const comboOffersPromise = getPublicOffers(store.id, store.tenantId, store.timeZone).then(
-    (offers) => offers.filter((offer) => offer.kind !== 'PRODUCT_PROMOTION'),
+    (offers) => offers.filter((offer) => offer.kind === 'COMBO' || offer.kind === 'FLEXIBLE_COMBO'),
   );
 
   return (

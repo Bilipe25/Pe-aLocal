@@ -40,14 +40,21 @@ export function canonicalizeCheckoutForIdempotency(
           ? {
               kind: 'COMBO',
               comboId: item.comboId,
+              intentVersion: item.intentVersion,
               quantity: item.quantity,
               components: item.components
                 .map((component) => ({
                   comboItemId: component.comboItemId,
+                  groupId: component.groupId,
+                  unitIndex: component.unitIndex,
                   notes: component.notes ?? '',
                   optionIds: [...component.optionIds].sort(),
                 }))
-                .sort((left, right) => left.comboItemId.localeCompare(right.comboItemId)),
+                .sort((left, right) =>
+                  `${left.groupId ?? ''}:${left.unitIndex ?? ''}:${left.comboItemId}`.localeCompare(
+                    `${right.groupId ?? ''}:${right.unitIndex ?? ''}:${right.comboItemId}`,
+                  ),
+                ),
             }
           : {
               kind: 'PRODUCT',

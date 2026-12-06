@@ -19,6 +19,8 @@ export interface SelectedOption {
 
 export interface CartComboComponent {
   comboItemId: string;
+  groupId?: string;
+  unitIndex?: number;
   productId: string;
   productName: string;
   quantity: number;
@@ -145,6 +147,8 @@ export function createCartLineFingerprint(
       comboId: item.comboId,
       components: item.comboComponents?.map((component) => ({
         comboItemId: component.comboItemId,
+        groupId: component.groupId,
+        unitIndex: component.unitIndex,
         optionIds: component.selectedOptions.map((option) => option.id).sort(),
         notes: component.notes.trim(),
       })),
@@ -241,11 +245,18 @@ function parseCartItem(value: unknown): CartItem | null {
             !isFiniteInteger(component.quantity) ||
             component.quantity < 1 ||
             typeof component.notes !== 'string' ||
-            component.notes.length > 500
+            component.notes.length > 500 ||
+            (component.unitIndex !== undefined &&
+              (!isFiniteInteger(component.unitIndex) ||
+                component.unitIndex < 0 ||
+                component.unitIndex >= 250 ||
+                typeof component.groupId !== 'string'))
           )
             return null;
           return {
             comboItemId: component.comboItemId,
+            groupId: typeof component.groupId === 'string' ? component.groupId : undefined,
+            unitIndex: typeof component.unitIndex === 'number' ? component.unitIndex : undefined,
             productId: component.productId,
             productName: component.productName,
             quantity: component.quantity,

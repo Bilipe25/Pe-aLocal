@@ -3,7 +3,11 @@ import { notFound, redirect } from 'next/navigation';
 
 import { StorePurchaseHeader } from '@/components/storefront/store-purchase-header';
 import { StorefrontFavorites } from '@/components/storefront/storefront-favorites';
-import { getPublicCatalog, getPublicStoreBySlug } from '@/server/queries/public-store';
+import {
+  getPublicCatalog,
+  getPublicStoreBySlug,
+  getPublicOffers,
+} from '@/server/queries/public-store';
 
 interface FavoritesPageProps {
   params: Promise<{ storeSlug: string }>;
@@ -52,6 +56,7 @@ export default async function FavoritesPage({ params }: FavoritesPageProps) {
           storeId={store.id}
           storeSlug={store.slug}
           categories={categories}
+          offers={await getPublicOffers(store.id, store.tenantId, store.timeZone)}
           customization={store.customization.config}
         />
       </main>

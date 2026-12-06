@@ -80,12 +80,14 @@ function createClient() {
   const storeCombo = { findMany: vi.fn().mockResolvedValue([]) };
   const storeProductPromotion = { findMany: vi.fn().mockResolvedValue([]) };
   const storeOffer = { findMany: vi.fn().mockResolvedValue([]) };
+  const storeOfferUsage = { groupBy: vi.fn().mockResolvedValue([]) };
   return {
     store,
     product,
     storeCombo,
     storeProductPromotion,
     storeOffer,
+    storeOfferUsage,
     deliveryZone,
     deliveryZonePostalRange,
     coupon,
@@ -100,6 +102,73 @@ describe('cotação autoritativa do checkout', () => {
       state: 'OPEN',
       reason: 'Aberta agora.',
       nextTransitionAt: null,
+    });
+  });
+
+  it('retira a oferta pessoal sem bloquear o produto avulso e recalcula quando a identidade é verificada', async () => {
+    const client = createClient();
+    client.store.findUnique.mockResolvedValue({
+      ...(await client.store.findUnique()),
+      entitlement: {
+        dineInQrEnabled: false,
+        combosPromotionsEnabled: true,
+        consumerIdentityEnabled: true,
+      },
+    } as never);
+    const offer = {
+      id: 'personal',
+      name: 'Só uma vez',
+      kind: 'PRODUCT_FIXED_PRICE',
+      version: 1,
+      isActive: true,
+      archivedAt: null,
+      modalities: [],
+      maxApplicationsPerOrder: 1,
+      maxUsesPerCustomer: 1,
+      productPrice: { productId, fixedPrice: 1000 },
+      quantityPrice: null,
+      bogo: null,
+      cartDiscount: null,
+      freeDelivery: null,
+      startsOn: null,
+      endsOnExclusive: null,
+      weekdays: [],
+      startMinute: null,
+      endMinuteExclusive: null,
+    };
+    client.storeOffer.findMany.mockResolvedValue([offer]);
+    const guest = await calculateCheckoutQuote('loja-a', input(), { client: client as never, now });
+    expect(guest).toMatchObject({
+      canCheckout: true,
+      total: 4000,
+      automaticDiscount: 0,
+      offerNotices: [{ code: 'IDENTITY_REQUIRED', offerId: 'personal' }],
+    });
+    const verified = await calculateCheckoutQuote('loja-a', input(), {
+      client: client as never,
+      now,
+      verifiedOfferIdentityId: 'verified-a',
+    });
+    expect(verified).toMatchObject({
+      canCheckout: true,
+      total: 3000,
+      automaticDiscount: 1000,
+      offerNotices: [],
+    });
+    expect(guest?.quoteFingerprint).not.toBe(verified?.quoteFingerprint);
+    expect(JSON.stringify(verified)).not.toContain('verified-a');
+    client.storeOfferUsage.groupBy.mockResolvedValue([
+      { offerId: 'personal', consumerIdentityId: 'verified-a', _count: { _all: 1 } },
+    ]);
+    const used = await calculateCheckoutQuote('loja-a', input(), {
+      client: client as never,
+      now,
+      verifiedOfferIdentityId: 'verified-a',
+    });
+    expect(used).toMatchObject({
+      canCheckout: true,
+      total: 4000,
+      offerNotices: [{ code: 'LIMIT_REACHED' }],
     });
   });
 
@@ -321,6 +390,215 @@ describe('cotação autoritativa do checkout', () => {
     ]);
   });
 
+  it.each([
+    {
+      kind: 'PRODUCT_FIXED_PRICE',
+      productPrice: { productId, fixedPrice: 1667 },
+      quantityPrice: null,
+      bogo: null,
+      discount: 333,
+    },
+    {
+      kind: 'QUANTITY_FIXED_PRICE',
+      productPrice: null,
+      quantityPrice: { productId, requiredQuantity: 3, groupFixedPrice: 4999 },
+      bogo: null,
+      discount: 1001,
+    },
+    {
+      kind: 'BOGO',
+      productPrice: null,
+      quantityPrice: null,
+      bogo: { productId, buyQuantity: 2, getQuantity: 1 },
+      discount: 2000,
+    },
+  ])('agrega linhas e aplica limite global em $kind', async (rule) => {
+    const client = createClient();
+    client.store.findUnique.mockResolvedValue({
+      ...(await client.store.findUnique()),
+      entitlement: { dineInQrEnabled: false, combosPromotionsEnabled: true },
+    });
+    client.storeOffer.findMany.mockResolvedValue([
+      {
+        ...rule,
+        id: '81000000-0000-4000-8000-000000000001',
+        name: 'Oferta limitada',
+        version: 1,
+        isActive: true,
+        archivedAt: null,
+        modalities: ['PICKUP'],
+        maxApplicationsPerOrder: 1,
+        cartDiscount: null,
+        freeDelivery: null,
+        startsOn: null,
+        endsOnExclusive: null,
+        weekdays: [],
+        startMinute: null,
+        endMinuteExclusive: null,
+      },
+    ]);
+    const items = [
+      { ...firstProductItem(), quantity: 2, notes: 'Sem cebola' },
+      {
+        ...firstProductItem(),
+        lineId: '20000000-0000-4000-8000-000000000002',
+        quantity: 5,
+        notes: 'Bem passado',
+      },
+    ];
+    const quote = await calculateCheckoutQuote('loja-a', input({ items }), {
+      client: client as never,
+      now,
+    });
+    expect(quote).toMatchObject({
+      canCheckout: true,
+      subtotal: 14000,
+      automaticDiscount: rule.discount,
+      total: 14000 - rule.discount,
+    });
+    expect(quote?.adjustments.reduce((sum, adjustment) => sum + adjustment.amount, 0)).toBe(
+      rule.discount,
+    );
+    expect(
+      quote?.adjustments.reduce((sum, adjustment) => sum + (adjustment.applicationCount ?? 0), 0),
+    ).toBe(1);
+    const reverse = await calculateCheckoutQuote('loja-a', input({ items: [...items].reverse() }), {
+      client: client as never,
+      now,
+    });
+    expect(reverse?.adjustments).toEqual(quote?.adjustments);
+  });
+
+  it.each(['inactive', 'archived', 'modality', 'schedule'])(
+    'não ressuscita espelho legado quando o canônico está %s',
+    async (state) => {
+      const client = createClient();
+      client.store.findUnique.mockResolvedValue({
+        ...(await client.store.findUnique()),
+        entitlement: { dineInQrEnabled: false, combosPromotionsEnabled: true },
+      });
+      const schedule = {
+        startsOn: null,
+        endsOnExclusive: null,
+        weekdays: [],
+        startMinute: null,
+        endMinuteExclusive: null,
+      };
+      const id = '81000000-0000-4000-8000-000000000001';
+      client.storeProductPromotion.findMany.mockResolvedValue([
+        { id, productId, promotionalPrice: 1500, version: 1, ...schedule },
+      ]);
+      client.storeOffer.findMany.mockResolvedValue([
+        {
+          id,
+          kind: 'PRODUCT_FIXED_PRICE',
+          name: 'Canônica',
+          version: 2,
+          maxApplicationsPerOrder: 1,
+          productPrice: { productId, fixedPrice: 1500 },
+          quantityPrice: null,
+          bogo: null,
+          cartDiscount: null,
+          freeDelivery: null,
+          ...schedule,
+          isActive: state !== 'inactive',
+          archivedAt: state === 'archived' ? now : null,
+          modalities: state === 'modality' ? ['DELIVERY'] : [],
+          startsOn: state === 'schedule' ? new Date('2030-01-01') : null,
+        },
+      ]);
+      const quote = await calculateCheckoutQuote('loja-a', input(), {
+        client: client as never,
+        now,
+      });
+      expect(quote).toMatchObject({ canCheckout: true, automaticDiscount: 0, total: 4000 });
+    },
+  );
+
+  it('mantém promoção legada não espelhada junto de oferta canônica de carrinho', async () => {
+    const client = createClient();
+    client.store.findUnique.mockResolvedValue({
+      ...(await client.store.findUnique()),
+      entitlement: { dineInQrEnabled: false, combosPromotionsEnabled: true },
+    });
+    const schedule = {
+      startsOn: null,
+      endsOnExclusive: null,
+      weekdays: [],
+      startMinute: null,
+      endMinuteExclusive: null,
+    };
+    client.storeProductPromotion.findMany.mockResolvedValue([
+      {
+        id: '81000000-0000-4000-8000-000000000001',
+        productId,
+        promotionalPrice: 1500,
+        version: 1,
+        ...schedule,
+      },
+    ]);
+    client.storeOffer.findMany.mockResolvedValue([
+      {
+        id: '81000000-0000-4000-8000-000000000002',
+        kind: 'CART_FIXED_DISCOUNT',
+        name: 'Carrinho',
+        version: 1,
+        maxApplicationsPerOrder: 1,
+        productPrice: null,
+        quantityPrice: null,
+        bogo: null,
+        freeDelivery: null,
+        cartDiscount: { discountType: 'FIXED', value: 500, minSubtotal: 0, maxDiscount: null },
+        ...schedule,
+      },
+    ]);
+    const quote = await calculateCheckoutQuote('loja-a', input(), { client: client as never, now });
+    expect(quote).toMatchObject({ canCheckout: true, automaticDiscount: 1500, total: 2500 });
+  });
+
+  it('ignora conflitos de produtos ausentes e de frete na retirada', async () => {
+    const client = createClient();
+    client.store.findUnique.mockResolvedValue({
+      ...(await client.store.findUnique()),
+      entitlement: { dineInQrEnabled: false, combosPromotionsEnabled: true },
+    });
+    const base = {
+      version: 1,
+      maxApplicationsPerOrder: 1,
+      isActive: true,
+      modalities: [],
+      archivedAt: null,
+      startsOn: null,
+      endsOnExclusive: null,
+      weekdays: [],
+      startMinute: null,
+      endMinuteExclusive: null,
+      productPrice: null,
+      quantityPrice: null,
+      bogo: null,
+      cartDiscount: null,
+      freeDelivery: null,
+    };
+    client.storeOffer.findMany.mockResolvedValue([
+      ...[1, 2].map((id) => ({
+        ...base,
+        id: `product-${id}`,
+        name: 'Ausente',
+        kind: 'PRODUCT_FIXED_PRICE',
+        productPrice: { productId: 'absent', fixedPrice: 500 },
+      })),
+      ...[1, 2].map((id) => ({
+        ...base,
+        id: `delivery-${id}`,
+        name: 'Entrega',
+        kind: 'FREE_DELIVERY',
+        freeDelivery: { minSubtotal: 0 },
+      })),
+    ]);
+    const quote = await calculateCheckoutQuote('loja-a', input(), { client: client as never, now });
+    expect(quote).toMatchObject({ canCheckout: true, total: 4000 });
+  });
+
   it('resolve componentes reais do combo, cobra adicionais e inclui a versão no fingerprint', async () => {
     const client = createClient();
     const secondProductId = '10000000-0000-4000-8000-000000000002';
@@ -426,6 +704,113 @@ describe('cotação autoritativa do checkout', () => {
       now,
     });
     expect(changed?.quoteFingerprint).not.toBe(first?.quoteFingerprint);
+
+    client.storeCombo.findMany.mockResolvedValue([
+      { ...combo, specialPrice: 4200, items: [{ ...combo.items[0], quantity: 2 }, combo.items[1]] },
+    ]);
+    const individual = input({
+      items: [
+        {
+          kind: 'COMBO',
+          lineId: '74000000-0000-4000-8000-000000000001',
+          comboId,
+          quantity: 2,
+          intentVersion: 2,
+          components: [
+            {
+              comboItemId: comboItemA,
+              groupId: comboItemA,
+              unitIndex: 0,
+              notes: 'Sem cebola',
+              optionIds: [optionId],
+            },
+            {
+              comboItemId: comboItemA,
+              groupId: comboItemA,
+              unitIndex: 1,
+              notes: 'Bem passado',
+              optionIds: [],
+            },
+            {
+              comboItemId: comboItemB,
+              groupId: comboItemB,
+              unitIndex: 0,
+              notes: '',
+              optionIds: [],
+            },
+          ],
+        },
+      ],
+    });
+    const v2 = await calculateCheckoutQuote('loja-a', individual, { client: client as never, now });
+    expect(v2).toMatchObject({
+      canCheckout: true,
+      subtotal: 10600,
+      automaticDiscount: 1600,
+      total: 9000,
+    });
+    expect(
+      v2?.lines.map((line) => ({
+        quantity: line.quantity,
+        notes: line.notes,
+        unitPrice: line.unitPrice,
+      })),
+    ).toEqual([
+      { quantity: 2, notes: 'Sem cebola', unitPrice: 2300 },
+      { quantity: 2, notes: 'Bem passado', unitPrice: 2000 },
+      { quantity: 2, notes: '', unitPrice: 1000 },
+    ]);
+    expect(v2?.offerGroups[0].components.map((component) => component.position)).toEqual([0, 1, 2]);
+    expect(new Set(v2?.lines.map((line) => line.lineId)).size).toBe(3);
+    expect(v2?.adjustments[0].applicationCount).toBe(2);
+
+    const canonical = {
+      ...combo,
+      kind: 'COMBO_FIXED',
+      archivedAt: null,
+      modalities: ['PICKUP'],
+      maxApplicationsPerOrder: 1,
+      combo: {
+        fixedPrice: 4000,
+        groups: [
+          {
+            id: comboItemA,
+            quantity: 2,
+            position: 0,
+            choices: [{ id: 'canonical-choice-a', productId, priceDelta: 0 }],
+          },
+          {
+            id: comboItemB,
+            quantity: 1,
+            position: 1,
+            choices: [{ id: 'canonical-choice-b', productId: secondProductId, priceDelta: 0 }],
+          },
+        ],
+      },
+    };
+    client.storeOffer.findMany.mockImplementation((args: { where?: { id?: unknown } }) =>
+      Promise.resolve(args.where?.id ? [canonical] : []),
+    );
+    const single = { ...individual.items[0], quantity: 1 };
+    const primary = await calculateCheckoutQuote('loja-a', input({ items: [single] }), {
+      client: client as never,
+      now,
+    });
+    expect(primary).toMatchObject({ canCheckout: true, total: 4300 });
+    const capped = await calculateCheckoutQuote(
+      'loja-a',
+      input({ items: [single, { ...single, lineId: '74000000-0000-4000-8000-000000000002' }] }),
+      { client: client as never, now },
+    );
+    expect(capped?.canCheckout).toBe(false);
+    expect(capped?.issues[0].message).toContain('limite de 1 combos');
+    canonical.isActive = false;
+    const paused = await calculateCheckoutQuote('loja-a', input({ items: [single] }), {
+      client: client as never,
+      now,
+    });
+    expect(paused?.canCheckout).toBe(false);
+    expect(paused?.issues[0].code).toBe('OFFER_UNAVAILABLE');
   });
 
   it('conta unidades expandidas do combo no limite autoritativo do pedido', async () => {
@@ -533,8 +918,8 @@ describe('cotação autoritativa do checkout', () => {
         ],
       },
     };
-    client.storeOffer.findMany.mockImplementation((args: { where?: { kind?: string } }) =>
-      Promise.resolve(args.where?.kind === 'COMBO_FLEXIBLE' ? [flexibleCombo] : []),
+    client.storeOffer.findMany.mockImplementation((args: { where?: { id?: unknown } }) =>
+      Promise.resolve(args.where?.id ? [flexibleCombo] : []),
     );
     const firstProduct = (await client.product.findMany())[0];
     client.product.findMany.mockResolvedValue([
