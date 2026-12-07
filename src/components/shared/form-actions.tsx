@@ -24,7 +24,7 @@ export function FormActions({
   return (
     <div
       className={cn(
-        'border-border bg-surface sticky bottom-0 z-20 -mx-4 flex items-center justify-between gap-3 border-t px-4 py-3 sm:static sm:mx-0 sm:border-0 sm:px-0 sm:pt-2 sm:pb-0',
+        'border-border bg-surface sticky bottom-[var(--dashboard-bottom-nav-offset,0px)] z-20 -mx-4 flex items-center justify-between gap-3 border-t px-4 py-3 sm:static sm:mx-0 sm:border-0 sm:px-0 sm:pt-2 sm:pb-0',
         compactMobile &&
           'min-h-16 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:min-h-0 sm:py-0 sm:pt-2',
       )}

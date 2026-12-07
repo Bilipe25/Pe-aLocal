@@ -2,7 +2,14 @@
 
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowUpDown, ChevronDown, PackageOpen, SearchX } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowUpDown,
+  ChevronDown,
+  ChevronRight,
+  PackageOpen,
+  SearchX,
+} from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -145,11 +152,15 @@ export function CatalogClientView({
   return (
     <div className="space-y-4 sm:space-y-5">
       <section
-        className="border-border bg-surface sticky top-16 z-20 rounded-xl border p-3 xl:top-[4.125rem]"
+        className="border-border bg-surface sticky top-16 z-20 rounded-xl border p-2 sm:p-3 xl:top-[4.125rem]"
         aria-label="Ferramentas do catálogo"
       >
         <div className="flex items-center gap-2">
-          <CatalogSearchBar onSearch={handleSearch} className="min-w-0 flex-1" />
+          <CatalogSearchBar
+            onSearch={handleSearch}
+            placeholder="Buscar no catálogo…"
+            className="min-w-0 flex-1"
+          />
           {canReorderCatalog ? (
             <Button
               type="button"
@@ -162,36 +173,9 @@ export function CatalogClientView({
               onClick={() => setReorderMode((current) => !current)}
             >
               <ArrowUpDown aria-hidden="true" />
-              <span className="hidden min-[360px]:inline">Organizar</span>
+              <span className="sr-only sm:not-sr-only">Organizar</span>
             </Button>
           ) : null}
-        </div>
-
-        <div className="border-border text-text-secondary mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs sm:text-sm">
-          <span>
-            <strong className="text-text-primary font-mono">{categories.length}</strong>{' '}
-            {categories.length === 1 ? 'categoria' : 'categorias'}
-          </span>
-          <span>
-            <strong className="text-text-primary font-mono">{products.length}</strong>{' '}
-            {products.length === 1 ? 'produto' : 'produtos'}
-          </span>
-          {soldOutCount > 0 ? (
-            <span className="text-warning font-medium">
-              {plural(soldOutCount, 'esgotado', 'esgotados')}
-            </span>
-          ) : null}
-          {unavailableCount > 0 ? (
-            <span>{plural(unavailableCount, 'indisponível', 'indisponíveis')}</span>
-          ) : null}
-          {readinessIssues.length > 0 ? (
-            <span className="text-error inline-flex items-center gap-1 font-medium">
-              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-              {plural(readinessIssues.length, 'ajuste', 'ajustes')}
-            </span>
-          ) : (
-            <span className="text-success font-medium">Pronto para vender</span>
-          )}
         </div>
 
         {reorderMode ? (
@@ -205,6 +189,33 @@ export function CatalogClientView({
             : ''}
         </span>
       </section>
+
+      <div className="text-text-secondary -mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs sm:-mt-2 sm:text-sm">
+        <span>
+          <strong className="text-text-primary font-mono">{categories.length}</strong>{' '}
+          {categories.length === 1 ? 'categoria' : 'categorias'}
+        </span>
+        <span>
+          <strong className="text-text-primary font-mono">{products.length}</strong>{' '}
+          {products.length === 1 ? 'produto' : 'produtos'}
+        </span>
+        {soldOutCount > 0 ? (
+          <span className="text-warning font-medium">
+            {plural(soldOutCount, 'esgotado', 'esgotados')}
+          </span>
+        ) : null}
+        {unavailableCount > 0 ? (
+          <span>{plural(unavailableCount, 'indisponível', 'indisponíveis')}</span>
+        ) : null}
+        {readinessIssues.length > 0 ? (
+          <span className="text-error inline-flex items-center gap-1 font-medium">
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+            {plural(readinessIssues.length, 'ajuste', 'ajustes')}
+          </span>
+        ) : (
+          <span className="text-success font-medium">Pronto para vender</span>
+        )}
+      </div>
 
       {readinessIssues.length > 0 && !normalizedQuery ? (
         <details className="group border-warning/30 bg-warning-light overflow-hidden rounded-xl border">
@@ -331,7 +342,7 @@ export function CatalogClientView({
                     return (
                       <article
                         key={product.id}
-                        className={`hover:bg-surface-secondary grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 px-3 py-3 transition-colors sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center sm:px-4 ${productIssues.length > 0 ? 'bg-warning-light/55' : ''}`}
+                        className={`hover:bg-surface-secondary relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-2.5 transition-colors sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:px-4 sm:py-3 ${productIssues.length > 0 ? 'bg-warning-light/55' : ''}`}
                         aria-labelledby={`catalog-product-${product.id}`}
                       >
                         <div className="flex min-w-0 items-center gap-3">
@@ -346,7 +357,18 @@ export function CatalogClientView({
                                 id={`catalog-product-${product.id}`}
                                 className="text-text-primary min-w-0 text-sm font-semibold break-words sm:text-base"
                               >
-                                {product.name}
+                                {canManageCatalog ? (
+                                  // A linha inteira abre a edição; ações ficam acima do link.
+                                  <Link
+                                    href={`/dashboard/catalog/products/${product.id}/edit`}
+                                    aria-label={`Editar produto ${product.name}`}
+                                    className="focus-visible:ring-brand-500 rounded-sm after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:outline-none"
+                                  >
+                                    {product.name}
+                                  </Link>
+                                ) : (
+                                  product.name
+                                )}
                               </h3>
                               {product.isFeatured ? (
                                 <Badge variant="outline">Destaque</Badge>
@@ -356,50 +378,38 @@ export function CatalogClientView({
                                 <Badge variant="secondary">Indisponível</Badge>
                               ) : null}
                             </div>
-                            {productIssues.length > 0 ? (
-                              <p className="text-warning mt-1 line-clamp-2 text-xs">
-                                {productIssues[0]?.message}
-                                {productIssues.length > 1
-                                  ? ` · +${productIssues.length - 1} ${productIssues.length === 2 ? 'ajuste' : 'ajustes'}`
-                                  : ''}
-                              </p>
-                            ) : product._count.optionGroups > 0 ? (
-                              <p className="text-text-secondary mt-1 text-xs">
-                                {plural(
-                                  product._count.optionGroups,
-                                  'grupo de adicionais',
-                                  'grupos de adicionais',
-                                )}
-                              </p>
-                            ) : (
-                              <p className="text-text-muted mt-1 text-xs">Sem adicionais</p>
-                            )}
+                            <p className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs">
+                              <span className="text-text-primary font-mono text-sm font-bold whitespace-nowrap sm:hidden">
+                                {formatCurrency(product.basePrice)}
+                              </span>
+                              {productIssues.length > 0 ? (
+                                <span className="text-warning line-clamp-2">
+                                  {productIssues[0]?.message}
+                                  {productIssues.length > 1
+                                    ? ` · +${productIssues.length - 1} ${productIssues.length === 2 ? 'ajuste' : 'ajustes'}`
+                                    : ''}
+                                </span>
+                              ) : product._count.optionGroups > 0 ? (
+                                <span className="text-text-secondary">
+                                  {plural(
+                                    product._count.optionGroups,
+                                    'grupo de adicionais',
+                                    'grupos de adicionais',
+                                  )}
+                                </span>
+                              ) : (
+                                <span className="text-text-muted">Sem adicionais</span>
+                              )}
+                            </p>
                           </div>
                         </div>
 
-                        <span className="text-text-primary font-mono text-sm font-bold whitespace-nowrap sm:text-base">
+                        <span className="text-text-primary hidden font-mono text-base font-bold whitespace-nowrap sm:inline">
                           {formatCurrency(product.basePrice)}
                         </span>
 
                         {hasProductActions ? (
-                          <div className="col-span-2 flex flex-wrap items-center justify-end gap-1 sm:col-span-1">
-                            {canManageAvailability ? (
-                              <ProductAvailabilityToggle
-                                productId={product.id}
-                                productName={product.name}
-                                isSoldOut={product.isSoldOut}
-                              />
-                            ) : null}
-                            {canManageCatalog ? (
-                              <Button asChild variant="ghost" size="sm">
-                                <Link
-                                  href={`/dashboard/catalog/products/${product.id}/edit`}
-                                  aria-label={`Editar produto ${product.name}`}
-                                >
-                                  Editar
-                                </Link>
-                              </Button>
-                            ) : null}
+                          <div className="relative z-10 flex items-center justify-end gap-1">
                             {reorderMode && canShowReorderMode ? (
                               <CatalogOrderControls
                                 id={product.id}
@@ -408,6 +418,20 @@ export function CatalogClientView({
                                 canMoveUp={productIndex > 0}
                                 canMoveDown={productIndex < categoryProducts.length - 1}
                               />
+                            ) : canManageAvailability ? (
+                              <ProductAvailabilityToggle
+                                productId={product.id}
+                                productName={product.name}
+                                isSoldOut={product.isSoldOut}
+                              />
+                            ) : null}
+                            {canManageCatalog ? (
+                              <span
+                                className="text-text-secondary hidden items-center gap-1 px-2 text-sm font-medium sm:inline-flex"
+                                aria-hidden="true"
+                              >
+                                Editar <ChevronRight className="h-4 w-4" />
+                              </span>
                             ) : null}
                           </div>
                         ) : null}

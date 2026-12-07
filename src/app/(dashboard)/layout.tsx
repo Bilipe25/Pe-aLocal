@@ -8,6 +8,7 @@ import { DashboardShell } from '@/components/dashboard/dashboard-shell';
 import { DashboardOperationsProvider } from '@/components/dashboard/dashboard-operations-context';
 import { SetupStepBar } from '@/features/stores/components/setup-step-bar';
 import { getStorefrontUrl } from '@/lib/storefront/urls';
+import { getStoreAvailabilityStateForTenant } from '@/server/services/store-availability.service';
 import {
   getActiveStoreContext,
   listAccessibleStores,
@@ -47,6 +48,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
         isActive: activeContext.store.isActive,
       }
     : null;
+  // Status efetivo (horário, pausa, prontidão) para o atalho do cabeçalho no celular.
+  const availability = activeContext
+    ? await getStoreAvailabilityStateForTenant(session.tenantId, activeContext.store.id)
+        .then((state) => state.availability)
+        .catch(() => null)
+    : null;
 
   return (
     <DashboardOperationsProvider>
@@ -58,6 +65,21 @@ export default async function DashboardLayout({ children }: { children: React.Re
         activeStoreUrl={activeStore ? getStorefrontUrl(activeStore.slug) : null}
         activeStoreTimeZone={activeContext?.store.timeZone ?? null}
         initialNowIso={new Date().toISOString()}
+        storeStatus={
+          activeContext && availability
+            ? {
+                storeId: activeContext.store.id,
+                status: activeContext.store.status,
+                configurationVersion: activeContext.store.configurationVersion,
+                state: availability.state,
+                reason: availability.reason,
+                canChange: hasTenantPermission(session.tenantRole, Permission.CHANGE_STORE_STATUS),
+              }
+            : null
+        }
+        canViewOrders={Boolean(
+          activeStore && hasTenantPermission(session.tenantRole, Permission.VIEW_ORDERS),
+        )}
         canViewCoupons={hasTenantPermission(session.tenantRole, Permission.VIEW_COUPONS)}
         canOperatePos={Boolean(
           activeContext?.store.entitlement?.posEnabled &&

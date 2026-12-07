@@ -57,14 +57,20 @@ export function StoreStatusControl({
         Ao abrir, a loja aceita pedidos somente dentro dos horários configurados e quando estiver
         operacionalmente pronta.
       </p>
-      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Status da loja">
+      <div
+        className="mt-3 grid grid-cols-3 gap-2 sm:flex sm:flex-wrap"
+        role="group"
+        aria-label="Status da loja"
+      >
         <Button
           type="button"
           variant={status === 'OPEN' ? 'default' : 'outline'}
+          className="px-2 sm:px-4"
+          aria-pressed={status === 'OPEN'}
           disabled={pending || status === 'OPEN'}
           onClick={openStore}
         >
-          <Store aria-hidden="true" /> {status === 'OPEN' ? 'Loja aberta' : 'Abrir loja'}
+          <Store aria-hidden="true" /> {status === 'OPEN' ? 'Aberta' : 'Abrir'}
         </Button>
 
         <ConfirmDialog
@@ -76,10 +82,11 @@ export function StoreStatusControl({
             <Button
               type="button"
               variant={status === 'PAUSED' ? 'secondary' : 'outline'}
+              className="w-full px-2 sm:w-auto sm:px-4"
+              aria-pressed={status === 'PAUSED'}
               disabled={status === 'PAUSED'}
             >
-              <CirclePause aria-hidden="true" />{' '}
-              {status === 'PAUSED' ? 'Pedidos pausados' : 'Pausar'}
+              <CirclePause aria-hidden="true" /> {status === 'PAUSED' ? 'Pausada' : 'Pausar'}
             </Button>
           }
         />
@@ -93,9 +100,11 @@ export function StoreStatusControl({
             <Button
               type="button"
               variant={status === 'CLOSED' ? 'secondary' : 'outline'}
+              className="w-full px-2 sm:w-auto sm:px-4"
+              aria-pressed={status === 'CLOSED'}
               disabled={status === 'CLOSED'}
             >
-              <LockKeyhole aria-hidden="true" /> {status === 'CLOSED' ? 'Loja fechada' : 'Fechar'}
+              <LockKeyhole aria-hidden="true" /> {status === 'CLOSED' ? 'Fechada' : 'Fechar'}
             </Button>
           }
         />

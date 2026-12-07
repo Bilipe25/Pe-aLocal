@@ -261,6 +261,21 @@ body {
   background: #f6f1eb;
 }
 
+/* Altura da barra inferior do celular: barras fixas (ex.: Salvar) ficam acima dela. */
+.dashboard-shell {
+  --dashboard-bottom-nav-offset: calc(3.5rem + 1px + env(safe-area-inset-bottom));
+}
+
+.dashboard-shell[data-bottom-nav='false'] {
+  --dashboard-bottom-nav-offset: 0px;
+}
+
+@media (min-width: 80rem) {
+  .dashboard-shell {
+    --dashboard-bottom-nav-offset: 0px;
+  }
+}
+
 .kds-workspace {
   --kds-focus-on-dark: #9bd9ff;
   --kds-focus-on-light: #174d6d;
@@ -1689,7 +1704,8 @@ body {
 
 .orders-view-tab {
   display: inline-flex;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
+  white-space: nowrap;
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
@@ -2252,6 +2268,8 @@ body {
 
   .orders-view-tab {
     flex: 1;
+    min-width: 0;
+    padding-inline: 0.5rem;
   }
 
   .orders-metrics-grid {

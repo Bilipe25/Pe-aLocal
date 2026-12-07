@@ -1643,6 +1643,25 @@ export async function getDailyOrderMetrics(
   });
 }
 
+/**
+ * Pedidos aguardando aceite que estão no quadro agora: ignora os agendados que
+ * ainda não entraram e os parados há mais de 24 h. Alimenta o contador da barra
+ * inferior do painel.
+ */
+export async function getNewOrderBadgeCount(context: OrderQueryContext): Promise<number> {
+  return measured('getNewOrderBadgeCount', context, async () => {
+    const now = new Date();
+    return getDb().order.count({
+      where: {
+        tenantId: context.tenantId,
+        storeId: context.storeId,
+        status: 'PENDING',
+        AND: [releasedScheduleCondition(now), freshActiveCondition(now)],
+      },
+    });
+  });
+}
+
 export async function getActiveOrderCounts(
   context: OrderQueryContext,
 ): Promise<ActiveOrderCountsDTO> {
