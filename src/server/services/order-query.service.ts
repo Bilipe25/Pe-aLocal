@@ -11,6 +11,7 @@ import {
   getOrderOperationalSnapshot,
   getOrderStageAlertThresholdMinutes,
 } from '@/domain/orders/order-operations';
+import { ORDER_BOARD_LANE_STATUSES } from '@/domain/orders/order-board-transition';
 import {
   ORDER_OPERATIONAL_SLA_CRITICAL_MINUTES,
   ORDER_OPERATIONAL_SLA_WARNING_MINUTES,
@@ -77,12 +78,6 @@ const ORDER_BOARD_LANES: OrderBoardLaneKey[] = [
   'READY_AND_DELIVERY',
   'FINISHED',
 ];
-const ORDER_BOARD_LANE_STATUSES: Record<OrderBoardLaneKey, OrderStatus[]> = {
-  NEW: ['PENDING'],
-  PREPARATION: ['CONFIRMED', 'PREPARING'],
-  READY_AND_DELIVERY: ['READY', 'OUT_FOR_DELIVERY'],
-  FINISHED: ['DELIVERED', 'CANCELLED'],
-};
 
 const ORDER_BOARD_ITEM_SELECT = {
   id: true,
@@ -98,6 +93,7 @@ const ORDER_BOARD_ITEM_SELECT = {
   paymentStatus: true,
   status: true,
   total: true,
+  changeFor: true,
   createdAt: true,
   statusChangedAt: true,
   operationalStartedAt: true,
@@ -496,7 +492,7 @@ function boardStatusesForLane(
   filters: Pick<OrderBoardFilters, 'statuses' | 'onlyActive' | 'delayedOnly'>,
 ) {
   if (lane === 'FINISHED' && (filters.onlyActive || filters.delayedOnly)) return [];
-  const laneStatuses = ORDER_BOARD_LANE_STATUSES[lane];
+  const laneStatuses = [...ORDER_BOARD_LANE_STATUSES[lane]];
   if (!filters.statuses?.length) return laneStatuses;
   const selectedStatuses = new Set<OrderStatus>(filters.statuses);
   return laneStatuses.filter((status) => selectedStatuses.has(status));
@@ -662,6 +658,7 @@ function boardItem(context: OrderQueryContext, order: OrderBoardRow): OrderBoard
     paymentStatus: order.paymentStatus,
     status: order.status,
     total: order.total,
+    changeFor: order.paymentMethod === 'CASH' ? (order.changeFor ?? null) : null,
     itemCount: order.items.length,
     itemPreview: order.items.slice(0, 3).map((item) => ({
       id: item.id,

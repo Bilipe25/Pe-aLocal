@@ -1,19 +1,25 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OrderCardPrimaryAction } from '@/components/dashboard/order-card-primary-action';
-import type { OrderQueueItemDTO } from '@/types/order-query';
+import { orderQueryKeys } from '@/lib/query/keys/orders';
+import type {
+  OrderBoardItemDTO,
+  OrderBoardSnapshotDTO,
+  OrderQueueItemDTO,
+} from '@/types/order-query';
 
 const mocks = vi.hoisted(() => ({
   accept: vi.fn(),
+  complete: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
 
 vi.mock('@/features/orders/admin-actions', () => ({
   acceptOrderAction: mocks.accept,
-  completeOrderAction: vi.fn(),
+  completeOrderAction: mocks.complete,
   confirmPaymentAction: vi.fn(),
   dispatchOrderAction: vi.fn(),
   markOrderReadyAction: vi.fn(),
@@ -56,7 +62,14 @@ describe('ação operacional direta do card', () => {
     vi.clearAllMocks();
     mocks.accept.mockResolvedValue({
       success: true,
-      data: { version: 5, notificationPending: false },
+      data: {
+        orderId: pendingOrder.id,
+        status: 'CONFIRMED',
+        paymentStatus: 'PENDING',
+        version: 5,
+        statusChangedAt: '2026-07-31T12:03:00.000Z',
+        notificationPending: false,
+      },
     });
   });
 
@@ -78,7 +91,7 @@ describe('ação operacional direta do card', () => {
       </QueryClientProvider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Aceitar pedido' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aceitar pedido #1042' }));
 
     await waitFor(() =>
       expect(mocks.accept).toHaveBeenCalledWith({
@@ -106,14 +119,14 @@ describe('ação operacional direta do card', () => {
       </QueryClientProvider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Aceitar pedido' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aceitar pedido #1042' }));
 
     await waitFor(() =>
       expect(mocks.toastError).toHaveBeenCalledWith(
         'Não foi possível atualizar o pedido. Verifique sua conexão e tente novamente.',
       ),
     );
-    expect(screen.getByRole('button', { name: 'Aceitar pedido' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Aceitar pedido #1042' })).toBeEnabled();
   });
 
   it('não renderiza transição quando o servidor não concedeu ação', () => {
@@ -129,5 +142,90 @@ describe('ação operacional direta do card', () => {
     );
 
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('move o card na hora e libera o botão sem esperar a recarga do quadro', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const boardKey = orderQueryKeys.board('store-a', 'user-a:OWNER', {
+      localDate: '2026-07-31',
+    });
+    const boardItem: OrderBoardItemDTO = {
+      ...pendingOrder,
+      itemPreview: [],
+      promisedFulfillmentMinAt: null,
+      promisedFulfillmentMaxAt: null,
+    };
+    const emptyLane = { items: [], total: 0, nextCursor: null };
+    const board: OrderBoardSnapshotDTO = {
+      summary: { newCount: 1, preparingCount: 0, readyCount: 0, deliveryCount: 0, delayedCount: 0 },
+      lanes: {
+        NEW: { key: 'NEW', items: [boardItem], total: 1, nextCursor: null },
+        PREPARATION: { key: 'PREPARATION', ...emptyLane },
+        READY_AND_DELIVERY: { key: 'READY_AND_DELIVERY', ...emptyLane },
+        FINISHED: { key: 'FINISHED', ...emptyLane },
+      },
+      operationalSla: { enabled: false, enabledAt: null, warningMinutes: 2, criticalMinutes: 4 },
+    };
+    queryClient.setQueryData(boardKey, board);
+    // A recarga nunca termina: o botão não pode depender dela.
+    vi.spyOn(queryClient, 'invalidateQueries').mockReturnValue(new Promise(() => undefined));
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <OrderCardPrimaryAction
+          order={pendingOrder}
+          storeId="store-a"
+          authorizationScope="user-a:OWNER"
+        />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Aceitar pedido #1042' }));
+
+    await waitFor(() =>
+      expect(mocks.toastSuccess).toHaveBeenCalledWith('#1042: Pedido aceito.', expect.anything()),
+    );
+    const updated = queryClient.getQueryData<OrderBoardSnapshotDTO>(boardKey);
+    expect(updated?.lanes.NEW.items).toHaveLength(0);
+    expect(updated?.lanes.PREPARATION.items[0]).toMatchObject({
+      id: pendingOrder.id,
+      status: 'CONFIRMED',
+      version: 5,
+      nextActionLabel: 'Iniciar preparo',
+    });
+    expect(updated?.summary).toMatchObject({ newCount: 0, preparingCount: 1 });
+    expect(screen.getByRole('button', { name: 'Aceitar pedido #1042' })).toBeEnabled();
+  });
+
+  it('lembra o valor e o troco ao concluir uma entrega paga em dinheiro', async () => {
+    const queryClient = new QueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <OrderCardPrimaryAction
+          order={{
+            ...pendingOrder,
+            modality: 'DELIVERY',
+            status: 'OUT_FOR_DELIVERY',
+            paymentMethod: 'CASH',
+            total: 3990,
+            changeFor: 5000,
+            nextActionLabel: 'Concluir pedido',
+          }}
+          storeId="store-a"
+          authorizationScope="user-a:OWNER"
+        />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Concluir pedido #1042' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByText(
+        'Receba R$ 39,90 em dinheiro. O cliente paga com R$ 50,00: troco de R$ 10,10. Ao concluir, o pagamento fica registrado como recebido.',
+      ),
+    ).toBeInTheDocument();
   });
 });

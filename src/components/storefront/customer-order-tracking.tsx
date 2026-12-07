@@ -23,6 +23,7 @@ import {
   useCustomerOrderTracking,
   type CustomerTrackingConnection,
 } from '@/hooks/use-customer-order-tracking';
+import { useMinuteClock } from '@/hooks/use-minute-clock';
 import { cn } from '@/lib/utils';
 import type { CustomerOrderTrackingStateDTO } from '@/types/order-tracking';
 import { OrderPushSubscription } from '@/components/pwa/order-push-subscription';
@@ -140,6 +141,7 @@ export function CustomerOrderTracking({
     initialState,
     onExpired: expireCustomerOrderAccess,
   });
+  const now = useMinuteClock();
 
   if (tracking.expired || !tracking.state) {
     return <ExpiredOrderAccess storeSlug={storeSlug} />;
@@ -151,6 +153,12 @@ export function CustomerOrderTracking({
   const connection = connectionPresentation[tracking.connection];
   const ConnectionIcon = connection.icon;
   const timeline = steps(state.modality);
+  // A página pode ficar aberta por muito tempo: previsão vencida some em vez de
+  // mostrar um horário que já passou. A próxima atualização traz a nova janela.
+  const estimate =
+    state.estimate && (state.estimate.scheduled || !now || Date.parse(state.estimate.maxAt) >= now)
+      ? state.estimate
+      : null;
   const currentIndex =
     state.status === 'AWAITING_PAYMENT'
       ? 0
@@ -202,14 +210,14 @@ export function CustomerOrderTracking({
           <p className="text-text-secondary mt-1 text-xs leading-relaxed sm:text-sm">
             {statusDescription}
           </p>
-          {state.estimate && (
+          {estimate && (
             <div className="bg-brand-50/80 text-brand-700 border-brand-200/50 mt-3 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold shadow-2xs">
               <Clock3 className="text-brand-600 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>
-                {state.estimate.label}:{' '}
-                {state.estimate.scheduled
-                  ? formatScheduledSlotLabel(state.estimate.minAt, state.estimate.maxAt, timeZone)
-                  : `${formatTime(state.estimate.minAt, timeZone)}–${formatTime(state.estimate.maxAt, timeZone)}`}
+                {estimate.label}:{' '}
+                {estimate.scheduled
+                  ? formatScheduledSlotLabel(estimate.minAt, estimate.maxAt, timeZone)
+                  : `${formatTime(estimate.minAt, timeZone)}–${formatTime(estimate.maxAt, timeZone)}`}
               </span>
             </div>
           )}

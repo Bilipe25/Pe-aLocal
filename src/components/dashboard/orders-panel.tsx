@@ -27,6 +27,7 @@ import { useOrderNotificationSound } from '@/hooks/use-order-notification-sound'
 import { useOrderRealtime } from '@/hooks/use-order-realtime';
 import { collectOrderSignals, type IncomingOrderSignal } from '@/lib/orders/order-notifications';
 import { invalidateOperationalOrderData } from '@/lib/query/invalidation';
+import { isOrderVersionOnBoard } from '@/lib/query/order-cache';
 import { getNextStoreMidnight, getStoreLocalDate } from '@/lib/time/store-time';
 import { cn } from '@/lib/utils';
 import { getOrderBoardLaneAction } from '@/features/orders/query-actions';
@@ -382,8 +383,14 @@ export function OrdersPanel({
 
   const connectionState = useOrderRealtime(storeId, {
     onNewOrder: (event) => processSignals([{ ...event, isNew: true }]),
-    onOrderUpdated: (event) => scheduleRefresh([event.orderId]),
-    onPaymentUpdated: (event) => scheduleRefresh([event.orderId]),
+    onOrderUpdated: (event) => {
+      if (isOrderVersionOnBoard(queryClient, storeId, event.orderId, event.version)) return;
+      scheduleRefresh([event.orderId]);
+    },
+    onPaymentUpdated: (event) => {
+      if (isOrderVersionOnBoard(queryClient, storeId, event.orderId, event.version)) return;
+      scheduleRefresh([event.orderId]);
+    },
     onDiningRoomUpdated: () => scheduleRefresh([], true),
     onReconcileRequired: () => scheduleRefresh([], true),
   });

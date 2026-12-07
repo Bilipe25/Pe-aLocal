@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   canAuthorizeCustomerOrderTracking,
@@ -49,8 +49,15 @@ const base = {
   estimatedTimeMaxMinutes: 50,
 };
 
+const NOW = new Date('2026-07-22T12:10:00.000Z');
+
 describe('acompanhamento público do pedido', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
 
   it('gera uma previsão usando a etapa atual e sem dados pessoais', () => {
     const state = toCustomerOrderTrackingState(base);
@@ -77,6 +84,43 @@ describe('acompanhamento público do pedido', () => {
       'A loja cancelou o pedido porque um item ficou indisponível.',
     );
     expect(JSON.stringify(state)).not.toContain('cancellationNote');
+  });
+
+  it('refaz a previsão a partir da etapa atual quando a prometida já venceu', () => {
+    // Pedido aceito com atraso: a janela do checkout (12:35–12:55) já passou.
+    const state = toCustomerOrderTrackingState(
+      {
+        ...base,
+        modality: 'DELIVERY',
+        status: 'CONFIRMED',
+        statusChangedAt: new Date('2026-07-22T19:00:00.000Z'),
+        preparingAt: null,
+      },
+      new Date('2026-07-22T19:01:00.000Z'),
+    );
+
+    expect(state.estimate).toEqual({
+      label: 'Previsão de chegada',
+      minAt: '2026-07-22T19:30:00.000Z',
+      maxAt: '2026-07-22T19:50:00.000Z',
+    });
+  });
+
+  it('não mostra horário que já passou nem previsão antes do aceite', () => {
+    const late = new Date('2026-07-22T20:00:00.000Z');
+    expect(toCustomerOrderTrackingState(base, late).estimate).toBeNull();
+    expect(
+      toCustomerOrderTrackingState({ ...base, status: 'PENDING', preparingAt: null }, late)
+        .estimate,
+    ).toBeNull();
+  });
+
+  it('mantém a janela agendada escolhida pelo cliente mesmo depois dela', () => {
+    const state = toCustomerOrderTrackingState(
+      { ...base, scheduledFor: new Date('2026-07-22T12:35:00.000Z') },
+      new Date('2026-07-22T20:00:00.000Z'),
+    );
+    expect(state.estimate).toMatchObject({ label: 'Retirada agendada', scheduled: true });
   });
 
   it('diferencia falha de criação do Pix de pagamento não identificado', () => {
