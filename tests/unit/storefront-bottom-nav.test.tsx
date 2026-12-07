@@ -73,7 +73,7 @@ describe('navegação inferior do storefront', () => {
     const navigation = screen.getByRole('navigation', { name: 'Navegação da loja' });
     expect(navigation.querySelectorAll('a')).toHaveLength(4);
     expect(screen.getByRole('link', { name: 'Cardápio' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Carrinho, 2 itens' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Sacola, 2 itens' })).toHaveAttribute(
       'href',
       '/loja-a/cart',
     );
@@ -82,11 +82,11 @@ describe('navegação inferior do storefront', () => {
     expect(screen.getByText('2')).toBeVisible();
   });
 
-  it.each(['/loja-a/cart', '/loja-a/checkout'])('mantém Carrinho ativo na rota %s', (pathname) => {
+  it.each(['/loja-a/cart', '/loja-a/checkout'])('mantém Sacola ativa na rota %s', (pathname) => {
     navigationMocks.pathname = pathname;
     render(<StorefrontBottomNav storeId="store-a" storeSlug="loja-a" />);
 
-    expect(screen.getByRole('link', { name: 'Carrinho, 2 itens' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Sacola, 2 itens' })).toHaveAttribute(
       'aria-current',
       'page',
     );
@@ -147,12 +147,12 @@ describe('navegação inferior do storefront', () => {
     render(<StorefrontBottomNav storeId="store-a" storeSlug="loja-a" />);
 
     expect(document.querySelectorAll('.storefront-bottom-nav-item.is-pending')).toHaveLength(1);
-    expect(screen.getByRole('link', { name: 'Carrinho, 2 itens' })).toContainElement(
+    expect(screen.getByRole('link', { name: 'Sacola, 2 itens' })).toContainElement(
       document.querySelector('.storefront-bottom-nav-item.is-pending'),
     );
     expect(screen.getByRole('link', { name: 'Pedidos' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Mais' })).not.toHaveAttribute('aria-current');
-    expect(screen.getByText('Abrindo Carrinho')).toBeInTheDocument();
+    expect(screen.getByText('Abrindo Sacola')).toBeInTheDocument();
     expect(screen.queryByText('Abrindo Cardápio')).not.toBeInTheDocument();
     expect(screen.queryByText('Abrindo Pedidos')).not.toBeInTheDocument();
     expect(screen.queryByText('Abrindo Mais')).not.toBeInTheDocument();

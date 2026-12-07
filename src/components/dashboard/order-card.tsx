@@ -20,6 +20,7 @@ import {
   formatPromisedFulfillment,
   formatSlaAlertLabel,
 } from '@/domain/orders/order-time';
+import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
 import { formatCurrency } from '@/lib/utils';
 import type {
   OrderBoardItemDTO,
@@ -63,7 +64,10 @@ export const paymentStatusMap: Record<PaymentStatus, { label: string; color: str
  */
 export type OrderCardData = OrderQueueItemDTO &
   Partial<
-    Pick<OrderBoardItemDTO, 'itemPreview' | 'promisedFulfillmentMinAt' | 'promisedFulfillmentMaxAt'>
+    Pick<
+      OrderBoardItemDTO,
+      'itemPreview' | 'promisedFulfillmentMinAt' | 'promisedFulfillmentMaxAt' | 'scheduledFor'
+    >
   >;
 
 export interface OrderCardProps {
@@ -356,10 +360,23 @@ export function OrderCard({
                 PDV
               </span>
             ) : null}
+            {order.scheduledFor ? (
+              <span
+                className="bg-info-light text-info rounded-full px-2 py-0.5 text-xs font-bold"
+                data-order-scheduled-for={order.scheduledFor}
+              >
+                Agendado ·{' '}
+                {formatScheduledSlotLabel(
+                  order.scheduledFor,
+                  order.promisedFulfillmentMaxAt ?? null,
+                  timeZone ?? 'America/Sao_Paulo',
+                )}
+              </span>
+            ) : null}
             {order.status === 'PENDING' ? (
               <OrderSlaIndicator
                 config={operationalSla}
-                statusChangedAt={order.statusChangedAt}
+                statusChangedAt={order.scheduledFor ? order.stageStartedAt : order.statusChangedAt}
                 fallbackElapsedMinutes={order.stageElapsedMinutes}
               />
             ) : (
@@ -436,7 +453,7 @@ export function OrderCard({
       {order.status === 'PENDING' ? (
         <OrderSlaIndicator
           config={operationalSla}
-          statusChangedAt={order.statusChangedAt}
+          statusChangedAt={order.scheduledFor ? order.stageStartedAt : order.statusChangedAt}
           fallbackElapsedMinutes={order.stageElapsedMinutes}
           variant="alert"
         />

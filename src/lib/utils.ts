@@ -44,38 +44,15 @@ export function slugify(text: string): string {
 /**
  * Palavras reservadas que não podem ser usadas como slug de loja.
  */
-export const RESERVED_SLUGS = new Set([
-  'admin',
-  'api',
-  'dashboard',
-  'login',
-  'logout',
-  'entrar',
-  'cadastro',
-  'conta',
-  'pedido',
-  'pedidos',
-  'checkout',
-  'configuracoes',
-  'suporte',
-  'health',
-  'auth',
-  'register',
-  'signup',
-  'signin',
-  'settings',
-  'profile',
-  'about',
-  'terms',
-  'privacy',
-  'help',
-]);
+import { isReservedSlug } from '@/lib/reserved-slugs';
+
+export { RESERVED_SLUGS } from '@/lib/reserved-slugs';
 
 /**
  * Verifica se um slug é válido (não reservado e formato correto).
  */
 export function isValidSlug(slug: string): boolean {
-  if (RESERVED_SLUGS.has(slug)) return false;
+  if (isReservedSlug(slug)) return false;
   if (slug.length < 3 || slug.length > 63) return false;
   return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(slug);
 }

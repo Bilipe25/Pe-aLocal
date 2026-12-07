@@ -31,6 +31,8 @@ export interface OrderOperationalInput {
   cancelledAt: Date | null;
   statusChangedAt: Date;
   operationalStartedAt?: Date | null;
+  /** Início do horário agendado; o relógio operacional só corre perto dele. */
+  scheduledFor?: Date | null;
   operationalSla?: OrderOperationalSlaConfig;
   estimatedTimeMaxMinutes: number;
 }
@@ -47,6 +49,22 @@ const CONFIRMED_ALERT_MINUTES = 5;
 const READY_PICKUP_ALERT_MINUTES = 15;
 const READY_DISPATCH_ALERT_MINUTES = 5;
 const PAYMENT_ALERT_MINUTES = 10;
+/** Mantém em sincronia com `SCHEDULED_ORDER_RELEASE_LEAD_MINUTES` (features/stores/scheduling). */
+const SCHEDULED_RELEASE_LEAD_MINUTES = 60;
+
+/**
+ * Pedidos agendados aguardando aceite ou preparo só contam tempo a partir da janela de
+ * liberação (1 h antes do horário), para não gerar alertas de atraso antecipados.
+ */
+function operationalClockStart(input: OrderOperationalInput, stageStartedAt: Date) {
+  if (!input.scheduledFor || (input.status !== 'PENDING' && input.status !== 'CONFIRMED')) {
+    return stageStartedAt;
+  }
+  const releaseAt = new Date(
+    input.scheduledFor.getTime() - SCHEDULED_RELEASE_LEAD_MINUTES * 60_000,
+  );
+  return releaseAt > stageStartedAt ? releaseAt : stageStartedAt;
+}
 
 export function getOrderStageAlertThresholdMinutes(
   input: Pick<OrderOperationalInput, 'status' | 'modality' | 'estimatedTimeMaxMinutes'>,
@@ -212,7 +230,8 @@ function paymentAlert(input: OrderOperationalInput, now: Date): OrderOperational
 
 export function getOrderOperationalSnapshot(input: OrderOperationalInput, now = new Date()) {
   const stage = currentStage(input);
-  const elapsedMinutes = minutesBetween(stage.startedAt, now) ?? 0;
+  const clockStart = operationalClockStart(input, stage.startedAt);
+  const elapsedMinutes = clockStart > now ? 0 : (minutesBetween(clockStart, now) ?? 0);
   const end = input.deliveredAt ?? input.cancelledAt ?? now;
   const readyEnd = input.dispatchedAt ?? input.deliveredAt ?? input.cancelledAt ?? now;
   const alerts = [paymentAlert(input, now), operationalAlert(input, elapsedMinutes)].filter(
@@ -221,7 +240,8 @@ export function getOrderOperationalSnapshot(input: OrderOperationalInput, now = 
 
   return {
     stageLabel: stage.label,
-    stageStartedAt: stage.startedAt,
+    // Para agendados, o relógio exibido no painel começa na janela de liberação.
+    stageStartedAt: clockStart,
     elapsedMinutes,
     alerts,
     durations: {

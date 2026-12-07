@@ -126,7 +126,7 @@ describe('recomendações no carrinho', () => {
     render(<CartRecommendations storeSlug="burger-do-ze" storeOpen />);
 
     const add = await screen.findByRole('button', {
-      name: /Adicionar Coca-Cola Zero ao carrinho por R\$\s*6,90/,
+      name: /Adicionar Coca-Cola Zero à sacola por R\$\s*6,90/,
     });
     fireEvent.click(add);
 
@@ -187,14 +187,14 @@ describe('recomendações no carrinho', () => {
     );
 
     const add = await screen.findByRole('button', {
-      name: /Adicionar Coca-Cola Zero ao carrinho por R\$\s*6,90/,
+      name: /Adicionar Coca-Cola Zero à sacola por R\$\s*6,90/,
     });
     add.focus();
     fireEvent.click(add);
     act(() => queuedFrame?.(performance.now()));
 
     // Verifica a mensagem imediatamente antes que qualquer timeout (como o de 2s) ou atraso do runner a limpe
-    expect(screen.getByRole('status')).toHaveTextContent('Coca-Cola Zero adicionado ao carrinho.');
+    expect(screen.getByRole('status')).toHaveTextContent('Coca-Cola Zero adicionado à sacola.');
 
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Finalizar pedido' })).toHaveFocus(),

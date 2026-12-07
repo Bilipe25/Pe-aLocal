@@ -390,7 +390,7 @@ Impeccable distill determinou estes cortes:
 
 ## 21. Screenshots e protótipo
 
-Protótipo navegável: `public/prototypes/combos-promotions-v2/index.html`
+Protótipo navegável: `prototypes/combos-promotions-v2/index.html`
 
 Rotas:
 
@@ -402,11 +402,11 @@ Rotas:
 
 Capturas:
 
-1. `public/prototypes/combos-promotions-v2/screenshots/merchant-desktop-1440x900.png`
-2. `public/prototypes/combos-promotions-v2/screenshots/merchant-tablet-1024x768.png`
-3. `public/prototypes/combos-promotions-v2/screenshots/storefront-mobile-390x844.png`
-4. `public/prototypes/combos-promotions-v2/screenshots/flexible-combo-mobile-390x844.png`
-5. `public/prototypes/combos-promotions-v2/screenshots/cart-mobile-390x844.png`
+1. `prototypes/combos-promotions-v2/screenshots/merchant-desktop-1440x900.png`
+2. `prototypes/combos-promotions-v2/screenshots/merchant-tablet-1024x768.png`
+3. `prototypes/combos-promotions-v2/screenshots/storefront-mobile-390x844.png`
+4. `prototypes/combos-promotions-v2/screenshots/flexible-combo-mobile-390x844.png`
+5. `prototypes/combos-promotions-v2/screenshots/cart-mobile-390x844.png`
 
 Playwright abriu a URL direta do arquivo (`file:///.../index.html?screen=...`), verificou ausência de overflow horizontal e gerou as cinco capturas: **5/5 PASS**.
 

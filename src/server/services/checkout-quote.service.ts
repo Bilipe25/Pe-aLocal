@@ -25,6 +25,8 @@ import type { PosManualDiscountInput } from '@/schemas/pos';
 import { getDb } from '@/server/database/client';
 import { CheckoutError, DomainError } from '@/server/errors';
 import { getEffectiveStoreAvailabilityForTenant } from '@/server/services/store-availability.service';
+import { getStoreSchedulingStateForTenant } from '@/server/services/store-scheduling.service';
+import { validateScheduledOrderSlot, type ScheduledOrderSlot } from '@/features/stores/scheduling';
 import type {
   CheckoutLoyaltyBenefitDto,
   CheckoutQuoteDto,
@@ -133,7 +135,7 @@ function safeAdd(left: number, right: number) {
     if (!(error instanceof MoneyArithmeticError)) throw error;
     throw new CheckoutError(
       'CART_INVALID',
-      'O valor do carrinho excede o limite permitido. Revise as quantidades.',
+      'O valor da sacola excede o limite permitido. Revise as quantidades.',
     );
   }
 }
@@ -145,7 +147,7 @@ function safeMultiply(left: number, right: number) {
     if (!(error instanceof MoneyArithmeticError)) throw error;
     throw new CheckoutError(
       'CART_INVALID',
-      'O valor do carrinho excede o limite permitido. Revise as quantidades.',
+      'O valor da sacola excede o limite permitido. Revise as quantidades.',
     );
   }
 }
@@ -168,7 +170,7 @@ export function assertQuoteFinancialInvariants(quote: {
     if (!(error instanceof MoneyArithmeticError)) throw error;
     throw new CheckoutError(
       'CART_INVALID',
-      'Não foi possível validar os totais do pedido. Atualize o carrinho e tente novamente.',
+      'Não foi possível validar os totais do pedido. Atualize a sacola e tente novamente.',
     );
   }
 }
@@ -526,6 +528,7 @@ function quoteFingerprint(input: {
   issues: CheckoutQuoteIssueDto[];
   estimatedMinMinutes: number;
   estimatedMaxMinutes: number;
+  scheduledFor?: string;
 }) {
   return createHash('sha256')
     .update(
@@ -623,14 +626,39 @@ export async function calculateCheckoutQuote(
   if (!store) return null;
 
   const issues: CheckoutQuoteIssueDto[] = [];
-  const availability = await getEffectiveStoreAvailabilityForTenant(store.tenantId, store.id, {
-    now,
-    client,
-  });
+  const requestedScheduledFor =
+    input.modality !== 'DINE_IN' && options.channel !== 'POS' && input.scheduledFor
+      ? new Date(input.scheduledFor)
+      : null;
+  const scheduling = requestedScheduledFor
+    ? await getStoreSchedulingStateForTenant(store.tenantId, store.id, { now, client })
+    : null;
+  const availability =
+    scheduling?.availability ??
+    (await getEffectiveStoreAvailabilityForTenant(store.tenantId, store.id, {
+      now,
+      client,
+    }));
   const posMayOperateWhilePublicStoreIsClosed =
     options.channel === 'POS' &&
     (availability.state === 'CLOSED_BY_SCHEDULE' || availability.state === 'MANUALLY_CLOSED');
-  if (!availability.acceptingOrders && !posMayOperateWhilePublicStoreIsClosed) {
+  let scheduledSlot: ScheduledOrderSlot | null = null;
+  if (scheduling && requestedScheduledFor) {
+    const validation = validateScheduledOrderSlot({
+      calendar: scheduling.calendar,
+      availability,
+      settings: scheduling.settings,
+      requestedStartsAt: requestedScheduledFor,
+      now,
+    });
+    if (validation.ok) {
+      scheduledSlot = validation.slot;
+    } else if (validation.reason === 'SCHEDULING_UNAVAILABLE' && !availability.acceptingOrders) {
+      issues.push({ code: 'STORE_UNAVAILABLE', message: availability.reason });
+    } else {
+      issues.push({ code: 'SCHEDULE_UNAVAILABLE', message: validation.message });
+    }
+  } else if (!availability.acceptingOrders && !posMayOperateWhilePublicStoreIsClosed) {
     issues.push({ code: 'STORE_UNAVAILABLE', message: availability.reason });
   }
 
@@ -959,7 +987,7 @@ export async function calculateCheckoutQuote(
     issues.push({
       code: 'CART_INVALID',
       message:
-        'Uma promoção do carrinho está com configuração conflitante. Tente novamente em instantes.',
+        'Uma promoção da sacola está com configuração conflitante. Tente novamente em instantes.',
     });
   }
   const canonicalItemOfferByProduct = new Map<string, (typeof activeCanonicalOffers)[number]>();
@@ -1039,7 +1067,7 @@ export async function calculateCheckoutQuote(
         code: 'PRODUCT_UNAVAILABLE',
         message: product
           ? `${product.name} não está disponível no momento.`
-          : 'Um produto do carrinho não está mais disponível.',
+          : 'Um produto da sacola não está mais disponível.',
         lineId: reportedLineId,
       });
       return null;
@@ -1195,7 +1223,7 @@ export async function calculateCheckoutQuote(
         lineId: item.lineId,
         message: combo
           ? `${combo.name} não está disponível para este pedido.`
-          : 'Um combo do carrinho não está mais disponível.',
+          : 'Um combo da sacola não está mais disponível.',
       });
       continue;
     }
@@ -1641,6 +1669,8 @@ export async function calculateCheckoutQuote(
     issues,
     estimatedMinMinutes,
     estimatedMaxMinutes,
+    // Só entra na impressão digital quando há agendamento, preservando cotações imediatas.
+    ...(scheduledSlot ? { scheduledFor: scheduledSlot.startsAt.toISOString() } : {}),
   });
 
   return {
@@ -1664,8 +1694,18 @@ export async function calculateCheckoutQuote(
     missingForMinimum,
     deliveryZoneId,
     deliveryZoneName,
-    promisedFulfillmentMinAt: addMinutes(now, estimatedMinMinutes).toISOString(),
-    promisedFulfillmentMaxAt: addMinutes(now, estimatedMaxMinutes).toISOString(),
+    promisedFulfillmentMinAt: scheduledSlot
+      ? scheduledSlot.startsAt.toISOString()
+      : addMinutes(now, estimatedMinMinutes).toISOString(),
+    promisedFulfillmentMaxAt: scheduledSlot
+      ? scheduledSlot.endsAt.toISOString()
+      : addMinutes(now, estimatedMaxMinutes).toISOString(),
+    ...(scheduledSlot
+      ? {
+          scheduledFor: scheduledSlot.startsAt.toISOString(),
+          scheduledUntil: scheduledSlot.endsAt.toISOString(),
+        }
+      : {}),
     coupon,
     couponId,
     issues,

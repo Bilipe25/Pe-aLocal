@@ -3,9 +3,12 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
 import { TenantStatusAction } from '@/components/admin/tenant-status-action';
+import { AddTenantMemberForm, CreateStoreForm } from '@/components/admin/tenant-provisioning-forms';
 import { TenantStatusBadge } from '@/components/admin/tenant-status-badge';
 import { buttonVariants } from '@/components/ui/button';
 import { getAdminTenantDetails } from '@/server/services/admin.service';
+
+const ROLE_LABELS = { OWNER: 'Proprietário', MANAGER: 'Gerente', ATTENDANT: 'Atendente' } as const;
 
 export default async function AdminTenantPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -40,12 +43,11 @@ export default async function AdminTenantPage({ params }: { params: Promise<{ id
         <section className="border-border bg-surface rounded-xl border shadow-sm">
           <div className="border-border flex items-center gap-2 border-b px-5 py-4">
             <Users className="text-brand-600 h-5 w-5" aria-hidden="true" />
-            <h2 className="text-text-primary font-semibold">Acessos da equipe (somente leitura)</h2>
+            <h2 className="text-text-primary font-semibold">Acessos da equipe</h2>
           </div>
-          <p className="border-border text-text-secondary border-b px-5 py-3 text-xs">
-            O nome e o endereço abaixo definem o nome e o início do aplicativo instalável. Eles são
-            gerenciados pela equipe da loja em Configurações › Geral.
-          </p>
+          <div className="border-border border-b px-5 py-3">
+            <AddTenantMemberForm tenantId={tenant.id} />
+          </div>
           <ul className="divide-border divide-y">
             {tenant.members.map((member) => (
               <li key={member.id} className="px-5 py-4">
@@ -55,7 +57,7 @@ export default async function AdminTenantPage({ params }: { params: Promise<{ id
                     <p className="text-text-secondary text-sm">{member.user.email}</p>
                   </div>
                   <span className="bg-surface-secondary text-text-secondary rounded-full px-2.5 py-1 text-xs">
-                    {member.role}
+                    {ROLE_LABELS[member.role]}
                   </span>
                 </div>
                 <p className="text-text-muted mt-2 text-xs">
@@ -78,7 +80,10 @@ export default async function AdminTenantPage({ params }: { params: Promise<{ id
         <section className="border-border bg-surface rounded-xl border shadow-sm">
           <div className="border-border flex items-center gap-2 border-b px-5 py-4">
             <Store className="text-brand-600 h-5 w-5" aria-hidden="true" />
-            <h2 className="text-text-primary font-semibold">Lojas (somente leitura)</h2>
+            <h2 className="text-text-primary font-semibold">Lojas</h2>
+          </div>
+          <div className="border-border border-b px-5 py-3">
+            <CreateStoreForm tenantId={tenant.id} />
           </div>
           <ul className="divide-border divide-y">
             {tenant.stores.map((store) => (
@@ -109,7 +114,9 @@ export default async function AdminTenantPage({ params }: { params: Promise<{ id
               </li>
             ))}
             {tenant.stores.length === 0 && (
-              <li className="text-text-muted px-5 py-8 text-center text-sm">Sem lojas.</li>
+              <li className="text-text-muted px-5 py-8 text-center text-sm">
+                Nenhuma loja ainda. Use “Adicionar loja” para criar a primeira.
+              </li>
             )}
           </ul>
         </section>
@@ -117,8 +124,9 @@ export default async function AdminTenantPage({ params }: { params: Promise<{ id
 
       <aside className="border-info/30 bg-info-light text-info flex items-start gap-3 rounded-xl border p-4 text-sm">
         <Building2 className="mt-0.5 h-5 w-5 shrink-0" />
-        Esta consulta não permite editar usuários, acessos, lojas ou dados comerciais. Somente
-        ativar e suspender o estabelecimento gera alteração e auditoria.
+        Criar lojas, dar acessos e ativar ou suspender o estabelecimento ficam registrados na
+        auditoria. Nome, endereço e dados comerciais de cada loja são gerenciados pela equipe da
+        loja em Configurações › Geral.
       </aside>
     </div>
   );

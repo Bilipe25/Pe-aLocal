@@ -1,5 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { updateSession } from '@/lib/supabase/proxy';
+import {
+  buildContentSecurityPolicy,
+  isHttpsRequest,
+  STRICT_TRANSPORT_SECURITY,
+} from '@/lib/security/headers';
+import { shouldRefreshStaffSession } from '@/lib/supabase/session-scope';
 
 const LEGACY_COOKIE = 'pedidolocal_session';
 
@@ -16,9 +22,15 @@ export async function middleware(request: NextRequest) {
   let response: NextResponse;
   let isAuthenticated = false;
 
-  try {
-    ({ response, isAuthenticated } = await updateSession(request));
-  } catch {
+  // Só consulta o Supabase nas áreas da equipe e com cookie de login. O cardápio
+  // público e visitantes anônimos seguem direto, sem ida extra ao Supabase.
+  if (shouldRefreshStaffSession(request)) {
+    try {
+      ({ response, isAuthenticated } = await updateSession(request));
+    } catch {
+      response = NextResponse.next({ request });
+    }
+  } else {
     response = NextResponse.next({ request });
   }
 
@@ -53,6 +65,14 @@ export async function middleware(request: NextRequest) {
     return redirect;
   }
 
+  const isDevelopment = process.env.NODE_ENV === 'development';
+  // APIs definem a própria política (ex.: imagens com `default-src 'none'; sandbox`).
+  if (!pathname.startsWith('/api/')) {
+    response.headers.set('Content-Security-Policy', buildContentSecurityPolicy({ isDevelopment }));
+  }
+  if (!isDevelopment && isHttpsRequest(request)) {
+    response.headers.set('Strict-Transport-Security', STRICT_TRANSPORT_SECURITY);
+  }
   response.headers.set('X-Frame-Options', 'DENY');
   response.headers.set('X-Content-Type-Options', 'nosniff');
   const isPublicOrderTracking = /^\/[^/]+\/order\/[^/]+\/?$/.test(pathname);

@@ -32,6 +32,7 @@ interface TrackingSnapshot {
   dispatchedAt: Date | null;
   promisedFulfillmentMinAt: Date | null;
   promisedFulfillmentMaxAt: Date | null;
+  scheduledFor?: Date | null;
   updatedAt: Date;
   cancellationReasonCode: OrderCancellationReasonCode | null;
   estimatedTimeMinMinutes: number;
@@ -95,14 +96,18 @@ function estimate(snapshot: TrackingSnapshot): CustomerOrderTrackingStateDTO['es
 
   if (snapshot.promisedFulfillmentMinAt && snapshot.promisedFulfillmentMaxAt) {
     return {
-      label:
-        snapshot.modality === 'PICKUP'
+      label: snapshot.scheduledFor
+        ? snapshot.modality === 'PICKUP'
+          ? 'Retirada agendada'
+          : 'Entrega agendada'
+        : snapshot.modality === 'PICKUP'
           ? 'Previsão para retirada'
           : snapshot.modality === 'DINE_IN'
             ? 'Previsão para ficar pronto'
             : 'Previsão de chegada',
       minAt: snapshot.promisedFulfillmentMinAt.toISOString(),
       maxAt: snapshot.promisedFulfillmentMaxAt.toISOString(),
+      ...(snapshot.scheduledFor ? { scheduled: true } : {}),
     };
   }
 
@@ -199,6 +204,7 @@ export async function getCustomerOrderTrackingStates(
       dispatchedAt: true,
       promisedFulfillmentMinAt: true,
       promisedFulfillmentMaxAt: true,
+      scheduledFor: true,
       updatedAt: true,
       cancellationReasonCode: true,
       store: {

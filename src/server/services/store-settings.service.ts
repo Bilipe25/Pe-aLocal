@@ -265,6 +265,11 @@ export async function getStoreOperationalSettings(storeId: string) {
             estimatedTimeMaxMinutes: settings.estimatedTimeMaxMinutes,
             deliveryEnabled: settings.deliveryEnabled,
             pickupEnabled: settings.pickupEnabled,
+            schedulingEnabled: settings.schedulingEnabled,
+            schedulingAllowWhileOpen: settings.schedulingAllowWhileOpen,
+            schedulingLeadMinutes: settings.schedulingLeadMinutes,
+            schedulingMaxDaysAhead: settings.schedulingMaxDaysAhead,
+            schedulingSlotMinutes: settings.schedulingSlotMinutes,
           }
         : null,
       hasActiveDeliveryZone: store.deliveryZones.length > 0,
@@ -472,6 +477,11 @@ export async function updateStoreOperationalSettings(
         estimatedTimeMaxMinutes: true,
         deliveryEnabled: true,
         pickupEnabled: true,
+        schedulingEnabled: true,
+        schedulingAllowWhileOpen: true,
+        schedulingLeadMinutes: true,
+        schedulingMaxDaysAhead: true,
+        schedulingSlotMinutes: true,
       },
     });
 
@@ -509,6 +519,11 @@ export async function updateStoreOperationalSettings(
           estimatedTimeMaxMinutes: previous.estimatedTimeMaxMinutes,
           deliveryEnabled: previous.deliveryEnabled,
           pickupEnabled: previous.pickupEnabled,
+          schedulingEnabled: previous.schedulingEnabled,
+          schedulingAllowWhileOpen: previous.schedulingAllowWhileOpen,
+          schedulingLeadMinutes: previous.schedulingLeadMinutes,
+          schedulingMaxDaysAhead: previous.schedulingMaxDaysAhead,
+          schedulingSlotMinutes: previous.schedulingSlotMinutes,
         }
       : null;
     await advanceConfigurationVersion(tx, store.id, session.tenantId, configurationVersion);

@@ -7,7 +7,7 @@ import {
   storeBannerInputSchema,
   type StoreBannerInput,
 } from '@/schemas/store-banner';
-import { requireSuperAdminStoreAccess } from '@/server/auth';
+import { requireStoreBrandingAccess } from '@/server/auth';
 import { getDb } from '@/server/database/client';
 import { ConflictError, NotFoundError, ValidationError } from '@/server/errors';
 import * as bannerRepo from '@/server/repositories/store-banner.repository';
@@ -128,7 +128,7 @@ async function assertActiveBannerCapacity(
 }
 
 export async function getAdminStoreBanners(tenantId: string, storeId: string) {
-  await requireSuperAdminStoreAccess(tenantId, storeId);
+  await requireStoreBrandingAccess(tenantId, storeId);
   return (await bannerRepo.listAdminStoreBanners(tenantId, storeId)).map(serializeBanner);
 }
 
@@ -137,7 +137,7 @@ export async function saveStoreBanner(
   storeId: string,
   rawInput: StoreBannerInput,
 ) {
-  const context = await requireSuperAdminStoreAccess(tenantId, storeId);
+  const context = await requireStoreBrandingAccess(tenantId, storeId);
   const input = parseBanner(rawInput);
   await ensureStoreEntitlement(tenantId, storeId);
 
@@ -228,7 +228,7 @@ export async function saveStoreBanner(
 }
 
 export async function deleteStoreBanner(tenantId: string, storeId: string, bannerId: string) {
-  const context = await requireSuperAdminStoreAccess(tenantId, storeId);
+  const context = await requireStoreBrandingAccess(tenantId, storeId);
   const parsed = storeBannerDeleteSchema.safeParse({ bannerId });
   if (!parsed.success) throw new ValidationError('O identificador do banner é inválido.');
 

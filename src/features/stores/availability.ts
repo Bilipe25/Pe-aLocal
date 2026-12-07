@@ -120,6 +120,59 @@ function unavailable(
   return { acceptingOrders: false, state, reason, nextTransitionAt };
 }
 
+export interface OpeningInterval {
+  /** Data local (YYYY-MM-DD) em que o expediente começa. */
+  date: string;
+  startsAt: Date;
+  endsAt: Date;
+}
+
+/**
+ * Resolve os expedientes da loja por data local, aplicando exceções de calendário.
+ * Expedientes que cruzam a meia-noite terminam no dia seguinte.
+ */
+export function createOpeningIntervalResolver(
+  input: Pick<StoreAvailabilityInput, 'timeZone' | 'openingHours' | 'scheduleExceptions'>,
+) {
+  const exceptions = new Map(input.scheduleExceptions.map((item) => [dateKey(item.date), item]));
+  const hours = new Map(input.openingHours.map((item) => [item.dayOfWeek, item]));
+
+  function intervalForDate(date: string) {
+    const exception = exceptions.get(date);
+    if (exception?.type === 'CLOSED') return null;
+    if (exception?.type === 'CUSTOM_HOURS') {
+      if (!exception.openTime || !exception.closeTime) return null;
+      return { openTime: exception.openTime, closeTime: exception.closeTime };
+    }
+    const regular = hours.get(dayOfWeek(date));
+    return regular ? { openTime: regular.openTime, closeTime: regular.closeTime } : null;
+  }
+
+  function intervalInstants(date: string): OpeningInterval | null {
+    const interval = intervalForDate(date);
+    if (!interval) return null;
+    const crossesMidnight = interval.closeTime <= interval.openTime;
+    return {
+      date,
+      startsAt: wallTimeAsUtc(date, interval.openTime, input.timeZone),
+      endsAt: wallTimeAsUtc(
+        crossesMidnight ? addDays(date, 1) : date,
+        interval.closeTime,
+        input.timeZone,
+      ),
+    };
+  }
+
+  return {
+    hasException: (date: string) => exceptions.has(date),
+    intervalInstants,
+    /** Início (UTC) da data local informada, no fuso da loja. */
+    startOfLocalDate: (date: string) => wallTimeAsUtc(date, '00:00', input.timeZone),
+  };
+}
+
+export { addDays as addLocalDays, localDateTime as storeLocalDateTime };
+
 export function evaluateEffectiveStoreAvailability(
   input: StoreAvailabilityInput,
   now = new Date(),
@@ -144,37 +197,11 @@ export function evaluateEffectiveStoreAvailability(
   }
 
   const localNow = localDateTime(now, input.timeZone);
-  const exceptions = new Map(input.scheduleExceptions.map((item) => [dateKey(item.date), item]));
-  const hours = new Map(input.openingHours.map((item) => [item.dayOfWeek, item]));
-
-  function intervalForDate(date: string) {
-    const exception = exceptions.get(date);
-    if (exception?.type === 'CLOSED') return null;
-    if (exception?.type === 'CUSTOM_HOURS') {
-      if (!exception.openTime || !exception.closeTime) return null;
-      return { openTime: exception.openTime, closeTime: exception.closeTime };
-    }
-    const regular = hours.get(dayOfWeek(date));
-    return regular ? { openTime: regular.openTime, closeTime: regular.closeTime } : null;
-  }
-
-  function intervalInstants(date: string) {
-    const interval = intervalForDate(date);
-    if (!interval) return null;
-    const crossesMidnight = interval.closeTime <= interval.openTime;
-    return {
-      startsAt: wallTimeAsUtc(date, interval.openTime, input.timeZone),
-      endsAt: wallTimeAsUtc(
-        crossesMidnight ? addDays(date, 1) : date,
-        interval.closeTime,
-        input.timeZone,
-      ),
-    };
-  }
+  const { hasException, intervalInstants } = createOpeningIntervalResolver(input);
 
   // Uma exceção da data atual substitui o calendário inteiro desse dia,
   // inclusive o trecho noturno iniciado na véspera.
-  const currentIntervals = exceptions.has(localNow.date)
+  const currentIntervals = hasException(localNow.date)
     ? [localNow.date]
     : [addDays(localNow.date, -1), localNow.date];
   for (const date of currentIntervals) {
@@ -201,4 +228,88 @@ export function evaluateEffectiveStoreAvailability(
   }
 
   return unavailable('CLOSED_BY_SCHEDULE', 'Fechada agora pelo horário de funcionamento.');
+}
+
+/**
+ * Complemento curto, voltado ao cliente, para acompanhar o selo de status.
+ * Evita repetir "Fechada agora" e não usa termos internos como "fechada manualmente".
+ */
+export function customerAvailabilityDetail(availability: EffectiveStoreAvailability): string {
+  switch (availability.state) {
+    case 'OPEN':
+    case 'CLOSED_BY_SCHEDULE': {
+      // "Aberta agora. Fecha …" / "Fechada agora pelo horário. Abre …" → só a transição.
+      const transition = availability.reason.replace(/^[^.]+[.]\s*/, '').trim();
+      if (transition) return transition;
+      return availability.state === 'OPEN' ? 'Recebendo pedidos.' : 'Confira os horários.';
+    }
+    case 'MANUALLY_CLOSED':
+      return 'Não está recebendo pedidos agora.';
+    case 'PAUSED':
+      return 'Volte em alguns minutos.';
+    default:
+      return availability.reason;
+  }
+}
+
+/**
+ * Entradas públicas da disponibilidade, seguras para cache e para o navegador.
+ * Permitem renderizar a vitrine estaticamente e avaliar aberto/fechado com o
+ * relógio do cliente; o servidor continua sendo a autoridade no checkout.
+ */
+export interface PublicStoreAvailabilityInput extends Omit<
+  StoreAvailabilityInput,
+  'scheduleExceptions'
+> {
+  scheduleExceptions: {
+    date: string;
+    type: 'CLOSED' | 'CUSTOM_HOURS';
+    openTime: string | null;
+    closeTime: string | null;
+  }[];
+  /** Configuração pública de pedidos agendados (ver `@/features/stores/scheduling`). */
+  scheduling?: {
+    enabled: boolean;
+    allowWhileOpen: boolean;
+    leadMinutes: number;
+    maxDaysAhead: number;
+    slotMinutes: number;
+  };
+}
+
+/** Janela de exceções enviada ao cliente: véspera (turno noturno) até ~um mês à frente. */
+const PUBLIC_EXCEPTION_WINDOW_PAST_DAYS = 2;
+const PUBLIC_EXCEPTION_WINDOW_FUTURE_DAYS = 35;
+
+export function toPublicStoreAvailabilityInput(
+  input: StoreAvailabilityInput,
+  now = new Date(),
+): PublicStoreAvailabilityInput {
+  const today = now.toISOString().slice(0, 10);
+  const from = addDays(today, -PUBLIC_EXCEPTION_WINDOW_PAST_DAYS);
+  const until = addDays(today, PUBLIC_EXCEPTION_WINDOW_FUTURE_DAYS);
+  return {
+    tenantStatus: input.tenantStatus,
+    storeStatus: input.storeStatus,
+    isActive: input.isActive,
+    isReady: input.isReady,
+    timeZone: input.timeZone,
+    openingHours: input.openingHours.map((hour) => ({
+      dayOfWeek: hour.dayOfWeek,
+      openTime: hour.openTime,
+      closeTime: hour.closeTime,
+    })),
+    scheduleExceptions: input.scheduleExceptions.flatMap((exception) => {
+      const date = dateKey(exception.date);
+      if (date < from || date > until) return [];
+      return [
+        {
+          date,
+          type: exception.type,
+          openTime: exception.openTime,
+          closeTime: exception.closeTime,
+        },
+      ];
+    }),
+  };
 }

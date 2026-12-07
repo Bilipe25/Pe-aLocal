@@ -31,6 +31,7 @@ import type { OrderBoardLaneInput, OrderHistoryInput } from '@/features/orders/q
 import { normalizePhone } from '@/lib/brazil';
 import { decodeOrderCursor, encodeOrderCursor } from '@/lib/orders/cursor';
 import { getStoreDayRangeUtc } from '@/lib/time/store-time';
+import { SCHEDULED_ORDER_RELEASE_LEAD_MINUTES } from '@/features/stores/scheduling';
 import { getDb } from '@/server/database/client';
 import { NotFoundError, OrderPaymentConsistencyError } from '@/server/errors';
 import type { TenantRole } from '@/server/permissions';
@@ -108,6 +109,7 @@ const ORDER_BOARD_ITEM_SELECT = {
   cancelledAt: true,
   promisedFulfillmentMinAt: true,
   promisedFulfillmentMaxAt: true,
+  scheduledFor: true,
   version: true,
   notes: true,
   items: {
@@ -115,6 +117,30 @@ const ORDER_BOARD_ITEM_SELECT = {
     select: { id: true, productName: true, quantity: true, notes: true },
   },
 } satisfies Prisma.OrderSelect;
+
+const SCHEDULED_BOARD_PAGE_SIZE = 20;
+
+/** Pedidos imediatos ou agendados que já entraram na janela de preparo. */
+function releasedScheduleCondition(now: Date): Prisma.OrderWhereInput {
+  return {
+    OR: [
+      { scheduledFor: null },
+      {
+        scheduledFor: {
+          lte: new Date(now.getTime() + SCHEDULED_ORDER_RELEASE_LEAD_MINUTES * 60_000),
+        },
+      },
+    ],
+  };
+}
+
+function awaitingScheduleCondition(now: Date): Prisma.OrderWhereInput {
+  return {
+    scheduledFor: {
+      gt: new Date(now.getTime() + SCHEDULED_ORDER_RELEASE_LEAD_MINUTES * 60_000),
+    },
+  };
+}
 
 type OrderBoardRow = Prisma.OrderGetPayload<{ select: typeof ORDER_BOARD_ITEM_SELECT }>;
 type OrderReadClient = Pick<Prisma.TransactionClient, 'order' | 'auditLog' | '$queryRaw'>;
@@ -490,6 +516,8 @@ function orderBoardWhere(
   if (options.lane === 'FINISHED') {
     const range = getStoreDayRangeUtc(filters.localDate, context.timeZone);
     and.push({ statusChangedAt: { gte: range.start, lt: range.end } });
+  } else {
+    and.push(releasedScheduleCondition(options.now ?? new Date()));
   }
   if (filters.query) and.push({ OR: searchConditions(filters.query) });
   if (filters.delayedOnly && options.lane !== 'FINISHED') {
@@ -540,7 +568,11 @@ function delayedOperationalWhere(
 
   return {
     ...base,
-    AND: [...(Array.isArray(base.AND) ? base.AND : []), operationalDelayCondition(context, now)],
+    AND: [
+      ...(Array.isArray(base.AND) ? base.AND : []),
+      operationalDelayCondition(context, now),
+      releasedScheduleCondition(now),
+    ],
   };
 }
 
@@ -616,6 +648,7 @@ function boardItem(context: OrderQueryContext, order: OrderBoardRow): OrderBoard
     estimatedTimeMaxMinutes: context.estimatedTimeMaxMinutes ?? 50,
   });
   return {
+    scheduledFor: order.scheduledFor?.toISOString() ?? null,
     id: order.id,
     orderNumber: order.orderNumber,
     customerDisplayName: order.customerName ?? 'Cliente não informado',
@@ -722,6 +755,10 @@ async function loadOrderBoardSnapshot(
   const activeSummaryWhere = {
     ...boardSummaryWhere(context, filters),
     status: { in: ACTIVE_STATUSES },
+    AND: [
+      ...(filters.query ? [{ OR: searchConditions(filters.query) }] : []),
+      releasedScheduleCondition(boardNow),
+    ],
   } satisfies Prisma.OrderWhereInput;
   const activeLaneWhere = {
     ...boardSummaryWhere(context, filters),
@@ -729,6 +766,15 @@ async function loadOrderBoardSnapshot(
     AND: [
       ...(filters.query ? [{ OR: searchConditions(filters.query) }] : []),
       ...(filters.delayedOnly ? [operationalDelayCondition(context, boardNow)] : []),
+      releasedScheduleCondition(boardNow),
+    ],
+  } satisfies Prisma.OrderWhereInput;
+  const scheduledWhere = {
+    ...boardSummaryWhere(context, filters),
+    status: { in: activeLaneStatuses },
+    AND: [
+      ...(filters.query ? [{ OR: searchConditions(filters.query) }] : []),
+      awaitingScheduleCondition(boardNow),
     ],
   } satisfies Prisma.OrderWhereInput;
   const finishedRange = getStoreDayRangeUtc(filters.localDate, context.timeZone);
@@ -738,42 +784,58 @@ async function loadOrderBoardSnapshot(
     statusChangedAt: { gte: finishedRange.start, lt: finishedRange.end },
   } satisfies Prisma.OrderWhereInput;
 
-  const [summaryGroups, delayedActiveLaneGroups, finishedGroups, delayed, ...laneItems] =
-    await Promise.all([
-      database.order.groupBy({
-        by: ['status'],
-        where: activeSummaryWhere,
-        _count: { _all: true },
-      }),
-      filters.delayedOnly && activeLaneStatuses.length
-        ? database.order.groupBy({
-            by: ['status'],
-            where: activeLaneWhere,
-            _count: { _all: true },
-          })
-        : Promise.resolve(null),
-      !filters.onlyActive && !filters.delayedOnly && finishedLaneStatuses.length
-        ? database.order.groupBy({
-            by: ['status'],
-            where: finishedWhere,
-            _count: { _all: true },
-          })
-        : Promise.resolve([]),
-      filters.delayedOnly && !selectedStatuses
-        ? Promise.resolve(null)
-        : database.order.count({ where: delayedOperationalWhere(context, filters, boardNow) }),
-      ...ORDER_BOARD_LANES.map((lane) =>
-        findOrderBoardLaneItems(
-          database,
-          context,
-          filters,
-          lane,
-          ORDER_BOARD_LANE_PAGE_SIZE,
-          undefined,
-          boardNow,
-        ),
+  const loadScheduled = !filters.delayedOnly && activeLaneStatuses.length > 0;
+  const boardPromise = Promise.all([
+    database.order.groupBy({
+      by: ['status'],
+      where: activeSummaryWhere,
+      _count: { _all: true },
+    }),
+    filters.delayedOnly && activeLaneStatuses.length
+      ? database.order.groupBy({
+          by: ['status'],
+          where: activeLaneWhere,
+          _count: { _all: true },
+        })
+      : Promise.resolve(null),
+    !filters.onlyActive && !filters.delayedOnly && finishedLaneStatuses.length
+      ? database.order.groupBy({
+          by: ['status'],
+          where: finishedWhere,
+          _count: { _all: true },
+        })
+      : Promise.resolve([]),
+    filters.delayedOnly && !selectedStatuses
+      ? Promise.resolve(null)
+      : database.order.count({ where: delayedOperationalWhere(context, filters, boardNow) }),
+    ...ORDER_BOARD_LANES.map((lane) =>
+      findOrderBoardLaneItems(
+        database,
+        context,
+        filters,
+        lane,
+        ORDER_BOARD_LANE_PAGE_SIZE,
+        undefined,
+        boardNow,
       ),
-    ]);
+    ),
+  ]);
+  // Disparada depois das colunas para manter a ordem das consultas das colunas.
+  const scheduledPromise = loadScheduled
+    ? Promise.all([
+        database.order.findMany({
+          where: scheduledWhere,
+          orderBy: [{ scheduledFor: 'asc' }, { id: 'asc' }],
+          take: SCHEDULED_BOARD_PAGE_SIZE,
+          select: ORDER_BOARD_ITEM_SELECT,
+        }),
+        database.order.count({ where: scheduledWhere }),
+      ])
+    : Promise.resolve([[], 0] as const);
+  const [
+    [summaryGroups, delayedActiveLaneGroups, finishedGroups, delayed, ...laneItems],
+    [scheduledRows, scheduledTotal],
+  ] = await Promise.all([boardPromise, scheduledPromise]);
 
   const summaryCounts = new Map(summaryGroups.map((group) => [group.status, group._count._all]));
   const activeLaneGroups = delayedActiveLaneGroups ?? summaryGroups;
@@ -804,6 +866,10 @@ async function loadOrderBoardSnapshot(
     },
     lanes,
     operationalSla: operationalSlaConfig(context),
+    scheduled: {
+      items: (scheduledRows ?? []).map((order) => boardItem(context, order)),
+      total: scheduledTotal,
+    },
   };
 }
 
@@ -1122,6 +1188,7 @@ export async function getOrderDetails(
         deliveryPostalCode: true,
         promisedFulfillmentMinAt: true,
         promisedFulfillmentMaxAt: true,
+        scheduledFor: true,
         subtotal: true,
         discount: true,
         deliveryFee: true,
@@ -1343,6 +1410,7 @@ export async function getOrderDetails(
       status: order.status,
       promisedFulfillmentMinAt: order.promisedFulfillmentMinAt?.toISOString() ?? null,
       promisedFulfillmentMaxAt: order.promisedFulfillmentMaxAt?.toISOString() ?? null,
+      scheduledFor: order.scheduledFor?.toISOString() ?? null,
       acceptedAt: order.acceptedAt?.toISOString() ?? null,
       preparingAt: order.preparingAt?.toISOString() ?? null,
       readyAt: order.readyAt?.toISOString() ?? null,

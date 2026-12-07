@@ -13,20 +13,15 @@ interface FavoritesPageProps {
   params: Promise<{ storeSlug: string }>;
 }
 
-export async function generateMetadata({ params }: FavoritesPageProps): Promise<Metadata> {
-  const { storeSlug } = await params;
-  const store = await getPublicStoreBySlug(storeSlug);
-
-  return {
-    title: store ? `Favoritos | ${store.name}` : 'Favoritos',
-    robots: {
-      index: false,
-      follow: false,
-      noarchive: true,
-      nocache: true,
-    },
-  };
-}
+export const metadata: Metadata = {
+  title: 'Favoritos',
+  robots: {
+    index: false,
+    follow: false,
+    noarchive: true,
+    nocache: true,
+  },
+};
 
 export default async function FavoritesPage({ params }: FavoritesPageProps) {
   const { storeSlug } = await params;

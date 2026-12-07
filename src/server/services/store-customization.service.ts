@@ -13,7 +13,7 @@ import {
   type StoreCustomizationConfig,
 } from '@/schemas/customization';
 import { storeEntitlementInputSchema } from '@/schemas/store-entitlement';
-import { requireSuperAdminStoreAccess } from '@/server/auth';
+import { requireStoreBrandingAccess } from '@/server/auth';
 import { getDb } from '@/server/database/client';
 import { ConflictError, NotFoundError, ValidationError } from '@/server/errors';
 import { storeAssetUrl } from '@/features/assets/urls';
@@ -192,7 +192,7 @@ async function assertAssetReferences(
 }
 
 async function ensureScopedCustomization(tenantId: string, storeId: string) {
-  const context = await requireSuperAdminStoreAccess(tenantId, storeId);
+  const context = await requireStoreBrandingAccess(tenantId, storeId);
   const customization = await customizationRepo.ensureCustomization(
     tenantId,
     storeId,
@@ -557,7 +557,7 @@ export async function restoreCustomizationRevision(
   revisionId: string,
   input: { expectedDraftVersion: unknown; reason: unknown },
 ) {
-  await requireSuperAdminStoreAccess(tenantId, storeId);
+  await requireStoreBrandingAccess(tenantId, storeId);
   const revision = await customizationRepo.findRevision(tenantId, storeId, revisionId);
   if (!revision) throw new NotFoundError('Revisão', revisionId);
   const config = parseConfig(revision.snapshot);

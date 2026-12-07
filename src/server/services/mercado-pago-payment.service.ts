@@ -272,6 +272,7 @@ export async function reconcileMercadoPagoOrder(
         status: true,
         paymentStatus: true,
         version: true,
+        scheduledFor: true,
         payment: { select: { id: true, status: true, amount: true, provider: true } },
         couponReservation: {
           select: { id: true, couponId: true, discount: true, status: true },
@@ -417,12 +418,13 @@ export async function reconcileMercadoPagoOrder(
         cancellationReasonCode,
         cancellationSource: nextOrderStatus === 'CANCELLED' ? historySource : undefined,
         operationalStartedAt: nextPaymentStatus === 'PAID' ? now : undefined,
+        // Pedidos agendados já gravaram o horário escolhido como prazo prometido.
         promisedFulfillmentMinAt:
-          nextPaymentStatus === 'PAID' && current.store.settings
+          nextPaymentStatus === 'PAID' && current.store.settings && !current.scheduledFor
             ? new Date(now.getTime() + current.store.settings.estimatedTimeMinMinutes * 60_000)
             : undefined,
         promisedFulfillmentMaxAt:
-          nextPaymentStatus === 'PAID' && current.store.settings
+          nextPaymentStatus === 'PAID' && current.store.settings && !current.scheduledFor
             ? new Date(now.getTime() + current.store.settings.estimatedTimeMaxMinutes * 60_000)
             : undefined,
       },

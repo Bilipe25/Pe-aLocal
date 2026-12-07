@@ -14,9 +14,19 @@ import { CACHE_TAGS } from '@/server/cache';
 import { getDb } from '@/server/database/client';
 import * as bannerRepo from '@/server/repositories/store-banner.repository';
 import * as domainRepo from '@/server/repositories/store-domain.repository';
-import { getEffectiveStoreAvailabilityForTenant } from '@/server/services/store-availability.service';
+import {
+  getEffectiveStoreAvailabilityForTenant,
+  getPublicStoreAvailabilityInputForTenant,
+} from '@/server/services/store-availability.service';
+import {
+  getStoreSchedulingStateForTenant,
+  toPublicStoreScheduling,
+} from '@/server/services/store-scheduling.service';
+import type { EffectiveStoreAvailability } from '@/features/stores/availability';
+import { canScheduleOrders } from '@/features/stores/scheduling';
 import type {
   PublicDeliveryZoneDto,
+  PublicStoreSchedulingDto,
   PublicStorefrontBannerDto,
   PublicStorefrontCategoryDto,
   PublicStorefrontCategoryImageDto,
@@ -24,6 +34,27 @@ import type {
 } from '@/types/storefront';
 
 const PUBLIC_CACHE_SECONDS = 60;
+
+/**
+ * Horários agendáveis, recalculados a cada request. Só consulta o expediente quando
+ * o recurso está ligado e o estado da loja permite agendar.
+ */
+async function resolvePublicScheduling(
+  store: {
+    id: string;
+    tenantId: string;
+    settings: { schedulingEnabled?: boolean; schedulingAllowWhileOpen?: boolean } | null;
+  },
+  availability: EffectiveStoreAvailability,
+): Promise<PublicStoreSchedulingDto | null> {
+  const settings = {
+    enabled: Boolean(store.settings?.schedulingEnabled),
+    allowWhileOpen: Boolean(store.settings?.schedulingAllowWhileOpen),
+  };
+  if (!canScheduleOrders(availability, settings)) return null;
+  const state = await getStoreSchedulingStateForTenant(store.tenantId, store.id);
+  return state.canSchedule ? toPublicStoreScheduling(state) : null;
+}
 
 const publicStoreSelect = {
   id: true,
@@ -112,6 +143,8 @@ const publicPurchaseStoreSelect = {
       acceptsCardOnDelivery: true,
       acceptsCardInPerson: true,
       paymentMode: true,
+      schedulingEnabled: true,
+      schedulingAllowWhileOpen: true,
     },
   },
   entitlement: { select: { onlinePaymentsEnabled: true } },
@@ -155,6 +188,8 @@ const publicStoreShellSelect = {
       minOrderValue: true,
       deliveryEnabled: true,
       pickupEnabled: true,
+      schedulingEnabled: true,
+      schedulingAllowWhileOpen: true,
     },
   },
   customization: {
@@ -345,12 +380,59 @@ async function getStoreFromDb(slug: string) {
   };
 }
 
-/** Busca os dados públicos da loja e somente sua personalização publicada. */
-async function getPublicStoreBySlugForRequest(slug: string) {
-  const store = await unstable_cache(() => getStoreFromDb(slug), ['public-store', slug], {
+async function getPublicStoreSnapshotBySlugForRequest(slug: string) {
+  return unstable_cache(() => getStoreFromDb(slug), ['public-store', slug], {
     revalidate: PUBLIC_CACHE_SECONDS,
     tags: [CACHE_TAGS.storeSlug(slug)],
   })();
+}
+
+/**
+ * Snapshot público e cacheável da loja, sem disponibilidade. Use nas rotas
+ * estáticas (ISR), que avaliam aberto/fechado no cliente a partir de
+ * `getPublicStoreAvailabilityInput`.
+ */
+export const getPublicStoreSnapshotBySlug = cache(getPublicStoreSnapshotBySlugForRequest);
+
+/**
+ * Entradas de disponibilidade cacheadas com as mesmas tags que as ações do
+ * painel invalidam via `updateTag` (status manual, pausa, horários, exceções,
+ * catálogo e entrega, que alimentam a prontidão). Expiração por tempo cobre
+ * mudanças sem tag, como suspensão do estabelecimento.
+ */
+export async function getPublicStoreAvailabilityInput(store: {
+  id: string;
+  tenantId: string;
+  slug: string;
+}) {
+  return unstable_cache(
+    async () => {
+      const generatedAt = Date.now();
+      const input = await getPublicStoreAvailabilityInputForTenant(store.tenantId, store.id, {
+        now: new Date(generatedAt),
+      });
+      // `generatedAt` acompanha o dado cacheado: o cliente confirma no servidor
+      // quando o snapshot já tem certa idade.
+      return { input, generatedAt };
+    },
+    ['public-store-availability-input', store.id, store.tenantId],
+    {
+      revalidate: PUBLIC_CACHE_SECONDS,
+      tags: [
+        CACHE_TAGS.storeSlug(store.slug),
+        CACHE_TAGS.store(store.id),
+        CACHE_TAGS.hours(store.id),
+        CACHE_TAGS.catalog(store.id),
+        CACHE_TAGS.delivery(store.id),
+        CACHE_TAGS.paymentMethods(store.id),
+      ],
+    },
+  )();
+}
+
+/** Busca os dados públicos da loja e somente sua personalização publicada. */
+async function getPublicStoreBySlugForRequest(slug: string) {
+  const store = await getPublicStoreSnapshotBySlug(slug);
   if (!store) return null;
 
   // O snapshot visual pode ser cacheado; disponibilidade depende do relógio e
@@ -494,6 +576,8 @@ async function getStoreShellFromDb(slug: string) {
           minOrderValue: store.settings.minOrderValue,
           deliveryEnabled: store.settings.deliveryEnabled,
           pickupEnabled: store.settings.pickupEnabled,
+          schedulingEnabled: store.settings.schedulingEnabled,
+          schedulingAllowWhileOpen: store.settings.schedulingAllowWhileOpen,
         }
       : null,
     customization: {
@@ -527,7 +611,8 @@ async function getPublicCartStoreBySlugForRequest(slug: string) {
   if (!store) return null;
 
   const availability = await getEffectiveStoreAvailabilityForTenant(store.tenantId, store.id);
-  return { ...store, availability };
+  const scheduling = await resolvePublicScheduling(store, availability);
+  return { ...store, availability, scheduling };
 }
 
 /**
@@ -591,6 +676,8 @@ async function getPurchaseStoreFromDb(slug: string) {
         acceptsCash: store.settings.acceptsCash,
         acceptsCardOnDelivery: store.settings.acceptsCardOnDelivery,
         acceptsCardInPerson: store.settings.acceptsCardInPerson,
+        schedulingEnabled: store.settings.schedulingEnabled,
+        schedulingAllowWhileOpen: store.settings.schedulingAllowWhileOpen,
       }
     : null;
   const onlinePayment =
@@ -656,7 +743,8 @@ async function getPublicPurchaseStoreBySlugForRequest(slug: string) {
   if (!store) return null;
 
   const availability = await getEffectiveStoreAvailabilityForTenant(store.tenantId, store.id);
-  return { ...store, availability };
+  const scheduling = await resolvePublicScheduling(store, availability);
+  return { ...store, availability, scheduling };
 }
 
 /**

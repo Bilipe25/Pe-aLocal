@@ -43,6 +43,8 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useCartQuote, type CartFulfillmentModality } from '@/hooks/use-cart-quote';
 import { formatCurrency } from '@/lib/utils';
+import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
+import { StorefrontSchedulingProvider } from '@/components/storefront/storefront-scheduling-context';
 import {
   MAX_CART_ITEM_QUANTITY,
   selectCartRevision,
@@ -50,7 +52,7 @@ import {
   useCartStore,
 } from '@/stores/cart-store';
 import type { CartItem } from '@/stores/cart-store';
-import type { PublicStorefrontOfferDto } from '@/types/storefront';
+import type { PublicStoreSchedulingDto, PublicStorefrontOfferDto } from '@/types/storefront';
 
 type PublicComboOffer = Extract<PublicStorefrontOfferDto, { kind: 'COMBO' | 'FLEXIBLE_COMBO' }>;
 
@@ -75,6 +77,8 @@ interface CartViewProps {
   logoImageAssetId?: string | null;
   acceptingOrders: boolean;
   unavailableReason: string;
+  /** Loja fechada pelo horário, mas aceitando agendamento: horários livres para a prévia. */
+  scheduling?: PublicStoreSchedulingDto | null;
   deliveryEnabled?: boolean;
   pickupEnabled?: boolean;
   baseHref?: string;
@@ -140,6 +144,7 @@ export function CartView({
   logoImageAssetId = null,
   acceptingOrders,
   unavailableReason,
+  scheduling = null,
   deliveryEnabled = false,
   pickupEnabled = true,
   baseHref = `/${storeSlug}`,
@@ -195,6 +200,7 @@ export function CartView({
 
   const quoteModality: CartFulfillmentModality =
     quoteModalityOverride ?? (pickupEnabled ? 'PICKUP' : deliveryEnabled ? 'DELIVERY' : 'PICKUP');
+  const previewSlot = !acceptingOrders && scheduling?.available ? scheduling.slots[0] : null;
   const quoteState = useCartQuote({
     storeSlug,
     items,
@@ -203,6 +209,7 @@ export function CartView({
     couponCode,
     enabled: cartHydrated,
     quoteEndpoint,
+    scheduledFor: previewSlot?.startsAt ?? null,
   });
   useEffect(() => {
     if (quoteState.status !== 'success' || !quoteState.quote) return;
@@ -251,8 +258,9 @@ export function CartView({
   const couponDiscount = quoteState.quote?.couponDiscount ?? appliedCoupon?.discount ?? 0;
   const discount = quoteState.quote?.discount ?? 0;
   const total = quoteState.quote?.total ?? subtotal;
+  const orderingEnabled = acceptingOrders || Boolean(previewSlot);
   const canCheckout =
-    acceptingOrders && quoteState.status === 'success' && Boolean(quoteState.quote?.canCheckout);
+    orderingEnabled && quoteState.status === 'success' && Boolean(quoteState.quote?.canCheckout);
   const checkoutHref = checkoutHrefOverride ?? buildCartCheckoutHref(storeSlug);
   const editingItem = items.find((item) => item.id === editingItemId) ?? null;
 
@@ -674,10 +682,22 @@ export function CartView({
             </div>
           </dl>
 
-          {!acceptingOrders && (
+          {!acceptingOrders && previewSlot && scheduling ? (
             <p className="storefront-cart-summary-message" role="status">
-              {unavailableReason}
+              A loja está fechada agora. Agende o pedido: o primeiro horário livre é{' '}
+              {formatScheduledSlotLabel(
+                previewSlot.startsAt,
+                previewSlot.endsAt,
+                scheduling.timeZone,
+              ).toLowerCase()}
+              .
             </p>
+          ) : (
+            !acceptingOrders && (
+              <p className="storefront-cart-summary-message" role="status">
+                {unavailableReason}
+              </p>
+            )
           )}
           {quoteState.status === 'loading' ? (
             <Button
@@ -705,7 +725,8 @@ export function CartView({
               className="storefront-primary-action storefront-cart-summary-highlight storefront-cart-checkout-action"
             >
               <Link href={checkoutHref} data-cart-summary-action>
-                Continuar para o checkout · {formatCurrency(total)}
+                {acceptingOrders ? 'Continuar para o checkout' : 'Agendar pedido'} ·{' '}
+                {formatCurrency(total)}
               </Link>
             </Button>
           ) : (
@@ -724,13 +745,15 @@ export function CartView({
         </aside>
       </div>
       {editingItem && editingItem.kind !== 'COMBO' && (
-        <CartItemEditor
-          key={editingItem.id}
-          storeSlug={storeSlug}
-          item={editingItem}
-          storeOpen={acceptingOrders}
-          onClose={closeItemEditor}
-        />
+        <StorefrontSchedulingProvider canSchedule={Boolean(previewSlot)}>
+          <CartItemEditor
+            key={editingItem.id}
+            storeSlug={storeSlug}
+            item={editingItem}
+            storeOpen={acceptingOrders}
+            onClose={closeItemEditor}
+          />
+        </StorefrontSchedulingProvider>
       )}
       {editingItem?.kind === 'COMBO' && (
         <Suspense

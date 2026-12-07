@@ -36,7 +36,7 @@ export function StorefrontOffers({
   search = '',
 }: {
   offers: PublicStorefrontOfferDto[];
-  storeOpen: boolean;
+  storeOpen: boolean | null;
   showImages?: boolean;
   search?: string;
   onProductClick: (product: PublicStorefrontProductSummaryDto, promotionalPrice?: number) => void;
@@ -270,7 +270,7 @@ export function StorefrontOffers({
 type ComboOffer = Extract<PublicStorefrontOfferDto, { kind: 'COMBO' | 'FLEXIBLE_COMBO' }>;
 type ConfiguratorProps<T extends ComboOffer = ComboOffer> = {
   offer: T;
-  storeOpen: boolean;
+  storeOpen: boolean | null;
   onClose: () => void;
   cartItem?: CartItem;
 };
@@ -563,7 +563,7 @@ function IndividualComboConfigurator({ offer, storeOpen, onClose, cartItem }: Co
             </div>
           </div>
           <div className="storefront-product-modal-footer">
-            {!storeOpen && (
+            {storeOpen === false && (
               <p className="storefront-product-modal-message">A loja está fechada agora.</p>
             )}
             {missingRequired && (

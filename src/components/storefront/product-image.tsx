@@ -1,6 +1,5 @@
 'use client';
 
-import { ImageOff } from 'lucide-react';
 import Image from 'next/image';
 import { type ReactNode, useState } from 'react';
 
@@ -43,13 +42,9 @@ export function ProductImage({
       : loadedSrc === src
         ? 'loaded'
         : 'loading';
-  const unavailableLabel = hasPreview
-    ? undefined
-    : status === 'error'
-      ? `Imagem indisponível para ${name}`
-      : status === 'missing'
-        ? `${name} está sem imagem`
-        : undefined;
+  const unavailableLabel =
+    !hasPreview && status === 'error' ? `Imagem indisponível para ${name}` : undefined;
+  const monogram = name.trim().charAt(0).toLocaleUpperCase('pt-BR') || '•';
 
   return (
     <div
@@ -92,12 +87,8 @@ export function ProductImage({
           {status === 'loading' ? (
             <span className="storefront-product-image-shimmer" />
           ) : (
-            <>
-              {fallback ?? <ImageOff />}
-              {!fallback && (status === 'error' || status === 'missing') && (
-                <span>{status === 'error' ? 'Imagem indisponível' : 'Sem imagem'}</span>
-              )}
-            </>
+            // Sem foto (ou foto que falhou): monograma neutro em vez de ícone de imagem quebrada.
+            (fallback ?? <span className="storefront-product-image-monogram">{monogram}</span>)
           )}
         </span>
       )}

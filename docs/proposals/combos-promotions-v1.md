@@ -368,7 +368,7 @@ Migration expand-only, antes do código que a usa:
 
 ## Protótipo e evidências
 
-Protótipo isolado: `public/prototypes/combos-promotions/index.html`.
+Protótipo isolado: `prototypes/combos-promotions/index.html`.
 
 Rotas:
 
@@ -382,12 +382,12 @@ Rotas:
 
 Capturas reais:
 
-- `public/prototypes/combos-promotions/screenshots/merchant-desktop-1440x900.png`
-- `public/prototypes/combos-promotions/screenshots/merchant-tablet-1024x768.png`
-- `public/prototypes/combos-promotions/screenshots/storefront-mobile-390x844.png`
-- `public/prototypes/combos-promotions/screenshots/cart-mobile-390x844.png`
+- `prototypes/combos-promotions/screenshots/merchant-desktop-1440x900.png`
+- `prototypes/combos-promotions/screenshots/merchant-tablet-1024x768.png`
+- `prototypes/combos-promotions/screenshots/storefront-mobile-390x844.png`
+- `prototypes/combos-promotions/screenshots/cart-mobile-390x844.png`
 
-Imagem fictícia criada com o Imagegen integrado e salva em `public/prototypes/combos-promotions/combo-x-bacon.png`.
+Imagem fictícia criada com o Imagegen integrado e salva em `prototypes/combos-promotions/combo-x-bacon.png`.
 
 Prompt registrado:
 

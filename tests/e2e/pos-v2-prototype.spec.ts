@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const prototypeUrl = pathToFileURL(path.resolve('public/prototypes/pos-v2/index.html'));
-const screenshotDirectory = path.resolve('public/prototypes/pos-v2/screenshots');
+const prototypeUrl = pathToFileURL(path.resolve('prototypes/pos-v2/index.html'));
+const screenshotDirectory = path.resolve('prototypes/pos-v2/screenshots');
 
 async function openPrototype(
   page: Page,

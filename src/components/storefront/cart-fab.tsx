@@ -221,7 +221,7 @@ export function CartFab({ storeId, href }: { storeId: string; href?: string }) {
       <Link
         href={href ?? `/${storeSlug}/cart`}
         className="storefront-cart-fab-link"
-        aria-label={`Ver carrinho com ${count} ${count === 1 ? 'item' : 'itens'}, total ${formatCurrency(total)}`}
+        aria-label={`Ver sacola com ${count} ${count === 1 ? 'item' : 'itens'}, total ${formatCurrency(total)}`}
         onClick={handleClick}
       >
         <span className="storefront-cart-fab-leading">
@@ -232,7 +232,7 @@ export function CartFab({ storeId, href }: { storeId: string; href?: string }) {
             </span>
           </span>
           <span className="storefront-cart-fab-copy">
-            <strong>Ver carrinho</strong>
+            <strong>Ver sacola</strong>
             <span>
               {count} {count === 1 ? 'item' : 'itens'}
             </span>

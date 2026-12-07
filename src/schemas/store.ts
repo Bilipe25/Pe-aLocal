@@ -1,4 +1,6 @@
 import { z } from 'zod';
+
+import { isReservedSlug } from '@/lib/reserved-slugs';
 import {
   normalizePhone,
   normalizePixKey,
@@ -14,43 +16,6 @@ import {
 // Schemas de Loja
 // =============================================================================
 
-const RESERVED_SLUGS = [
-  'login',
-  'register',
-  'dashboard',
-  'admin',
-  'api',
-  'health',
-  'about',
-  'terms',
-  'privacy',
-  'support',
-  'help',
-  'pricing',
-  'blog',
-  'docs',
-  'app',
-  'settings',
-  'account',
-  'checkout',
-  'cart',
-  'order',
-  'orders',
-  'payment',
-  'payments',
-  'webhook',
-  'webhooks',
-  'public',
-  'static',
-  'assets',
-  'images',
-  'uploads',
-  '_next',
-  'favicon.ico',
-  'robots.txt',
-  'sitemap.xml',
-];
-
 export const slugSchema = z
   .string()
   .min(3, 'Slug deve ter pelo menos 3 caracteres.')
@@ -59,7 +24,7 @@ export const slugSchema = z
     /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
     'Slug deve conter apenas letras minúsculas, números e hífens.',
   )
-  .refine((val) => !RESERVED_SLUGS.includes(val), 'Este slug é reservado.');
+  .refine((val) => !isReservedSlug(val), 'Este slug é reservado.');
 
 export const updateStoreSchema = z.object({
   name: z.string().trim().min(2, 'Nome deve ter pelo menos 2 caracteres.').max(100),
@@ -126,6 +91,27 @@ export const updateStoreOperationalSettingsSchema = z
       .max(1440, 'O prazo máximo deve ser de até 1440 minutos.'),
     deliveryEnabled: formBooleanSchema.default(true),
     pickupEnabled: formBooleanSchema.default(true),
+    schedulingEnabled: formBooleanSchema.default(false),
+    schedulingAllowWhileOpen: formBooleanSchema.default(false),
+    schedulingLeadMinutes: z.coerce
+      .number()
+      .int('Informe a antecedência em minutos inteiros.')
+      .min(0, 'A antecedência não pode ser negativa.')
+      .max(1440, 'A antecedência deve ser de até 1440 minutos.')
+      .default(60),
+    schedulingMaxDaysAhead: z.coerce
+      .number()
+      .int('Informe a quantidade de dias.')
+      .min(0, 'Informe 0 para aceitar agendamentos só para hoje.')
+      .max(14, 'Aceite agendamentos com até 14 dias de antecedência.')
+      .default(2),
+    schedulingSlotMinutes: z.coerce
+      .number()
+      .int()
+      .refine((value) => value === 15 || value === 30 || value === 60, {
+        message: 'Escolha intervalos de 15, 30 ou 60 minutos.',
+      })
+      .default(30),
   })
   .strict()
   .superRefine((settings, context) => {

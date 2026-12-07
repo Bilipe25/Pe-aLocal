@@ -134,3 +134,47 @@ describe('tempo e alertas operacionais do pedido', () => {
     expect(snapshot.alerts).toEqual([]);
   });
 });
+
+describe('pedidos agendados no relógio operacional', () => {
+  const sla = { enabled: true, enabledAt: new Date('2026-07-22T11:00:00.000Z') };
+  // Agendado para 18:00Z; a janela de liberação começa às 17:00Z.
+  const scheduledFor = new Date('2026-07-22T18:00:00.000Z');
+
+  it('não alerta aceite nem preparo antes da janela de liberação', () => {
+    const pending = getOrderOperationalSnapshot(
+      input({ scheduledFor, operationalSla: sla }),
+      new Date('2026-07-22T16:00:00.000Z'),
+    );
+    const confirmed = getOrderOperationalSnapshot(
+      input({
+        status: 'CONFIRMED',
+        acceptedAt: new Date('2026-07-22T12:05:00.000Z'),
+        statusChangedAt: new Date('2026-07-22T12:05:00.000Z'),
+        scheduledFor,
+      }),
+      new Date('2026-07-22T16:00:00.000Z'),
+    );
+
+    expect(pending.alerts).toEqual([]);
+    expect(pending.elapsedMinutes).toBe(0);
+    expect(confirmed.alerts).toEqual([]);
+    expect(confirmed.stageStartedAt.toISOString()).toBe('2026-07-22T17:00:00.000Z');
+  });
+
+  it('volta a contar a partir da janela de liberação', () => {
+    const confirmed = getOrderOperationalSnapshot(
+      input({
+        status: 'CONFIRMED',
+        acceptedAt: new Date('2026-07-22T12:05:00.000Z'),
+        statusChangedAt: new Date('2026-07-22T12:05:00.000Z'),
+        scheduledFor,
+      }),
+      new Date('2026-07-22T17:06:00.000Z'),
+    );
+
+    expect(confirmed.elapsedMinutes).toBe(6);
+    expect(confirmed.alerts).toContainEqual(
+      expect.objectContaining({ code: 'PREPARATION_OVERDUE', severity: 'warning' }),
+    );
+  });
+});

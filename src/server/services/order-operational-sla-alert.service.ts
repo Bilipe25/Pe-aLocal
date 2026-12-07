@@ -40,6 +40,11 @@ async function findDueCandidates(db: PrismaClient, batchSize: number) {
       AND entitlements."operationalSlaEnabledAt" IS NOT NULL
       AND orders."statusChangedAt" >= entitlements."operationalSlaEnabledAt"
       AND orders."statusChangedAt" <= CURRENT_TIMESTAMP - INTERVAL '2 minutes'
+      -- Pedidos agendados só alertam a partir da janela de liberação (1 h antes do horário).
+      AND (
+        orders."scheduledFor" IS NULL
+        OR orders."scheduledFor" <= CURRENT_TIMESTAMP + INTERVAL '60 minutes'
+      )
       AND NOT EXISTS (
         SELECT 1
         FROM "order_operational_sla_alerts" alerts

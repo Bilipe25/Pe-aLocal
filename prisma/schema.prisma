@@ -793,6 +793,13 @@ model StoreSettings {
   deliveryEnabled         Boolean @default(true)
   pickupEnabled           Boolean @default(true)
 
+  // Pedidos agendados
+  schedulingEnabled        Boolean @default(false)
+  schedulingAllowWhileOpen Boolean @default(false)
+  schedulingLeadMinutes    Int     @default(60)
+  schedulingMaxDaysAhead   Int     @default(2)
+  schedulingSlotMinutes    Int     @default(30)
+
   // Exibição no cardápio público
   showEstimatedTimeInHero     Boolean @default(true)
   showFulfillmentInHero       Boolean @default(false)
@@ -1386,7 +1393,7 @@ model StoreOffer {
   cartDiscount  StoreOfferCartDiscount?
   freeDelivery  StoreOfferFreeDelivery?
   usages        StoreOfferUsage[]
-  imageAsset    StoreAsset? @relation("OfferImageAsset", fields: [imageAssetId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
+  imageAsset    StoreAsset?              @relation("OfferImageAsset", fields: [imageAssetId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
   tenant        Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   store         Store                    @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
   posShortcuts  StorePosShortcut[]
@@ -2067,6 +2074,8 @@ model Order {
   promisedFulfillmentMinAt DateTime?
   promisedFulfillmentMaxAt DateTime?
   operationalStartedAt     DateTime?
+  // Início do horário agendado pelo cliente; null para pedidos imediatos.
+  scheduledFor             DateTime?
 
   // Valores (em centavos)
   subtotal    Int
@@ -2168,6 +2177,7 @@ model Order {
   @@index([storeId, customerPhoneNormalized, createdAt, id])
   @@index([storeId, origin, createdAt, id])
   @@index([posTerminalId, tenantId, storeId])
+  @@index([storeId, scheduledFor, id])
   @@map("orders")
 }
 

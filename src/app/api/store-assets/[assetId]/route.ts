@@ -2,6 +2,7 @@ import { unstable_cache } from 'next/cache';
 
 import { CACHE_TAGS } from '@/server/cache';
 import * as assetRepo from '@/server/repositories/store-asset.repository';
+import { fetchDevelopmentAssetFallback } from '@/server/storage/dev-asset-fallback';
 import { serveStoreAsset } from '@/server/storage/store-asset-response';
 
 async function getCachedPublicAsset(assetId: string) {
@@ -33,8 +34,8 @@ function developmentFailureCode(error: unknown) {
 }
 
 export async function GET(request: Request, { params }: { params: Promise<{ assetId: string }> }) {
+  const { assetId } = await params;
   try {
-    const { assetId } = await params;
     const asset = await getCachedPublicAsset(assetId);
     if (!asset) return new Response('Asset não encontrado.', { status: 404 });
     return await serveStoreAsset(
@@ -43,6 +44,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ asse
       'public, max-age=86400, s-maxage=31536000, immutable',
     );
   } catch (error) {
+    const fallback = await fetchDevelopmentAssetFallback(request, assetId);
+    if (fallback) return fallback;
+
     const failureCode = developmentFailureCode(error);
     return new Response('Imagem temporariamente indisponível.', {
       status: 503,

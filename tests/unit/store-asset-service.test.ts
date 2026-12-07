@@ -4,7 +4,7 @@ import { ConflictError, NotFoundError } from '@/server/errors';
 import { deleteStoreAsset, uploadStoreAsset } from '@/server/services/store-asset.service';
 
 const mocks = vi.hoisted(() => ({
-  requireSuperAdminStoreAccess: vi.fn(),
+  requireStoreBrandingAccess: vi.fn(),
   getDb: vi.fn(),
   findScopedStoreAsset: vi.fn(),
   isStoreAssetReferenced: vi.fn(),
@@ -23,7 +23,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/server/auth', () => ({
   requireSuperAdmin: vi.fn(),
-  requireSuperAdminStoreAccess: mocks.requireSuperAdminStoreAccess,
+  requireStoreBrandingAccess: mocks.requireStoreBrandingAccess,
 }));
 vi.mock('@/server/database/client', () => ({ getDb: mocks.getDb }));
 vi.mock('@/server/repositories/store-asset.repository', () => ({
@@ -60,7 +60,7 @@ const activeAsset = {
 describe('StoreAssetService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.requireSuperAdminStoreAccess.mockResolvedValue({ session: { userId: 'admin-1' } });
+    mocks.requireStoreBrandingAccess.mockResolvedValue({ session: { userId: 'admin-1' } });
     mocks.getStoreAssetRuntime.mockResolvedValue({
       bucket: { put: mocks.bucketPut, delete: mocks.bucketDelete },
       images: {},

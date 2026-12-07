@@ -1,5 +1,5 @@
 import { storeAssetUploadMetadataSchema } from '@/schemas/store-asset';
-import { requireSuperAdminStoreAccess } from '@/server/auth';
+import { requireStoreBrandingAccess } from '@/server/auth';
 import { errorToResponse, ValidationError } from '@/server/errors';
 import { uploadStoreAsset } from '@/server/services/store-asset.service';
 
@@ -18,7 +18,7 @@ export async function POST(
     const { tenantId, storeId } = await params;
     // Autorize antes de materializar o multipart em memória. O serviço repete
     // a validação para continuar seguro quando chamado fora desta rota.
-    await requireSuperAdminStoreAccess(tenantId, storeId);
+    await requireStoreBrandingAccess(tenantId, storeId);
     const formData = await request.formData();
     const file = formData.get('file');
     if (!(file instanceof File)) throw new ValidationError('Selecione um arquivo de imagem.');

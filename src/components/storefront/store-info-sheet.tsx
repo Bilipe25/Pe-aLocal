@@ -19,7 +19,10 @@ import Image from 'next/image';
 import { type ReactNode, useId, useState, useSyncExternalStore } from 'react';
 
 import { StorefrontShareButton } from '@/components/storefront/storefront-share-button';
-import type { EffectiveStoreAvailability } from '@/features/stores/availability';
+import {
+  customerAvailabilityDetail,
+  type EffectiveStoreAvailability,
+} from '@/features/stores/availability';
 import { formatPhone, formatZipCode, normalizePhone } from '@/lib/brazil';
 import { formatCurrency } from '@/lib/utils';
 
@@ -46,7 +49,7 @@ export interface StoreInfoSheetProps {
   aboutText: string | null;
   logoUrl: string | null;
   logoAssetId?: string | null;
-  availability: EffectiveStoreAvailability;
+  availability: EffectiveStoreAvailability | null;
   estimatedTime: string | null;
   minOrderValue: number | null;
   deliveryEnabled: boolean;
@@ -185,11 +188,6 @@ function buildAddressLines(address: StoreInfoAddress) {
   ].filter((line): line is string => Boolean(line));
 }
 
-function availabilityDetail(availability: EffectiveStoreAvailability) {
-  const detail = availability.reason.replace(/^[^.]+[.]\s*/, '').trim();
-  return detail || availability.reason;
-}
-
 function getTodayKey() {
   return JS_DAY_TO_KEY[new Date().getDay()] ?? '';
 }
@@ -216,7 +214,7 @@ export function StoreInfoSheet(props: StoreInfoSheetProps) {
       : null,
   ].filter((payment): payment is NonNullable<typeof payment> => payment !== null);
   const todayKey = useSyncExternalStore(subscribeToLocalDay, getTodayKey, () => '');
-  const isOpen = props.availability.acceptingOrders;
+  const isOpen = props.availability?.acceptingOrders ?? false;
   const portalContainer =
     typeof document === 'undefined'
       ? undefined
@@ -285,8 +283,12 @@ export function StoreInfoSheet(props: StoreInfoSheetProps) {
             >
               <StoreInfoStat
                 icon={Store}
-                label={isOpen ? 'Aberta agora' : 'Fechada agora'}
-                value={availabilityDetail(props.availability)}
+                label={!props.availability ? 'Verificando…' : isOpen ? 'Aberta agora' : 'Fechada'}
+                value={
+                  props.availability
+                    ? customerAvailabilityDetail(props.availability)
+                    : 'Confirmando o horário de funcionamento.'
+                }
                 tone={isOpen ? 'success' : undefined}
               />
               {props.estimatedTime ? (

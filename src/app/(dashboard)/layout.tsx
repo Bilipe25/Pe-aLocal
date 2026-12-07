@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { requireAuthenticatedUser } from '@/server/auth';
@@ -5,6 +6,8 @@ import { hasTenantPermission, Permission, PlatformRole } from '@/server/permissi
 import { QueryProvider } from '@/providers/query-provider';
 import { DashboardShell } from '@/components/dashboard/dashboard-shell';
 import { DashboardOperationsProvider } from '@/components/dashboard/dashboard-operations-context';
+import { SetupStepBar } from '@/features/stores/components/setup-step-bar';
+import { getStorefrontUrl } from '@/lib/storefront/urls';
 import {
   getActiveStoreContext,
   listAccessibleStores,
@@ -52,6 +55,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         tenantRole={session.tenantRole}
         stores={storesPage.items}
         activeStore={activeStore}
+        activeStoreUrl={activeStore ? getStorefrontUrl(activeStore.slug) : null}
         activeStoreTimeZone={activeContext?.store.timeZone ?? null}
         initialNowIso={new Date().toISOString()}
         canViewCoupons={hasTenantPermission(session.tenantRole, Permission.VIEW_COUPONS)}
@@ -101,7 +105,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
             : undefined
         }
       >
-        <QueryProvider>{children}</QueryProvider>
+        <QueryProvider>
+          <Suspense fallback={null}>
+            <SetupStepBar storeId={activeStore?.id ?? null} />
+          </Suspense>
+          {children}
+        </QueryProvider>
       </DashboardShell>
     </DashboardOperationsProvider>
   );

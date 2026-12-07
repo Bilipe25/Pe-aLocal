@@ -180,7 +180,8 @@ export class CheckoutError extends DomainError {
       | 'SAVED_ADDRESS_UNAVAILABLE'
       | 'COUPON_INVALID'
       | 'PAYMENT_CREATION_FAILED'
-      | 'STORE_UNAVAILABLE',
+      | 'STORE_UNAVAILABLE'
+      | 'SCHEDULE_UNAVAILABLE',
     message: string,
     statusCode: 400 | 409 | 413 | 422 = 422,
     details: Record<string, unknown>[] = [],

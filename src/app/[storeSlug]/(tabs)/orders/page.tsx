@@ -20,24 +20,15 @@ import {
   getConsumerStoreScope,
 } from '@/server/services/consumer-auth.service';
 
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ storeSlug: string }>;
-}): Promise<Metadata> {
-  const { storeSlug } = await params;
-  const store = await getPublicStoreShellBySlug(storeSlug);
-
-  return {
-    title: store ? `Meus pedidos | ${store.name}` : 'Meus pedidos',
-    robots: {
-      index: false,
-      follow: false,
-      noarchive: true,
-      nocache: true,
-    },
-  };
-}
+export const metadata: Metadata = {
+  title: 'Meus pedidos',
+  robots: {
+    index: false,
+    follow: false,
+    noarchive: true,
+    nocache: true,
+  },
+};
 
 type StoreShell = NonNullable<Awaited<ReturnType<typeof getPublicStoreShellBySlug>>>;
 

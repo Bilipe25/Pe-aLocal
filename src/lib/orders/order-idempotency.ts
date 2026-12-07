@@ -102,5 +102,9 @@ export function canonicalizeCheckoutForIdempotency(
     expectedQuoteFingerprint: input.expectedQuoteFingerprint ?? null,
     notes: input.notes ?? '',
     items,
+    // Só presente em pedidos agendados, preservando as impressões digitais existentes.
+    ...(standard?.scheduledFor
+      ? { scheduledFor: new Date(standard.scheduledFor).toISOString() }
+      : {}),
   });
 }

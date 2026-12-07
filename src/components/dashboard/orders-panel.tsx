@@ -4,7 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { BellRing, ChevronRight, ExternalLink, PackageOpen, RefreshCw } from 'lucide-react';
+import {
+  BellRing,
+  CalendarClock,
+  ChevronRight,
+  ExternalLink,
+  PackageOpen,
+  RefreshCw,
+} from 'lucide-react';
 import type { OrderStatus, PaymentStatus } from '@prisma/client';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -708,6 +715,51 @@ export function OrdersPanel({
             A atualização falhou. Os últimos pedidos confirmados continuam visíveis.
           </p>
         )}
+
+        {!historyMode && boardQuery.data?.scheduled && boardQuery.data.scheduled.total > 0 ? (
+          <section
+            className="border-info/30 bg-info-light/40 rounded-xl border p-3"
+            aria-labelledby="orders-scheduled-heading"
+            data-testid="orders-scheduled-section"
+          >
+            <header className="mb-2 flex items-center gap-2">
+              <CalendarClock className="text-info size-4 shrink-0" aria-hidden="true" />
+              <h2 id="orders-scheduled-heading" className="text-text-primary text-sm font-semibold">
+                Agendados
+              </h2>
+              <span
+                className="bg-info-light text-info rounded-full px-2 py-0.5 text-xs font-bold"
+                aria-label={orderCountLabel(boardQuery.data.scheduled.total)}
+              >
+                {boardQuery.data.scheduled.total}
+              </span>
+              <p className="text-text-secondary ml-auto hidden text-xs sm:block">
+                Entram no quadro 1 h antes do horário escolhido.
+              </p>
+            </header>
+            <div className="flex gap-3 overflow-x-auto pb-1">
+              {boardQuery.data.scheduled.items.map((order) => (
+                <div key={order.id} className="w-72 shrink-0">
+                  <OrderCard
+                    order={order}
+                    operationalSla={operationalSla}
+                    timeZone={timeZone}
+                    onClick={() => setSelectedOrderId(order.id)}
+                    selected={selectedOrderId === order.id}
+                    footer={
+                      <OrderCardPrimaryAction
+                        order={order}
+                        storeId={storeId}
+                        authorizationScope={authorizationScope}
+                        onOrderChanged={handleOrderChanged}
+                      />
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
         <div className="min-w-0">
           {boardQuery.isLoading ? (

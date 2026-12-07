@@ -124,7 +124,7 @@ describe('POST /api/storefront/:storeSlug/recommendations', () => {
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({
       code: 'VALIDATION_ERROR',
-      message: 'Os itens do carrinho são inválidos.',
+      message: 'Os itens da sacola são inválidos.',
     });
     expect(mocks.getStoreScope).not.toHaveBeenCalled();
     expect(mocks.getCandidates).not.toHaveBeenCalled();

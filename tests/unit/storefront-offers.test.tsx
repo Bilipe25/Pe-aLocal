@@ -58,7 +58,8 @@ describe('ofertas do cardápio', () => {
       container.querySelector('.storefront-offer-media > .storefront-product-image-frame'),
     ).not.toBeNull();
     fireEvent.error(container.querySelector('img')!);
-    expect(screen.getByText('Imagem indisponível')).toBeVisible();
+    expect(container.querySelector('.storefront-product-image-frame')).toHaveClass('is-error');
+    expect(container.querySelector('.storefront-product-image-monogram')).not.toBeNull();
   });
 
   it('filtra por nome de componente sem acentos e esconde ofertas não relacionadas', () => {

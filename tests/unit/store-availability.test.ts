@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  customerAvailabilityDetail,
   evaluateEffectiveStoreAvailability,
   type StoreAvailabilityInput,
 } from '@/features/stores/availability';
@@ -133,5 +134,25 @@ describe('disponibilidade efetiva da loja', () => {
     );
 
     expect(result).toMatchObject({ acceptingOrders: false, state: 'NOT_READY' });
+  });
+});
+
+describe('customerAvailabilityDetail', () => {
+  const base = { acceptingOrders: false, nextTransitionAt: null };
+
+  it.each([
+    ['OPEN', 'Aberta agora. Fecha hoje, 23:00.', 'Fecha hoje, 23:00.'],
+    [
+      'CLOSED_BY_SCHEDULE',
+      'Fechada agora pelo horário. Abre amanhã, 11:00.',
+      'Abre amanhã, 11:00.',
+    ],
+    ['CLOSED_BY_SCHEDULE', 'Fechada agora pelo horário de funcionamento.', 'Confira os horários.'],
+    ['MANUALLY_CLOSED', 'A loja está fechada no momento.', 'Não está recebendo pedidos agora.'],
+    ['PAUSED', 'Os pedidos estão pausados temporariamente.', 'Volte em alguns minutos.'],
+  ] as const)('%s: "%s" vira um complemento curto', (state, reason, expected) => {
+    expect(customerAvailabilityDetail({ ...base, state, reason })).toBe(expected);
+    // O selo já diz "Fechada"/"Aberta agora"; o complemento não repete.
+    expect(customerAvailabilityDetail({ ...base, state, reason })).not.toMatch(/agora pelo/);
   });
 });

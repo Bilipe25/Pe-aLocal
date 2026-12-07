@@ -24,11 +24,11 @@ function clientAddress(request: Request) {
 async function readLimitedJsonBody(request: Request) {
   const declared = request.headers.get('content-length');
   if (declared && /^\d+$/.test(declared) && Number(declared) > MAX_CHECKOUT_QUOTE_BODY_BYTES) {
-    throw new CheckoutError('CART_INVALID', 'O carrinho enviado excede o limite permitido.', 413);
+    throw new CheckoutError('CART_INVALID', 'A sacola enviada excede o limite permitido.', 413);
   }
   const body = await request.text();
   if (new TextEncoder().encode(body).byteLength > MAX_CHECKOUT_QUOTE_BODY_BYTES) {
-    throw new CheckoutError('CART_INVALID', 'O carrinho enviado excede o limite permitido.', 413);
+    throw new CheckoutError('CART_INVALID', 'A sacola enviada excede o limite permitido.', 413);
   }
   try {
     return JSON.parse(body) as unknown;

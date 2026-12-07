@@ -28,6 +28,7 @@ import type { CustomerOrderTrackingStateDTO } from '@/types/order-tracking';
 import { OrderPushSubscription } from '@/components/pwa/order-push-subscription';
 import type { CartSnapshot } from '@/stores/cart-store';
 import { useCartStore } from '@/stores/cart-store';
+import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
 
 const statusPresentation: Record<
   OrderStatus,
@@ -205,8 +206,10 @@ export function CustomerOrderTracking({
             <div className="bg-brand-50/80 text-brand-700 border-brand-200/50 mt-3 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold shadow-2xs">
               <Clock3 className="text-brand-600 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>
-                {state.estimate.label}: {formatTime(state.estimate.minAt, timeZone)}–
-                {formatTime(state.estimate.maxAt, timeZone)}
+                {state.estimate.label}:{' '}
+                {state.estimate.scheduled
+                  ? formatScheduledSlotLabel(state.estimate.minAt, state.estimate.maxAt, timeZone)
+                  : `${formatTime(state.estimate.minAt, timeZone)}–${formatTime(state.estimate.maxAt, timeZone)}`}
               </span>
             </div>
           )}

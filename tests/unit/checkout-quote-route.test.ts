@@ -131,7 +131,7 @@ describe('POST checkout/quote', () => {
     await expect(response.json()).resolves.toMatchObject({
       statusCode: 413,
       code: 'CART_INVALID',
-      message: 'O carrinho enviado excede o limite permitido.',
+      message: 'A sacola enviada excede o limite permitido.',
     });
     expect(mocks.rateLimitCheck).not.toHaveBeenCalled();
     expect(mocks.calculateCheckoutQuote).not.toHaveBeenCalled();

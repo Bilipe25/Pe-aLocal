@@ -4,8 +4,12 @@ import type { Prisma } from '@prisma/client';
 
 import {
   evaluateEffectiveStoreAvailability,
+  toPublicStoreAvailabilityInput,
   type EffectiveStoreAvailability,
+  type PublicStoreAvailabilityInput,
+  type StoreAvailabilityInput,
 } from '@/features/stores/availability';
+import { schedulingSettingsFromRow } from '@/features/stores/scheduling';
 import { getStoreReadinessStateForTenant } from '@/server/services/store-readiness.service';
 
 type AvailabilityClient = Pick<Prisma.TransactionClient, 'store'>;
@@ -30,20 +34,34 @@ export async function getStoreAvailabilityStateForTenant(
     options.client,
   );
 
-  const availability = evaluateEffectiveStoreAvailability(
-    {
-      tenantStatus: snapshot.tenant.status,
-      storeStatus: snapshot.status,
-      isActive: snapshot.isActive,
-      isReady: readiness.isReady,
-      timeZone: snapshot.timeZone,
-      openingHours: snapshot.openingHours,
-      scheduleExceptions: snapshot.scheduleExceptions,
-    },
-    options.now,
-  );
+  const input: StoreAvailabilityInput = {
+    tenantStatus: snapshot.tenant.status,
+    storeStatus: snapshot.status,
+    isActive: snapshot.isActive,
+    isReady: readiness.isReady,
+    timeZone: snapshot.timeZone,
+    openingHours: snapshot.openingHours,
+    scheduleExceptions: snapshot.scheduleExceptions,
+  };
+  const availability = evaluateEffectiveStoreAvailability(input, options.now);
 
-  return { snapshot, readiness, availability };
+  return { snapshot, readiness, input, availability };
+}
+
+/**
+ * Entradas da disponibilidade sem avaliar o relógio. Podem ser cacheadas junto
+ * com a vitrine estática; o cliente avalia aberto/fechado com o horário atual.
+ */
+export async function getPublicStoreAvailabilityInputForTenant(
+  tenantId: string,
+  storeId: string,
+  options: { now?: Date; client?: AvailabilityClient } = {},
+): Promise<PublicStoreAvailabilityInput> {
+  const { input, snapshot } = await getStoreAvailabilityStateForTenant(tenantId, storeId, options);
+  return {
+    ...toPublicStoreAvailabilityInput(input, options.now),
+    scheduling: schedulingSettingsFromRow(snapshot.settings),
+  };
 }
 
 export const StoreAvailabilityService = {

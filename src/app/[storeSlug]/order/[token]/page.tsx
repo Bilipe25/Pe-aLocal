@@ -50,7 +50,7 @@ export async function generateMetadata({ params }: OrderPageProps) {
   }
 
   return {
-    title: `Pedido #${order.orderNumber} - ${store.name}`,
+    title: `Pedido #${order.orderNumber}`,
     robots: { index: false, follow: false, nocache: true },
     referrer: 'no-referrer',
   };

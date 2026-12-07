@@ -1,11 +1,16 @@
 'use client';
 
-import encodeQR from 'qr';
 import { Download, Eye, Pencil, Plus, Printer, RefreshCw, ToggleLeft } from 'lucide-react';
 import { useMemo, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import {
+  downloadBlob,
+  downloadQrPng as downloadPng,
+  qrSvg,
+  safeFilename as qrFilename,
+} from '@/lib/qr/qr-download';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   createDiningTablesBatchAction,
@@ -21,53 +26,6 @@ interface DiningTableItem {
   publicToken: string;
   isActive: boolean;
   version: number;
-}
-
-function qrSvg(url: string) {
-  return encodeQR(url, 'svg');
-}
-
-function downloadBlob(content: BlobPart, type: string, filename: string) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
-}
-
-function safeFilename(value: string) {
-  return (
-    value
-      .normalize('NFKD')
-      .replace(/[^A-Za-z0-9_-]+/g, '-')
-      .replace(/^-|-$/g, '') || 'mesa'
-  );
-}
-
-async function downloadPng(svg: string, filename: string) {
-  const image = new Image();
-  const source = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-  try {
-    await new Promise<void>((resolve, reject) => {
-      image.onload = () => resolve();
-      image.onerror = () => reject(new Error('Não foi possível preparar a imagem.'));
-      image.src = source;
-    });
-    const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 1024;
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Canvas indisponível.');
-    context.fillStyle = '#fff';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-    if (!blob) throw new Error('Não foi possível gerar o PNG.');
-    downloadBlob(blob, 'image/png', filename);
-  } finally {
-    URL.revokeObjectURL(source);
-  }
 }
 
 export function DiningTablesManager({
@@ -295,7 +253,11 @@ export function DiningTablesManager({
                             variant="outline"
                             size="sm"
                             onClick={() =>
-                              downloadBlob(svg, 'image/svg+xml', `${safeFilename(table.label)}.svg`)
+                              downloadBlob(
+                                svg,
+                                'image/svg+xml',
+                                `${qrFilename(table.label, 'mesa')}.svg`,
+                              )
                             }
                           >
                             <Download aria-hidden="true" /> SVG
@@ -305,7 +267,7 @@ export function DiningTablesManager({
                             variant="outline"
                             size="sm"
                             onClick={() =>
-                              void downloadPng(svg, `${safeFilename(table.label)}.png`)
+                              void downloadPng(svg, `${qrFilename(table.label, 'mesa')}.png`)
                             }
                           >
                             <Download aria-hidden="true" /> PNG
