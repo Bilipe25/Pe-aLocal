@@ -1132,6 +1132,37 @@ describe('OrderRepository checkout v2', () => {
     );
   });
 
+  it('usa o bairro digitado pelo cliente quando informado', async () => {
+    mocks.calculateCheckoutQuote.mockResolvedValue({
+      ...quote,
+      deliveryZoneId: 'zone-a',
+      deliveryZoneName: 'Centro (até 3km)',
+      deliveryFee: 700,
+      total: 2700,
+    });
+
+    await createOrder({
+      input: {
+        ...input,
+        modality: 'DELIVERY' as const,
+        deliveryZoneId: 'zone-a',
+        deliveryAddress: {
+          street: 'Rua Nova',
+          number: '25',
+          neighborhood: 'Aldeota',
+          complement: '',
+          reference: '',
+        },
+      },
+      storeSlug: 'loja-a',
+    });
+
+    expect(mocks.tx.order.create.mock.calls[0][0].data).toMatchObject({
+      deliveryAddress: 'Rua Nova, 25, Aldeota, São Paulo - SP',
+      deliveryNeighborhood: 'Aldeota',
+    });
+  });
+
   it('rejeita referência ausente ou pertencente a outra loja antes de criar o pedido', async () => {
     mocks.resolveRecognitionIdentity.mockResolvedValue({
       sessionId: 'session-a',

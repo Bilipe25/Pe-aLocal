@@ -817,6 +817,12 @@ async function getCatalogFromDb(
           basePrice: true,
           isFeatured: true,
           isSoldOut: true,
+          optionGroups: {
+            where: { isActive: true, archivedAt: null },
+            select: {
+              _count: { select: { options: { where: { isAvailable: true, archivedAt: null } } } },
+            },
+          },
         },
       },
     },
@@ -826,8 +832,12 @@ async function getCatalogFromDb(
     .filter((category) => category.products.length > 0)
     .map((category) => ({
       ...category,
-      products: category.products.map((product) => ({
+      products: category.products.map(({ optionGroups, ...product }) => ({
         ...product,
+        // Sem a contagem (dados parciais), abre os detalhes por segurança.
+        requiresConfiguration: optionGroups
+          ? optionGroups.some((group) => group._count.options > 0)
+          : true,
         imageUrl: product.imageAssetId
           ? storeAssetUrl(product.imageAssetId, 384)
           : product.imageUrl,
@@ -1016,7 +1026,8 @@ async function getPublicCatalogForRequest(
 ): Promise<PublicStorefrontCategoryDto[]> {
   const catalog = await unstable_cache(
     () => getCatalogFromDb(storeId, tenantId),
-    ['public-catalog', storeId, tenantId],
+    // v2: produtos trazem requiresConfiguration (o "+" adiciona direto).
+    ['public-catalog-v2', storeId, tenantId],
     {
       revalidate: PUBLIC_CACHE_SECONDS,
       tags: [CACHE_TAGS.catalog(storeId)],

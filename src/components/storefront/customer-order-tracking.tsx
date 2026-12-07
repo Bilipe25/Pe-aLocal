@@ -27,6 +27,7 @@ import {
 import { useMinuteClock } from '@/hooks/use-minute-clock';
 import { shouldShowAcceptanceDelayNotice } from '@/domain/orders/acceptance-delay';
 import { storeWhatsappUrl } from '@/lib/storefront/whatsapp';
+import { OrderFinishedActions } from '@/components/storefront/order-finished-actions';
 import { cn } from '@/lib/utils';
 import type { CustomerOrderTrackingStateDTO } from '@/types/order-tracking';
 import { OrderPushSubscription } from '@/components/pwa/order-push-subscription';
@@ -88,6 +89,13 @@ const statusPresentation: Record<
   },
 };
 
+// "Entregue ou retirado" soava genérico: cada modalidade diz o que aconteceu.
+const deliveredDescription: Record<CustomerOrderTrackingStateDTO['modality'], string> = {
+  DELIVERY: 'Seu pedido foi entregue. Bom apetite!',
+  PICKUP: 'Você retirou seu pedido. Bom apetite!',
+  DINE_IN: 'Seu pedido foi servido. Bom apetite!',
+};
+
 const connectionPresentation: Record<
   CustomerTrackingConnection,
   { label: string; icon: LucideIcon; className: string }
@@ -129,6 +137,7 @@ export function CustomerOrderTracking({
   automaticPayment = false,
   storeWhatsapp = null,
   storeName,
+  storeId,
 }: {
   publicToken: string;
   storeSlug: string;
@@ -139,6 +148,8 @@ export function CustomerOrderTracking({
   automaticPayment?: boolean;
   storeWhatsapp?: string | null;
   storeName?: string;
+  /** Com a loja informada, o pedido concluído oferece "Pedir de novo". */
+  storeId?: string;
 }) {
   const expireCustomerOrderAccess = useExpireCustomerOrderAccess();
   const tracking = useCustomerOrderTracking({
@@ -184,7 +195,9 @@ export function CustomerOrderTracking({
         ? state.modality === 'PICKUP'
           ? 'Seu pedido está pronto para retirada.'
           : 'Seu pedido está pronto e aguarda a saída para entrega.'
-        : presentation.description;
+        : state.status === 'DELIVERED'
+          ? deliveredDescription[state.modality]
+          : presentation.description;
   const canRebuildOnlineOrder =
     state.cancellationReasonCode === 'ONLINE_PAYMENT_CREATION_FAILED' ||
     state.cancellationReasonCode === 'PIX_EXPIRED' ||
@@ -277,6 +290,14 @@ export function CustomerOrderTracking({
               Refazer este pedido
             </Button>
           ) : null}
+          {storeId && !canRebuildOnlineOrder ? (
+            <OrderFinishedActions
+              storeId={storeId}
+              storeSlug={storeSlug}
+              trackingToken={publicToken}
+              canRepeat={false}
+            />
+          ) : null}
         </div>
       ) : (
         <ol className="mt-6 flex items-start" aria-label="Etapas do pedido">
@@ -323,6 +344,15 @@ export function CustomerOrderTracking({
           })}
         </ol>
       )}
+
+      {state.status === 'DELIVERED' && storeId ? (
+        <OrderFinishedActions
+          storeId={storeId}
+          storeSlug={storeSlug}
+          trackingToken={publicToken}
+          canRepeat
+        />
+      ) : null}
 
       <OrderPushSubscription
         publicToken={publicToken}

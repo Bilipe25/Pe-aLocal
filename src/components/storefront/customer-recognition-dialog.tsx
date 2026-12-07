@@ -110,6 +110,7 @@ export function CustomerRecognitionDialog({
                       ref={index === 0 ? firstAddressRef : undefined}
                       type="radio"
                       name="recognized-address"
+                      aria-label={`${address.label}: ${address.maskedAddress}`}
                       checked={selected}
                       onChange={() => onSelectAddress(address.opaqueReference)}
                       disabled={busy}

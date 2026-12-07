@@ -1,7 +1,14 @@
 'use client';
 
 import Image from 'next/image';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+
+/**
+ * Falhas passageiras (503 do armazenamento) costumam passar em segundos: tenta
+ * de novo antes de trocar a foto pelo monograma. A resposta de erro não fica em
+ * cache, então remontar a imagem refaz o pedido.
+ */
+const RETRY_DELAYS_MS = [1_000, 3_000];
 
 type ProductImageStatus = 'missing' | 'error' | 'loading' | 'loaded';
 
@@ -34,6 +41,29 @@ export function ProductImage({
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [failedPreviewSrc, setFailedPreviewSrc] = useState<string | null>(null);
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const [retry, setRetry] = useState<{ src: string; attempt: number } | null>(null);
+  const retryTimerRef = useRef<number | null>(null);
+  const attempt = retry?.src === src ? retry.attempt : 0;
+
+  useEffect(
+    () => () => {
+      if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
+    },
+    [],
+  );
+
+  function handleError(failed: string) {
+    const delay = RETRY_DELAYS_MS[attempt];
+    if (delay === undefined) {
+      setFailedSrc(failed);
+      return;
+    }
+    if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
+    retryTimerRef.current = window.setTimeout(() => {
+      retryTimerRef.current = null;
+      setRetry({ src: failed, attempt: attempt + 1 });
+    }, delay);
+  }
   const hasPreview = Boolean(previewImageUrl && failedPreviewSrc !== previewImageUrl);
   const status: ProductImageStatus = !src
     ? 'missing'
@@ -66,6 +96,7 @@ export function ProductImage({
       )}
       {src && status !== 'error' && (
         <Image
+          key={`${src}:${attempt}`}
           className="storefront-product-image"
           src={src}
           alt=""
@@ -75,7 +106,7 @@ export function ProductImage({
           fetchPriority={fetchPriority}
           priority={priority}
           onLoad={() => setLoadedSrc(src)}
-          onError={() => setFailedSrc(src)}
+          onError={() => handleError(src)}
           data-asset-target-width={width}
         />
       )}

@@ -1,5 +1,5 @@
 import { notFound, redirect } from 'next/navigation';
-import { MapPin, Receipt } from 'lucide-react';
+import { MapPin, MessageCircle, Receipt } from 'lucide-react';
 import {
   getOrderByPublicToken,
   isPublicOrderTokenExpired,
@@ -26,6 +26,7 @@ import {
   toCustomerOrderTrackingState,
 } from '@/server/services/customer-order-tracking.service';
 import { getPublicVapidKey } from '@/lib/web-push/config';
+import { storeWhatsappUrl } from '@/lib/storefront/whatsapp';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -54,6 +55,23 @@ export async function generateMetadata({ params }: OrderPageProps) {
     robots: { index: false, follow: false, nocache: true },
     referrer: 'no-referrer',
   };
+}
+
+function formatPickupAddress(
+  address: {
+    street: string;
+    number: string;
+    complement: string | null;
+    neighborhood: string;
+    city: string;
+    state: string;
+  } | null,
+) {
+  if (!address) return null;
+  const street = [`${address.street}, ${address.number}`, address.complement]
+    .filter(Boolean)
+    .join(' · ');
+  return `${street} — ${address.neighborhood}, ${address.city}/${address.state}`;
 }
 
 const modalityMap = {
@@ -95,6 +113,12 @@ export default async function OrderPage({ params }: OrderPageProps) {
     estimatedTimeMaxMinutes: order.store.settings?.estimatedTimeMaxMinutes ?? 50,
   });
   const trackingChannel = await privateCustomerOrderChannel(order.publicToken);
+  const pickupAddress =
+    order.modality === 'PICKUP' ? formatPickupAddress(order.store.address) : null;
+  const contactUrl = storeWhatsappUrl(
+    order.store.whatsapp,
+    `Olá! Sobre o pedido #${String(order.orderNumber).padStart(4, '0')} na ${order.store.name}.`,
+  );
 
   return (
     <CustomerOrderAccessBoundary storeSlug={order.store.slug}>
@@ -119,6 +143,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
             automaticPayment={order.payment?.provider === 'MERCADO_PAGO'}
             storeWhatsapp={order.store.whatsapp}
             storeName={order.store.name}
+            storeId={order.storeId}
           />
 
           {order.payment?.provider === 'MERCADO_PAGO' &&
@@ -197,6 +222,14 @@ export default async function OrderPage({ params }: OrderPageProps) {
                   </span>
                 </div>
               )}
+              {order.discount > 0 && (
+                <div className="storefront-tracking-total-row">
+                  <span>Descontos</span>
+                  <span className="storefront-tracking-total-value">
+                    −{formatCurrency(order.discount)}
+                  </span>
+                </div>
+              )}
               <div className="storefront-tracking-total-row is-grand-total">
                 <span>Total</span>
                 <span className="storefront-tracking-grand-total">
@@ -218,8 +251,20 @@ export default async function OrderPage({ params }: OrderPageProps) {
                   ? order.deliveryAddress
                   : order.modality === 'DINE_IN'
                     ? (order.diningTableLabelSnapshot ?? 'No salão')
-                    : 'Na loja'}
+                    : pickupAddress
+                      ? `Retire em: ${pickupAddress}`
+                      : 'Na loja'}
               </p>
+              {order.modality === 'PICKUP' && pickupAddress && (
+                <a
+                  className="storefront-link mt-1 inline-flex min-h-11 items-center text-sm font-semibold"
+                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pickupAddress)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Abrir no mapa
+                </a>
+              )}
             </div>
 
             <div className="storefront-tracking-card">
@@ -242,6 +287,17 @@ export default async function OrderPage({ params }: OrderPageProps) {
               )}
             </div>
           </div>
+          {contactUrl ? (
+            <a
+              className="storefront-tracking-card text-tinta flex min-h-11 items-center gap-2 text-sm font-semibold"
+              href={contactUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <MessageCircle aria-hidden="true" className="h-4 w-4" />
+              Falar com a loja no WhatsApp
+            </a>
+          ) : null}
           {order.customerId && order.store.entitlement?.consumerIdentityEnabled ? (
             <ConsumerAuthPanel
               storeSlug={order.store.slug}

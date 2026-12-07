@@ -115,6 +115,7 @@ const checkoutFormSchema = object({
   address: object({
     street: string().check(trim(), maxLength(160)),
     number: string().check(trim(), maxLength(30)),
+    neighborhood: string().check(trim(), maxLength(80, 'Use no máximo 80 caracteres.')),
     complement: string().check(trim(), maxLength(120, 'Use no máximo 120 caracteres.')),
     reference: string().check(trim(), maxLength(200, 'Use no máximo 200 caracteres.')),
   }),
@@ -634,7 +635,7 @@ function QuoteChanges({
   const changes = describeQuoteChanges(previous, next);
 
   return (
-    <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm" aria-label="Alterações da cotação">
+    <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm" aria-label="Alterações no pedido">
       {changes.map((change, index) => (
         <li key={`${index}:${change}`}>{change}</li>
       ))}
@@ -668,7 +669,9 @@ function quoteIssueKey(issue: CheckoutQuoteDto['issues'][number]) {
 
 export function describeQuoteChanges(previous: CheckoutQuoteDto | null, next: CheckoutQuoteDto) {
   if (!previous) {
-    return ['A cotação foi recalculada. Confira os itens, condições e valores abaixo.'];
+    return [
+      'Os valores do pedido foram atualizados. Confira os itens, condições e valores abaixo.',
+    ];
   }
 
   const changes: string[] = [];
@@ -801,10 +804,15 @@ export function describeQuoteChanges(previous: CheckoutQuoteDto | null, next: Ch
   }
 
   if (changes.length === 0) {
-    changes.push('A cotação foi recalculada. Confira os itens, condições e valores abaixo.');
+    changes.push(
+      'Os valores do pedido foram atualizados. Confira os itens, condições e valores abaixo.',
+    );
   }
   return changes;
 }
+
+const RECOGNITION_FALLBACK_NOTICE =
+  'Não conseguimos buscar seus endereços salvos agora. É só preencher os dados abaixo.';
 
 export function CheckoutForm({
   storeId,
@@ -928,6 +936,7 @@ export function CheckoutForm({
       address: {
         street: initialAuthenticatedCustomer?.address?.street ?? '',
         number: initialAuthenticatedCustomer?.address?.number ?? '',
+        neighborhood: '',
         complement: initialAuthenticatedCustomer?.address?.complement ?? '',
         reference: initialAuthenticatedCustomer?.address?.reference ?? '',
       },
@@ -938,7 +947,7 @@ export function CheckoutForm({
       onlinePayment,
       onlineSandbox,
       payerEmail: onlineSandbox ? MERCADO_PAGO_SANDBOX_PIX_PAYER_EMAIL : '',
-      cashWithoutChange: true,
+      cashWithoutChange: false,
       changeFor: '',
       couponCode: initialCouponCode,
       notes: '',
@@ -1277,7 +1286,9 @@ export function CheckoutForm({
       }
 
       if (!body.recognized) {
-        setRecognitionNotice(body.message);
+        // Cliente novo não tem nada a recuperar: seguir em frente sem aviso.
+        // Antes aparecia "Não foi possível recuperar…", que parecia um erro.
+        setRecognitionNotice(body.recognitionUnavailable ? RECOGNITION_FALLBACK_NOTICE : null);
         setStep('fulfillment');
         return;
       }
@@ -1294,9 +1305,7 @@ export function CheckoutForm({
       setRecognitionDialogOpen(true);
     } catch {
       setRecognizedCustomer(null);
-      setRecognitionNotice(
-        'Não foi possível recuperar dados salvos. Você pode continuar preenchendo o checkout normalmente.',
-      );
+      setRecognitionNotice(RECOGNITION_FALLBACK_NOTICE);
       setStep('fulfillment');
     } finally {
       setRecognitionPending(false);
@@ -1362,9 +1371,7 @@ export function CheckoutForm({
       recognized = true;
     } catch {
       if (showDialogError) {
-        setRecognitionNotice(
-          'Não foi possível recuperar dados salvos. Você pode continuar preenchendo o checkout normalmente.',
-        );
+        setRecognitionNotice(RECOGNITION_FALLBACK_NOTICE);
       }
     } finally {
       setConfirmedSavedAddress(null);
@@ -1512,6 +1519,7 @@ export function CheckoutForm({
         [
           'address.street',
           'address.number',
+          'address.neighborhood',
           'address.complement',
           'address.reference',
           'addressLabel',
@@ -1574,6 +1582,7 @@ export function CheckoutForm({
                   postalCode: normalizedPostalCode || undefined,
                   street: validValues.address.street,
                   number: validValues.address.number,
+                  neighborhood: validValues.address.neighborhood || undefined,
                   complement: validValues.address.complement,
                   reference: validValues.address.reference,
                 }
@@ -1729,11 +1738,13 @@ export function CheckoutForm({
             ? 'address.street'
             : invalidFields.address?.number
               ? 'address.number'
-              : invalidFields.address?.complement
-                ? 'address.complement'
-                : invalidFields.address?.reference
-                  ? 'address.reference'
-                  : 'modality';
+              : invalidFields.address?.neighborhood
+                ? 'address.neighborhood'
+                : invalidFields.address?.complement
+                  ? 'address.complement'
+                  : invalidFields.address?.reference
+                    ? 'address.reference'
+                    : 'modality';
     } else if (
       invalidFields.paymentMethod ||
       invalidFields.cashWithoutChange ||
@@ -1897,6 +1908,7 @@ export function CheckoutForm({
                       setValue('deliveryPostalCode', '', { shouldDirty: true });
                       setValue('address.street', '', { shouldDirty: true });
                       setValue('address.number', '', { shouldDirty: true });
+                      setValue('address.neighborhood', '', { shouldDirty: true });
                       setValue('address.complement', '', { shouldDirty: true });
                       setValue('address.reference', '', { shouldDirty: true });
                     }}
@@ -2189,7 +2201,7 @@ export function CheckoutForm({
                           </label>
                           <Input
                             id="number"
-                            autoComplete="address-line2"
+                            autoComplete="off"
                             className="border-tinta/15 bg-papel focus-visible:ring-pimenta mt-1"
                             aria-invalid={Boolean(errors.address?.number)}
                             aria-describedby={errors.address?.number ? 'number-error' : undefined}
@@ -2197,6 +2209,26 @@ export function CheckoutForm({
                           />
                           <FieldError id="number-error" message={errors.address?.number?.message} />
                         </div>
+                      </div>
+                      <div>
+                        <label htmlFor="neighborhood" className="text-tinta text-sm font-semibold">
+                          Bairro <span className="text-text-muted font-normal">(opcional)</span>
+                        </label>
+                        <Input
+                          id="neighborhood"
+                          autoComplete="address-level3"
+                          placeholder={selectedDeliveryZone?.name ?? undefined}
+                          className="border-tinta/15 bg-papel focus-visible:ring-pimenta mt-1"
+                          aria-invalid={Boolean(errors.address?.neighborhood)}
+                          aria-describedby={
+                            errors.address?.neighborhood ? 'neighborhood-error' : undefined
+                          }
+                          {...register('address.neighborhood')}
+                        />
+                        <FieldError
+                          id="neighborhood-error"
+                          message={errors.address?.neighborhood?.message}
+                        />
                       </div>
                       <div className="grid grid-cols-[minmax(0,1fr)_5rem] gap-3">
                         <div>
@@ -2391,6 +2423,8 @@ export function CheckoutForm({
                         type="radio"
                         value={method.value}
                         className="peer sr-only"
+                        aria-label={method.label}
+                        aria-describedby={`payment-${method.value}-description`}
                         {...register('paymentMethod')}
                       />
                       <span
@@ -2411,7 +2445,10 @@ export function CheckoutForm({
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="text-tinta block text-sm font-bold">{method.label}</span>
-                          <span className="text-text-muted mt-1 block text-sm">
+                          <span
+                            id={`payment-${method.value}-description`}
+                            className="text-text-muted mt-1 block text-sm"
+                          >
                             {method.description}
                           </span>
                         </span>
@@ -2532,7 +2569,7 @@ export function CheckoutForm({
                     Revise antes de confirmar
                   </h1>
                   <p className="text-text-muted mt-1 text-sm">
-                    Confira os dados e o valor autoritativo calculado pela loja.
+                    Confira seus dados e o total antes de confirmar.
                   </p>
                 </div>
               </header>
@@ -2592,7 +2629,7 @@ export function CheckoutForm({
                     }}
                     disabled={!changedQuote.canCheckout}
                   >
-                    Aceitar nova cotação e revisar
+                    Aceitar os novos valores e revisar
                   </Button>
                 </div>
               )}
@@ -2634,6 +2671,7 @@ export function CheckoutForm({
                   <button
                     type="button"
                     onClick={() => setStep('identification')}
+                    aria-label="Editar dados do cliente"
                     className="storefront-link focus-visible:ring-pimenta min-h-11 px-2 text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none"
                   >
                     Editar
@@ -2676,6 +2714,7 @@ export function CheckoutForm({
                   <button
                     type="button"
                     onClick={() => setStep('fulfillment')}
+                    aria-label="Editar forma de recebimento"
                     className="storefront-link focus-visible:ring-pimenta min-h-11 px-2 text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none"
                   >
                     Editar
@@ -2704,6 +2743,7 @@ export function CheckoutForm({
                   <button
                     type="button"
                     onClick={() => setStep('payment')}
+                    aria-label="Editar forma de pagamento"
                     className="storefront-link focus-visible:ring-pimenta min-h-11 px-2 text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none"
                   >
                     Editar

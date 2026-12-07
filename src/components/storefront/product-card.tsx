@@ -17,6 +17,8 @@ interface ProductCardProps {
   imageUrl: string | null;
   imageAssetId: string | null;
   onClick: () => void;
+  /** Produto sem opções: o "+" adiciona direto em vez de abrir os detalhes. */
+  onQuickAdd?: () => void;
   prefetchId?: string;
   onPrefetchIntent?: () => void;
   disabled?: boolean;
@@ -39,6 +41,7 @@ export function ProductCard({
   imageUrl,
   imageAssetId,
   onClick,
+  onQuickAdd,
   prefetchId,
   onPrefetchIntent,
   disabled,
@@ -139,10 +142,16 @@ export function ProductCard({
 
       <button
         type="button"
-        onClick={onClick}
+        onClick={onQuickAdd ?? onClick}
         disabled={isDisabled}
         className="storefront-product-add"
-        aria-label={isSoldOut ? `${name} está esgotado` : `Ver opções de ${name}`}
+        aria-label={
+          isSoldOut
+            ? `${name} está esgotado`
+            : onQuickAdd
+              ? `Adicionar ${name} à sacola`
+              : `Ver opções de ${name}`
+        }
       >
         {isSoldOut ? <Ban aria-hidden="true" /> : <Plus aria-hidden="true" />}
       </button>

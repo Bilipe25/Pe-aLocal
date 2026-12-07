@@ -895,7 +895,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
             street: standardInput.deliveryAddress.street,
             number: standardInput.deliveryAddress.number,
             complement: standardInput.deliveryAddress.complement || null,
-            neighborhood: quote.deliveryZoneName,
+            neighborhood: standardInput.deliveryAddress.neighborhood || quote.deliveryZoneName,
             city: store.address.city,
             state: store.address.state.toUpperCase(),
             zipCode:
@@ -1511,6 +1511,7 @@ export async function getOrderByPublicToken(publicToken: string) {
     where: { publicToken, publicTokenExpiresAt: { gt: new Date() } },
     select: {
       id: true,
+      storeId: true,
       orderNumber: true,
       publicToken: true,
       customerId: true,
@@ -1587,6 +1588,17 @@ export async function getOrderByPublicToken(publicToken: string) {
           slug: true,
           timeZone: true,
           whatsapp: true,
+          // Quem vai retirar precisa saber onde: mostrado só em pedidos de retirada.
+          address: {
+            select: {
+              street: true,
+              number: true,
+              complement: true,
+              neighborhood: true,
+              city: true,
+              state: true,
+            },
+          },
           settings: {
             select: {
               pixKeyType: true,

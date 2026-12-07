@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ProductCard } from '@/components/storefront/product-card';
@@ -46,12 +46,46 @@ describe('imagem responsiva do produto', () => {
     );
   });
 
-  it('mantém o espaço reservado e apresenta fallback quando a imagem falha', () => {
-    const { container } = render(<ProductCard {...baseProps} />);
+  it('tenta de novo e só então apresenta fallback quando a imagem falha', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<ProductCard {...baseProps} />);
 
-    const image = container.querySelector('img')!;
-    fireEvent.error(image);
+      // Falha passageira (ex.: 503): a imagem é remontada após 1 s e depois 3 s.
+      fireEvent.error(container.querySelector('img')!);
+      expect(container.querySelector('.storefront-product-image-frame')).not.toHaveClass(
+        'is-error',
+      );
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      fireEvent.error(container.querySelector('img')!);
+      act(() => {
+        vi.advanceTimersByTime(3_000);
+      });
+      fireEvent.error(container.querySelector('img')!);
+      assertImageFallback(container);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
+  it('a segunda tentativa recupera a imagem sem mostrar o fallback', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<ProductCard {...baseProps} />);
+      fireEvent.error(container.querySelector('img')!);
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      fireEvent.load(container.querySelector('img')!);
+      expect(container.querySelector('.storefront-product-image-frame')).toHaveClass('is-loaded');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  function assertImageFallback(container: HTMLElement) {
     expect(container.querySelector('img')).toBeNull();
     expect(
       container.querySelector('[aria-label="Imagem indisponível para Burger da casa"]'),
@@ -59,7 +93,7 @@ describe('imagem responsiva do produto', () => {
     // Monograma neutro no lugar do ícone de imagem quebrada.
     expect(container.querySelector('.storefront-product-image-monogram')).toHaveTextContent('B');
     expect(screen.queryByText('Imagem indisponível')).not.toBeInTheDocument();
-  });
+  }
 
   it('transita para is-loaded quando o next/image dispara onLoad', async () => {
     const { container } = render(<ProductCard {...baseProps} />);
@@ -129,5 +163,25 @@ describe('imagem responsiva do produto', () => {
     expect(
       screen.getByRole('button', { name: 'Remover Burger da casa dos favoritos' }),
     ).toBeEnabled();
+  });
+});
+
+describe('botão "+" do produto', () => {
+  it('sem opções adiciona direto e diz isso ao leitor de tela', () => {
+    const onClick = vi.fn();
+    const onQuickAdd = vi.fn();
+    render(<ProductCard {...baseProps} onClick={onClick} onQuickAdd={onQuickAdd} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar Burger da casa à sacola' }));
+    expect(onQuickAdd).toHaveBeenCalledTimes(1);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('com opções continua abrindo os detalhes', () => {
+    const onClick = vi.fn();
+    render(<ProductCard {...baseProps} onClick={onClick} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver opções de Burger da casa' }));
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 });

@@ -198,6 +198,8 @@ export const checkoutDeliveryAddressSchema = z
     postalCode: postalCodeSchema.optional(),
     street: boundedTrimmedString(160).min(2, 'Informe a rua.'),
     number: boundedTrimmedString(30).min(1, 'Informe o número.'),
+    // Opcional: sem ele, o bairro registrado continua sendo a região de entrega.
+    neighborhood: boundedTrimmedString(80).optional(),
     complement: boundedTrimmedString(120).optional().default(''),
     reference: boundedTrimmedString(200).optional().default(''),
   })

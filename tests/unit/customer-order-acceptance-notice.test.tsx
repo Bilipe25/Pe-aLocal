@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({ useCustomerOrderTracking: vi.fn() }));
 vi.mock('@/hooks/use-customer-order-tracking', () => ({
   useCustomerOrderTracking: mocks.useCustomerOrderTracking,
 }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 import { CustomerOrderTracking } from '@/components/storefront/customer-order-tracking';
 
@@ -21,7 +22,14 @@ const pendingState = {
   cancellationMessage: null,
 };
 
-function renderTracking(storeWhatsapp: string | null, state = pendingState) {
+function renderTracking(
+  storeWhatsapp: string | null,
+  state: Omit<typeof pendingState, 'status' | 'modality'> & {
+    status: 'PENDING' | 'CONFIRMED' | 'DELIVERED' | 'CANCELLED';
+    modality: 'DELIVERY' | 'PICKUP';
+  } = pendingState,
+  storeId?: string,
+) {
   mocks.useCustomerOrderTracking.mockReturnValue({
     state,
     expired: false,
@@ -40,6 +48,7 @@ function renderTracking(storeWhatsapp: string | null, state = pendingState) {
       initialState={state}
       storeWhatsapp={storeWhatsapp}
       storeName="Burger do Zé"
+      storeId={storeId}
     />,
   );
 }
@@ -83,7 +92,40 @@ describe('aviso de pedido ainda não confirmado pela loja', () => {
     unmount();
 
     vi.setSystemTime(new Date('2026-12-07T12:30:00.000Z'));
-    renderTracking('(11) 98765-4321', { ...pendingState, status: 'CONFIRMED' as 'PENDING' });
+    renderTracking('(11) 98765-4321', { ...pendingState, status: 'CONFIRMED' });
     expect(screen.queryByTestId('acceptance-delay-notice')).not.toBeInTheDocument();
+  });
+});
+
+describe('fim do pedido para o cliente', () => {
+  const delivered = {
+    ...pendingState,
+    status: 'DELIVERED' as const,
+    statusChangedAt: '2026-12-07T13:00:00.000Z',
+  };
+
+  it('diz o que aconteceu conforme a modalidade', () => {
+    const { unmount } = renderTracking(null, delivered);
+    expect(screen.getAllByText('Seu pedido foi entregue. Bom apetite!').length).toBeGreaterThan(0);
+    unmount();
+
+    renderTracking(null, { ...delivered, modality: 'PICKUP' });
+    expect(screen.getAllByText('Você retirou seu pedido. Bom apetite!').length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toContain('entregue ou retirado');
+  });
+
+  it('oferece pedir de novo e voltar ao cardápio', () => {
+    renderTracking(null, delivered, 'store-1');
+    expect(screen.getByRole('button', { name: 'Pedir de novo' })).toBeEnabled();
+    expect(screen.getByRole('link', { name: 'Voltar ao cardápio' })).toHaveAttribute(
+      'href',
+      '/burger-do-ze',
+    );
+  });
+
+  it('pedido cancelado só oferece voltar ao cardápio', () => {
+    renderTracking(null, { ...delivered, status: 'CANCELLED' }, 'store-1');
+    expect(screen.queryByRole('button', { name: 'Pedir de novo' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Voltar ao cardápio' })).toBeInTheDocument();
   });
 });
