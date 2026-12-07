@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   login: vi.fn(),
   logout: vi.fn(),
   requireAuthenticatedUser: vi.fn(),
-  requireSuperAdminStoreAccess: vi.fn(),
+  requireStoreBrandingAccess: vi.fn(),
   uploadStoreAsset: vi.fn(),
   getMerchantPushDeviceCookie: vi.fn(),
   disableStoreStaffPushSubscriptionsForLogout: vi.fn(),
@@ -26,7 +26,7 @@ vi.mock('@/server/services/auth.service', () => ({
 
 vi.mock('@/server/auth', () => ({
   requireAuthenticatedUser: mocks.requireAuthenticatedUser,
-  requireSuperAdminStoreAccess: mocks.requireSuperAdminStoreAccess,
+  requireStoreBrandingAccess: mocks.requireStoreBrandingAccess,
 }));
 
 vi.mock('@/server/services/store-asset.service', () => ({
@@ -234,7 +234,7 @@ describe('API routes', () => {
   });
 
   it('autoriza upload administrativo antes de materializar o multipart', async () => {
-    mocks.requireSuperAdminStoreAccess.mockRejectedValue(new AuthorizationError());
+    mocks.requireStoreBrandingAccess.mockRejectedValue(new AuthorizationError());
     const request = new Request('http://localhost/api/admin/assets', {
       method: 'POST',
       body: 'conteúdo que não deve ser lido',
@@ -256,7 +256,7 @@ describe('API routes', () => {
       assetType: 'CATEGORY_IMAGE',
       altText: 'Hambúrguer artesanal',
     };
-    mocks.requireSuperAdminStoreAccess.mockResolvedValue({ session: { userId: 'admin-1' } });
+    mocks.requireStoreBrandingAccess.mockResolvedValue({ session: { userId: 'admin-1' } });
     mocks.uploadStoreAsset.mockResolvedValue(asset);
     const file = new File(['png'], 'categoria.png', { type: 'image/png' });
     const request = new Request('http://localhost/api/admin/assets', { method: 'POST' });
