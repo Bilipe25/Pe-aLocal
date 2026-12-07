@@ -94,10 +94,14 @@ export async function updateStoreEntitlement(
     const usedAssetCount = assets._count.id;
     const usedStorageBytes = assets._sum.sizeBytes ?? 0;
     if (parsed.data.maxAssetCount < usedAssetCount) {
-      throw new ValidationError(`A loja já possui ${usedAssetCount} assets ativos.`);
+      throw new ValidationError(
+        `A loja já tem ${usedAssetCount} imagens ativas. Aumente o limite ou remova imagens antes.`,
+      );
     }
     if (parsed.data.maxAssetStorageBytes < usedStorageBytes) {
-      throw new ValidationError(`A loja já utiliza ${usedStorageBytes} bytes de armazenamento.`);
+      throw new ValidationError(
+        `A loja já usa ${(usedStorageBytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB de armazenamento. Aumente o limite ou remova imagens antes.`,
+      );
     }
     if (parsed.data.maxBanners < bannerCount) {
       throw new ValidationError(`A loja já possui ${bannerCount} banners cadastrados.`);

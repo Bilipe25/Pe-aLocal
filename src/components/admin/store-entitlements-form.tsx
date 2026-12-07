@@ -2,11 +2,12 @@
 
 import { CircleAlert, SlidersHorizontal } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 
 import { ChangeScopeBadge } from '@/components/admin/change-scope-badge';
 import { updateStoreEntitlementAction } from '@/features/entitlements/actions';
 import { STORE_FEATURE_DEFINITIONS } from '@/domain/entitlements/store-features';
+import { STORE_PLANS, detectStorePlan, type StorePlanKey } from '@/domain/entitlements/plans';
 import type { MercadoPagoOperationalReadiness } from '@/lib/mercado-pago/config';
 import {
   LAYOUT_TEMPLATES,
@@ -40,6 +41,53 @@ export interface AdminStoreEntitlementItem {
   customerRelationshipEnabled?: boolean;
 }
 
+const LAYOUT_LABELS: Record<LayoutTemplate, string> = {
+  CLASSIC_LIST: 'Lista clássica',
+  MODERN_GRID: 'Grade moderna',
+  EDITORIAL_HERO: 'Capa editorial',
+};
+
+const PRESET_LABELS: Record<VisualPreset, string> = {
+  CLASSIC: 'Clássico',
+  MODERN: 'Moderno',
+  MINIMALIST: 'Minimalista',
+  BURGER: 'Hamburgueria',
+  PIZZA: 'Pizzaria',
+  ACAI_DESSERT: 'Açaí e sobremesas',
+  EXECUTIVE_RESTAURANT: 'Restaurante executivo',
+  DARK_PREMIUM: 'Escuro premium',
+};
+
+/** Nome legível do campo citado no erro de validação do servidor. */
+function fieldLabel(field: string) {
+  const feature = Object.values(STORE_FEATURE_DEFINITIONS).find(
+    (definition) => definition.entitlementField === field,
+  );
+  if (feature) return feature.label;
+  const labels: Record<string, string> = {
+    maxAssetCount: 'Máximo de imagens',
+    maxAssetStorageBytes: 'Armazenamento',
+    maxBanners: 'Máximo de banners',
+    allowedLayoutTemplates: 'Layouts permitidos',
+    allowedVisualPresets: 'Estilos visuais permitidos',
+  };
+  return labels[field] ?? field;
+}
+
+function snapshot(value: AdminStoreEntitlementItem) {
+  return JSON.stringify({
+    ...value,
+    allowedLayoutTemplates: [...value.allowedLayoutTemplates].sort(),
+    allowedVisualPresets: [...value.allowedVisualPresets].sort(),
+    posEnabled: value.posEnabled ?? false,
+    consumerIdentityEnabled: value.consumerIdentityEnabled ?? false,
+    consumerConvenienceV2Enabled: value.consumerConvenienceV2Enabled ?? false,
+    loyaltyEnabled: value.loyaltyEnabled ?? false,
+    loyaltyAdvancedRewardsEnabled: value.loyaltyAdvancedRewardsEnabled ?? false,
+    customerRelationshipEnabled: value.customerRelationshipEnabled ?? false,
+  });
+}
+
 export function StoreEntitlementsForm({
   tenantId,
   storeId,
@@ -53,10 +101,27 @@ export function StoreEntitlementsForm({
 }) {
   const router = useRouter();
   const [form, setForm] = useState(initialEntitlement);
-  const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(
-    null,
-  );
+  const [saved, setSaved] = useState(initialEntitlement);
+  const [feedback, setFeedback] = useState<{
+    tone: 'success' | 'error';
+    message: string;
+    details?: string[];
+  } | null>(null);
   const [isPending, startTransition] = useTransition();
+  const isDirty = snapshot(form) !== snapshot(saved);
+  const currentPlan = detectStorePlan(form);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [isDirty]);
+
+  function applyPlan(key: StorePlanKey) {
+    setForm({ ...form, ...STORE_PLANS[key].entitlement });
+    setFeedback(null);
+  }
 
   function toggleLayout(value: LayoutTemplate) {
     const current = form.allowedLayoutTemplates;
@@ -82,9 +147,19 @@ export function StoreEntitlementsForm({
     startTransition(async () => {
       const result = await updateStoreEntitlementAction(tenantId, storeId, form);
       if (!result.success) {
-        setFeedback({ tone: 'error', message: result.error.message });
+        const details = (result.error.details ?? []).flatMap((detail) =>
+          typeof detail.message === 'string'
+            ? [
+                typeof detail.field === 'string' && detail.field
+                  ? `${fieldLabel(detail.field)}: ${detail.message}`
+                  : detail.message,
+              ]
+            : [],
+        );
+        setFeedback({ tone: 'error', message: result.error.message, details });
         return;
       }
+      setSaved(form);
       setFeedback({ tone: 'success', message: 'Recursos e limites atualizados com auditoria.' });
       if (form.onlinePaymentsEnabled) {
         setFeedback({
@@ -105,12 +180,39 @@ export function StoreEntitlementsForm({
         <SlidersHorizontal className="text-brand-600 h-5 w-5" aria-hidden="true" />
         <h3 className="text-text-primary text-lg font-semibold">Recursos e limites</h3>
       </div>
-      <div className="mt-3">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         <ChangeScopeBadge scope="immediate" />
+        <span className="bg-surface-secondary text-text-primary rounded-full px-2.5 py-1 text-xs font-medium">
+          Plano: {currentPlan ? STORE_PLANS[currentPlan].label : 'Personalizado'}
+        </span>
       </div>
+      <fieldset className="mt-4">
+        <legend className="text-text-primary text-sm font-medium">Aplicar um plano</legend>
+        <p className="text-text-secondary mt-1 text-xs">
+          Preenche recursos e limites de uma vez. Você pode ajustar item a item antes de salvar.
+        </p>
+        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {Object.values(STORE_PLANS).map((plan) => (
+            <button
+              key={plan.key}
+              type="button"
+              onClick={() => applyPlan(plan.key)}
+              aria-pressed={currentPlan === plan.key}
+              className={`min-h-11 rounded-lg border p-3 text-left text-sm transition-colors ${
+                currentPlan === plan.key
+                  ? 'border-brand-600 bg-brand-50'
+                  : 'border-border hover:bg-surface-secondary'
+              }`}
+            >
+              <span className="text-text-primary block font-semibold">{plan.label}</span>
+              <span className="text-text-secondary mt-0.5 block text-xs">{plan.description}</span>
+            </button>
+          ))}
+        </div>
+      </fieldset>
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <label className="text-text-secondary grid gap-1 text-sm">
-          Máximo de assets
+          Máximo de imagens
           <input
             type="number"
             min={1}
@@ -159,13 +261,15 @@ export function StoreEntitlementsForm({
                 checked={form.allowedLayoutTemplates.includes(layout)}
                 onChange={() => toggleLayout(layout)}
               />
-              {layout}
+              {LAYOUT_LABELS[layout]}
             </label>
           ))}
         </div>
       </fieldset>
       <fieldset className="mt-4">
-        <legend className="text-text-primary text-sm font-medium">Presets permitidos</legend>
+        <legend className="text-text-primary text-sm font-medium">
+          Estilos visuais permitidos
+        </legend>
         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {VISUAL_PRESETS.map((preset) => (
             <label
@@ -178,7 +282,7 @@ export function StoreEntitlementsForm({
                 checked={form.allowedVisualPresets.includes(preset)}
                 onChange={() => togglePreset(preset)}
               />
-              {preset}
+              {PRESET_LABELS[preset]}
             </label>
           ))}
         </div>
@@ -268,21 +372,45 @@ export function StoreEntitlementsForm({
           })}
         </div>
       </fieldset>
-      <button
-        type="button"
-        disabled={isPending}
-        onClick={save}
-        className="bg-brand-600 hover:bg-brand-700 mt-5 min-h-11 rounded-md px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-      >
-        Salvar recursos
-      </button>
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          disabled={isPending || !isDirty}
+          onClick={save}
+          className="bg-brand-600 hover:bg-brand-700 min-h-11 rounded-md px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+        >
+          {isPending ? 'Salvando…' : 'Salvar recursos'}
+        </button>
+        {isDirty && !isPending ? (
+          <>
+            <span className="text-warning text-sm font-medium">Alterações não salvas</span>
+            <button
+              type="button"
+              onClick={() => {
+                setForm(saved);
+                setFeedback(null);
+              }}
+              className="text-text-secondary hover:text-text-primary min-h-11 px-2 text-sm underline"
+            >
+              Descartar
+            </button>
+          </>
+        ) : null}
+      </div>
       {feedback && (
-        <p
+        <div
           role={feedback.tone === 'error' ? 'alert' : 'status'}
           className={`${feedback.tone === 'error' ? 'bg-error-light text-error' : 'bg-info-light text-info'} mt-3 rounded-md p-3 text-sm`}
         >
-          {feedback.message}
-        </p>
+          <p>{feedback.message}</p>
+          {feedback.details && feedback.details.length > 0 ? (
+            <ul className="mt-1 list-disc pl-5">
+              {feedback.details.map((detail) => (
+                <li key={detail}>{detail}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
       )}
     </section>
   );

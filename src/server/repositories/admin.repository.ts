@@ -132,7 +132,15 @@ export async function getTenantSupportDetails(tenantId: string) {
     include: {
       stores: {
         orderBy: { createdAt: 'asc' },
-        select: { id: true, name: true, slug: true, status: true, isActive: true },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          status: true,
+          isActive: true,
+          createdAt: true,
+          entitlement: true,
+        },
       },
       members: {
         orderBy: { createdAt: 'asc' },
@@ -148,4 +156,30 @@ export async function getTenantSupportDetails(tenantId: string) {
       },
     },
   });
+}
+
+/** Movimento recente de pedidos por loja, para a visão de suporte. */
+export async function getTenantStoresOrderActivity(tenantId: string, since: Date) {
+  const db = getDb();
+  const [recent, latest] = await Promise.all([
+    db.order.groupBy({
+      by: ['storeId'],
+      where: { tenantId, createdAt: { gte: since } },
+      _count: { _all: true },
+    }),
+    db.order.groupBy({
+      by: ['storeId'],
+      where: { tenantId },
+      _max: { createdAt: true },
+    }),
+  ]);
+  return new Map(
+    latest.map((row) => [
+      row.storeId,
+      {
+        lastOrderAt: row._max.createdAt,
+        recentOrderCount: recent.find((item) => item.storeId === row.storeId)?._count._all ?? 0,
+      },
+    ]),
+  );
 }

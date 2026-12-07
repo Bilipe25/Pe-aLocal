@@ -97,3 +97,19 @@ export async function updateMemberRole(id: string, role: TenantRole) {
     data: { role },
   });
 }
+
+/**
+ * Vínculo mais antigo do usuário, ativo ou não. Explica por que alguém
+ * autenticado ficou sem acesso ao painel (estabelecimento suspenso ou acesso
+ * desativado).
+ */
+export async function findOldestMembershipWithTenant(userId: string) {
+  return getDb().tenantMember.findFirst({
+    where: { userId },
+    orderBy: { createdAt: 'asc' },
+    select: {
+      isActive: true,
+      tenant: { select: { name: true, status: true } },
+    },
+  });
+}

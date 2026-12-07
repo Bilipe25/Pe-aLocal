@@ -6,11 +6,14 @@ import {
   addTenantMemberSchema,
   createStoreSchema,
   createTenantSchema,
+  normalizeDocument,
+  updateTenantMemberAccessSchema,
+  updateTenantProfileSchema,
   validationDetails,
 } from '@/schemas/admin-provisioning';
 import { requireSuperAdmin } from '@/server/auth';
 import { getDb } from '@/server/database/client';
-import { ConflictError, NotFoundError, ValidationError } from '@/server/errors';
+import { BusinessRuleError, ConflictError, NotFoundError, ValidationError } from '@/server/errors';
 import { DEFAULT_STORE_ENTITLEMENT } from '@/server/repositories/store-entitlement.repository';
 
 // =============================================================================
@@ -101,6 +104,25 @@ async function withNewAuthIdentity<T>(
   } catch (error) {
     await removeAuthIdentity(authUserId);
     throw mapUniqueViolation(error);
+  }
+}
+
+type DocumentLookupClient = Pick<Tx, '$queryRaw'>;
+
+async function assertDocumentAvailable(
+  client: DocumentLookupClient,
+  document: string | null,
+  exceptTenantId?: string,
+) {
+  if (!document) return;
+  const rows = await client.$queryRaw<{ id: string }[]>(
+    Prisma.sql`SELECT id FROM tenants
+      WHERE regexp_replace(coalesce(document, ''), '[^0-9]', '', 'g') = ${document}
+      ${exceptTenantId ? Prisma.sql`AND id <> ${exceptTenantId}` : Prisma.empty}
+      LIMIT 1`,
+  );
+  if (rows.length > 0) {
+    throw new ConflictError('Já existe um estabelecimento com este CPF/CNPJ.');
   }
 }
 
@@ -195,13 +217,15 @@ export async function createTenantWithOwner(input: unknown) {
   });
   if (existingUser) throw new ConflictError(EMAIL_IN_USE_MESSAGE);
   await assertSlugAvailable(db, data.storeSlug);
+  const document = normalizeDocument(data.document);
+  await assertDocumentAvailable(db, document);
 
   return withNewAuthIdentity(
     { email: data.ownerEmail, password: data.ownerPassword, name: data.ownerName },
     (authUserId) =>
       db.$transaction(async (tx) => {
         const tenant = await tx.tenant.create({
-          data: { name: data.tenantName, document: data.document, status: 'ACTIVE' },
+          data: { name: data.tenantName, document, status: 'ACTIVE' },
           select: { id: true, name: true },
         });
         const owner = await tx.user.create({
@@ -353,4 +377,205 @@ export async function addTenantMember(tenantId: string, input: unknown) {
         return { userId: user.id, createdAccount: true };
       }),
   );
+}
+
+// =============================================================================
+// Manutenção: dados do estabelecimento, acessos da equipe e lojas
+// =============================================================================
+
+/** Atualiza nome e CPF/CNPJ do estabelecimento. */
+export async function updateTenantProfile(tenantId: string, input: unknown) {
+  const session = await requireSuperAdmin();
+  if (!tenantId) throw new ValidationError('Estabelecimento inválido.');
+  const data = parseOrThrow(updateTenantProfileSchema, input);
+  const document = normalizeDocument(data.document);
+
+  return getDb().$transaction(async (tx) => {
+    const tenant = await tx.tenant.findUnique({
+      where: { id: tenantId },
+      select: { id: true, name: true, document: true },
+    });
+    if (!tenant) throw new NotFoundError('Estabelecimento', tenantId);
+    await assertDocumentAvailable(tx, document, tenantId);
+
+    const updated = await tx.tenant.update({
+      where: { id: tenantId },
+      data: { name: data.name, document },
+      select: { id: true, name: true, document: true },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId,
+        userId: session.userId,
+        action: 'UPDATE',
+        entity: 'Tenant',
+        entityId: tenantId,
+        metadata: {
+          previous: { name: tenant.name, document: tenant.document },
+          next: { name: updated.name, document: updated.document },
+          origin: 'PLATFORM_ADMIN',
+        },
+      },
+    });
+    return updated;
+  });
+}
+
+const ROLE_LABELS: Record<TenantRole, string> = {
+  OWNER: 'proprietário',
+  MANAGER: 'gerente',
+  ATTENDANT: 'atendente',
+};
+
+/**
+ * Troca o papel ou ativa/desativa o acesso de uma pessoa da equipe. O
+ * estabelecimento nunca fica sem um proprietário ativo.
+ */
+export async function updateTenantMemberAccess(tenantId: string, memberId: string, input: unknown) {
+  const session = await requireSuperAdmin();
+  if (!tenantId || !memberId) throw new ValidationError('Acesso inválido.');
+  const data = parseOrThrow(updateTenantMemberAccessSchema, input);
+
+  return getDb().$transaction(async (tx) => {
+    const member = await tx.tenantMember.findFirst({
+      where: { id: memberId, tenantId },
+      select: { id: true, role: true, isActive: true, userId: true },
+    });
+    if (!member) throw new NotFoundError('Acesso', memberId);
+
+    const nextRole = data.role ?? member.role;
+    const nextActive = data.isActive ?? member.isActive;
+    if (nextRole === member.role && nextActive === member.isActive) {
+      return { id: member.id, role: member.role, isActive: member.isActive };
+    }
+
+    const losesOwnerAccess =
+      member.role === 'OWNER' && member.isActive && (nextRole !== 'OWNER' || !nextActive);
+    if (losesOwnerAccess) {
+      const otherOwners = await tx.tenantMember.count({
+        where: { tenantId, role: 'OWNER', isActive: true, id: { not: member.id } },
+      });
+      if (otherOwners === 0) {
+        throw new BusinessRuleError(
+          'O estabelecimento precisa de pelo menos um proprietário ativo. Dê acesso de proprietário a outra pessoa antes.',
+        );
+      }
+    }
+
+    const updated = await tx.tenantMember.update({
+      where: { id: member.id },
+      data: { role: nextRole, isActive: nextActive },
+      select: { id: true, role: true, isActive: true },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId,
+        userId: session.userId,
+        action: nextActive === member.isActive ? 'UPDATE' : 'STATUS_CHANGE',
+        entity: 'TenantMember',
+        entityId: member.id,
+        metadata: {
+          memberUserId: member.userId,
+          previous: { role: member.role, isActive: member.isActive },
+          next: { role: nextRole, isActive: nextActive },
+          summary:
+            nextActive !== member.isActive
+              ? nextActive
+                ? 'Acesso reativado'
+                : 'Acesso desativado'
+              : `Papel alterado para ${ROLE_LABELS[nextRole]}`,
+          origin: 'PLATFORM_ADMIN',
+        },
+      },
+    });
+    return updated;
+  });
+}
+
+/** Envia à pessoa o e-mail padrão de "definir nova senha". */
+export async function sendTenantMemberPasswordReset(
+  tenantId: string,
+  memberId: string,
+  appUrl: string,
+) {
+  const session = await requireSuperAdmin();
+  if (!tenantId || !memberId) throw new ValidationError('Acesso inválido.');
+  const db = getDb();
+  const member = await db.tenantMember.findFirst({
+    where: { id: memberId, tenantId },
+    select: {
+      id: true,
+      isActive: true,
+      user: { select: { id: true, email: true, isActive: true } },
+    },
+  });
+  if (!member) throw new NotFoundError('Acesso', memberId);
+  if (!member.isActive || !member.user.isActive) {
+    throw new BusinessRuleError('Reative o acesso antes de enviar o link de nova senha.');
+  }
+
+  const { error } = await createAdminClient().auth.resetPasswordForEmail(member.user.email, {
+    redirectTo: `${appUrl}/auth/callback?next=/reset-password`,
+  });
+  if (error) {
+    throw new BusinessRuleError(
+      'Não foi possível enviar o e-mail agora. Tente de novo em instantes.',
+    );
+  }
+
+  await db.auditLog.create({
+    data: {
+      tenantId,
+      userId: session.userId,
+      action: 'UPDATE',
+      entity: 'User',
+      entityId: member.user.id,
+      metadata: { summary: 'Link de nova senha enviado', origin: 'PLATFORM_ADMIN' },
+    },
+  });
+  return { email: member.user.email };
+}
+
+/** Ativa ou desativa uma loja. Loja inativa não recebe pedidos e aparece indisponível. */
+export async function setStoreActiveForTenant(
+  tenantId: string,
+  storeId: string,
+  isActive: boolean,
+) {
+  const session = await requireSuperAdmin();
+  if (!tenantId || !storeId || typeof isActive !== 'boolean') {
+    throw new ValidationError('Loja inválida.');
+  }
+
+  return getDb().$transaction(async (tx) => {
+    const store = await tx.store.findFirst({
+      where: { id: storeId, tenantId },
+      select: { id: true, slug: true, isActive: true },
+    });
+    if (!store) throw new NotFoundError('Loja', storeId);
+    if (store.isActive === isActive) return store;
+
+    const updated = await tx.store.update({
+      where: { id: store.id },
+      data: { isActive },
+      select: { id: true, slug: true, isActive: true },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId,
+        storeId,
+        userId: session.userId,
+        action: 'STATUS_CHANGE',
+        entity: 'Store',
+        entityId: storeId,
+        metadata: {
+          previous: { isActive: store.isActive },
+          next: { isActive },
+          summary: isActive ? 'Loja reativada' : 'Loja desativada',
+          origin: 'PLATFORM_ADMIN',
+        },
+      },
+    });
+    return updated;
+  });
 }

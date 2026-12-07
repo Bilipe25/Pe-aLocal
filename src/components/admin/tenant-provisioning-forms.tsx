@@ -227,7 +227,7 @@ export function CreateTenantForm() {
           name="ownerPassword"
           required
           errors={feedback.fieldErrors.ownerPassword}
-          hint="Mínimo de 8 caracteres. Repasse por um canal seguro; a pessoa pode trocá-la em “Esqueci a senha”."
+          hint="Mínimo de 8 caracteres. Repasse por um canal seguro ou, depois, use “Nova senha” na lista da equipe para a pessoa receber por e-mail um link e definir a própria senha."
         />
       </fieldset>
 

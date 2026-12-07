@@ -211,3 +211,25 @@ export async function validateCurrentSession(): Promise<SessionContext | null> {
     storeId,
   };
 }
+
+export type AccessPendingReason =
+  | { kind: 'TENANT_SUSPENDED'; tenantName: string }
+  | { kind: 'TENANT_PENDING'; tenantName: string }
+  | { kind: 'MEMBERSHIP_INACTIVE'; tenantName: string }
+  | { kind: 'NO_MEMBERSHIP' };
+
+/** Motivo pelo qual uma conta autenticada não entra no painel. */
+export async function getAccessPendingReason(userId: string): Promise<AccessPendingReason> {
+  const membership = await memberRepo.findOldestMembershipWithTenant(userId);
+  if (!membership) return { kind: 'NO_MEMBERSHIP' };
+  if (membership.tenant.status === 'SUSPENDED') {
+    return { kind: 'TENANT_SUSPENDED', tenantName: membership.tenant.name };
+  }
+  if (membership.tenant.status === 'PENDING') {
+    return { kind: 'TENANT_PENDING', tenantName: membership.tenant.name };
+  }
+  if (!membership.isActive) {
+    return { kind: 'MEMBERSHIP_INACTIVE', tenantName: membership.tenant.name };
+  }
+  return { kind: 'NO_MEMBERSHIP' };
+}

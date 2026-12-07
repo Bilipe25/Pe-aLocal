@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ComboConfigurator,
@@ -57,7 +57,18 @@ describe('ofertas do cardápio', () => {
     expect(
       container.querySelector('.storefront-offer-media > .storefront-product-image-frame'),
     ).not.toBeNull();
-    fireEvent.error(container.querySelector('img')!);
+    // A foto tenta de novo após 1 s e 3 s antes de cair no monograma.
+    vi.useFakeTimers();
+    try {
+      fireEvent.error(container.querySelector('img')!);
+      expect(container.querySelector('.storefront-product-image-frame')).toHaveClass('is-loading');
+      act(() => vi.advanceTimersByTime(1_000));
+      fireEvent.error(container.querySelector('img')!);
+      act(() => vi.advanceTimersByTime(3_000));
+      fireEvent.error(container.querySelector('img')!);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(container.querySelector('.storefront-product-image-frame')).toHaveClass('is-error');
     expect(container.querySelector('.storefront-product-image-monogram')).not.toBeNull();
   });

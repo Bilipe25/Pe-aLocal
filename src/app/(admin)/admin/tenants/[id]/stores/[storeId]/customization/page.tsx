@@ -9,6 +9,8 @@ import { getAdminCustomizationData } from '@/server/services/store-customization
 
 export const metadata = { title: 'Personalização da loja' };
 
+const STORE_STATUS_LABELS = { OPEN: 'aberta', CLOSED: 'fechada', PAUSED: 'pausada' } as const;
+
 export default async function AdminStoreCustomizationPage({
   params,
 }: {
@@ -33,7 +35,7 @@ export default async function AdminStoreCustomizationPage({
         href={`/admin/tenants/${tenantId}`}
         className="text-text-secondary hover:text-brand-600 inline-flex min-h-11 items-center gap-1 text-sm"
       >
-        <ArrowLeft className="h-4 w-4" /> Voltar para {store.tenant.name}
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar para {store.tenant.name}
       </Link>
 
       <header className="border-border bg-surface rounded-xl border p-6 shadow-sm">
@@ -42,7 +44,8 @@ export default async function AdminStoreCustomizationPage({
             <p className="text-brand-600 text-sm font-medium">Personalização por loja</p>
             <h1 className="text-text-primary mt-1 text-2xl font-bold">{store.name}</h1>
             <p className="text-text-secondary mt-1 text-sm">
-              /{store.slug} · {store.status} · {store.isActive ? 'ativa' : 'inativa'}
+              /{store.slug} · {STORE_STATUS_LABELS[store.status]} pela equipe ·{' '}
+              {store.isActive ? 'ativa' : 'desativada pela plataforma'}
             </p>
             <p className="text-text-muted mt-2 max-w-2xl text-xs">
               O nome e o endereço do aplicativo instalável vêm dos dados gerais da loja. A equipe da
@@ -55,7 +58,7 @@ export default async function AdminStoreCustomizationPage({
             rel="noreferrer"
             className="border-border text-text-secondary hover:bg-surface-secondary inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-sm"
           >
-            Visualizar cardápio <ExternalLink className="h-4 w-4" />
+            Visualizar cardápio <ExternalLink className="h-4 w-4" aria-hidden="true" />
           </Link>
         </div>
       </header>
