@@ -3,9 +3,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const prototypeUrl = pathToFileURL(
-  path.resolve('public/prototypes/combos-promotions-v2/index.html'),
+  path.resolve('prototypes/combos-promotions-v2/index.html'),
 );
-const screenshotDirectory = path.resolve('public/prototypes/combos-promotions-v2/screenshots');
+const screenshotDirectory = path.resolve('prototypes/combos-promotions-v2/screenshots');
 
 async function openPrototype(
   page: Page,

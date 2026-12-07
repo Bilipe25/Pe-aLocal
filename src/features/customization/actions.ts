@@ -15,6 +15,7 @@ import {
 
 function revalidateEditor(tenantId: string, storeId: string) {
   revalidatePath(`/admin/tenants/${tenantId}/stores/${storeId}/customization`);
+  revalidatePath(`/dashboard/stores/${storeId}/appearance`);
 }
 
 export async function saveCustomizationDraftAction(

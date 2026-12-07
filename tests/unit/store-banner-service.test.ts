@@ -4,7 +4,7 @@ import { ConflictError, ValidationError } from '@/server/errors';
 import { saveStoreBanner } from '@/server/services/store-banner.service';
 
 const mocks = vi.hoisted(() => ({
-  requireSuperAdminStoreAccess: vi.fn(),
+  requireStoreBrandingAccess: vi.fn(),
   ensureStoreEntitlement: vi.fn(),
   lockStoreEntitlement: vi.fn(),
   getDb: vi.fn(),
@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/server/auth', () => ({
-  requireSuperAdminStoreAccess: mocks.requireSuperAdminStoreAccess,
+  requireStoreBrandingAccess: mocks.requireStoreBrandingAccess,
 }));
 vi.mock('@/server/repositories/store-entitlement.repository', () => ({
   ensureStoreEntitlement: mocks.ensureStoreEntitlement,
@@ -62,7 +62,7 @@ const baseInput = {
 describe('StoreBannerService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.requireSuperAdminStoreAccess.mockResolvedValue({
+    mocks.requireStoreBrandingAccess.mockResolvedValue({
       session: { userId: 'admin-1' },
       store: { slug: 'loja-1' },
     });

@@ -11,6 +11,7 @@ function revalidate(tenantId: string, storeId: string, storeSlug: string) {
   updateTag(CACHE_TAGS.banners(storeId));
   updateTag(CACHE_TAGS.storeSlug(storeSlug));
   revalidatePath(`/admin/tenants/${tenantId}/stores/${storeId}/customization`);
+  revalidatePath(`/dashboard/stores/${storeId}/appearance`);
   revalidatePath(`/${storeSlug}`);
 }
 

@@ -5,7 +5,7 @@ import {
   storeAssetUploadMetadataSchema,
   type StoreAssetUploadMetadata,
 } from '@/schemas/store-asset';
-import { requireSuperAdmin, requireSuperAdminStoreAccess } from '@/server/auth';
+import { requireStoreBrandingAccess, requireSuperAdmin } from '@/server/auth';
 import { getDb } from '@/server/database/client';
 import { ConflictError, NotFoundError, ValidationError } from '@/server/errors';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
@@ -37,7 +37,7 @@ export async function uploadOfferImageForActiveStore(file: File, altText: string
 }
 
 export async function listAdminStoreAssets(tenantId: string, storeId: string) {
-  await requireSuperAdminStoreAccess(tenantId, storeId);
+  await requireStoreBrandingAccess(tenantId, storeId);
   const assets = await assetRepo.listActiveStoreAssets(tenantId, storeId);
   return assets.map(serializeAsset);
 }
@@ -177,7 +177,7 @@ export async function uploadStoreAsset(
   file: File,
   rawMetadata: StoreAssetUploadMetadata,
 ) {
-  const context = await requireSuperAdminStoreAccess(tenantId, storeId);
+  const context = await requireStoreBrandingAccess(tenantId, storeId);
   return _runUpload(tenantId, storeId, context.session.userId, file, rawMetadata);
 }
 
@@ -299,7 +299,7 @@ export async function uploadProductImageAsTenantMember(input: {
 }
 
 export async function deleteStoreAsset(tenantId: string, storeId: string, assetId: string) {
-  const context = await requireSuperAdminStoreAccess(tenantId, storeId);
+  const context = await requireStoreBrandingAccess(tenantId, storeId);
   const asset = await assetRepo.findScopedStoreAsset(tenantId, storeId, assetId);
   if (!asset || asset.status !== 'ACTIVE') throw new NotFoundError('Asset', assetId);
   if (await assetRepo.isStoreAssetReferenced(tenantId, storeId, assetId)) {

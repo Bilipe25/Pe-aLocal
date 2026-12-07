@@ -350,4 +350,60 @@ describe('shell operacional do painel do tenant', () => {
       }),
     ).toBeInTheDocument();
   });
+
+  it('organiza o menu em grupos e leva Entrega para dentro de Minha loja', () => {
+    renderShell();
+
+    expect(screen.getAllByText('Operação').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Vendas').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('link', { name: 'Entrega' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Minha loja' })[0]).toHaveAttribute(
+      'href',
+      `/dashboard/stores/${store.id}`,
+    );
+  });
+
+  it('tem barra inferior no celular com atalhos e o botão Mais abre o menu', async () => {
+    mocks.pathname = '/dashboard';
+    render(
+      <DashboardShell
+        userName="Rafael Lima"
+        tenantRole="OWNER"
+        stores={[store]}
+        activeStore={store}
+        activeStoreUrl="https://pedido.local/burger-do-ze"
+        activeStoreTimeZone="America/Fortaleza"
+        initialNowIso="2026-07-31T14:30:00.000Z"
+      >
+        <p>Conteúdo</p>
+      </DashboardShell>,
+    );
+
+    const bottomNav = screen.getByRole('navigation', { name: 'Atalhos do painel' });
+    expect(within(bottomNav).getByRole('link', { name: 'Início' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(bottomNav).getByRole('link', { name: 'Pedidos' })).toHaveAttribute(
+      'href',
+      '/dashboard/orders',
+    );
+    expect(screen.getByRole('link', { name: 'Ver cardápio em nova aba' })).toHaveAttribute(
+      'href',
+      'https://pedido.local/burger-do-ze',
+    );
+
+    fireEvent.click(within(bottomNav).getByRole('button', { name: 'Mais' }));
+    const menu = await screen.findByRole('dialog', { name: 'Menu do painel' });
+    expect(within(menu).getByText('pedido.local/burger-do-ze')).toBeVisible();
+    expect(within(menu).getByRole('button', { name: /QR Code/ })).toBeVisible();
+  });
+
+  it('não sobrepõe a barra do PDV no celular', () => {
+    mocks.pathname = '/dashboard/pos';
+    renderShell();
+
+    expect(screen.queryByRole('navigation', { name: 'Atalhos do painel' })).toBeNull();
+  });
 });
+

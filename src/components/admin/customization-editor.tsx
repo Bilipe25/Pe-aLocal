@@ -57,6 +57,11 @@ interface RevisionItem {
 }
 
 interface CustomizationEditorProps {
+  /**
+   * `merchant`: a equipe da loja edita a própria identidade visual no painel.
+   * Domínio próprio e plano continuam com a plataforma (modo `admin`).
+   */
+  mode?: 'admin' | 'merchant';
   tenantId: string;
   storeId: string;
   initialConfig: StoreCustomizationConfig;
@@ -156,6 +161,7 @@ function errorMessage(result: { error: { message: string; details?: Record<strin
 }
 
 export function CustomizationEditor({
+  mode = 'admin',
   tenantId,
   storeId,
   initialConfig,
@@ -787,30 +793,45 @@ export function CustomizationEditor({
                 Exibir “Tecnologia por PedidoLocal”
               </label>
               <p className="text-text-muted text-xs">
-                A remoção só é aceita pelo servidor quando o entitlement estiver habilitado.
+                {mode === 'admin'
+                  ? 'A remoção só é aceita pelo servidor quando o entitlement estiver habilitado.'
+                  : 'Remover a marca PedidoLocal depende do seu plano.'}
               </p>
             </div>
           </section>
 
-          <StoreDomainsManager
-            tenantId={tenantId}
-            storeId={storeId}
-            storeSlug={storeSlug}
-            initialDomains={initialDomains}
-            customDomainEnabled={initialEntitlement.customDomainEnabled}
-          />
+          {mode === 'admin' ? (
+            <StoreDomainsManager
+              tenantId={tenantId}
+              storeId={storeId}
+              storeSlug={storeSlug}
+              initialDomains={initialDomains}
+              customDomainEnabled={initialEntitlement.customDomainEnabled}
+            />
+          ) : (
+            <p className="border-border bg-surface text-text-secondary rounded-xl border p-5 text-sm shadow-sm">
+              Quer usar um domínio próprio (ex.: pedidos.sualoja.com.br)? Fale com o suporte do
+              PedidoLocal para configurar.
+            </p>
+          )}
         </CustomizationGroup>
 
         <CustomizationGroup
-          title="Plano, recursos e histórico"
-          description="Consulte limites, libere recursos e recupere versões publicadas."
+          title={mode === 'admin' ? 'Plano, recursos e histórico' : 'Histórico'}
+          description={
+            mode === 'admin'
+              ? 'Consulte limites, libere recursos e recupere versões publicadas.'
+              : 'Recupere uma versão publicada anteriormente.'
+          }
         >
-          <StoreEntitlementsForm
-            tenantId={tenantId}
-            storeId={storeId}
-            initialEntitlement={initialEntitlement}
-            mercadoPagoReadiness={mercadoPagoReadiness}
-          />
+          {mode === 'admin' && (
+            <StoreEntitlementsForm
+              tenantId={tenantId}
+              storeId={storeId}
+              initialEntitlement={initialEntitlement}
+              mercadoPagoReadiness={mercadoPagoReadiness}
+            />
+          )}
 
           <section className="border-border bg-surface rounded-xl border p-5 shadow-sm">
             <div className="flex items-center gap-2">

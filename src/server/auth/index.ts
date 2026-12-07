@@ -6,6 +6,7 @@
 // =============================================================================
 
 import {
+  Permission as PermissionName,
   PlatformRole,
   hasTenantPermission,
   isTenantRoleAtLeast,
@@ -107,6 +108,34 @@ export async function requireSuperAdminStoreAccess(
   }
 
   return { session, tenantId, storeId, store };
+}
+
+/**
+ * Autoriza a edição da identidade visual (logo, capa, cores, banners e imagens)
+ * de uma loja: o super admin da plataforma ou a equipe da própria loja com
+ * permissão de editar a exibição do cardápio (proprietário).
+ *
+ * O tenant informado pela rota precisa ser o mesmo da sessão; a relação entre
+ * tenant e loja é confirmada no banco.
+ */
+export async function requireStoreBrandingAccess(
+  tenantId: string,
+  storeId: string,
+): Promise<SuperAdminStoreContext> {
+  const session = await requireAuthenticatedUser();
+  if (session.platformRole === PlatformRole.SUPER_ADMIN) {
+    return requireSuperAdminStoreAccess(tenantId, storeId);
+  }
+
+  const { session: tenantSession, store } = await requireTenantStoreAccess(
+    storeId,
+    PermissionName.EDIT_STOREFRONT_DISPLAY,
+  );
+  if (tenantSession.tenantId !== tenantId) {
+    throw new TenantAccessError('A loja não pertence ao estabelecimento autenticado.');
+  }
+
+  return { session: tenantSession, tenantId, storeId, store };
 }
 
 /**

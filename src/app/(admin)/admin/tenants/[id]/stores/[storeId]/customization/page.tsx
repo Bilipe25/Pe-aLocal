@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 
 import { TenantAccessError } from '@/server/errors';
 import { CustomizationEditor } from '@/components/admin/customization-editor';
-import { getMercadoPagoOperationalReadiness } from '@/lib/mercado-pago/config';
+import { toCustomizationEditorProps } from '@/features/customization/editor-props';
 import { getAdminCustomizationData } from '@/server/services/store-customization.service';
 
 export const metadata = { title: 'Personalização da loja' };
@@ -24,8 +24,8 @@ export default async function AdminStoreCustomizationPage({
     throw error;
   }
 
-  const { store, customization, revisions, assets, banners, domains, entitlement, destinations } =
-    data;
+  const { store } = data;
+  const { key: editorKey, ...editorProps } = toCustomizationEditorProps(tenantId, storeId, data);
 
   return (
     <div className="space-y-6">
@@ -60,55 +60,7 @@ export default async function AdminStoreCustomizationPage({
         </div>
       </header>
 
-      <CustomizationEditor
-        key={`${customization.draftVersion}-${customization.publishedVersion}`}
-        tenantId={tenantId}
-        storeId={storeId}
-        storeSlug={store.slug}
-        storeName={store.name}
-        storeStatus={store.status}
-        displaySettings={{
-          showEstimatedTimeInHero: store.settings?.showEstimatedTimeInHero ?? true,
-          showFulfillmentInHero: store.settings?.showFulfillmentInHero ?? false,
-          showMinOrderValueInHero: store.settings?.showMinOrderValueInHero ?? true,
-          showOpeningHoursInHero: store.settings?.showOpeningHoursInHero ?? false,
-        }}
-        initialConfig={customization.effectiveConfig}
-        initialPublishedConfig={customization.publishedConfig}
-        initialDraftVersion={customization.draftVersion}
-        initialPublishedVersion={customization.publishedVersion}
-        initialHasDraft={customization.hasDraft}
-        publishedAt={customization.publishedAt?.toISOString() ?? null}
-        revisions={revisions.map((revision) => ({
-          id: revision.id,
-          version: revision.version,
-          reason: revision.reason,
-          origin: revision.origin,
-          publishedAt: revision.publishedAt.toISOString(),
-          actor: revision.actor ? { name: revision.actor.name, email: revision.actor.email } : null,
-        }))}
-        initialAssets={assets.map((asset) => ({
-          ...asset,
-          createdAt: asset.createdAt.toISOString(),
-          deletedAt: asset.deletedAt?.toISOString() ?? null,
-        }))}
-        initialBanners={banners.map((banner) => ({
-          ...banner,
-          startsAt: banner.startsAt?.toISOString() ?? null,
-          endsAt: banner.endsAt?.toISOString() ?? null,
-          createdAt: banner.createdAt.toISOString(),
-          updatedAt: banner.updatedAt.toISOString(),
-        }))}
-        initialDomains={domains.map((domain) => ({
-          ...domain,
-          verifiedAt: domain.verifiedAt?.toISOString() ?? null,
-          createdAt: domain.createdAt.toISOString(),
-          updatedAt: domain.updatedAt.toISOString(),
-        }))}
-        initialEntitlement={entitlement}
-        mercadoPagoReadiness={getMercadoPagoOperationalReadiness()}
-        destinations={destinations}
-      />
+      <CustomizationEditor key={editorKey} mode="admin" {...editorProps} />
     </div>
   );
 }

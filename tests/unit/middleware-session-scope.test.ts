@@ -85,3 +85,36 @@ describe('escopo da sessão da equipe no middleware', () => {
     expect(isStaffSessionPath(path)).toBe(expected);
   });
 });
+
+describe('cabeçalhos de segurança', () => {
+  beforeEach(() => mocks.updateSession.mockReset());
+
+  it('envia CSP restritiva nas páginas e não sobrescreve a das APIs', async () => {
+    const page = await middleware(request('/burger-do-ze'));
+    const csp = page.headers.get('Content-Security-Policy') ?? '';
+
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain('wss://*.pusher.com');
+
+    const api = await middleware(request('/api/store-assets/abc'));
+    expect(api.headers.get('Content-Security-Policy')).toBeNull();
+  });
+
+  it('envia HSTS só em produção sobre https', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      const https = await middleware(request('/burger-do-ze'));
+      expect(https.headers.get('Strict-Transport-Security')).toBe(
+        'max-age=63072000; includeSubDomains',
+      );
+      expect(https.headers.get('Content-Security-Policy')).toContain('upgrade-insecure-requests');
+
+      const http = await middleware(new NextRequest(new URL('http://localhost:3000/burger-do-ze')));
+      expect(http.headers.get('Strict-Transport-Security')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

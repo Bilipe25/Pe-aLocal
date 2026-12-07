@@ -11,7 +11,7 @@ import {
 } from '@/server/services/store-customization.service';
 
 const mocks = vi.hoisted(() => ({
-  requireSuperAdminStoreAccess: vi.fn(),
+  requireStoreBrandingAccess: vi.fn(),
   ensureCustomization: vi.fn(),
   listRevisions: vi.fn(),
   listActiveStoreAssets: vi.fn(),
@@ -31,7 +31,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/server/auth', () => ({
-  requireSuperAdminStoreAccess: mocks.requireSuperAdminStoreAccess,
+  requireStoreBrandingAccess: mocks.requireStoreBrandingAccess,
 }));
 vi.mock('@/server/repositories/store-customization.repository', () => ({
   ensureCustomization: mocks.ensureCustomization,
@@ -95,7 +95,7 @@ function customization(overrides: Record<string, unknown> = {}) {
 describe('StoreCustomizationService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.requireSuperAdminStoreAccess.mockResolvedValue(context);
+    mocks.requireStoreBrandingAccess.mockResolvedValue(context);
     mocks.ensureCustomization.mockResolvedValue(customization());
     mocks.listRevisions.mockResolvedValue([]);
     mocks.listActiveStoreAssets.mockResolvedValue([]);

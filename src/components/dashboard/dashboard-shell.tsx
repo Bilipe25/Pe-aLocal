@@ -25,13 +25,15 @@ import {
   LayoutGrid,
   LogOut,
   Menu,
+  MoreHorizontal,
+  ExternalLink,
+  Store,
   RefreshCw,
   Search,
   Settings,
   ShoppingBag,
   SlidersHorizontal,
   TicketPercent,
-  Truck,
   UtensilsCrossed,
   UsersRound,
   Volume2,
@@ -42,6 +44,7 @@ import {
 
 import { StoreSwitcher, type StoreSwitcherItem } from '@/components/dashboard/store-switcher';
 import { Button } from '@/components/ui/button';
+import { StoreShareCard } from '@/features/stores/components/store-share-card';
 import { cn } from '@/lib/utils';
 import type { TenantRole } from '@/server/permissions';
 import { useDashboardOperations } from '@/components/dashboard/dashboard-operations-context';
@@ -56,6 +59,8 @@ interface DashboardShellProps {
   tenantRole: TenantRole;
   stores: StoreSwitcherItem[];
   activeStore: StoreSwitcherItem | null;
+  /** Link público do cardápio da loja ativa. */
+  activeStoreUrl?: string | null;
   activeStoreTimeZone: string | null;
   initialNowIso: string;
   canViewCoupons?: boolean;
@@ -142,85 +147,92 @@ function Navigation({
       label: 'Visão geral',
       icon: LayoutDashboard,
       exact: true,
+      group: 'Operação',
     },
     {
       href: activeStoreId ? '/dashboard/orders' : fallbackHref,
       label: 'Central de pedidos',
+      group: 'Operação',
       icon: ShoppingBag,
     },
     {
       href: activeStoreId ? '/dashboard/pos' : fallbackHref,
       label: 'PDV',
+      group: 'Operação',
       icon: CirclePlus,
       hidden: !canOperatePos,
     },
     {
       href: activeStoreId ? '/dashboard/kds' : fallbackHref,
       label: 'Cozinha',
+      group: 'Operação',
       icon: ChefHat,
       hidden: !canViewKds,
     },
     {
       href: activeStoreId ? '/dashboard/dining-room' : fallbackHref,
       label: 'Salão',
+      group: 'Operação',
       icon: LayoutGrid,
       hidden: !canViewDiningRoom,
     },
     {
       href: activeStoreId ? '/dashboard/catalog' : fallbackHref,
       label: 'Catálogo',
+      group: 'Vendas',
       icon: UtensilsCrossed,
     },
     {
       href: activeStoreId ? '/dashboard/customers' : fallbackHref,
       label: 'Clientes',
+      group: 'Vendas',
       icon: UsersRound,
       hidden: !canViewCustomers,
     },
     {
       href: activeStoreId ? '/dashboard/loyalty' : fallbackHref,
       label: 'Fidelidade',
+      group: 'Vendas',
       icon: Gift,
       hidden: !canViewLoyalty,
     },
     {
       href: activeStoreId ? '/dashboard/offers' : fallbackHref,
       label: 'Ofertas',
+      group: 'Vendas',
       icon: BadgePercent,
       hidden: !canViewOffers,
     },
     {
       href: activeStoreId ? '/dashboard/coupons' : fallbackHref,
       label: 'Cupons',
+      group: 'Vendas',
       icon: TicketPercent,
       hidden: !canViewCoupons,
     },
     {
       href: activeStoreId ? '/dashboard/reports' : fallbackHref,
       label: 'Relatórios',
+      group: 'Vendas',
       icon: ChartNoAxesCombined,
       hidden: !canViewReports,
     },
-    { href: activeStoreId ? '/dashboard/delivery' : fallbackHref, label: 'Entrega', icon: Truck },
     {
+      // Entrega, aparência, horários e pagamentos ficam todos dentro de "Minha loja".
       href: activeStoreId ? `/dashboard/stores/${activeStoreId}` : fallbackHref,
       label: 'Minha loja',
       icon: Settings,
+      group: 'Loja',
     },
   ].filter((item) => !item.hidden);
 
   return (
     <nav aria-label="Navegação do estabelecimento" className="space-y-1.5">
-      {appearance === 'dark' && (
-        <p className="px-3 pb-2 text-[0.6875rem] font-semibold tracking-[0.08em] text-white/45">
-          Operação
-        </p>
-      )}
-      {navItems.map((item) => {
+      {navItems.map((item, index) => {
         const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
-        return (
+        const startsGroup = index === 0 || navItems[index - 1]?.group !== item.group;
+        const link = (
           <Link
-            key={`${item.label}-${item.href}`}
             href={item.href}
             aria-current={active ? 'page' : undefined}
             onClick={onNavigate}
@@ -244,6 +256,22 @@ function Navigation({
             />
             <span>{item.label}</span>
           </Link>
+        );
+        return (
+          <div key={`${item.label}-${item.href}`}>
+            {startsGroup ? (
+              <p
+                className={cn(
+                  'px-3 pb-1.5 text-[0.6875rem] font-semibold tracking-[0.08em] uppercase',
+                  index > 0 && 'pt-3',
+                  appearance === 'dark' ? 'text-white/45' : 'text-text-muted',
+                )}
+              >
+                {item.group}
+              </p>
+            ) : null}
+            {link}
+          </div>
         );
       })}
     </nav>
@@ -480,6 +508,78 @@ function MobileOperationsPanel({
   );
 }
 
+/**
+ * Barra inferior no celular: o que o lojista mais usa fica a um toque; o resto
+ * continua no menu "Mais".
+ */
+function MobileBottomNav({
+  pathname,
+  activeStoreId,
+  onOpenMenu,
+}: {
+  pathname: string;
+  activeStoreId: string | null;
+  onOpenMenu: () => void;
+}) {
+  const fallbackHref = '/dashboard/stores';
+  const items = [
+    {
+      href: activeStoreId ? '/dashboard' : fallbackHref,
+      label: 'Início',
+      icon: LayoutDashboard,
+      exact: true,
+    },
+    {
+      href: activeStoreId ? '/dashboard/orders' : fallbackHref,
+      label: 'Pedidos',
+      icon: ShoppingBag,
+    },
+    {
+      href: activeStoreId ? '/dashboard/catalog' : fallbackHref,
+      label: 'Catálogo',
+      icon: UtensilsCrossed,
+    },
+    {
+      href: activeStoreId ? `/dashboard/stores/${activeStoreId}` : fallbackHref,
+      label: 'Loja',
+      icon: Store,
+    },
+  ];
+
+  return (
+    <nav
+      aria-label="Atalhos do painel"
+      className="border-border bg-surface fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t pb-[env(safe-area-inset-bottom)] xl:hidden"
+    >
+      {items.map((item) => {
+        const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
+        return (
+          <Link
+            key={item.label}
+            href={item.href}
+            aria-current={active ? 'page' : undefined}
+            className={cn(
+              'focus-visible:ring-brand-500 flex min-h-14 flex-col items-center justify-center gap-0.5 text-[0.6875rem] font-semibold focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset',
+              active ? 'text-brand-700' : 'text-text-secondary',
+            )}
+          >
+            <item.icon className="h-5 w-5" aria-hidden="true" />
+            {item.label}
+          </Link>
+        );
+      })}
+      <button
+        type="button"
+        onClick={onOpenMenu}
+        className="text-text-secondary focus-visible:ring-brand-500 flex min-h-14 flex-col items-center justify-center gap-0.5 text-[0.6875rem] font-semibold focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+      >
+        <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+        Mais
+      </button>
+    </nav>
+  );
+}
+
 function handleMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
   if (event.key === 'Home') {
     event.currentTarget.querySelector<HTMLAnchorElement>('a')?.focus();
@@ -492,6 +592,7 @@ export function DashboardShell({
   tenantRole,
   stores,
   activeStore,
+  activeStoreUrl = null,
   activeStoreTimeZone,
   initialNowIso,
   canViewCoupons = false,
@@ -510,6 +611,7 @@ export function DashboardShell({
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
   const isOrdersWorkspace = pathname.startsWith('/dashboard/orders');
   const isKdsWorkspace = pathname.startsWith('/dashboard/kds');
+  const isPosWorkspace = pathname.startsWith('/dashboard/pos');
   const operations = useDashboardOperations();
   const trimmedSearch = operations.search.trim();
   const hasActiveSearch = /^#?\d+$/.test(trimmedSearch) || trimmedSearch.length >= 2;
@@ -743,6 +845,18 @@ export function DashboardShell({
                 ) : null}
               </Button>
             ) : null}
+            {activeStoreUrl && !isOrdersWorkspace ? (
+              <Button asChild variant="ghost" size="icon">
+                <a
+                  href={activeStoreUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label="Ver cardápio em nova aba"
+                >
+                  <ExternalLink aria-hidden="true" />
+                </a>
+              </Button>
+            ) : null}
             <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
               <Dialog.Trigger asChild>
                 <Button variant="ghost" size="icon" aria-label="Abrir menu do painel">
@@ -769,6 +883,14 @@ export function DashboardShell({
                       returnTo={pathname}
                       className="mb-5 w-full"
                     />
+                    {activeStore && activeStoreUrl ? (
+                      <StoreShareCard
+                        variant="compact"
+                        className="border-border mb-5 border-b pb-5"
+                        storeName={activeStore.name}
+                        storeUrl={activeStoreUrl}
+                      />
+                    ) : null}
                     {isOrdersWorkspace ? (
                       <MobileOperationsPanel
                         realtimeLabel={realtimeLabel}
@@ -907,10 +1029,20 @@ export function DashboardShell({
             isOrdersWorkspace
               ? 'px-3 py-4 sm:px-4 xl:max-w-none xl:px-4 xl:py-5'
               : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 xl:px-8 xl:py-8',
+            // Espaço para a barra inferior do celular.
+            !isPosWorkspace && 'pb-24 xl:pb-8',
           )}
         >
           {children}
         </main>
+        {/* O PDV tem a própria barra inferior (carrinho) no celular. */}
+        {isPosWorkspace ? null : (
+          <MobileBottomNav
+            pathname={pathname}
+            activeStoreId={activeStore?.id ?? null}
+            onOpenMenu={() => setMenuOpen(true)}
+          />
+        )}
       </div>
     </div>
   );

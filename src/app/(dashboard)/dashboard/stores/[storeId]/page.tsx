@@ -4,8 +4,11 @@ import {
   Clock,
   CreditCard,
   Eye,
+  ListChecks,
   MapPin,
+  Palette,
   QrCode,
+  Route,
   Settings,
   Store,
   Truck,
@@ -16,7 +19,10 @@ import { Badge } from '@/components/ui/badge';
 import { ReadOnlyNotice } from '@/components/shared/read-only-notice';
 import { StoreStatusControl } from '@/features/stores/components/store-status-control';
 import { StoreReadinessChecklist } from '@/features/stores/components/store-readiness-checklist';
+import { StoreShareCard } from '@/features/stores/components/store-share-card';
 import { loadStorePageData } from '@/features/stores/page-access';
+import { buildSetupSteps, setupAssistantHref } from '@/features/stores/setup-steps';
+import { getStorefrontUrl } from '@/lib/storefront/urls';
 import { getStoreOverview } from '@/server/services/store-settings.service';
 
 export const metadata = { title: 'Minha loja' };
@@ -46,57 +52,96 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
   const effectiveStatus = EFFECTIVE_STATUS_MAP[availability.state];
   const basePath = `/dashboard/stores/${store.id}`;
 
-  const links = [
+  const setup = buildSetupSteps({
+    storeId: store.id,
+    issueCodes: readiness.issues.map((issue) => issue.code),
+    isReady: readiness.isReady,
+    storeOpen: store.status === 'OPEN',
+  });
+
+  // Toda a configuração da unidade num lugar só, agrupada pelo que o lojista quer fazer.
+  const sections = [
     {
-      title: 'Informações gerais',
-      description: 'Nome, endereço público, descrição e contatos',
-      href: `${basePath}/general`,
-      icon: Settings,
-      visible: capabilities.viewGeneral,
+      title: 'Essencial',
+      links: [
+        {
+          title: 'Informações gerais',
+          description: 'Nome, endereço do cardápio, descrição e contatos',
+          href: `${basePath}/general`,
+          icon: Settings,
+          visible: capabilities.viewGeneral,
+        },
+        {
+          title: 'Endereço',
+          description: 'Onde fica a loja, para retirada e entrega',
+          href: `${basePath}/address`,
+          icon: MapPin,
+          visible: capabilities.viewAddress,
+        },
+        {
+          title: 'Horários de funcionamento',
+          description: 'Dias e horários em que a loja aceita pedidos',
+          href: `${basePath}/hours`,
+          icon: Clock,
+          visible: capabilities.viewHours,
+        },
+      ],
     },
     {
-      title: 'Horários de funcionamento',
-      description: 'Dias e horários em que a loja aceita pedidos',
-      href: `${basePath}/hours`,
-      icon: Clock,
-      visible: capabilities.viewHours,
+      title: 'Vendas',
+      links: [
+        {
+          title: 'Entrega, retirada e regras',
+          description: 'Pedido mínimo, prazo, formas de pagamento e agendamento',
+          href: `${basePath}/operations`,
+          icon: Truck,
+          visible: capabilities.viewOperations,
+        },
+        {
+          title: 'Área de entrega',
+          description: 'Faixas de CEP atendidas e taxa de cada uma',
+          href: '/dashboard/delivery',
+          icon: Route,
+          visible: capabilities.viewOperations,
+        },
+        {
+          title: 'Pagamentos',
+          description: 'Chave Pix e pagamento online',
+          href: `${basePath}/payments`,
+          icon: CreditCard,
+          visible: capabilities.viewPayments,
+        },
+        {
+          title: 'Mesas e QR Code',
+          description: 'Crie, imprima e controle os QR Codes do salão',
+          href: `${basePath}/tables`,
+          icon: QrCode,
+          visible: capabilities.viewDiningTables,
+        },
+      ],
     },
     {
-      title: 'Endereço',
-      description: 'Endereço administrativo e referência da unidade',
-      href: `${basePath}/address`,
-      icon: MapPin,
-      visible: capabilities.viewAddress,
+      title: 'Cardápio online',
+      links: [
+        {
+          title: 'Aparência',
+          description: 'Logo, capa, cores, fontes e banners',
+          href: `${basePath}/appearance`,
+          icon: Palette,
+          visible: capabilities.editDisplay,
+        },
+        {
+          title: 'Exibição no cardápio',
+          description: 'Informações da capa e do painel Sobre a loja',
+          href: `${basePath}/display`,
+          icon: Eye,
+          visible: capabilities.viewDisplay,
+        },
+      ],
     },
-    {
-      title: 'Pagamentos',
-      description: 'Configuração do Pix da unidade',
-      href: `${basePath}/payments`,
-      icon: CreditCard,
-      visible: capabilities.viewPayments,
-    },
-    {
-      title: 'Operações',
-      description: 'Pedido mínimo, prazo, entrega e retirada',
-      href: `${basePath}/operations`,
-      icon: Truck,
-      visible: capabilities.viewOperations,
-    },
-    {
-      title: 'Mesas e QR Code',
-      description: 'Crie, imprima e controle os QR Codes do salão',
-      href: `${basePath}/tables`,
-      icon: QrCode,
-      visible: capabilities.viewDiningTables,
-    },
-    {
-      title: 'Exibição no cardápio',
-      description: 'Informações da capa e privacidade do painel Sobre a loja',
-      href: `${basePath}/display`,
-      icon: Eye,
-      visible: capabilities.viewDisplay,
-    },
-  ];
+  ]
+    .map((section) => ({ ...section, links: section.links.filter((link) => link.visible) }))
+    .filter((section) => section.links.length > 0);
 
   return (
     <div>
@@ -135,31 +180,69 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
         </div>
       </div>
 
+      {setup.next ? (
+        <Link
+          href={setupAssistantHref(store.id)}
+          className="border-brand-200 bg-brand-50 hover:bg-brand-100 mb-6 flex min-h-20 items-center gap-3 rounded-xl border p-4 transition-colors sm:px-5"
+        >
+          <span className="bg-brand-600 rounded-lg p-2 text-white">
+            <ListChecks className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="text-brand-800 font-semibold">
+              Configuração guiada · {setup.completed} de {setup.total}
+            </span>
+            <span className="text-brand-800/80 mt-0.5 block text-sm">
+              Próximo passo: {setup.next.title}
+            </span>
+          </span>
+          <ArrowRight className="text-brand-700 shrink-0" aria-hidden="true" />
+        </Link>
+      ) : null}
+
+      <StoreShareCard
+        className="mb-6"
+        storeName={store.name}
+        storeUrl={getStorefrontUrl(store.slug)}
+      />
+
       <StoreReadinessChecklist readiness={readiness} showActions={capabilities.changeStatus} />
 
-      <nav
-        className="divide-border border-border bg-surface divide-y overflow-hidden rounded-xl border"
-        aria-label="Configurações da unidade"
-      >
-        {links
-          .filter((item) => item.visible)
-          .map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="hover:bg-surface-secondary flex min-h-20 items-center gap-3 p-4 transition-colors sm:px-5"
+      <div className="space-y-6">
+        {sections.map((section) => (
+          <section key={section.title} aria-labelledby={`store-section-${section.title}`}>
+            <h2
+              id={`store-section-${section.title}`}
+              className="text-text-secondary mb-2 px-1 text-xs font-semibold tracking-wide uppercase"
             >
-              <span className="bg-brand-50 text-brand-700 rounded-lg p-2">
-                <item.icon className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="text-text-primary font-semibold">{item.title}</span>
-                <span className="text-text-secondary mt-0.5 block text-sm">{item.description}</span>
-              </span>
-              <ArrowRight className="text-text-muted shrink-0" aria-hidden="true" />
-            </Link>
-          ))}
-      </nav>
+              {section.title}
+            </h2>
+            <nav
+              className="divide-border border-border bg-surface divide-y overflow-hidden rounded-xl border"
+              aria-label={section.title}
+            >
+              {section.links.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="hover:bg-surface-secondary flex min-h-20 items-center gap-3 p-4 transition-colors sm:px-5"
+                >
+                  <span className="bg-brand-50 text-brand-700 rounded-lg p-2">
+                    <item.icon className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="text-text-primary font-semibold">{item.title}</span>
+                    <span className="text-text-secondary mt-0.5 block text-sm">
+                      {item.description}
+                    </span>
+                  </span>
+                  <ArrowRight className="text-text-muted shrink-0" aria-hidden="true" />
+                </Link>
+              ))}
+            </nav>
+          </section>
+        ))}
+      </div>
     </div>
   );
 }

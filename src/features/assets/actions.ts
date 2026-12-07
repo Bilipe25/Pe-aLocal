@@ -22,6 +22,7 @@ export async function deleteStoreAssetAction(
     updateTag(CACHE_TAGS.assets(storeId));
     updateTag(CACHE_TAGS.asset(assetId));
     revalidatePath(`/admin/tenants/${tenantId}/stores/${storeId}/customization`);
+    revalidatePath(`/dashboard/stores/${storeId}/appearance`);
     return actionSuccess(undefined);
   } catch (error) {
     return actionError(error);
