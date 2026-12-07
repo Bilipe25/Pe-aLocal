@@ -44,7 +44,11 @@ vi.mock('@/components/storefront/storefront-client-state-provider', async () => 
     useOptionalStorefrontClientState: () => mocks.shellState,
   };
 });
-vi.mock('@/components/storefront/category-nav', () => ({ CategoryNav: () => null }));
+vi.mock('@/components/storefront/category-nav', () => ({
+  CategoryNav: ({ variant }: { variant: string }) => (
+    <nav aria-label="Categorias do cardápio" data-variant={variant} />
+  ),
+}));
 vi.mock('@/components/storefront/store-banners', () => ({ StoreBanners: () => null }));
 vi.mock('@/components/storefront/recent-orders-section', () => ({
   RecentOrdersSection: ({ orders }: { orders: Array<{ id: string; itemsSummary: string }> }) => (
@@ -568,5 +572,47 @@ describe('catálogo público', () => {
     );
 
     expect(screen.queryByText(/Faltam.*para o pedido mínimo/)).not.toBeInTheDocument();
+  });
+
+  it('lista vertical coloca o menu de categorias ao lado do catálogo', () => {
+    const customization = createDefaultCustomization();
+    customization.layout.categoryNavigation = 'VERTICAL';
+    const { container } = render(
+      <CatalogView
+        categories={categories}
+        storeId="store-1"
+        storeSlug="loja-1"
+        storeOpen
+        customization={customization}
+        banners={[]}
+      />,
+    );
+
+    const layout = container.querySelector('.storefront-catalog-layout');
+    expect(layout?.querySelector('.storefront-catalog-sidebar nav')).toHaveAccessibleName(
+      'Categorias do cardápio',
+    );
+    expect(layout?.querySelector('main.storefront-catalog')).not.toBeNull();
+  });
+
+  it('ocultar o menu de categorias na ordem das seções esconde a barra fixa', () => {
+    const customization = createDefaultCustomization();
+    customization.layout.sectionOrder = customization.layout.sectionOrder.filter(
+      (section) => section !== 'CATEGORIES',
+    );
+    render(
+      <CatalogView
+        categories={categories}
+        storeId="store-1"
+        storeSlug="loja-1"
+        storeOpen
+        customization={customization}
+        banners={[]}
+      />,
+    );
+
+    expect(
+      screen.queryByRole('navigation', { name: 'Categorias do cardápio' }),
+    ).not.toBeInTheDocument();
   });
 });
