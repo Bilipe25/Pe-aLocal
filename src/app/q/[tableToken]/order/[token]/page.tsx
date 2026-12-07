@@ -6,7 +6,7 @@ import { DiningSessionActions } from '@/components/storefront/dining-session-act
 import { OnlinePixPayment } from '@/components/storefront/online-pix-payment';
 import { StorePurchaseHeader } from '@/components/storefront/store-purchase-header';
 import { getPublicVapidKey } from '@/lib/web-push/config';
-import { getStorefrontThemeStyle, storefrontLayoutClass } from '@/features/customization/theme';
+import { getStorefrontThemeStyle, storefrontThemeClass } from '@/features/customization/theme';
 import { privateCustomerOrderChannel } from '@/lib/pusher/customer-channel';
 import { getOrderByPublicToken } from '@/server/repositories/order.repository';
 import { getPublicStoreBySlug } from '@/server/queries/public-store';
@@ -45,7 +45,7 @@ export default async function DineInOrderPage({
   const effectiveTableLabel = activeSession?.diningTable.label ?? order.diningTableLabelSnapshot;
   return (
     <div
-      className={`storefront-theme ${storefrontLayoutClass(config)} storefront-page-bottom-safe`}
+      className={`storefront-theme ${storefrontThemeClass(config)} storefront-page-bottom-safe`}
       style={getStorefrontThemeStyle(config)}
     >
       <StorePurchaseHeader

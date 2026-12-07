@@ -110,4 +110,26 @@ describe('domínio de personalização', () => {
     expect(result.palette.primary).toBe('#123456');
     expect(result.theme.visualPreset).toBe('MODERN');
   });
+
+  it.each(VISUAL_PRESETS)(
+    'preset %s não tem contraste crítico, nem nos detalhes próprios',
+    (preset) => {
+      const config = applyVisualPreset(createDefaultCustomization(), preset, true);
+      expect(
+        evaluateCustomizationContrast(config).filter((item) => item.severity === 'error'),
+      ).toEqual([]);
+      const { palette } = CUSTOMIZATION_PRESETS[preset];
+      // Pares usados pelos estilos próprios dos presets (selos e degradês).
+      const extraPairs: Partial<Record<typeof preset, [string, string][]>> = {
+        BURGER: [[palette.secondary, palette.accent]],
+        PIZZA: [[palette.buttonText, palette.primary]],
+        ACAI_DESSERT: [[palette.buttonText, palette.accent]],
+        EXECUTIVE_RESTAURANT: [[palette.accent, palette.surface]],
+        DARK_PREMIUM: [[palette.buttonText, palette.primary]],
+      };
+      for (const [foreground, background] of extraPairs[preset] ?? []) {
+        expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
+      }
+    },
+  );
 });

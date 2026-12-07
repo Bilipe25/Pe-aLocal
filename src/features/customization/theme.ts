@@ -70,3 +70,12 @@ export function getStorefrontThemeStyle(config: StoreCustomizationConfig): Store
 export function storefrontLayoutClass(config: StoreCustomizationConfig): string {
   return `storefront-layout-${config.theme.layoutTemplate.toLowerCase().replaceAll('_', '-')}`;
 }
+
+export function storefrontPresetClass(config: StoreCustomizationConfig): string {
+  return `storefront-preset-${config.theme.visualPreset.toLowerCase().replaceAll('_', '-')}`;
+}
+
+/** Classes do tema no contêiner do cardápio: estrutura + preset visual. */
+export function storefrontThemeClass(config: StoreCustomizationConfig): string {
+  return `${storefrontLayoutClass(config)} ${storefrontPresetClass(config)}`;
+}

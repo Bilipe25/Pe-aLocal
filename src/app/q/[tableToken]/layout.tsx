@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 
-import { getStorefrontThemeStyle, storefrontLayoutClass } from '@/features/customization/theme';
+import { getStorefrontThemeStyle, storefrontThemeClass } from '@/features/customization/theme';
 import { getDineInStorefrontContext } from '@/server/services/dine-in-storefront.service';
 
 export const metadata: Metadata = {
@@ -28,7 +28,7 @@ export default async function DineInLayout({
 
   return (
     <div
-      className={`storefront-theme ${storefrontLayoutClass(config)} storefront-button-${config.typography.buttonStyle} storefront-cart-${config.layout.cartPresentation.toLowerCase()} min-h-screen`}
+      className={`storefront-theme ${storefrontThemeClass(config)} storefront-button-${config.typography.buttonStyle} storefront-cart-${config.layout.cartPresentation.toLowerCase()} min-h-screen`}
       style={getStorefrontThemeStyle(config)}
       data-dine-in-context="true"
     >

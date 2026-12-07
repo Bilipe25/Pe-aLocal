@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { notFound } from 'next/navigation';
 
-import { getStorefrontThemeStyle, storefrontLayoutClass } from '@/features/customization/theme';
+import { getStorefrontThemeStyle, storefrontThemeClass } from '@/features/customization/theme';
 import { getSiteUrl, getStorefrontCanonicalUrl } from '@/lib/storefront/urls';
 import {
   getPublicStoreShellBySlug,
@@ -118,7 +118,7 @@ export default async function StoreLayout({ children, params }: StoreLayoutProps
 
   return (
     <div
-      className={`storefront-theme ${storefrontLayoutClass(config)} storefront-button-${config.typography.buttonStyle} storefront-cart-${config.layout.cartPresentation.toLowerCase()} min-h-screen`}
+      className={`storefront-theme ${storefrontThemeClass(config)} storefront-button-${config.typography.buttonStyle} storefront-cart-${config.layout.cartPresentation.toLowerCase()} min-h-screen`}
       style={getStorefrontThemeStyle(config)}
       data-customization-version={store.customization.publishedVersion}
       data-customization-source={store.customization.source}

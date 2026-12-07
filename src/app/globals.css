@@ -11309,6 +11309,153 @@ button.storefront-more-row:active {
 }
 
 /* =============================================================================
+ * Presets visuais — detalhes próprios de cada estilo, sempre com as cores do tema
+ * (trocar a paleta mantém o estilo). Ficam antes das estruturas para que a
+ * estrutura prevaleça quando as duas mexem no mesmo elemento.
+ * Clássico é a base e não tem ajustes.
+ * ============================================================================= */
+
+/* Moderno: limpo e tecnológico. */
+.storefront-preset-modern .storefront-product-price {
+  color: var(--store-primary);
+}
+
+.storefront-preset-modern .storefront-category-button {
+  border-radius: 0.6rem;
+}
+
+.storefront-preset-modern .storefront-product-card {
+  border-color: color-mix(in srgb, var(--store-border) 60%, transparent);
+  box-shadow: var(--store-shadow-sm);
+}
+
+/* Minimalista: sem sombras, destaque por contorno. */
+.storefront-preset-minimalist .storefront-product-card,
+.storefront-preset-minimalist .storefront-recent-order-card {
+  box-shadow: none;
+}
+
+.storefront-preset-minimalist .storefront-category-button {
+  border-color: transparent;
+  background: transparent;
+}
+
+.storefront-preset-minimalist .storefront-category-button.is-active {
+  border-color: var(--store-text);
+  color: var(--store-text);
+  background: transparent;
+  transform: none;
+}
+
+.storefront-preset-minimalist .storefront-product-add:not(:disabled) {
+  border: 1px solid var(--store-text);
+  color: var(--store-text);
+  background: var(--store-surface);
+}
+
+.storefront-preset-minimalist .storefront-product-add:hover:not(:disabled) {
+  color: var(--store-surface);
+  background: var(--store-text);
+}
+
+.storefront-preset-minimalist .storefront-featured-badge {
+  border: 1px solid var(--store-border);
+  background: var(--store-surface);
+}
+
+.storefront-preset-minimalist .storefront-category-heading .storefront-section-title::after {
+  display: none;
+}
+
+/* Hamburgueria: forte e apetitoso. */
+.storefront-preset-burger .storefront-section-title {
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+
+.storefront-preset-burger .storefront-featured-badge {
+  color: var(--store-secondary);
+  background: var(--store-accent);
+}
+
+.storefront-preset-burger .storefront-product-add:not(:disabled) {
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--store-primary) 55%, #000);
+}
+
+.storefront-preset-burger .storefront-category-heading .storefront-section-title::after {
+  width: 2.5rem;
+  height: 4px;
+  background: var(--store-accent);
+}
+
+/* Pizzaria: tradicional, faixa listrada sob os títulos. */
+.storefront-preset-pizza .storefront-product-price {
+  color: var(--store-primary);
+}
+
+.storefront-preset-pizza .storefront-featured-badge {
+  color: var(--store-primary-foreground);
+  background: var(--store-primary);
+}
+
+.storefront-preset-pizza .storefront-category-heading .storefront-section-title::after {
+  width: 3.75rem;
+  height: 4px;
+  border-radius: 0;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--store-primary) 0 0.75rem,
+    var(--store-accent) 0.75rem 1.25rem
+  );
+}
+
+/* Açaí e sobremesas: divertido, degradê da cor principal para a de destaque. */
+.storefront-preset-acai-dessert .storefront-category-button.is-active,
+.storefront-preset-acai-dessert .storefront-product-add:not(:disabled) {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--store-primary), var(--store-accent));
+}
+
+.storefront-preset-acai-dessert .storefront-featured-badge {
+  color: var(--store-primary);
+  background: color-mix(in srgb, var(--store-accent) 14%, var(--store-surface));
+}
+
+.storefront-preset-acai-dessert .storefront-category-heading .storefront-section-title::after {
+  height: 3px;
+  background: linear-gradient(90deg, var(--store-primary), var(--store-accent));
+}
+
+/* Restaurante executivo: sóbrio, selo em contorno dourado. */
+.storefront-preset-executive-restaurant .storefront-product-card {
+  box-shadow: none;
+}
+
+.storefront-preset-executive-restaurant .storefront-featured-badge {
+  border: 1px solid color-mix(in srgb, var(--store-accent) 55%, transparent);
+  color: var(--store-accent);
+  background: transparent;
+}
+
+/* Escuro premium: detalhes dourados. */
+.storefront-preset-dark-premium .storefront-product-card {
+  border-color: color-mix(in srgb, var(--store-primary) 22%, var(--store-border));
+}
+
+.storefront-preset-dark-premium .storefront-product-price {
+  color: var(--store-primary);
+}
+
+.storefront-preset-dark-premium .storefront-featured-badge {
+  color: var(--store-button-text);
+  background: var(--store-primary);
+}
+
+.storefront-preset-dark-premium .storefront-category-heading .storefront-section-title::after {
+  background: linear-gradient(90deg, var(--store-primary), transparent);
+}
+
+/* =============================================================================
  * Estrutura "Grade moderna" — catálogo largo, cartões em grade e destaques maiores
  * (o cartão em grade em si fica em .storefront-product-variant-compact).
  * ============================================================================= */
