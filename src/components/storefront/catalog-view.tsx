@@ -13,6 +13,7 @@ import {
 } from 'react';
 import Image from 'next/image';
 
+import { toast } from 'sonner';
 import { CartFab } from '@/components/storefront/cart-fab';
 import { CategoryNav } from '@/components/storefront/category-nav';
 import {
@@ -23,6 +24,7 @@ import {
 import Link from 'next/link';
 import { ProductCard } from '@/components/storefront/product-card';
 import { ProductModal } from '@/components/storefront/product-modal';
+import { useStorefrontCanSchedule } from '@/components/storefront/storefront-scheduling-context';
 import { ScrollToTop } from '@/components/storefront/scroll-to-top';
 import { StoreBanners } from '@/components/storefront/store-banners';
 import { StorefrontFilters } from '@/components/storefront/storefront-filters';
@@ -170,6 +172,10 @@ export function CatalogView({
   const setCouponCode = useCartStore((state) => state.setCouponCode);
   const cartStoreId = useCartStore(selectCartStoreId);
   const cartTotal = useCartStore(selectCartTotal);
+  const addCartItem = useCartStore((state) => state.addItem);
+  const removeCartQuantity = useCartStore((state) => state.removeQuantity);
+  const canSchedule = useStorefrontCanSchedule();
+  const quickAddEnabled = storeOpen === true || (storeOpen === false && canSchedule);
   const setFavoriteStore = useFavoritesStore((state) => state.setStore);
   const favoriteProductIds = useFavoritesStore((state) => state.productIds);
   const toggleFavorite = useFavoritesStore((state) => state.toggleFavorite);
@@ -456,6 +462,37 @@ export function CatalogView({
     void loadProductDetail(product);
   }
 
+  /** Produto sem opções: um toque no "+" já põe na sacola, como o cliente espera. */
+  function quickAddProduct(product: PublicStorefrontProductSummaryDto) {
+    const promotionalPrice = promotionalPrices.get(product.id);
+    const result = addCartItem({
+      productId: product.id,
+      productName: product.name,
+      basePrice: product.basePrice,
+      quantity: 1,
+      notes: '',
+      selectedOptions: [],
+      unitPrice: promotionalPrice ?? product.basePrice,
+      imageUrl: product.imageUrl,
+      imageAssetId: product.imageAssetId,
+      imageAlt: product.name,
+    });
+    if (result.quantityAdded === 0) {
+      toast.error('Limite de 99 unidades atingido', {
+        description: 'Reduza a quantidade na sacola antes de adicionar mais deste item.',
+      });
+      return;
+    }
+    toast.success('Adicionado à sacola', {
+      description: `1 unidade de ${product.name}.`,
+      action: {
+        label: 'Desfazer',
+        onClick: () => removeCartQuantity(result.itemId, result.quantityAdded),
+      },
+      duration: 6000,
+    });
+  }
+
   function closeProduct() {
     selectedProductIdRef.current = null;
     setSelectedProduct(null);
@@ -581,6 +618,11 @@ export function CatalogView({
         }
         openProduct(product);
       }}
+      onQuickAdd={
+        quickAddEnabled && product.requiresConfiguration === false && !product.isSoldOut
+          ? () => quickAddProduct(product)
+          : undefined
+      }
       showImage={customization.layout.showProductImages}
       showBadges={customization.layout.showProductBadges}
       variant={variant}

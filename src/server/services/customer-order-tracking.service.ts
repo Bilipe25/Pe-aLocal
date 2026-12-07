@@ -89,26 +89,66 @@ function addMinutes(value: Date, minutes: number) {
   return new Date(value.getTime() + Math.max(0, minutes) * 60_000);
 }
 
-function estimate(snapshot: TrackingSnapshot): CustomerOrderTrackingStateDTO['estimate'] {
+function estimateLabel(snapshot: TrackingSnapshot) {
+  if (snapshot.scheduledFor) {
+    return snapshot.modality === 'PICKUP' ? 'Retirada agendada' : 'Entrega agendada';
+  }
+  if (snapshot.modality === 'PICKUP') return 'Previsão para retirada';
+  if (snapshot.modality === 'DINE_IN') return 'Previsão para ficar pronto';
+  return 'Previsão de chegada';
+}
+
+/** Início da etapa atual, usado para refazer a previsão quando a original venceu. */
+function currentStageStart(snapshot: TrackingSnapshot): Date | null {
+  switch (snapshot.status) {
+    case 'CONFIRMED':
+      return snapshot.statusChangedAt;
+    case 'PREPARING':
+      return snapshot.preparingAt ?? snapshot.statusChangedAt;
+    case 'OUT_FOR_DELIVERY':
+      return snapshot.dispatchedAt ?? snapshot.statusChangedAt;
+    default:
+      // Antes do aceite a loja ainda não se comprometeu com um horário.
+      return null;
+  }
+}
+
+function windowFrom(
+  snapshot: TrackingSnapshot,
+  base: Date | null,
+  now: Date,
+): CustomerOrderTrackingStateDTO['estimate'] {
+  if (!base) return null;
+  const maxAt = addMinutes(base, snapshot.estimatedTimeMaxMinutes);
+  // Um horário que já passou confunde mais do que ajuda.
+  if (maxAt < now) return null;
+  return {
+    label: estimateLabel(snapshot),
+    minAt: addMinutes(base, snapshot.estimatedTimeMinMinutes).toISOString(),
+    maxAt: maxAt.toISOString(),
+  };
+}
+
+function estimate(
+  snapshot: TrackingSnapshot,
+  now: Date,
+): CustomerOrderTrackingStateDTO['estimate'] {
   if (snapshot.status === 'AWAITING_PAYMENT') return null;
   if (snapshot.status === 'DELIVERED' || snapshot.status === 'CANCELLED') return null;
   if (snapshot.status === 'READY') return null;
 
   if (snapshot.promisedFulfillmentMinAt && snapshot.promisedFulfillmentMaxAt) {
-    return {
-      label: snapshot.scheduledFor
-        ? snapshot.modality === 'PICKUP'
-          ? 'Retirada agendada'
-          : 'Entrega agendada'
-        : snapshot.modality === 'PICKUP'
-          ? 'Previsão para retirada'
-          : snapshot.modality === 'DINE_IN'
-            ? 'Previsão para ficar pronto'
-            : 'Previsão de chegada',
-      minAt: snapshot.promisedFulfillmentMinAt.toISOString(),
-      maxAt: snapshot.promisedFulfillmentMaxAt.toISOString(),
-      ...(snapshot.scheduledFor ? { scheduled: true } : {}),
-    };
+    // A janela agendada foi escolhida pelo cliente; a promessa do checkout vale
+    // enquanto não vence (mesmo que a configuração da loja mude depois).
+    if (snapshot.scheduledFor || snapshot.promisedFulfillmentMaxAt >= now) {
+      return {
+        label: estimateLabel(snapshot),
+        minAt: snapshot.promisedFulfillmentMinAt.toISOString(),
+        maxAt: snapshot.promisedFulfillmentMaxAt.toISOString(),
+        ...(snapshot.scheduledFor ? { scheduled: true } : {}),
+      };
+    }
+    return windowFrom(snapshot, currentStageStart(snapshot), now);
   }
 
   // Pedidos anteriores à introdução do snapshot continuam acompanháveis.
@@ -119,24 +159,24 @@ function estimate(snapshot: TrackingSnapshot): CustomerOrderTrackingStateDTO['es
       : snapshot.status === 'PREPARING'
         ? (snapshot.preparingAt ?? snapshot.statusChangedAt)
         : snapshot.createdAt;
-  const label =
-    snapshot.status === 'OUT_FOR_DELIVERY'
-      ? 'Previsão de chegada'
-      : snapshot.modality === 'PICKUP'
-        ? 'Previsão para retirada'
-        : snapshot.modality === 'DINE_IN'
-          ? 'Previsão para ficar pronto'
-          : 'Previsão do pedido';
-
+  const legacy = windowFrom(snapshot, base, now);
+  if (!legacy) return null;
   return {
-    label,
-    minAt: addMinutes(base, snapshot.estimatedTimeMinMinutes).toISOString(),
-    maxAt: addMinutes(base, snapshot.estimatedTimeMaxMinutes).toISOString(),
+    ...legacy,
+    label:
+      snapshot.status === 'OUT_FOR_DELIVERY'
+        ? 'Previsão de chegada'
+        : snapshot.modality === 'PICKUP'
+          ? 'Previsão para retirada'
+          : snapshot.modality === 'DINE_IN'
+            ? 'Previsão para ficar pronto'
+            : 'Previsão do pedido',
   };
 }
 
 export function toCustomerOrderTrackingState(
   snapshot: TrackingSnapshot,
+  now = new Date(),
 ): CustomerOrderTrackingStateDTO {
   const itemsSummary =
     snapshot.items && snapshot.items.length > 0
@@ -151,7 +191,7 @@ export function toCustomerOrderTrackingState(
     version: snapshot.version,
     statusChangedAt: snapshot.statusChangedAt.toISOString(),
     updatedAt: snapshot.updatedAt.toISOString(),
-    estimate: estimate(snapshot),
+    estimate: estimate(snapshot, now),
     cancellationMessage:
       snapshot.status === 'CANCELLED'
         ? snapshot.cancellationReasonCode

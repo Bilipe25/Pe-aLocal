@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ updateSession: vi.fn() }));
 
 vi.mock('@/lib/supabase/proxy', () => ({ updateSession: mocks.updateSession }));
 
-import { middleware } from '../../middleware';
+import { middleware } from '@/middleware';
 import { isStaffSessionPath } from '@/lib/supabase/session-scope';
 
 const AUTH_COOKIE = 'sb-abcdef-auth-token';

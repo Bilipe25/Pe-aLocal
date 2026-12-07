@@ -58,6 +58,11 @@ export interface PublicStorefrontProductSummaryDto {
   basePrice: number;
   isFeatured: boolean;
   isSoldOut: boolean;
+  /**
+   * false quando o produto não tem opções a escolher: o "+" do cardápio já
+   * adiciona direto. Ausente (cache antigo) conta como "precisa abrir".
+   */
+  requiresConfiguration?: boolean;
 }
 
 export interface PublicStorefrontProductDetailDto extends PublicStorefrontProductSummaryDto {

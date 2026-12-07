@@ -7,6 +7,7 @@ import {
   getOrderOperationalSlaElapsedSeconds,
   getOrderOperationalSlaStage,
 } from '@/domain/orders/operational-sla';
+import { formatOperationalDuration, formatWaitClock } from '@/domain/orders/order-time';
 import { cn } from '@/lib/utils';
 import type { OrderOperationalSlaConfigDTO } from '@/types/order-query';
 
@@ -36,17 +37,6 @@ function subscribeToSecond(listener: () => void) {
 
 function getSecondSnapshot() {
   return secondSnapshot;
-}
-
-function formatClock(seconds: number) {
-  const minutes = Math.floor(seconds / 60);
-  const remainder = seconds % 60;
-  return `${minutes}:${remainder.toString().padStart(2, '0')}`;
-}
-
-function formatWait(minutes: number) {
-  if (minutes < 1) return 'menos de 1 min';
-  return `${minutes} min`;
 }
 
 interface OrderSlaIndicatorProps {
@@ -108,7 +98,7 @@ function LiveOrderSlaIndicator({
   if (stage === 'NONE') return null;
 
   const seconds = getOrderOperationalSlaElapsedSeconds(actionableAt, current);
-  const clock = formatClock(seconds);
+  const clock = formatWaitClock(seconds);
 
   if (variant === 'timer') {
     return (
@@ -140,7 +130,7 @@ function LiveOrderSlaIndicator({
         <Clock3 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         <span>
           <strong className="block font-semibold">
-            Aguardando aceite há {formatWait(elapsedMinutes)}
+            Aguardando aceite há {formatOperationalDuration(elapsedMinutes)}
           </strong>
           {stage === 'CRITICAL' ? (
             <span className="mt-0.5 block">Este pedido está demorando para ser atendido.</span>

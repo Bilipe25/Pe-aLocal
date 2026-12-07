@@ -57,6 +57,8 @@ export interface OrderQueueItemDTO {
   paymentStatus: PaymentStatus;
   status: OrderStatus;
   total: number;
+  /** Nota com que o cliente vai pagar em dinheiro, em centavos. */
+  changeFor?: number | null;
   itemCount: number;
   createdAt: string;
   statusChangedAt: string;
@@ -105,6 +107,8 @@ export interface OrderBoardSnapshotDTO {
   lanes: Record<OrderBoardLaneKey, OrderBoardLaneDTO>;
   operationalSla: OrderOperationalSlaConfigDTO;
   scheduled?: OrderBoardScheduledDTO;
+  /** Pedidos ativos parados há mais de 24 h, fora das colunas e dos contadores. */
+  stale?: OrderBoardScheduledDTO;
 }
 
 export interface OrderOperationalAlertDTO {

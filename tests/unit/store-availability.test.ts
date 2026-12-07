@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   customerAvailabilityDetail,
   evaluateEffectiveStoreAvailability,
+  formatTransition,
   type StoreAvailabilityInput,
 } from '@/features/stores/availability';
 
@@ -154,5 +155,32 @@ describe('customerAvailabilityDetail', () => {
     expect(customerAvailabilityDetail({ ...base, state, reason })).toBe(expected);
     // O selo já diz "Fechada"/"Aberta agora"; o complemento não repete.
     expect(customerAvailabilityDetail({ ...base, state, reason })).not.toMatch(/agora pelo/);
+  });
+});
+
+describe('rótulo de abertura e fechamento', () => {
+  const timeZone = 'America/Fortaleza';
+  // 2026-07-27 é segunda-feira; 12:00Z = 09:00 em Fortaleza.
+  const mondayMorning = new Date('2026-07-27T12:00:00.000Z');
+
+  it('diz "hoje" quando abre no mesmo dia, em vez do nome do dia', () => {
+    expect(formatTransition(new Date('2026-07-27T21:00:00.000Z'), timeZone, mondayMorning)).toBe(
+      'hoje às 18:00',
+    );
+  });
+
+  it('diz "amanhã" para o dia seguinte e o nome do dia dentro da semana', () => {
+    expect(formatTransition(new Date('2026-07-28T14:00:00.000Z'), timeZone, mondayMorning)).toBe(
+      'amanhã às 11:00',
+    );
+    expect(formatTransition(new Date('2026-07-30T21:00:00.000Z'), timeZone, mondayMorning)).toBe(
+      'quinta-feira às 18:00',
+    );
+  });
+
+  it('usa a data quando passa de uma semana', () => {
+    expect(formatTransition(new Date('2026-08-04T21:00:00.000Z'), timeZone, mondayMorning)).toBe(
+      '04/08 às 18:00',
+    );
   });
 });

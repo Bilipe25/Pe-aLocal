@@ -574,7 +574,13 @@ describe('queries públicas da loja', () => {
       archivedAt: null,
     });
     expect(query.select.products.select).not.toHaveProperty('allowNotes');
-    expect(query.select.products.select).not.toHaveProperty('optionGroups');
+    // Só a contagem de opções, para o "+" saber se adiciona direto; nada das opções em si.
+    expect(query.select.products.select.optionGroups).toEqual({
+      where: { isActive: true, archivedAt: null },
+      select: {
+        _count: { select: { options: { where: { isAvailable: true, archivedAt: null } } } },
+      },
+    });
     expect(result[0].products[0]).not.toHaveProperty('allowNotes');
     expect(result[0].products[0]).not.toHaveProperty('optionGroups');
   });

@@ -25,8 +25,7 @@ const SESSION_TTL_MS = 15 * 60 * 1_000;
 const MAX_SESSION_ATTEMPTS = 5;
 const MAX_MASKED_ADDRESSES = 5;
 const TOKEN_BYTES = 32;
-const GENERIC_NOT_RECOGNIZED_MESSAGE =
-  'Não foi possível recuperar dados salvos. Você pode continuar preenchendo o checkout normalmente.';
+const GENERIC_NOT_RECOGNIZED_MESSAGE = 'Continue informando seus dados para concluir o pedido.';
 const TEMPORARILY_UNAVAILABLE_MESSAGE =
   'O reconhecimento rápido está temporariamente indisponível. Continue preenchendo o checkout normalmente.';
 

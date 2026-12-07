@@ -212,8 +212,7 @@ describe('checkout público v2', () => {
           ok: true,
           json: async () => ({
             recognized: false,
-            message:
-              'Não foi possível recuperar dados salvos. Você pode continuar preenchendo o checkout normalmente.',
+            message: 'Continue informando seus dados para concluir o pedido.',
           }),
         };
       }
@@ -239,6 +238,8 @@ describe('checkout público v2', () => {
     fireEvent.click(screen.getByRole('button', { name: /Continuar/ }));
 
     await screen.findByRole('heading', { name: 'Como quer receber?' });
+    // Cliente novo segue sem aviso que pareça erro.
+    expect(document.body.textContent).not.toContain('Continue informando seus dados');
     expect(
       mocks.fetch.mock.calls.filter(([input]) => String(input).endsWith('/checkout/recognition')),
     ).toHaveLength(2);
@@ -659,9 +660,14 @@ describe('checkout público v2', () => {
 
       const street = await screen.findByRole('textbox', { name: 'Rua' }, { timeout: 5_000 });
       fireEvent.change(street, { target: { value: 'Rua das Flores' } });
-      fireEvent.change(screen.getByRole('textbox', { name: 'Número' }), {
-        target: { value: '10' },
-      });
+      const number = screen.getByRole('textbox', { name: 'Número' });
+      fireEvent.change(number, { target: { value: '10' } });
+      // O número não pode receber o complemento do preenchimento automático.
+      expect(number).toHaveAttribute('autocomplete', 'off');
+      expect(screen.getByRole('textbox', { name: /Bairro/ })).toHaveAttribute(
+        'autocomplete',
+        'address-level3',
+      );
 
       const invalidInput = screen.getByRole('textbox', { name: label });
       fireEvent.change(invalidInput, { target: { value } });
@@ -961,6 +967,13 @@ describe('checkout público v2', () => {
 
     fireEvent.click(screen.getByRole('radio', { name: /Dinheiro/ }));
     expect(screen.queryByRole('textbox', { name: 'E-mail do teste Pix' })).not.toBeInTheDocument();
+    // Nome curto para o leitor de tela; a explicação fica na descrição.
+    expect(screen.getByRole('radio', { name: 'Dinheiro' })).toHaveAccessibleDescription(
+      'Informe se precisa de troco',
+    );
+    // "Sem troco" não vem marcado: a loja precisa saber se leva troco.
+    expect(screen.getByRole('checkbox', { name: 'Sem troco' })).not.toBeChecked();
+    expect(screen.getByRole('textbox', { name: 'Troco para' })).toBeVisible();
   });
 
   it('bloqueia o Pix de sandbox com total diferente de R$ 50,00 antes de criar o pedido', async () => {
@@ -1159,6 +1172,8 @@ describe('checkout público v2', () => {
         ...quote,
         quoteFingerprint: 'c'.repeat(64),
       }),
-    ).toEqual(['A cotação foi recalculada. Confira os itens, condições e valores abaixo.']);
+    ).toEqual([
+      'Os valores do pedido foram atualizados. Confira os itens, condições e valores abaixo.',
+    ]);
   });
 });

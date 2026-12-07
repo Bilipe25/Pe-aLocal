@@ -27,9 +27,22 @@ export function formatOperationalDuration(minutes: number | null) {
   const days = Math.floor(normalized / MINUTES_PER_DAY);
   const remainingHours = Math.floor((normalized % MINUTES_PER_DAY) / MINUTES_PER_HOUR);
   const dayLabel = pluralize(days, 'dia', 'dias');
-  return remainingHours > 0
-    ? `${dayLabel} e ${pluralize(remainingHours, 'hora', 'horas')}`
-    : dayLabel;
+  // Mesma unidade curta das horas ("6 h 36 min"), para o card não misturar estilos.
+  return remainingHours > 0 ? `${dayLabel} e ${remainingHours} h` : dayLabel;
+}
+
+/**
+ * Cronômetro do aceite: "07:42" até uma hora; depois "7 h 11 min", porque
+ * "431:24" (minutos:segundos) parece hora do dia e não se lê de relance.
+ */
+export function formatWaitClock(seconds: number) {
+  const normalized = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+  if (normalized < MINUTES_PER_HOUR * 60) {
+    const minutes = Math.floor(normalized / 60);
+    const remainder = normalized % 60;
+    return `${minutes.toString().padStart(2, '0')}:${remainder.toString().padStart(2, '0')}`;
+  }
+  return formatOperationalDuration(Math.floor(normalized / 60));
 }
 
 export function formatElapsedMinutes(minutes: number) {

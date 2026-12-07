@@ -94,33 +94,58 @@ function minutesBetween(start: Date | null, end: Date | null) {
   return Math.max(0, Math.floor((end.getTime() - start.getTime()) / 60_000));
 }
 
-function currentStage(input: OrderOperationalInput) {
+/** Rótulo da etapa atual, o mesmo que o servidor envia no quadro de pedidos. */
+export function getOrderStageLabel(status: OrderStatus, modality: OrderModality): string {
+  switch (status) {
+    case 'PENDING':
+      return 'Aguardando aceite';
+    case 'AWAITING_PAYMENT':
+      return 'Aguardando pagamento';
+    case 'CONFIRMED':
+      return 'Aguardando preparo';
+    case 'PREPARING':
+      return 'Em preparo';
+    case 'READY':
+      return modality === 'PICKUP'
+        ? 'Aguardando retirada'
+        : modality === 'DINE_IN'
+          ? 'Aguardando entrega na mesa'
+          : 'Aguardando despacho';
+    case 'OUT_FOR_DELIVERY':
+      return 'Em entrega';
+    case 'DELIVERED':
+      return 'Concluído';
+    case 'CANCELLED':
+      return 'Cancelado';
+  }
+}
+
+function stageStartedAt(input: OrderOperationalInput): Date {
   switch (input.status) {
     case 'PENDING':
-      return { label: 'Aguardando aceite', startedAt: input.statusChangedAt };
+      return input.statusChangedAt;
     case 'AWAITING_PAYMENT':
-      return { label: 'Aguardando pagamento', startedAt: input.createdAt };
+      return input.createdAt;
     case 'CONFIRMED':
-      return { label: 'Aguardando preparo', startedAt: input.acceptedAt ?? input.statusChangedAt };
+      return input.acceptedAt ?? input.statusChangedAt;
     case 'PREPARING':
-      return { label: 'Em preparo', startedAt: input.preparingAt ?? input.statusChangedAt };
+      return input.preparingAt ?? input.statusChangedAt;
     case 'READY':
-      return {
-        label:
-          input.modality === 'PICKUP'
-            ? 'Aguardando retirada'
-            : input.modality === 'DINE_IN'
-              ? 'Aguardando entrega na mesa'
-              : 'Aguardando despacho',
-        startedAt: input.readyAt ?? input.statusChangedAt,
-      };
+      return input.readyAt ?? input.statusChangedAt;
     case 'OUT_FOR_DELIVERY':
-      return { label: 'Em entrega', startedAt: input.dispatchedAt ?? input.statusChangedAt };
+      return input.dispatchedAt ?? input.statusChangedAt;
     case 'DELIVERED':
-      return { label: 'Concluído', startedAt: input.deliveredAt ?? input.statusChangedAt };
+      return input.deliveredAt ?? input.statusChangedAt;
     case 'CANCELLED':
-      return { label: 'Cancelado', startedAt: input.cancelledAt ?? input.statusChangedAt };
+      return input.cancelledAt ?? input.statusChangedAt;
   }
+}
+
+function currentStage(input: OrderOperationalInput) {
+  return {
+    label: getOrderStageLabel(input.status, input.modality),
+    startedAt: stageStartedAt(input),
+  };
 }
 
 function operationalAlert(

@@ -5,13 +5,14 @@ import {
   formatOperationalDuration,
   formatPromisedFulfillment,
   formatSlaAlertLabel,
+  formatWaitClock,
 } from '@/domain/orders/order-time';
 
 describe('formatação de tempo operacional', () => {
   it('troca totais extremos de minutos por dias e horas legíveis', () => {
-    expect(formatOperationalDuration(4_270)).toBe('2 dias e 23 horas');
+    expect(formatOperationalDuration(4_270)).toBe('2 dias e 23 h');
     expect(formatOperationalDuration(1_440)).toBe('1 dia');
-    expect(formatOperationalDuration(1_500)).toBe('1 dia e 1 hora');
+    expect(formatOperationalDuration(1_500)).toBe('1 dia e 1 h');
   });
 
   it('mantém minutos e horas compactos nos intervalos curtos', () => {
@@ -22,7 +23,7 @@ describe('formatação de tempo operacional', () => {
   });
 
   it('comunica o desvio do SLA em vez do tempo bruto', () => {
-    expect(formatSlaAlertLabel('Aceite', 4_270, 3)).toBe('Aceite em atraso há 2 dias e 23 horas');
+    expect(formatSlaAlertLabel('Aceite', 4_270, 3)).toBe('Aceite em atraso há 2 dias e 23 h');
     expect(formatSlaAlertLabel('Pix', 10, 10)).toBe('Pix atingiu o limite de 10 min');
   });
 
@@ -44,5 +45,18 @@ describe('formatação de tempo operacional', () => {
         new Date('2026-07-31T12:17:00.000Z').getTime(),
       ),
     ).toEqual({ label: 'Previsão 12:30–12:45', isOverdue: false });
+  });
+});
+
+describe('cronômetro de espera do aceite', () => {
+  it('usa minutos:segundos só até uma hora', () => {
+    expect(formatWaitClock(0)).toBe('00:00');
+    expect(formatWaitClock(462)).toBe('07:42');
+    expect(formatWaitClock(3_599)).toBe('59:59');
+  });
+
+  it('acima de uma hora usa o mesmo formato do resto do card', () => {
+    expect(formatWaitClock(25_884)).toBe('7 h 11 min');
+    expect(formatWaitClock(90_000)).toBe('1 dia e 1 h');
   });
 });

@@ -49,6 +49,11 @@ export function useCartQuote({
   const [resolvedRequestKey, setResolvedRequestKey] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
   const hasRequestedRef = useRef(false);
+  // Recarga de fundo (foco, volta para a aba, a cada minuto): mantém os valores e o
+  // botão de checkout na tela. Antes o botão sumia justamente no toque que trazia
+  // o foco de volta para a página, e o primeiro toque se perdia.
+  const backgroundRefreshRef = useRef(false);
+  const successfulRequestKeyRef = useRef<string | null>(null);
   const requestBody = useMemo(() => {
     const normalizedCouponCode = couponCode?.trim().toUpperCase();
     return {
@@ -71,11 +76,16 @@ export function useCartQuote({
     // A primeira cotação também completa imagens ausentes de carrinhos antigos: ela
     // precisa começar imediatamente. As alterações seguintes continuam agrupadas.
     const delay = hasRequestedRef.current && retryKey === 0 ? 250 : 0;
+    const silent = backgroundRefreshRef.current && successfulRequestKeyRef.current === requestKey;
+    backgroundRefreshRef.current = false;
     const timer = window.setTimeout(async () => {
       hasRequestedRef.current = true;
-      setResolvedRequestKey(requestKey);
-      setStatus('loading');
-      setError(null);
+      if (!silent) {
+        successfulRequestKeyRef.current = null;
+        setResolvedRequestKey(requestKey);
+        setStatus('loading');
+        setError(null);
+      }
       try {
         const response = await fetch(
           quoteEndpoint ??
@@ -96,8 +106,12 @@ export function useCartQuote({
         if (controller.signal.aborted) return;
         setQuote(payload as CheckoutQuoteDto);
         setStatus('success');
+        setError(null);
+        successfulRequestKeyRef.current = requestKey;
       } catch (caught) {
         if (controller.signal.aborted) return;
+        // Falha numa recarga de fundo não apaga valores que já estavam certos.
+        if (silent) return;
         setQuote(null);
         setStatus('error');
         setError(
@@ -118,7 +132,7 @@ export function useCartQuote({
     const refresh = () => {
       if (document.visibilityState !== 'visible' || Date.now() - lastRefresh < 750) return;
       lastRefresh = Date.now();
-      setResolvedRequestKey(null);
+      backgroundRefreshRef.current = true;
       setRetryKey((current) => current + 1);
     };
     const resume = (event: PageTransitionEvent) => {

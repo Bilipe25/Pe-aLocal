@@ -18,6 +18,11 @@ import {
   type OrderActionData,
 } from '@/features/orders/admin-actions';
 import { invalidateOperationalOrderData } from '@/lib/query/invalidation';
+import { applyConfirmedOrderTransition } from '@/lib/query/order-cache';
+import {
+  describePaymentCollectionOnCompletion,
+  getPaymentCollection,
+} from '@/domain/orders/payment-collection';
 import {
   getNextOperationalAction,
   type OrderOperationalAction,
@@ -76,6 +81,21 @@ export function OrderCardPrimaryAction({
     await invalidateOperationalOrderData(queryClient, { storeId, orderId: order.id });
   }
 
+  /**
+   * Mostra a etapa nova assim que o servidor confirma e recarrega o resto em
+   * segundo plano. Esperar todas as consultas travava o botão por vários segundos.
+   */
+  function applyConfirmed(data: OrderActionData & { statusChangedAt?: string }) {
+    applyConfirmedOrderTransition(queryClient, storeId, {
+      orderId: data.orderId,
+      status: data.status,
+      paymentStatus: data.paymentStatus,
+      version: data.version,
+      statusChangedAt: data.statusChangedAt,
+    });
+    void refresh().catch(() => undefined);
+  }
+
   async function undo(expectedVersion: number) {
     try {
       const result = await undoLastOrderTransitionAction({ orderId: order.id, expectedVersion });
@@ -84,7 +104,7 @@ export function OrderCardPrimaryAction({
         await refresh();
         return;
       }
-      await refresh();
+      applyConfirmed(result.data);
       onOrderChanged?.(order.id);
       toast.success('Alteração desfeita.');
     } catch {
@@ -101,15 +121,15 @@ export function OrderCardPrimaryAction({
       const result = await mutation({ orderId: order.id, expectedVersion: order.version });
       if (!result.success) {
         toast.error(result.error.message);
-        if (result.error.code === 'CONFLICT') await refresh();
+        if (result.error.code === 'CONFLICT') void refresh().catch(() => undefined);
         return false;
       }
-      await refresh();
+      applyConfirmed(result.data);
       if (result.data.notificationPending) {
         toast.warning('Pedido atualizado. A notificação em tempo real está pendente.');
       }
       toast.success(
-        `${order.nextActionLabel} concluído.`,
+        `#${order.orderNumber}: ${ORDER_ACTION_PRESENTATION[action].successMessage}`,
         action === 'COMPLETE_PICKUP' ||
           action === 'COMPLETE_DINE_IN' ||
           action === 'COMPLETE_DELIVERY' ||
@@ -139,6 +159,7 @@ export function OrderCardPrimaryAction({
       type="button"
       size="sm"
       disabled={loading}
+      aria-label={loading ? undefined : `${presentation.label} #${order.orderNumber}`}
       onClick={needsConfirmation(action) ? undefined : () => void execute()}
       className={`min-h-11 flex-1 text-sm ${presentation.className}`}
     >
@@ -149,13 +170,17 @@ export function OrderCardPrimaryAction({
 
   if (!needsConfirmation(action)) return button;
 
+  const collection = action === 'CONFIRM_PAYMENT' ? null : getPaymentCollection(order);
+
   return (
     <ConfirmDialog
       title={action === 'CONFIRM_PAYMENT' ? 'Confirmar o pagamento?' : 'Concluir este pedido?'}
       description={
         action === 'CONFIRM_PAYMENT'
           ? 'Confirme somente depois de verificar o recebimento do valor.'
-          : 'Confirme somente depois da entrega ou retirada pelo cliente.'
+          : collection
+            ? describePaymentCollectionOnCompletion(collection)
+            : 'Confirme somente depois da entrega ou retirada pelo cliente.'
       }
       confirmLabel={action === 'CONFIRM_PAYMENT' ? 'Confirmar pagamento' : 'Concluir pedido'}
       onConfirm={execute}

@@ -251,6 +251,51 @@ describe('OrderQueryService', () => {
     );
   });
 
+  it('separa pedidos ativos parados há mais de 24 h das colunas', async () => {
+    // "Agora" do quadro vem da marca d'água do banco (12:00): corte 24 h antes.
+    const cutoff = new Date('2026-07-20T12:00:00.000Z');
+    const isStaleQuery = (args: { where?: { AND?: unknown[] } }) =>
+      args.where?.AND?.some(
+        (condition) =>
+          // Sem "gte": a coluna de concluídos também filtra por statusChangedAt.
+          (condition as { statusChangedAt?: { lt?: Date; gte?: Date } }).statusChangedAt
+            ?.lt instanceof Date &&
+          !(condition as { statusChangedAt?: { gte?: Date } }).statusChangedAt?.gte,
+      ) ?? false;
+    mocks.orderGroupBy.mockResolvedValue([]);
+    mocks.orderCount.mockImplementation(async (args) => (isStaleQuery(args) ? 7 : 0));
+    mocks.orderFindMany.mockImplementation(async (args) =>
+      isStaleQuery(args) ? [queueOrder('order-old', '2026-07-18T12:00:00.000Z')] : [],
+    );
+
+    const result = await getOrderBoardSnapshot(context, {
+      localDate: '2026-07-21',
+      onlyActive: false,
+      delayedOnly: false,
+    });
+
+    expect(result.stale?.total).toBe(7);
+    expect(result.stale?.items.map((order) => order.id)).toEqual(['order-old']);
+    const staleCall = mocks.orderFindMany.mock.calls.find(([args]) => isStaleQuery(args));
+    expect(staleCall?.[0]).toMatchObject({
+      take: 50,
+      orderBy: [{ statusChangedAt: 'asc' }, { id: 'asc' }],
+      where: {
+        AND: expect.arrayContaining([
+          {
+            statusChangedAt: { lt: cutoff },
+            OR: [{ scheduledFor: null }, { scheduledFor: { lt: cutoff } }],
+          },
+        ]),
+      },
+    });
+    // As colunas e os contadores só olham os pedidos das últimas 24 h.
+    const summaryCall = mocks.orderGroupBy.mock.calls[0]?.[0];
+    expect(summaryCall?.where.AND).toContainEqual({
+      OR: [{ statusChangedAt: { gte: cutoff } }, { scheduledFor: { gte: cutoff } }],
+    });
+  });
+
   it('carrega board e baseline no mesmo snapshot autoritativo do banco', async () => {
     mocks.auditFindMany.mockResolvedValue([
       {

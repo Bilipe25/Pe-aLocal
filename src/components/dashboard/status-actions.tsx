@@ -38,6 +38,10 @@ import type {
 } from '@/features/orders/schemas';
 import { CancelOrderDialog } from './cancel-order-dialog';
 import { invalidateOperationalOrderData } from '@/lib/query/invalidation';
+import {
+  applyConfirmedOrderTransition,
+  refreshAfterConfirmedTransition,
+} from '@/lib/query/order-cache';
 import { PaymentDecisionDialog } from './payment-decision-dialog';
 import { ORDER_ACTION_PRESENTATION } from './order-action-presentation';
 
@@ -61,6 +65,18 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
     return invalidateOperationalOrderData(queryClient, { storeId, orderId: order.id });
   }
 
+  /** Atualiza o quadro na hora e só espera o detalhe deste pedido. */
+  function settleConfirmed(data: OrderActionData & { statusChangedAt?: string }) {
+    applyConfirmedOrderTransition(queryClient, storeId, {
+      orderId: data.orderId,
+      status: data.status,
+      paymentStatus: data.paymentStatus,
+      version: data.version,
+      statusChangedAt: data.statusChangedAt,
+    });
+    return refreshAfterConfirmedTransition(queryClient, storeId);
+  }
+
   async function handleMutation(mutation: OrderMutation, successMessage: string, allowUndo = true) {
     setLoading(true);
     try {
@@ -72,7 +88,7 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
         }
         return false;
       }
-      await refreshOrderData();
+      await settleConfirmed(result.data);
       if (result.data.notificationPending) {
         toast.warning('Operação concluída. A atualização em tempo real está pendente.');
       }
@@ -107,7 +123,7 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
         await refreshOrderData();
         return;
       }
-      await refreshOrderData();
+      await settleConfirmed(result.data);
       toast.success('Alteração desfeita.');
       onOrderChanged?.(order.id);
     } catch {
@@ -146,7 +162,7 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
       if (result.data.notificationPending) {
         toast.warning('Pagamento salvo. A atualização em tempo real está pendente.');
       }
-      await refreshOrderData();
+      await settleConfirmed(result.data);
       onOrderChanged?.(order.id);
       return true;
     } catch {
@@ -204,7 +220,7 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
         }
         return false;
       }
-      await refreshOrderData();
+      await settleConfirmed(result.data);
       toast.success('Pedido cancelado.');
       if (result.data.notificationPending) {
         toast.warning('Cancelamento salvo. A atualização em tempo real está pendente.');

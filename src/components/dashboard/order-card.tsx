@@ -3,6 +3,7 @@
 import type { OrderStatus, PaymentStatus } from '@prisma/client';
 import type { LucideIcon } from 'lucide-react';
 import {
+  Banknote,
   CheckCircle2,
   Clock,
   Eye,
@@ -12,7 +13,7 @@ import {
   Receipt,
   TriangleAlert,
 } from 'lucide-react';
-import { useSyncExternalStore, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -20,7 +21,9 @@ import {
   formatPromisedFulfillment,
   formatSlaAlertLabel,
 } from '@/domain/orders/order-time';
+import { formatPaymentCollection, getPaymentCollection } from '@/domain/orders/payment-collection';
 import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
+import { useMinuteClock } from '@/hooks/use-minute-clock';
 import { formatCurrency } from '@/lib/utils';
 import type {
   OrderBoardItemDTO,
@@ -210,36 +213,8 @@ export function deriveLiveStageAlerts(order: OrderCardData, now: number) {
   return alerts;
 }
 
-let minuteSnapshot = 0;
-let minuteInterval: number | null = null;
-const minuteListeners = new Set<() => void>();
-
-function emitMinute() {
-  minuteSnapshot = Date.now();
-  minuteListeners.forEach((listener) => listener());
-}
-
-function subscribeToMinute(listener: () => void) {
-  minuteListeners.add(listener);
-  if (minuteInterval === null) {
-    emitMinute();
-    minuteInterval = window.setInterval(emitMinute, 60_000);
-  }
-  return () => {
-    minuteListeners.delete(listener);
-    if (minuteListeners.size === 0 && minuteInterval !== null) {
-      window.clearInterval(minuteInterval);
-      minuteInterval = null;
-    }
-  };
-}
-
-function getMinuteSnapshot() {
-  return minuteSnapshot;
-}
-
 function LiveElapsedStageTime({ order }: { order: OrderCardData }) {
-  const now = useSyncExternalStore(subscribeToMinute, getMinuteSnapshot, () => 0);
+  const now = useMinuteClock();
   const effectiveNow =
     now || new Date(order.stageStartedAt).getTime() + (order.stageElapsedMinutes ?? 0) * 60_000;
   const elapsedMinutes = elapsedMinutesAt(
@@ -261,7 +236,7 @@ function LiveElapsedStageTime({ order }: { order: OrderCardData }) {
 }
 
 function LivePrimaryAlert({ order }: { order: OrderCardData }) {
-  const now = useSyncExternalStore(subscribeToMinute, getMinuteSnapshot, () => 0);
+  const now = useMinuteClock();
   const effectiveNow =
     now || new Date(order.stageStartedAt).getTime() + (order.stageElapsedMinutes ?? 0) * 60_000;
   const alert = deriveLiveStageAlerts(order, effectiveNow)[0];
@@ -283,7 +258,7 @@ function LivePrimaryAlert({ order }: { order: OrderCardData }) {
 }
 
 function LivePromisedFulfillment({ order, timeZone }: { order: OrderCardData; timeZone?: string }) {
-  const now = useSyncExternalStore(subscribeToMinute, getMinuteSnapshot, () => 0);
+  const now = useMinuteClock();
   const effectiveNow =
     now || new Date(order.stageStartedAt).getTime() + (order.stageElapsedMinutes ?? 0) * 60_000;
   const promised = formatPromisedFulfillment(
@@ -321,6 +296,11 @@ export function OrderCard({
 }: OrderCardProps) {
   const statusInfo = statusMap[order.status as OrderStatus];
   const paymentInfo = paymentStatusMap[order.paymentStatus as PaymentStatus];
+  // Quem leva ou entrega o pedido precisa saber quanto cobrar e quanto de troco levar.
+  const collection =
+    order.status === 'READY' || order.status === 'OUT_FOR_DELIVERY'
+      ? getPaymentCollection(order)
+      : null;
   const StatusIcon = statusInfo.icon;
   const preview = order.itemPreview?.slice(0, 3) ?? [];
   const mobilePreviewCount = Math.min(preview.length, 2);
@@ -496,6 +476,15 @@ export function OrderCard({
             </span>
           </dd>
         </div>
+        {collection ? (
+          <div className="order-card-meta-collection col-span-2 min-w-0">
+            <dt className="sr-only">Cobrança na entrega</dt>
+            <dd className="bg-warning-light text-text-primary flex items-center gap-1.5 rounded-md px-2 py-1 font-semibold">
+              <Banknote className="text-warning h-4 w-4 shrink-0" aria-hidden="true" />
+              {formatPaymentCollection(collection)}
+            </dd>
+          </div>
+        ) : null}
         <LivePromisedFulfillment order={order} timeZone={timeZone} />
       </dl>
 

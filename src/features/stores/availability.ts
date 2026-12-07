@@ -103,13 +103,28 @@ function wallTimeAsUtc(date: string, time: string, timeZone: string) {
   return instant;
 }
 
-function formatTransition(instant: Date, timeZone: string) {
-  return new Intl.DateTimeFormat('pt-BR', {
+/**
+ * "hoje às 18:00", "amanhã às 11:00" ou "quarta-feira às 18:00". Antes saía
+ * "Abre segunda-feira 18:00" mesmo sendo segunda, o que parecia a semana seguinte.
+ */
+export function formatTransition(instant: Date, timeZone: string, now: Date = new Date()) {
+  const time = new Intl.DateTimeFormat('pt-BR', {
     timeZone,
-    weekday: 'long',
     hour: '2-digit',
     minute: '2-digit',
   }).format(instant);
+  const instantDate = localDateTime(instant, timeZone).date;
+  const today = localDateTime(now, timeZone).date;
+  if (instantDate === today) return `hoje às ${time}`;
+  if (instantDate === addDays(today, 1)) return `amanhã às ${time}`;
+  const withinWeek = instantDate > today && instantDate < addDays(today, 7);
+  const day = new Intl.DateTimeFormat('pt-BR', {
+    timeZone,
+    ...(withinWeek
+      ? { weekday: 'long' as const }
+      : { day: '2-digit' as const, month: '2-digit' as const }),
+  }).format(instant);
+  return `${day} às ${time}`;
 }
 
 function unavailable(
@@ -210,7 +225,7 @@ export function evaluateEffectiveStoreAvailability(
       return {
         acceptingOrders: true,
         state: 'OPEN',
-        reason: `Aberta agora. Fecha ${formatTransition(interval.endsAt, input.timeZone)}.`,
+        reason: `Aberta agora. Fecha ${formatTransition(interval.endsAt, input.timeZone, now)}.`,
         nextTransitionAt: interval.endsAt,
       };
     }
@@ -221,7 +236,7 @@ export function evaluateEffectiveStoreAvailability(
     if (interval && interval.startsAt > now) {
       return unavailable(
         'CLOSED_BY_SCHEDULE',
-        `Fechada agora pelo horário. Abre ${formatTransition(interval.startsAt, input.timeZone)}.`,
+        `Fechada agora pelo horário. Abre ${formatTransition(interval.startsAt, input.timeZone, now)}.`,
         interval.startsAt,
       );
     }

@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Circle,
   Clock3,
+  MessageCircle,
   Package,
   RefreshCw,
   Truck,
@@ -23,6 +24,10 @@ import {
   useCustomerOrderTracking,
   type CustomerTrackingConnection,
 } from '@/hooks/use-customer-order-tracking';
+import { useMinuteClock } from '@/hooks/use-minute-clock';
+import { shouldShowAcceptanceDelayNotice } from '@/domain/orders/acceptance-delay';
+import { storeWhatsappUrl } from '@/lib/storefront/whatsapp';
+import { OrderFinishedActions } from '@/components/storefront/order-finished-actions';
 import { cn } from '@/lib/utils';
 import type { CustomerOrderTrackingStateDTO } from '@/types/order-tracking';
 import { OrderPushSubscription } from '@/components/pwa/order-push-subscription';
@@ -84,6 +89,13 @@ const statusPresentation: Record<
   },
 };
 
+// "Entregue ou retirado" soava genérico: cada modalidade diz o que aconteceu.
+const deliveredDescription: Record<CustomerOrderTrackingStateDTO['modality'], string> = {
+  DELIVERY: 'Seu pedido foi entregue. Bom apetite!',
+  PICKUP: 'Você retirou seu pedido. Bom apetite!',
+  DINE_IN: 'Seu pedido foi servido. Bom apetite!',
+};
+
 const connectionPresentation: Record<
   CustomerTrackingConnection,
   { label: string; icon: LucideIcon; className: string }
@@ -123,6 +135,9 @@ export function CustomerOrderTracking({
   initialState,
   publicVapidKey,
   automaticPayment = false,
+  storeWhatsapp = null,
+  storeName,
+  storeId,
 }: {
   publicToken: string;
   storeSlug: string;
@@ -131,6 +146,10 @@ export function CustomerOrderTracking({
   initialState: CustomerOrderTrackingStateDTO;
   publicVapidKey?: string | null;
   automaticPayment?: boolean;
+  storeWhatsapp?: string | null;
+  storeName?: string;
+  /** Com a loja informada, o pedido concluído oferece "Pedir de novo". */
+  storeId?: string;
 }) {
   const expireCustomerOrderAccess = useExpireCustomerOrderAccess();
   const tracking = useCustomerOrderTracking({
@@ -140,6 +159,7 @@ export function CustomerOrderTracking({
     initialState,
     onExpired: expireCustomerOrderAccess,
   });
+  const now = useMinuteClock();
 
   if (tracking.expired || !tracking.state) {
     return <ExpiredOrderAccess storeSlug={storeSlug} />;
@@ -151,6 +171,19 @@ export function CustomerOrderTracking({
   const connection = connectionPresentation[tracking.connection];
   const ConnectionIcon = connection.icon;
   const timeline = steps(state.modality);
+  const showAcceptanceDelay = shouldShowAcceptanceDelayNotice(state, now);
+  const acceptanceWhatsappUrl = showAcceptanceDelay
+    ? storeWhatsappUrl(
+        storeWhatsapp,
+        `Olá! Fiz o pedido #${String(state.orderNumber).padStart(4, '0')}${storeName ? ` na ${storeName}` : ''} e ele ainda não foi confirmado.`,
+      )
+    : null;
+  // A página pode ficar aberta por muito tempo: previsão vencida some em vez de
+  // mostrar um horário que já passou. A próxima atualização traz a nova janela.
+  const estimate =
+    state.estimate && (state.estimate.scheduled || !now || Date.parse(state.estimate.maxAt) >= now)
+      ? state.estimate
+      : null;
   const currentIndex =
     state.status === 'AWAITING_PAYMENT'
       ? 0
@@ -162,7 +195,9 @@ export function CustomerOrderTracking({
         ? state.modality === 'PICKUP'
           ? 'Seu pedido está pronto para retirada.'
           : 'Seu pedido está pronto e aguarda a saída para entrega.'
-        : presentation.description;
+        : state.status === 'DELIVERED'
+          ? deliveredDescription[state.modality]
+          : presentation.description;
   const canRebuildOnlineOrder =
     state.cancellationReasonCode === 'ONLINE_PAYMENT_CREATION_FAILED' ||
     state.cancellationReasonCode === 'PIX_EXPIRED' ||
@@ -202,19 +237,41 @@ export function CustomerOrderTracking({
           <p className="text-text-secondary mt-1 text-xs leading-relaxed sm:text-sm">
             {statusDescription}
           </p>
-          {state.estimate && (
+          {estimate && (
             <div className="bg-brand-50/80 text-brand-700 border-brand-200/50 mt-3 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold shadow-2xs">
               <Clock3 className="text-brand-600 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>
-                {state.estimate.label}:{' '}
-                {state.estimate.scheduled
-                  ? formatScheduledSlotLabel(state.estimate.minAt, state.estimate.maxAt, timeZone)
-                  : `${formatTime(state.estimate.minAt, timeZone)}–${formatTime(state.estimate.maxAt, timeZone)}`}
+                {estimate.label}:{' '}
+                {estimate.scheduled
+                  ? formatScheduledSlotLabel(estimate.minAt, estimate.maxAt, timeZone)
+                  : `${formatTime(estimate.minAt, timeZone)}–${formatTime(estimate.maxAt, timeZone)}`}
               </span>
             </div>
           )}
         </div>
       </div>
+
+      {showAcceptanceDelay ? (
+        <div
+          className="border-warning/30 bg-warning-light mt-4 rounded-xl border px-3.5 py-3 text-sm"
+          data-testid="acceptance-delay-notice"
+        >
+          <p className="text-tinta font-semibold">A loja ainda não confirmou seu pedido.</p>
+          <p className="text-text-secondary mt-1">
+            Normalmente leva poucos minutos.{' '}
+            {acceptanceWhatsappUrl
+              ? 'Se preferir, fale com a loja.'
+              : 'Se demorar, entre em contato com a loja.'}
+          </p>
+          {acceptanceWhatsappUrl ? (
+            <Button asChild variant="outline" size="sm" className="mt-3 w-full">
+              <a href={acceptanceWhatsappUrl} target="_blank" rel="noreferrer">
+                <MessageCircle aria-hidden="true" /> Falar com a loja no WhatsApp
+              </a>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       {state.status === 'CANCELLED' ? (
         <div
@@ -232,6 +289,14 @@ export function CustomerOrderTracking({
             >
               Refazer este pedido
             </Button>
+          ) : null}
+          {storeId && !canRebuildOnlineOrder ? (
+            <OrderFinishedActions
+              storeId={storeId}
+              storeSlug={storeSlug}
+              trackingToken={publicToken}
+              canRepeat={false}
+            />
           ) : null}
         </div>
       ) : (
@@ -279,6 +344,15 @@ export function CustomerOrderTracking({
           })}
         </ol>
       )}
+
+      {state.status === 'DELIVERED' && storeId ? (
+        <OrderFinishedActions
+          storeId={storeId}
+          storeSlug={storeSlug}
+          trackingToken={publicToken}
+          canRepeat
+        />
+      ) : null}
 
       <OrderPushSubscription
         publicToken={publicToken}

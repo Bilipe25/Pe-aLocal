@@ -138,8 +138,7 @@ describe('startCustomerRecognition', () => {
 
     expect(response.result).toEqual({
       recognized: false,
-      message:
-        'Não foi possível recuperar dados salvos. Você pode continuar preenchendo o checkout normalmente.',
+      message: 'Continue informando seus dados para concluir o pedido.',
     });
     const sessionData = client.checkoutRecognitionSession.create.mock.calls[0]?.[0].data;
     expect(sessionData).toMatchObject({ tenantId: 'tenant-a', storeId: 'store-a' });

@@ -12,6 +12,10 @@ import {
   getOrderStageAlertThresholdMinutes,
 } from '@/domain/orders/order-operations';
 import {
+  ORDER_BOARD_LANE_STATUSES,
+  STALE_ACTIVE_ORDER_HOURS,
+} from '@/domain/orders/order-board-transition';
+import {
   ORDER_OPERATIONAL_SLA_CRITICAL_MINUTES,
   ORDER_OPERATIONAL_SLA_WARNING_MINUTES,
 } from '@/domain/orders/operational-sla';
@@ -77,12 +81,6 @@ const ORDER_BOARD_LANES: OrderBoardLaneKey[] = [
   'READY_AND_DELIVERY',
   'FINISHED',
 ];
-const ORDER_BOARD_LANE_STATUSES: Record<OrderBoardLaneKey, OrderStatus[]> = {
-  NEW: ['PENDING'],
-  PREPARATION: ['CONFIRMED', 'PREPARING'],
-  READY_AND_DELIVERY: ['READY', 'OUT_FOR_DELIVERY'],
-  FINISHED: ['DELIVERED', 'CANCELLED'],
-};
 
 const ORDER_BOARD_ITEM_SELECT = {
   id: true,
@@ -98,6 +96,7 @@ const ORDER_BOARD_ITEM_SELECT = {
   paymentStatus: true,
   status: true,
   total: true,
+  changeFor: true,
   createdAt: true,
   statusChangedAt: true,
   operationalStartedAt: true,
@@ -119,6 +118,7 @@ const ORDER_BOARD_ITEM_SELECT = {
 } satisfies Prisma.OrderSelect;
 
 const SCHEDULED_BOARD_PAGE_SIZE = 20;
+const STALE_BOARD_PAGE_SIZE = 50;
 
 /** Pedidos imediatos ou agendados que já entraram na janela de preparo. */
 function releasedScheduleCondition(now: Date): Prisma.OrderWhereInput {
@@ -131,6 +131,25 @@ function releasedScheduleCondition(now: Date): Prisma.OrderWhereInput {
         },
       },
     ],
+  };
+}
+
+function staleActiveCutoff(now: Date) {
+  return new Date(now.getTime() - STALE_ACTIVE_ORDER_HOURS * 60 * 60_000);
+}
+
+/** Pedido ativo que mudou de etapa (ou cujo horário agendado foi) nas últimas 24 h. */
+function freshActiveCondition(now: Date): Prisma.OrderWhereInput {
+  const cutoff = staleActiveCutoff(now);
+  return { OR: [{ statusChangedAt: { gte: cutoff } }, { scheduledFor: { gte: cutoff } }] };
+}
+
+/** Pedido ativo parado há mais de 24 h: quase sempre esquecido sem concluir. */
+function staleActiveCondition(now: Date): Prisma.OrderWhereInput {
+  const cutoff = staleActiveCutoff(now);
+  return {
+    statusChangedAt: { lt: cutoff },
+    OR: [{ scheduledFor: null }, { scheduledFor: { lt: cutoff } }],
   };
 }
 
@@ -496,7 +515,7 @@ function boardStatusesForLane(
   filters: Pick<OrderBoardFilters, 'statuses' | 'onlyActive' | 'delayedOnly'>,
 ) {
   if (lane === 'FINISHED' && (filters.onlyActive || filters.delayedOnly)) return [];
-  const laneStatuses = ORDER_BOARD_LANE_STATUSES[lane];
+  const laneStatuses = [...ORDER_BOARD_LANE_STATUSES[lane]];
   if (!filters.statuses?.length) return laneStatuses;
   const selectedStatuses = new Set<OrderStatus>(filters.statuses);
   return laneStatuses.filter((status) => selectedStatuses.has(status));
@@ -518,6 +537,7 @@ function orderBoardWhere(
     and.push({ statusChangedAt: { gte: range.start, lt: range.end } });
   } else {
     and.push(releasedScheduleCondition(options.now ?? new Date()));
+    and.push(freshActiveCondition(options.now ?? new Date()));
   }
   if (filters.query) and.push({ OR: searchConditions(filters.query) });
   if (filters.delayedOnly && options.lane !== 'FINISHED') {
@@ -572,6 +592,7 @@ function delayedOperationalWhere(
       ...(Array.isArray(base.AND) ? base.AND : []),
       operationalDelayCondition(context, now),
       releasedScheduleCondition(now),
+      freshActiveCondition(now),
     ],
   };
 }
@@ -662,6 +683,7 @@ function boardItem(context: OrderQueryContext, order: OrderBoardRow): OrderBoard
     paymentStatus: order.paymentStatus,
     status: order.status,
     total: order.total,
+    changeFor: order.paymentMethod === 'CASH' ? (order.changeFor ?? null) : null,
     itemCount: order.items.length,
     itemPreview: order.items.slice(0, 3).map((item) => ({
       id: item.id,
@@ -758,6 +780,7 @@ async function loadOrderBoardSnapshot(
     AND: [
       ...(filters.query ? [{ OR: searchConditions(filters.query) }] : []),
       releasedScheduleCondition(boardNow),
+      freshActiveCondition(boardNow),
     ],
   } satisfies Prisma.OrderWhereInput;
   const activeLaneWhere = {
@@ -767,6 +790,16 @@ async function loadOrderBoardSnapshot(
       ...(filters.query ? [{ OR: searchConditions(filters.query) }] : []),
       ...(filters.delayedOnly ? [operationalDelayCondition(context, boardNow)] : []),
       releasedScheduleCondition(boardNow),
+      freshActiveCondition(boardNow),
+    ],
+  } satisfies Prisma.OrderWhereInput;
+  const staleWhere = {
+    ...boardSummaryWhere(context, filters),
+    status: { in: activeLaneStatuses },
+    AND: [
+      ...(filters.query ? [{ OR: searchConditions(filters.query) }] : []),
+      releasedScheduleCondition(boardNow),
+      staleActiveCondition(boardNow),
     ],
   } satisfies Prisma.OrderWhereInput;
   const scheduledWhere = {
@@ -832,10 +865,23 @@ async function loadOrderBoardSnapshot(
         database.order.count({ where: scheduledWhere }),
       ])
     : Promise.resolve([[], 0] as const);
+  const loadStale = !filters.delayedOnly && activeLaneStatuses.length > 0;
+  const stalePromise = loadStale
+    ? Promise.all([
+        database.order.findMany({
+          where: staleWhere,
+          orderBy: [{ statusChangedAt: 'asc' }, { id: 'asc' }],
+          take: STALE_BOARD_PAGE_SIZE,
+          select: ORDER_BOARD_ITEM_SELECT,
+        }),
+        database.order.count({ where: staleWhere }),
+      ])
+    : Promise.resolve([[], 0] as const);
   const [
     [summaryGroups, delayedActiveLaneGroups, finishedGroups, delayed, ...laneItems],
     [scheduledRows, scheduledTotal],
-  ] = await Promise.all([boardPromise, scheduledPromise]);
+    [staleRows, staleTotal],
+  ] = await Promise.all([boardPromise, scheduledPromise, stalePromise]);
 
   const summaryCounts = new Map(summaryGroups.map((group) => [group.status, group._count._all]));
   const activeLaneGroups = delayedActiveLaneGroups ?? summaryGroups;
@@ -869,6 +915,10 @@ async function loadOrderBoardSnapshot(
     scheduled: {
       items: (scheduledRows ?? []).map((order) => boardItem(context, order)),
       total: scheduledTotal,
+    },
+    stale: {
+      items: (staleRows ?? []).map((order) => boardItem(context, order)),
+      total: staleTotal,
     },
   };
 }
