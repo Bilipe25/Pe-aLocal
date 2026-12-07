@@ -75,8 +75,8 @@ export function isOrderVersionOnBoard(
   return queryClient
     .getQueriesData<OrderBoardSnapshotDTO>({ queryKey: orderQueryKeys.boardStore(storeId) })
     .some(([, snapshot]) =>
-      Object.values(snapshot?.lanes ?? {}).some((lane) =>
-        lane.items.some((item) => item.id === orderId && item.version >= version),
+      [...Object.values(snapshot?.lanes ?? {}), snapshot?.scheduled, snapshot?.stale].some(
+        (section) => section?.items.some((item) => item.id === orderId && item.version >= version),
       ),
     );
 }

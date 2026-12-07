@@ -107,6 +107,8 @@ export interface OrderBoardSnapshotDTO {
   lanes: Record<OrderBoardLaneKey, OrderBoardLaneDTO>;
   operationalSla: OrderOperationalSlaConfigDTO;
   scheduled?: OrderBoardScheduledDTO;
+  /** Pedidos ativos parados há mais de 24 h, fora das colunas e dos contadores. */
+  stale?: OrderBoardScheduledDTO;
 }
 
 export interface OrderOperationalAlertDTO {

@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Circle,
   Clock3,
+  MessageCircle,
   Package,
   RefreshCw,
   Truck,
@@ -24,6 +25,8 @@ import {
   type CustomerTrackingConnection,
 } from '@/hooks/use-customer-order-tracking';
 import { useMinuteClock } from '@/hooks/use-minute-clock';
+import { shouldShowAcceptanceDelayNotice } from '@/domain/orders/acceptance-delay';
+import { storeWhatsappUrl } from '@/lib/storefront/whatsapp';
 import { cn } from '@/lib/utils';
 import type { CustomerOrderTrackingStateDTO } from '@/types/order-tracking';
 import { OrderPushSubscription } from '@/components/pwa/order-push-subscription';
@@ -124,6 +127,8 @@ export function CustomerOrderTracking({
   initialState,
   publicVapidKey,
   automaticPayment = false,
+  storeWhatsapp = null,
+  storeName,
 }: {
   publicToken: string;
   storeSlug: string;
@@ -132,6 +137,8 @@ export function CustomerOrderTracking({
   initialState: CustomerOrderTrackingStateDTO;
   publicVapidKey?: string | null;
   automaticPayment?: boolean;
+  storeWhatsapp?: string | null;
+  storeName?: string;
 }) {
   const expireCustomerOrderAccess = useExpireCustomerOrderAccess();
   const tracking = useCustomerOrderTracking({
@@ -153,6 +160,13 @@ export function CustomerOrderTracking({
   const connection = connectionPresentation[tracking.connection];
   const ConnectionIcon = connection.icon;
   const timeline = steps(state.modality);
+  const showAcceptanceDelay = shouldShowAcceptanceDelayNotice(state, now);
+  const acceptanceWhatsappUrl = showAcceptanceDelay
+    ? storeWhatsappUrl(
+        storeWhatsapp,
+        `Olá! Fiz o pedido #${String(state.orderNumber).padStart(4, '0')}${storeName ? ` na ${storeName}` : ''} e ele ainda não foi confirmado.`,
+      )
+    : null;
   // A página pode ficar aberta por muito tempo: previsão vencida some em vez de
   // mostrar um horário que já passou. A próxima atualização traz a nova janela.
   const estimate =
@@ -223,6 +237,28 @@ export function CustomerOrderTracking({
           )}
         </div>
       </div>
+
+      {showAcceptanceDelay ? (
+        <div
+          className="border-warning/30 bg-warning-light mt-4 rounded-xl border px-3.5 py-3 text-sm"
+          data-testid="acceptance-delay-notice"
+        >
+          <p className="text-tinta font-semibold">A loja ainda não confirmou seu pedido.</p>
+          <p className="text-text-secondary mt-1">
+            Normalmente leva poucos minutos.{' '}
+            {acceptanceWhatsappUrl
+              ? 'Se preferir, fale com a loja.'
+              : 'Se demorar, entre em contato com a loja.'}
+          </p>
+          {acceptanceWhatsappUrl ? (
+            <Button asChild variant="outline" size="sm" className="mt-3 w-full">
+              <a href={acceptanceWhatsappUrl} target="_blank" rel="noreferrer">
+                <MessageCircle aria-hidden="true" /> Falar com a loja no WhatsApp
+              </a>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       {state.status === 'CANCELLED' ? (
         <div

@@ -131,3 +131,72 @@ describe.each(Object.entries(hooks))('revalidação da %s', (_name, useQuote) =>
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('recarga de fundo da sacola', () => {
+  function useSacolaComStatus() {
+    return useCartQuote({ storeSlug: 'loja', items, revision: 1, modality: 'PICKUP' });
+  }
+
+  it('mantém valores e status enquanto recarrega ao voltar o foco', async () => {
+    const { result } = renderHook(useSacolaComStatus);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(result.current.status).toBe('success');
+
+    let resolveRefresh!: (reply: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveRefresh = resolve;
+        }),
+    );
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    // O botão de checkout depende de status 'success': não pode piscar no toque.
+    expect(result.current.status).toBe('success');
+    expect(result.current.quote?.total).toBe(1000);
+
+    await act(async () => {
+      resolveRefresh(Response.json({ total: 1500 }));
+    });
+    expect(result.current.quote?.total).toBe(1500);
+  });
+
+  it('falha na recarga de fundo não apaga os valores', async () => {
+    const { result } = renderHook(useSacolaComStatus);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'));
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(result.current.status).toBe('success');
+    expect(result.current.quote?.total).toBe(1000);
+  });
+
+  it('tentar de novo após erro mostra o carregamento', async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'));
+    const { result } = renderHook(useSacolaComStatus);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(result.current.status).toBe('error');
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(result.current.status).toBe('success');
+  });
+});

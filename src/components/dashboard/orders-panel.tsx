@@ -46,6 +46,7 @@ import type {
 import { OrderCard } from './order-card';
 import { OrderCardPrimaryAction } from './order-card-primary-action';
 import { OrderLaneLoadMoreButton } from './order-lane-load-more-button';
+import { StaleOrdersSection } from './stale-orders-section';
 import {
   appendLanePage,
   emptyLanePagination,
@@ -766,6 +767,19 @@ export function OrdersPanel({
               ))}
             </div>
           </section>
+        ) : null}
+
+        {!historyMode && boardQuery.data?.stale && boardQuery.data.stale.total > 0 ? (
+          <StaleOrdersSection
+            stale={boardQuery.data.stale}
+            storeId={storeId}
+            authorizationScope={authorizationScope}
+            operationalSla={operationalSla}
+            timeZone={timeZone}
+            selectedOrderId={selectedOrderId}
+            onSelect={setSelectedOrderId}
+            onOrderChanged={handleOrderChanged}
+          />
         ) : null}
 
         <div className="min-w-0">

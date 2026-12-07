@@ -67,6 +67,12 @@ import {
 import { cartItemToCheckoutLine } from '@/lib/checkout/cart-intent';
 import { storePaymentReportToken } from '@/lib/orders/payment-report-token-memory';
 import { cn, formatCurrency } from '@/lib/utils';
+import {
+  changeForError,
+  describeCashChange,
+  formatEstimateRange,
+  parseChangeForCents,
+} from '@/lib/storefront/checkout-change';
 import type { CheckoutQuoteInput } from '@/schemas/checkout';
 import { selectCartCouponCode, subscribeToCartStorage, useCartStore } from '@/stores/cart-store';
 import { usePublicOrderHistoryStore } from '@/stores/public-order-history-store';
@@ -195,7 +201,7 @@ const checkoutFormSchema = object({
     if (
       data.paymentMethod === 'CASH' &&
       !data.cashWithoutChange &&
-      (!data.changeFor || Number(data.changeFor.replace(',', '.')) <= 0)
+      (parseChangeForCents(data.changeFor) ?? 0) <= 0
     ) {
       ctx.addIssue({
         code: 'custom',
@@ -949,6 +955,7 @@ export function CheckoutForm({
     paymentMethod,
     cashWithoutChange,
     couponCode,
+    changeForText,
   ] = useWatch({
     control,
     name: [
@@ -961,6 +968,7 @@ export function CheckoutForm({
       'paymentMethod',
       'cashWithoutChange',
       'couponCode',
+      'changeFor',
     ],
   });
   const normalizedPostalCode = deliveryPostalCode.replace(/\D/g, '');
@@ -1016,6 +1024,15 @@ export function CheckoutForm({
   const couponCorrectionMessage = couponReviewError ?? couponQuoteIssue?.message ?? null;
   const selectedDeliveryZone = deliveryZones.find((zone) => zone.id === deliveryZoneId);
   const reviewValues = step === 'review' ? getValues() : null;
+  const reviewCashChange = describeCashChange(
+    changeForText,
+    effectiveQuote?.total ?? null,
+    cashWithoutChange,
+  );
+  const reviewEstimate = formatEstimateRange(
+    effectiveQuote?.estimatedMinMinutes,
+    effectiveQuote?.estimatedMaxMinutes,
+  );
 
   useEffect(() => {
     setStore(storeId, storeSlug);
@@ -1431,6 +1448,15 @@ export function CheckoutForm({
         : fieldsByStep[step];
     const valid = await trigger(baseFields, { shouldFocus: true });
     if (!valid) return;
+    if (step === 'payment' && paymentMethod === 'CASH' && !cashWithoutChange) {
+      // O total já é conhecido aqui: avisa agora, não só ao confirmar o pedido.
+      const message = changeForError(getValues('changeFor'), effectiveQuote?.total ?? null);
+      if (message) {
+        setError('changeFor', { message });
+        setFocusRequest({ field: 'changeFor' });
+        return;
+      }
+    }
     if (
       step === 'payment' &&
       onlinePixSelected &&
@@ -1521,6 +1547,16 @@ export function CheckoutForm({
       setFocusRequest({ field: 'paymentMethod' });
       return;
     }
+    if (validValues.paymentMethod === 'CASH' && !validValues.cashWithoutChange) {
+      // O total pode ter mudado depois do passo de pagamento (cupom, fidelidade).
+      const message = changeForError(validValues.changeFor, effectiveQuote.total);
+      if (message) {
+        setError('changeFor', { message });
+        setStep('payment');
+        setFocusRequest({ field: 'changeFor' });
+        return;
+      }
+    }
 
     startTransition(async () => {
       try {
@@ -1528,7 +1564,7 @@ export function CheckoutForm({
           validValues.paymentMethod === 'CASH' &&
           !validValues.cashWithoutChange &&
           validValues.changeFor
-            ? Math.round(Number(validValues.changeFor.replace(',', '.')) * 100)
+            ? (parseChangeForCents(validValues.changeFor) ?? undefined)
             : undefined;
         const commonPayload = {
           ...quoteInput!,
@@ -1600,6 +1636,15 @@ export function CheckoutForm({
           }
           if (result.error.code === 'COUPON_INVALID') {
             setCouponReviewError(result.error.message);
+            return;
+          }
+          const changeForIssue =
+            result.error.details?.some((detail) => detail.path === 'changeFor') ||
+            /troco/iu.test(result.error.message);
+          if (changeForIssue) {
+            setError('changeFor', { message: result.error.message });
+            setStep('payment');
+            setFocusRequest({ field: 'changeFor' });
             return;
           }
           const payerEmailIssue = result.error.details?.some(
@@ -1710,6 +1755,12 @@ export function CheckoutForm({
     setFocusRequest({ field: targetField });
     setStep(targetStep);
   };
+
+  /** Ao corrigir o troco, o aviso antigo some na hora (antes ficava até confirmar de novo). */
+  function clearChangeForErrors() {
+    clearErrors('changeFor');
+    setSubmitError((current) => (current && /troco/iu.test(current) ? null : current));
+  }
 
   function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2439,7 +2490,7 @@ export function CheckoutForm({
                     <input
                       type="checkbox"
                       className="accent-pimenta h-5 w-5"
-                      {...register('cashWithoutChange')}
+                      {...register('cashWithoutChange', { onChange: clearChangeForErrors })}
                     />
                     Sem troco
                   </label>
@@ -2455,7 +2506,7 @@ export function CheckoutForm({
                         className="border-tinta/15 bg-papel focus-visible:ring-pimenta mt-1"
                         aria-invalid={Boolean(errors.changeFor)}
                         aria-describedby={errors.changeFor ? 'changeFor-error' : undefined}
-                        {...register('changeFor')}
+                        {...register('changeFor', { onChange: clearChangeForErrors })}
                       />
                       <FieldError id="changeFor-error" message={errors.changeFor?.message} />
                     </div>
@@ -2609,6 +2660,11 @@ export function CheckoutForm({
                         )}
                       </p>
                     )}
+                    {!scheduledFor && reviewEstimate && (
+                      <p className="text-tinta mt-1 text-sm" data-testid="review-estimate">
+                        Previsão: {reviewEstimate} depois que a loja confirmar
+                      </p>
+                    )}
                     {modality === 'DELIVERY' && (
                       <p className="text-text-muted mt-1 text-sm">
                         {confirmedSavedAddress
@@ -2639,6 +2695,11 @@ export function CheckoutForm({
                           ? 'Dinheiro'
                           : 'Cartão no recebimento'}
                     </p>
+                    {paymentMethod === 'CASH' && reviewCashChange && (
+                      <p className="text-text-muted mt-1 text-sm" data-testid="review-cash-change">
+                        {reviewCashChange}
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"

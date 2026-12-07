@@ -23,6 +23,12 @@ export const ORDER_BOARD_LANE_STATUSES: Record<OrderBoardLaneKey, readonly Order
   FINISHED: ['DELIVERED', 'CANCELLED'],
 };
 
+/**
+ * Pedido ativo parado há mais que isto sai das colunas e vai para "Pedidos
+ * antigos sem conclusão": quase sempre foi entregue e ninguém concluiu.
+ */
+export const STALE_ACTIVE_ORDER_HOURS = 24;
+
 const LANE_KEYS = Object.keys(ORDER_BOARD_LANE_STATUSES) as OrderBoardLaneKey[];
 
 export function getOrderBoardLaneForStatus(status: OrderStatus): OrderBoardLaneKey | null {
@@ -133,6 +139,10 @@ export function applyConfirmedBoardTransition(
       : snapshot.scheduled;
 
   if (!previous || !sourceLane) {
+    const staleOrder = snapshot.stale?.items.find((item) => item.id === transition.orderId);
+    if (snapshot.stale && staleOrder) {
+      return moveStaleOrder(snapshot, snapshot.stale, staleOrder, transition, scheduled);
+    }
     return scheduled === snapshot.scheduled ? snapshot : { ...snapshot, scheduled };
   }
 
@@ -173,4 +183,54 @@ export function applyConfirmedBoardTransition(
   }
 
   return { ...snapshot, summary, lanes, scheduled };
+}
+
+/**
+ * Pedido antigo que recebeu uma ação deixa de estar parado: sai da seção de
+ * antigos e entra na coluna da etapa nova (antes não contava nos contadores).
+ */
+function moveStaleOrder(
+  snapshot: OrderBoardSnapshotDTO,
+  stale: NonNullable<OrderBoardSnapshotDTO['stale']>,
+  previous: OrderBoardItemDTO,
+  transition: ConfirmedOrderTransition,
+  scheduled: OrderBoardSnapshotDTO['scheduled'],
+): OrderBoardSnapshotDTO {
+  const updated = applyTransitionToItem(previous, transition);
+  if (updated === previous) return snapshot;
+
+  const statusChanged = updated.status !== previous.status;
+  if (!statusChanged) {
+    return {
+      ...snapshot,
+      scheduled,
+      stale: {
+        ...stale,
+        items: stale.items.map((item) => (item.id === updated.id ? updated : item)),
+      },
+    };
+  }
+
+  const lanes = { ...snapshot.lanes };
+  const summary = { ...snapshot.summary };
+  const targetLane = getOrderBoardLaneForStatus(updated.status);
+  if (targetLane && targetLane !== 'FINISHED' && lanes[targetLane]) {
+    const items = [...lanes[targetLane].items];
+    items.splice(insertionIndex(items, updated, targetLane), 0, updated);
+    lanes[targetLane] = { ...lanes[targetLane], items, total: lanes[targetLane].total + 1 };
+    const toField = SUMMARY_FIELD[updated.status];
+    if (toField) summary[toField] += 1;
+  }
+
+  return {
+    ...snapshot,
+    summary,
+    lanes,
+    scheduled,
+    stale: {
+      ...stale,
+      items: stale.items.filter((item) => item.id !== updated.id),
+      total: Math.max(0, stale.total - 1),
+    },
+  };
 }

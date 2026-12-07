@@ -142,3 +142,64 @@ describe('transição confirmada no quadro de pedidos', () => {
     expect(paid.nextActionLabel).toBe('Concluir entrega');
   });
 });
+
+describe('pedidos antigos sem conclusão', () => {
+  const staleReady = item({
+    id: 'order-stale',
+    status: 'READY',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    statusChangedAt: '2026-12-01T10:30:00.000Z',
+    nextActionLabel: 'Concluir entrega',
+    stageAlerts: [],
+    hasOperationalAlert: false,
+  });
+  function withStale(items: OrderBoardItemDTO[]) {
+    return { ...board({}), stale: { items, total: items.length + 3 } };
+  }
+
+  it('concluído sai da seção sem entrar nos contadores do dia', () => {
+    const snapshot = withStale([staleReady]);
+    const result = applyConfirmedBoardTransition(snapshot, {
+      orderId: 'order-stale',
+      status: 'DELIVERED',
+      paymentStatus: 'PAID',
+      version: 4,
+      statusChangedAt: '2026-12-07T12:00:00.000Z',
+    });
+    expect(result.stale?.items).toEqual([]);
+    expect(result.stale?.total).toBe(3);
+    expect(result.summary).toEqual(snapshot.summary);
+    expect(result.lanes.FINISHED.items).toEqual([]);
+  });
+
+  it('movido para outra etapa volta para a coluna e conta de novo', () => {
+    const result = applyConfirmedBoardTransition(withStale([staleReady]), {
+      orderId: 'order-stale',
+      status: 'OUT_FOR_DELIVERY',
+      paymentStatus: 'PENDING',
+      version: 4,
+      statusChangedAt: '2026-12-07T12:00:00.000Z',
+    });
+    expect(result.stale?.total).toBe(3);
+    expect(result.lanes.READY_AND_DELIVERY.items.map((order) => order.id)).toEqual(['order-stale']);
+    expect(result.summary.deliveryCount).toBe(1);
+  });
+
+  it('só o pagamento mudou: fica na seção com o card atualizado', () => {
+    const result = applyConfirmedBoardTransition(withStale([staleReady]), {
+      orderId: 'order-stale',
+      status: 'READY',
+      paymentStatus: 'PAID',
+      version: 4,
+    });
+    expect(result.stale?.items[0]?.paymentStatus).toBe('PAID');
+    expect(result.stale?.total).toBe(4);
+  });
+
+  it('resposta antiga não mexe na seção', () => {
+    const snapshot = withStale([staleReady]);
+    expect(
+      applyConfirmedBoardTransition(snapshot, { ...ready, orderId: 'order-stale', version: 2 }),
+    ).toBe(snapshot);
+  });
+});

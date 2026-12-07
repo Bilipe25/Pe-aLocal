@@ -13,7 +13,7 @@ import {
 
 import { Button } from '@/components/ui/button';
 import { reportPixPaymentAction } from '@/features/orders/actions';
-import { normalizePhone } from '@/lib/brazil';
+import { storeWhatsappUrl } from '@/lib/storefront/whatsapp';
 import {
   clearPaymentReportToken,
   readPaymentReportToken,
@@ -179,14 +179,10 @@ export function PixPaymentInfo({
     currency: 'BRL',
   });
 
-  const whatsappMessage = encodeURIComponent(
+  const whatsappUrl = storeWhatsappUrl(
+    storeWhatsapp,
     `Olá! Segue o comprovante do pedido #${String(orderNumber).padStart(4, '0')} (${totalFormatted}) na ${storeName}.`,
   );
-
-  const normalizedWhatsapp = storeWhatsapp ? normalizePhone(storeWhatsapp) : '';
-  const whatsappUrl = /^55\d{10,11}$/.test(normalizedWhatsapp)
-    ? `https://wa.me/${normalizedWhatsapp}?text=${whatsappMessage}`
-    : null;
 
   return (
     <div className="border-tinta/10 bg-papel rounded-xl border p-4 shadow-sm">

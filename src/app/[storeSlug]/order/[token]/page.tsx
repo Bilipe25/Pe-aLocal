@@ -117,6 +117,8 @@ export default async function OrderPage({ params }: OrderPageProps) {
             initialState={initialTrackingState}
             publicVapidKey={getPublicVapidKey()}
             automaticPayment={order.payment?.provider === 'MERCADO_PAGO'}
+            storeWhatsapp={order.store.whatsapp}
+            storeName={order.store.name}
           />
 
           {order.payment?.provider === 'MERCADO_PAGO' &&
