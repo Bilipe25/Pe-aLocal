@@ -1,5 +1,10 @@
 'use client';
 
+import {
+  LAYOUT_LABELS,
+  PRESET_LABELS,
+  REVISION_ORIGIN_LABELS,
+} from '@/components/admin/customization-labels';
 import { useDeferredValue, useMemo, useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Check, ChevronDown, History, RotateCcw, Save, Send } from 'lucide-react';
@@ -147,12 +152,6 @@ const PALETTE_LABELS: Record<keyof StoreCustomizationConfig['palette'], string> 
   border: 'Bordas',
   buttonBackground: 'Fundo do botão',
   buttonText: 'Texto do botão',
-};
-
-const LAYOUT_LABELS: Record<(typeof LAYOUT_TEMPLATES)[number], string> = {
-  CLASSIC_LIST: 'Lista clássica',
-  MODERN_GRID: 'Grade moderna',
-  EDITORIAL_HERO: 'Capa editorial',
 };
 
 function errorMessage(result: { error: { message: string; details?: Record<string, unknown>[] } }) {
@@ -373,7 +372,7 @@ export function CustomizationEditor({
             <div>
               <h2 className="text-text-primary font-semibold">Estado da personalização</h2>
               <p className="text-text-secondary mt-1 text-sm">
-                Versão publicada {publishedVersion} · draft {draftVersion}
+                Versão publicada {publishedVersion} · rascunho {draftVersion}
                 {publishedAt
                   ? ` · publicada em ${new Date(publishedAt).toLocaleString('pt-BR')}`
                   : ''}
@@ -623,7 +622,9 @@ export function CustomizationEditor({
                     {VISUAL_PRESETS.filter((preset) =>
                       initialEntitlement.allowedVisualPresets.includes(preset),
                     ).map((preset) => (
-                      <option key={preset}>{preset}</option>
+                      <option key={preset} value={preset}>
+                        {PRESET_LABELS[preset]}
+                      </option>
                     ))}
                   </select>
                   <button
@@ -846,7 +847,10 @@ export function CustomizationEditor({
                 >
                   <div>
                     <p className="text-text-primary text-sm font-medium">
-                      Versão {revision.version} · {revision.origin}
+                      Versão {revision.version} ·{' '}
+                      {REVISION_ORIGIN_LABELS[
+                        revision.origin as keyof typeof REVISION_ORIGIN_LABELS
+                      ] ?? revision.origin}
                     </p>
                     <p className="text-text-secondary mt-1 text-sm">{revision.reason}</p>
                     <p className="text-text-muted mt-1 text-xs">

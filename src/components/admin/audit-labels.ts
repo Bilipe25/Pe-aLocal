@@ -91,6 +91,15 @@ const ENTITY_LABELS: Record<string, string> = {
   Product: 'Produto',
   Category: 'Categoria',
   Coupon: 'Cupom',
+  Payment: 'Pagamento',
+  StoreCombo: 'Combo',
+  StoreCustomization: 'Personalização',
+  StoreAsset: 'Imagem',
+  StoreBanner: 'Banner',
+  StoreDomain: 'Domínio',
+  OptionGroup: 'Grupo de opções',
+  Option: 'Opção',
+  ProductPromotion: 'Promoção',
 };
 
 export function auditActionLabel(action: AuditAction) {

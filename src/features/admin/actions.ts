@@ -5,6 +5,7 @@ import { revalidatePath, updateTag } from 'next/cache';
 import { headers } from 'next/headers';
 
 import { CACHE_TAGS } from '@/server/cache';
+import { listStoreAssetIds } from '@/server/repositories/store-asset.repository';
 import { actionError, actionSuccess, type ActionResult } from '@/server/errors';
 import { changeTenantStatus } from '@/server/services/admin.service';
 import {
@@ -17,11 +18,18 @@ import {
   updateTenantProfile,
 } from '@/server/services/tenant.service';
 
-/** O cardápio e a disponibilidade são cacheados por loja; a mudança precisa valer na hora. */
-function invalidateStorefront(store: { id: string; slug: string }) {
+/**
+ * O cardápio, a disponibilidade e as imagens públicas são cacheados; a mudança
+ * de status precisa valer na hora. Sem limpar as imagens, a resposta "não
+ * encontrada" guardada enquanto a loja estava fora deixaria as fotos quebradas
+ * por alguns minutos depois de reativar.
+ */
+async function invalidateStorefront(store: { id: string; slug: string }) {
   updateTag(CACHE_TAGS.store(store.id));
   updateTag(CACHE_TAGS.storeSlug(store.slug));
   updateTag(CACHE_TAGS.capabilities(store.id));
+  const assetIds = await listStoreAssetIds(store.id);
+  assetIds.forEach((assetId) => updateTag(CACHE_TAGS.asset(assetId)));
 }
 
 function revalidateTenantPages(tenantId: string) {
@@ -36,7 +44,7 @@ export async function changeTenantStatusAction(
 ): Promise<ActionResult> {
   try {
     const tenant = await changeTenantStatus(tenantId, nextStatus);
-    tenant.stores.forEach(invalidateStorefront);
+    await Promise.all(tenant.stores.map(invalidateStorefront));
     revalidateTenantPages(tenantId);
     return actionSuccess(undefined);
   } catch (error) {
@@ -110,7 +118,7 @@ export async function setStoreActiveAction(
 ): Promise<ActionResult> {
   try {
     const store = await setStoreActiveForTenant(tenantId, storeId, isActive);
-    invalidateStorefront(store);
+    await invalidateStorefront(store);
     revalidateTenantPages(tenantId);
     revalidatePath(`/dashboard/stores/${storeId}`);
     return actionSuccess(undefined);

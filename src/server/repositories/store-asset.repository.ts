@@ -34,6 +34,15 @@ export function findScopedStoreAsset(tenantId: string, storeId: string, assetId:
   });
 }
 
+/** Ids das imagens da loja, para limpar o cache público quando a loja muda de status. */
+export async function listStoreAssetIds(storeId: string) {
+  const assets = await getDb().storeAsset.findMany({
+    where: { storeId, deletedAt: null },
+    select: { id: true },
+  });
+  return assets.map((asset) => asset.id);
+}
+
 export function findPublicStoreAsset(assetId: string) {
   return getDb().storeAsset.findFirst({
     where: {

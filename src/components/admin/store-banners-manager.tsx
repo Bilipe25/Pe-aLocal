@@ -1,5 +1,6 @@
 'use client';
 
+import { BANNER_DESTINATION_LABELS } from '@/components/admin/customization-labels';
 import { Megaphone, Pencil, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
@@ -218,7 +219,9 @@ export function StoreBannersManager({
             className="border-border min-h-11 rounded-md border px-3 py-2"
           >
             {BANNER_DESTINATION_TYPES.map((type) => (
-              <option key={type}>{type}</option>
+              <option key={type} value={type}>
+                {BANNER_DESTINATION_LABELS[type]}
+              </option>
             ))}
           </select>
         </label>

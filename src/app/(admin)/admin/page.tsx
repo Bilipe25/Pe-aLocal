@@ -112,7 +112,8 @@ export default async function AdminPage({
                 <div className="min-w-0">
                   <h3 className="text-text-primary font-semibold break-words">{tenant.name}</h3>
                   <p className="text-text-secondary mt-1 text-sm">
-                    {tenant._count.members} usuários · {tenant._count.stores} lojas
+                    {tenant._count.members} {tenant._count.members === 1 ? 'usuário' : 'usuários'} ·{' '}
+                    {tenant._count.stores} {tenant._count.stores === 1 ? 'loja' : 'lojas'}
                   </p>
                   <p className="text-text-muted mt-1 text-xs">
                     Criado em {formatDate(tenant.createdAt)}
