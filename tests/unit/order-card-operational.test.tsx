@@ -134,7 +134,7 @@ describe('OrderCard operacional', () => {
     expect(screen.queryByText(/Precisa de atenção/)).not.toBeInTheDocument();
     act(() => vi.advanceTimersByTime(1_000));
 
-    expect(screen.getByText('Precisa de atenção · 2:00 sem aceite')).toBeInTheDocument();
+    expect(screen.getByText('Precisa de atenção · 02:00 sem aceite')).toBeInTheDocument();
     expect(screen.getByRole('article')).toHaveClass('order-card-operational');
   });
 
@@ -177,7 +177,7 @@ describe('OrderCard operacional', () => {
       />,
     );
 
-    expect(screen.getByText('4270:00')).toBeInTheDocument();
+    expect(screen.getByText('2 dias e 23 h')).toBeInTheDocument();
     expect(screen.getByText(customerDisplayName)).toHaveClass('line-clamp-2', 'break-words');
   });
 

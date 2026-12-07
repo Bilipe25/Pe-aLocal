@@ -24,7 +24,7 @@ vi.mock('@/features/admin/actions', () => ({
 describe('TenantStatusAction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(changeTenantStatusAction).mockResolvedValue();
+    vi.mocked(changeTenantStatusAction).mockResolvedValue({ success: true, data: undefined });
   });
 
   it('exige confirmação antes de suspender e informa a consequência', async () => {
@@ -35,7 +35,7 @@ describe('TenantStatusAction', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Suspender' }));
 
     expect(screen.getByRole('heading', { name: 'Suspender Restaurante Local?' })).toBeVisible();
-    expect(screen.getByText(/perderá o acesso operacional/i)).toBeVisible();
+    expect(screen.getByText(/perderá o acesso ao painel/i)).toBeVisible();
     expect(changeTenantStatusAction).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Suspender estabelecimento' }));

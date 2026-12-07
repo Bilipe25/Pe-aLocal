@@ -25,11 +25,15 @@ export function TenantStatusAction({
 
   async function changeStatus() {
     try {
-      await changeTenantStatusAction(tenantId, nextStatus);
+      const result = await changeTenantStatusAction(tenantId, nextStatus);
+      if (!result.success) {
+        toast.error(result.error.message);
+        return false;
+      }
       toast.success(
         suspend
-          ? `${tenantName} foi suspenso e a alteração foi auditada.`
-          : `${tenantName} foi ativado e a alteração foi auditada.`,
+          ? `${tenantName} foi suspenso. O cardápio já mostra a loja como indisponível.`
+          : `${tenantName} foi ativado. A equipe volta a ter acesso ao painel.`,
       );
       router.refresh();
       return true;
@@ -44,8 +48,8 @@ export function TenantStatusAction({
       title={suspend ? `Suspender ${tenantName}?` : `Ativar ${tenantName}?`}
       description={
         suspend
-          ? 'O estabelecimento perderá o acesso operacional até ser reativado. Esta ação será registrada nos logs de auditoria.'
-          : 'O estabelecimento voltará a ter acesso operacional. Esta ação será registrada nos logs de auditoria.'
+          ? 'A equipe perderá o acesso ao painel e as lojas deixarão de receber pedidos até a reativação. Esta ação será registrada nos logs de auditoria.'
+          : 'A equipe voltará a ter acesso ao painel e as lojas voltarão a receber pedidos conforme o horário. Esta ação será registrada nos logs de auditoria.'
       }
       confirmLabel={suspend ? 'Suspender estabelecimento' : 'Ativar estabelecimento'}
       destructive={suspend}

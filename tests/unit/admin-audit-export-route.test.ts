@@ -7,6 +7,7 @@ vi.mock('@/server/services/admin.service', () => ({
 }));
 
 import { GET } from '@/app/(admin)/admin/audit/export/route';
+import { AuthorizationError } from '@/server/errors';
 
 describe('exportação da auditoria administrativa', () => {
   beforeEach(() => {
@@ -43,5 +44,37 @@ describe('exportação da auditoria administrativa', () => {
       query: undefined,
       action: 'CUSTOMIZATION_PUBLISHED',
     });
+  });
+
+  it('neutraliza fórmulas vindas de nomes e e-mails dos lojistas', async () => {
+    mocks.getAdminAuditExportData.mockResolvedValue({
+      total: 1,
+      logs: [
+        {
+          createdAt: new Date('2026-08-10T12:00:00Z'),
+          action: 'CREATE',
+          entity: 'Store',
+          entityId: 'store-1',
+          tenant: { name: '=HYPERLINK("https://mal.example","x")' },
+          store: null,
+          user: { email: '+cmd@example.com' },
+          metadata: null,
+        },
+      ],
+    });
+
+    const csv = await (await GET(new Request('https://example.test/admin/audit/export'))).text();
+
+    expect(csv).toContain(`"'=HYPERLINK(""https://mal.example"",""x"")"`);
+    expect(csv).toContain(`"'+cmd@example.com"`);
+  });
+
+  it('responde 403 sem corpo de dados para quem não é administrador', async () => {
+    mocks.getAdminAuditExportData.mockRejectedValue(new AuthorizationError('Acesso restrito.'));
+
+    const response = await GET(new Request('https://example.test/admin/audit/export'));
+
+    expect(response.status).toBe(403);
+    expect(response.headers.get('content-type')).not.toContain('text/csv');
   });
 });

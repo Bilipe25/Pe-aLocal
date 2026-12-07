@@ -1,16 +1,29 @@
+import { errorToResponse } from '@/server/errors';
 import { getAdminAuditExportData } from '@/server/services/admin.service';
 
+// Nomes de loja, e-mails e metadados vêm dos lojistas. Planilhas executam
+// células que começam com estes caracteres como fórmula; o apóstrofo as
+// mantém como texto.
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
 function csvCell(value: unknown) {
-  const text = value == null ? '' : String(value);
+  const raw = value == null ? '' : String(value);
+  const text = FORMULA_PREFIX.test(raw) ? `'${raw}` : raw;
   return `"${text.replaceAll('"', '""')}"`;
 }
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const { logs } = await getAdminAuditExportData({
-    query: url.searchParams.get('query') ?? undefined,
-    action: url.searchParams.get('action') ?? undefined,
-  });
+  let result: Awaited<ReturnType<typeof getAdminAuditExportData>>;
+  try {
+    result = await getAdminAuditExportData({
+      query: url.searchParams.get('query') ?? undefined,
+      action: url.searchParams.get('action') ?? undefined,
+    });
+  } catch (error) {
+    return errorToResponse(error);
+  }
+  const { logs, total } = result;
   const header = [
     'data',
     'acao',
@@ -39,6 +52,9 @@ export async function GET(request: Request) {
       'Content-Disposition': `attachment; filename="pedidolocal-auditoria-${new Date().toISOString().slice(0, 10)}.csv"`,
       'Cache-Control': 'private, no-store, max-age=0',
       'X-Content-Type-Options': 'nosniff',
+      // A exportação traz no máximo 1000 eventos; o total real acompanha o arquivo.
+      'X-Total-Count': String(total),
+      'X-Exported-Count': String(logs.length),
     },
   });
 }

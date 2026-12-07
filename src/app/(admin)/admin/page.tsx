@@ -343,8 +343,9 @@ export default async function AdminPage({
             <h2 className="text-text-primary text-lg font-semibold">Ferramentas de suporte</h2>
           </div>
           <p className="text-text-secondary mt-2 text-sm">
-            Na página de cada estabelecimento é possível criar lojas, dar acessos à equipe e ativar
-            ou suspender o cadastro. Todas essas ações ficam na auditoria.
+            Na página de cada estabelecimento é possível editar os dados, criar e desativar lojas,
+            gerenciar a equipe (papel, desativar, link de nova senha), aplicar planos e ver o que
+            falta em cada loja. Todas essas ações ficam na auditoria.
           </p>
           <ul className="mt-5 space-y-3 text-sm">
             <li className="bg-surface-secondary text-text-secondary flex items-center gap-2 rounded-lg p-3">

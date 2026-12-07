@@ -93,3 +93,41 @@ export function validationDetails(error: z.ZodError) {
     message: issue.message,
   }));
 }
+
+export const updateTenantMemberAccessSchema = z
+  .object({
+    role: z.enum(PROVISIONABLE_ROLES, { message: 'Escolha um papel válido.' }).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine((value) => value.role !== undefined || value.isActive !== undefined, {
+    message: 'Nada para alterar.',
+  });
+
+export type UpdateTenantMemberAccessInput = z.input<typeof updateTenantMemberAccessSchema>;
+
+export const updateTenantProfileSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'O nome do estabelecimento deve ter pelo menos 2 caracteres.')
+    .max(120, 'Nome do estabelecimento muito longo.'),
+  document: documentSchema,
+});
+
+export type UpdateTenantProfileInput = z.input<typeof updateTenantProfileSchema>;
+
+/** Guarda CPF/CNPJ só com dígitos, para comparar cadastros sem depender da máscara. */
+export function normalizeDocument(value: string | undefined | null) {
+  const digits = value?.replace(/\D/g, '') ?? '';
+  return digits || null;
+}
+
+export function formatDocument(value: string | null | undefined) {
+  const digits = normalizeDocument(value);
+  if (!digits) return null;
+  if (digits.length === 11) return digits.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+  if (digits.length === 14) {
+    return digits.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
+  }
+  return value ?? null;
+}

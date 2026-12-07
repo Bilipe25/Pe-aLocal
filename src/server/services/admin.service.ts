@@ -4,6 +4,7 @@ import { requireSuperAdmin, requireSuperAdminStoreAccess } from '@/server/auth';
 import { getDb } from '@/server/database/client';
 import { NotFoundError, ValidationError } from '@/server/errors';
 import * as adminRepo from '@/server/repositories/admin.repository';
+import { getStoreAvailabilityStateForTenant } from '@/server/services/store-availability.service';
 
 export interface AdminAuditFilters {
   query?: string;
@@ -35,10 +36,42 @@ export async function getAdminAuditExportData(filters: AdminAuditFilters = {}) {
   });
 }
 
+const RECENT_ORDER_WINDOW_DAYS = 30;
+
 export async function getAdminTenantDetails(tenantId: string) {
   await requireSuperAdmin();
   if (!tenantId) throw new ValidationError('Tenant inválido.');
-  return adminRepo.getTenantSupportDetails(tenantId);
+  const tenant = await adminRepo.getTenantSupportDetails(tenantId);
+  if (!tenant) return null;
+
+  const since = new Date(Date.now() - RECENT_ORDER_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+  const [activity, health] = await Promise.all([
+    adminRepo.getTenantStoresOrderActivity(tenantId, since),
+    Promise.all(
+      tenant.stores.map(async (store) => {
+        try {
+          const { availability, readiness } = await getStoreAvailabilityStateForTenant(
+            tenantId,
+            store.id,
+          );
+          return { availability, blockers: readiness.blockers };
+        } catch (error) {
+          console.error('[ADMIN_STORE_HEALTH_FAILED]', { storeId: store.id, error });
+          return null;
+        }
+      }),
+    ),
+  ]);
+
+  return {
+    ...tenant,
+    recentOrderWindowDays: RECENT_ORDER_WINDOW_DAYS,
+    stores: tenant.stores.map((store, index) => ({
+      ...store,
+      health: health[index],
+      activity: activity.get(store.id) ?? { lastOrderAt: null, recentOrderCount: 0 },
+    })),
+  };
 }
 
 export interface AdminTenantFilters {
@@ -78,7 +111,7 @@ export async function changeTenantStatus(
   return getDb().$transaction(async (tx) => {
     const tenant = await tx.tenant.findUnique({
       where: { id: tenantId },
-      select: { id: true, name: true, status: true },
+      select: { id: true, name: true, status: true, stores: { select: { id: true, slug: true } } },
     });
     if (!tenant) throw new NotFoundError('Tenant', tenantId);
     if (tenant.status === nextStatus) return tenant;
@@ -86,7 +119,7 @@ export async function changeTenantStatus(
     const updated = await tx.tenant.update({
       where: { id: tenantId },
       data: { status: nextStatus },
-      select: { id: true, name: true, status: true },
+      select: { id: true, name: true, status: true, stores: { select: { id: true, slug: true } } },
     });
 
     await tx.auditLog.create({

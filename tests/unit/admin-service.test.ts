@@ -68,7 +68,8 @@ describe('AdminService', () => {
     expect(mocks.tenantUpdate).toHaveBeenCalledWith({
       where: { id: 'tenant-1' },
       data: { status: 'SUSPENDED' },
-      select: { id: true, name: true, status: true },
+      // As lojas voltam junto para a ação invalidar o cache do cardápio.
+      select: { id: true, name: true, status: true, stores: { select: { id: true, slug: true } } },
     });
     expect(mocks.auditCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({
