@@ -9,7 +9,11 @@ const CACHE_PREFIX = 'pedidolocal-shell-';
 const UPDATE_TOAST_ID = 'pedidolocal-pwa-update';
 
 export function isPwaUpdateSafePath(pathname: string): boolean {
-  if (/^\/(?:dashboard|admin|auth)(?:\/|$)/.test(pathname)) return false;
+  // Painéis ficam abertos o turno todo: o aviso não recarrega sozinho, só oferece a
+  // atualização. O PDV fica de fora para não interromper uma venda.
+  if (/^\/dashboard\/pos(?:\/|$)/.test(pathname)) return false;
+  if (/^\/(?:dashboard|admin)(?:\/|$)/.test(pathname)) return true;
+  if (/^\/auth(?:\/|$)/.test(pathname)) return false;
   if (/^\/q(?:\/|$)/.test(pathname)) return false;
   if (/^\/(?:login|forgot-password|reset-password)(?:\/|$)/.test(pathname)) return false;
   return !/^\/[^/]+\/(?:cart|checkout|orders|order)(?:\/|$)/.test(pathname);
@@ -99,6 +103,11 @@ export function ServiceWorkerRegistration() {
 
   const offerUpdate = () => {
     if (!waitingWorkerRef.current || !isPwaUpdateSafePath(pathnameRef.current)) return;
+    // Com um diálogo aberto (pedido, pagamento, confirmação), não interrompe: o aviso
+    // volta na próxima troca de página.
+    if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"]')) {
+      return;
+    }
 
     toast('Uma nova versão está disponível', {
       id: UPDATE_TOAST_ID,

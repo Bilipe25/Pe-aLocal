@@ -53,7 +53,7 @@ export async function buildMerchantNewOrderNotification(input: MerchantNewOrderN
   const icon = new URL(
     input.iconAssetId
       ? storePwaIconUrl(input.iconAssetId, 'any-192')
-      : '/pwa/pedidolocal-icon-v1-192.png',
+      : '/pwa/painel-icon-v1-192.png',
     input.origin,
   ).toString();
 
@@ -102,7 +102,7 @@ export async function buildMerchantOperationalSlaNotification(
   const icon = new URL(
     input.iconAssetId
       ? storePwaIconUrl(input.iconAssetId, 'any-192')
-      : '/pwa/pedidolocal-icon-v1-192.png',
+      : '/pwa/painel-icon-v1-192.png',
     input.origin,
   ).toString();
 
@@ -150,7 +150,7 @@ export function buildMerchantTestNotification(origin: string) {
         title: 'PedidoLocal',
         body: 'Notificações funcionando. Este dispositivo está pronto para receber novos pedidos.',
         navigate: new URL(relativeUrl, origin).toString(),
-        icon: new URL('/pwa/pedidolocal-icon-v1-192.png', origin).toString(),
+        icon: new URL('/pwa/painel-icon-v1-192.png', origin).toString(),
         tag: 'pedidolocal-merchant-test',
         lang: 'pt-BR',
         dir: 'ltr',

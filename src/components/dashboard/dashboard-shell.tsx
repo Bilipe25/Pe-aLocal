@@ -53,6 +53,7 @@ import {
   type DashboardStoreStatus,
 } from '@/components/dashboard/mobile-store-status';
 import { useNewOrderBadge } from '@/components/dashboard/use-new-order-badge';
+import { InstallAppButton } from '@/components/pwa/install-app-button';
 import {
   StorePushSubscription,
   StorePushSubscriptionProvider,
@@ -704,6 +705,7 @@ export function DashboardShell({
             appearance="dark"
           />
         </div>
+        <InstallAppButton appName="Painel" appearance="dark" className="mb-2 w-full" />
         {merchantPush && (
           <div className="mb-2">
             <StorePushSubscription storeName={merchantPush.storeName} />
@@ -985,6 +987,7 @@ export function DashboardShell({
                       canViewLoyalty={canViewLoyalty}
                       onNavigate={() => setMenuOpen(false)}
                     />
+                    <InstallAppButton appName="Painel" className="mt-5 w-full" />
                     {merchantPush && (
                       <div className="mt-5 border-t pt-5">
                         <StorePushSubscription

@@ -3,7 +3,24 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { createDefaultCustomization } from '@/features/customization/domain';
-import { buildGlobalManifest, buildStoreManifest, PEDIDOLOCAL_PWA_ICONS } from '@/lib/pwa/manifest';
+import {
+  buildGlobalManifest,
+  buildPanelManifest,
+  buildStoreManifest,
+  PANEL_APPS,
+  type PanelApp,
+  PEDIDOLOCAL_NOTIFICATION_BADGE,
+  PEDIDOLOCAL_PWA_ICONS,
+} from '@/lib/pwa/manifest';
+import { GET as panelManifestRoute } from '@/app/pwa/apps/[app]/manifest.webmanifest/route';
+
+const PANEL_KEYS = Object.keys(PANEL_APPS) as PanelApp[];
+
+function pngSize(src: string) {
+  const png = readFileSync(resolve(process.cwd(), 'public', src.replace(/^\//, '')));
+  expect(png.subarray(1, 4).toString('ascii')).toBe('PNG');
+  return `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`;
+}
 
 describe('manifests PWA', () => {
   it('declara as dimensões físicas reais dos PNGs estáticos', () => {
@@ -84,5 +101,46 @@ describe('manifests PWA', () => {
         purpose: 'maskable',
       }),
     ]);
+  });
+
+  it('separa painel, cozinha e admin em apps com id, escopo e nome próprios', () => {
+    const manifests = PANEL_KEYS.map((app) => buildPanelManifest(app));
+
+    expect(manifests.map((manifest) => manifest.start_url)).toEqual([
+      '/dashboard',
+      '/dashboard/kds',
+      '/admin',
+    ]);
+    expect(new Set(manifests.map((manifest) => manifest.id)).size).toBe(3);
+    expect(manifests.map((manifest) => manifest.id)).not.toContain(buildGlobalManifest().id);
+    for (const manifest of manifests) {
+      expect(manifest.scope).toBe(manifest.start_url);
+      expect(manifest.display).toBe('standalone');
+      expect(manifest.short_name!.length).toBeLessThanOrEqual(12);
+    }
+    expect(buildPanelManifest('cozinha').orientation).toBe('landscape');
+  });
+
+  it('aponta ícones dos apps e selo de notificação para PNGs com as dimensões declaradas', () => {
+    for (const app of PANEL_KEYS) {
+      const icons = buildPanelManifest(app).icons ?? [];
+      expect(icons.some((icon) => icon.purpose === 'maskable')).toBe(true);
+      for (const icon of icons) expect(pngSize(icon.src)).toBe(icon.sizes);
+      expect(pngSize(`/pwa/${app}-apple-touch-v1-180.png`)).toBe('180x180');
+    }
+    expect(pngSize(PEDIDOLOCAL_NOTIFICATION_BADGE)).toBe('96x96');
+  });
+
+  it('serve o manifesto de cada app e recusa apps desconhecidos', async () => {
+    const response = await panelManifestRoute(new Request('http://localhost/'), {
+      params: Promise.resolve({ app: 'cozinha' }),
+    });
+    expect(response.headers.get('content-type')).toContain('application/manifest+json');
+    expect(await response.json()).toMatchObject({ name: 'Cozinha PedidoLocal' });
+
+    const missing = await panelManifestRoute(new Request('http://localhost/'), {
+      params: Promise.resolve({ app: 'loja' }),
+    });
+    expect(missing.status).toBe(404);
   });
 });

@@ -41,5 +41,18 @@ export function useNewOrderBadge(enabled: boolean, pathname: string) {
     };
   }, [enabled, pathname]);
 
+  // No app instalado, o mesmo número aparece no ícone (Android, Windows, macOS).
+  useEffect(() => {
+    if (!enabled) return;
+    const badgeApi = navigator as Navigator & {
+      setAppBadge?: (count?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    if (!badgeApi.setAppBadge) return;
+    const update =
+      count > 0 ? badgeApi.setAppBadge(count) : (badgeApi.clearAppBadge?.() ?? Promise.resolve());
+    void update.catch(() => undefined);
+  }, [enabled, count]);
+
   return enabled ? count : 0;
 }

@@ -1,4 +1,6 @@
 import { Suspense } from 'react';
+import type { Metadata, Viewport } from 'next';
+import { PANEL_APPS, panelAppMetadata } from '@/lib/pwa/manifest';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { requireAuthenticatedUser } from '@/server/auth';
@@ -14,8 +16,13 @@ import {
   listAccessibleStores,
 } from '@/server/services/store-context.service';
 
-export const metadata = {
+export const metadata: Metadata = {
   title: 'Painel',
+  ...panelAppMetadata('painel'),
+};
+
+export const viewport: Viewport = {
+  themeColor: PANEL_APPS.painel.themeColor,
 };
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {

@@ -20,7 +20,8 @@ test.describe('PWA', () => {
     for (const icon of [
       { url: '/pwa/pedidolocal-icon-v1-192.png', size: 192 },
       { url: '/pwa/pedidolocal-icon-v1-512.png', size: 512 },
-      { url: '/pwa/pedidolocal-maskable-v1-512.png', size: 192 },
+      { url: '/pwa/pedidolocal-maskable-v2-512.png', size: 512 },
+      { url: '/pwa/pedidolocal-badge-mono-v1-96.png', size: 96 },
       { url: '/pwa/apple-touch-icon-v1-180.png', size: 180 },
     ]) {
       const response = await request.get(icon.url);
