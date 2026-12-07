@@ -12,11 +12,12 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 
+import { auditActionLabel, auditEntityLabel } from '@/components/admin/audit-labels';
 import { TenantStatusAction } from '@/components/admin/tenant-status-action';
 import { TenantStatusBadge } from '@/components/admin/tenant-status-badge';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { getAdminDashboardData } from '@/server/services/admin.service';
+import { AUDIT_EXPORT_LIMIT, getAdminDashboardData } from '@/server/services/admin.service';
 
 function formatDate(value: Date) {
   return new Intl.DateTimeFormat('pt-BR', {
@@ -207,6 +208,12 @@ export default async function AdminPage({
                 <p className="text-text-secondary text-sm">
                   {audit.total} {audit.total === 1 ? 'evento encontrado' : 'eventos encontrados'}.
                 </p>
+                {audit.total > AUDIT_EXPORT_LIMIT ? (
+                  <p className="text-warning mt-1 text-xs">
+                    O CSV traz só os {AUDIT_EXPORT_LIMIT.toLocaleString('pt-BR')} eventos mais
+                    recentes. Use a busca ou o filtro de ação para exportar o restante.
+                  </p>
+                ) : null}
               </div>
               <a
                 href={`/admin/audit/export?${new URLSearchParams({
@@ -247,7 +254,7 @@ export default async function AdminPage({
                   <option value="">Todas as ações</option>
                   {Object.values(AuditAction).map((action) => (
                     <option key={action} value={action}>
-                      {action}
+                      {auditActionLabel(action)}
                     </option>
                   ))}
                 </select>
@@ -267,12 +274,14 @@ export default async function AdminPage({
               {audit.logs.map((log) => (
                 <li key={log.id} className="px-5 py-3 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-text-primary font-medium">{log.action}</span>
+                    <span className="text-text-primary font-medium">
+                      {auditActionLabel(log.action)}
+                    </span>
                     <time className="text-text-muted text-xs">{formatDate(log.createdAt)}</time>
                   </div>
                   <p className="text-text-secondary mt-1 text-xs">
                     {log.user?.email ?? 'Sistema'} · {log.tenant?.name ?? 'Plataforma'} ·{' '}
-                    {log.entity}
+                    {auditEntityLabel(log.entity)}
                   </p>
                   <p className="text-text-muted mt-1 text-xs">
                     {log.store ? `${log.store.name} (/${log.store.slug})` : 'Sem loja associada'}
@@ -339,23 +348,49 @@ export default async function AdminPage({
 
         <section className="border-border bg-surface rounded-xl border p-5 shadow-sm">
           <div className="flex items-center gap-2">
-            <LifeBuoy className="text-info h-5 w-5" />
+            <LifeBuoy className="text-info h-5 w-5" aria-hidden="true" />
             <h2 className="text-text-primary text-lg font-semibold">Ferramentas de suporte</h2>
           </div>
           <p className="text-text-secondary mt-2 text-sm">
-            Na página de cada estabelecimento é possível editar os dados, criar e desativar lojas,
-            gerenciar a equipe (papel, desativar, link de nova senha), aplicar planos e ver o que
-            falta em cada loja. Todas essas ações ficam na auditoria.
+            Na página de cada estabelecimento é possível editar os dados, desativar lojas, gerenciar
+            a equipe (papel, desativar, link de nova senha), aplicar planos e ver o que falta em
+            cada loja. Todas essas ações ficam na auditoria.
           </p>
-          <ul className="mt-5 space-y-3 text-sm">
-            <li className="bg-surface-secondary text-text-secondary flex items-center gap-2 rounded-lg p-3">
-              <ShieldCheck className="text-info h-4 w-4" /> Perfis e acessos da equipe
+          <ul className="mt-5 grid gap-2 text-sm">
+            <li>
+              <Link
+                href="/admin/tenants"
+                className="bg-surface-secondary text-text-primary hover:bg-brand-50 flex min-h-11 items-center gap-2 rounded-lg p-3 font-medium"
+              >
+                <Search className="text-info h-4 w-4" aria-hidden="true" /> Encontrar um
+                estabelecimento
+              </Link>
             </li>
-            <li className="bg-surface-secondary text-text-secondary flex items-center gap-2 rounded-lg p-3">
-              <Building2 className="text-info h-4 w-4" /> Lojas vinculadas
+            <li>
+              <Link
+                href="/admin/tenants?status=SUSPENDED"
+                className="bg-surface-secondary text-text-primary hover:bg-brand-50 flex min-h-11 items-center gap-2 rounded-lg p-3 font-medium"
+              >
+                <Ban className="text-error h-4 w-4" aria-hidden="true" /> Ver suspensos
+              </Link>
             </li>
-            <li className="text-text-muted text-xs">
-              Abra um estabelecimento em “Visualizar” para consultar os dados.
+            <li>
+              <Link
+                href="/admin/tenants/new"
+                className="bg-surface-secondary text-text-primary hover:bg-brand-50 flex min-h-11 items-center gap-2 rounded-lg p-3 font-medium"
+              >
+                <Building2 className="text-info h-4 w-4" aria-hidden="true" /> Cadastrar
+                estabelecimento
+              </Link>
+            </li>
+            <li>
+              <Link
+                href={auditHref({ action: 'STATUS_CHANGE' })}
+                className="bg-surface-secondary text-text-primary hover:bg-brand-50 flex min-h-11 items-center gap-2 rounded-lg p-3 font-medium"
+              >
+                <ShieldCheck className="text-info h-4 w-4" aria-hidden="true" /> Últimas mudanças de
+                acesso e status
+              </Link>
             </li>
           </ul>
         </section>

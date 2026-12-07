@@ -28,6 +28,8 @@ function auditWhere(
             { entity: { contains: params.query, mode: 'insensitive' } },
             { entityId: { contains: params.query, mode: 'insensitive' } },
             { tenant: { is: { name: { contains: params.query, mode: 'insensitive' } } } },
+            { store: { is: { name: { contains: params.query, mode: 'insensitive' } } } },
+            { store: { is: { slug: { contains: params.query, mode: 'insensitive' } } } },
             { user: { is: { name: { contains: params.query, mode: 'insensitive' } } } },
             { user: { is: { email: { contains: params.query, mode: 'insensitive' } } } },
           ],
@@ -114,6 +116,7 @@ export async function listTenantsForAdmin(params: AdminTenantListParams) {
       take: params.pageSize,
       include: {
         _count: { select: { members: true, stores: true } },
+        stores: { select: { entitlement: true }, orderBy: { createdAt: 'asc' } },
       },
     }),
   ]);

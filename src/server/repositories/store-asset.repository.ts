@@ -1,5 +1,6 @@
 import { Prisma, type StoreAssetType } from '@prisma/client';
 
+import { PUBLIC_TENANT_STATUSES } from '@/domain/tenants/public-visibility';
 import { getDb } from '@/server/database/client';
 
 const assetSelect = {
@@ -39,7 +40,7 @@ export function findPublicStoreAsset(assetId: string) {
       id: assetId,
       status: 'ACTIVE',
       deletedAt: null,
-      store: { isActive: true, tenant: { status: 'ACTIVE' } },
+      store: { isActive: true, tenant: { status: { in: [...PUBLIC_TENANT_STATUSES] } } },
     },
     select: {
       id: true,

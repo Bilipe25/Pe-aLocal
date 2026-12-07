@@ -3,6 +3,7 @@ import 'server-only';
 import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
 
+import { PUBLIC_TENANT_STATUSES } from '@/domain/tenants/public-visibility';
 import { resolvePublicCustomization } from '@/features/customization/public';
 import { storeAssetUrl } from '@/features/assets/urls';
 import {
@@ -450,7 +451,7 @@ async function getPublicStorefrontSitemapEntriesFromDb(): Promise<PublicStorefro
   const stores = await getDb().store.findMany({
     where: {
       isActive: true,
-      tenant: { status: 'ACTIVE' },
+      tenant: { status: { in: [...PUBLIC_TENANT_STATUSES] } },
     },
     orderBy: { slug: 'asc' },
     select: {

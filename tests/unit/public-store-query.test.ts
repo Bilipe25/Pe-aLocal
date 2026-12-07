@@ -840,7 +840,7 @@ describe('queries públicas da loja', () => {
     ]);
     expect(mocks.storeFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { isActive: true, tenant: { status: 'ACTIVE' } },
+        where: { isActive: true, tenant: { status: { in: ['ACTIVE', 'SUSPENDED'] } } },
       }),
     );
     expect(mocks.unstableCache).toHaveBeenCalledWith(
