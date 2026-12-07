@@ -216,7 +216,13 @@ export const StorefrontPreview = memo(function StorefrontPreview({
                   {firstCategory?.name ?? 'Produtos de exemplo'}
                 </h3>
               </div>
-              <div className="storefront-product-grid">
+              <div
+                className={`storefront-product-grid ${
+                  config.layout.productPresentation === 'GRID'
+                    ? 'storefront-product-grid-compact'
+                    : ''
+                }`}
+              >
                 {PREVIEW_PRODUCTS.map((product) => (
                   <ProductCard
                     key={product.name}

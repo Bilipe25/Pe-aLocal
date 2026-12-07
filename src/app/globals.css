@@ -2532,7 +2532,7 @@ body {
   min-height: 11rem;
   overflow: hidden;
   border: 1px solid var(--store-border);
-  border-radius: var(--store-radius);
+  border-radius: var(--store-radius-surface);
   background: var(--store-secondary);
   color: #fff;
 }
@@ -2596,12 +2596,22 @@ body {
   --color-kraft: var(--store-surface);
   --color-border: var(--store-border);
   --color-text-muted: var(--store-muted-text);
+  /* Utilitários da plataforma (bg-surface, text-text-primary…) seguem o tema da loja. */
+  --color-surface: var(--store-surface);
+  --color-surface-secondary: var(--store-surface-muted);
+  --color-surface-tertiary: color-mix(in srgb, var(--store-border) 45%, var(--store-surface));
+  --color-text-primary: var(--store-text);
+  --color-text-secondary: var(--store-muted-text);
+  --color-text-tertiary: var(--store-muted-text);
+  --color-border-hover: color-mix(in srgb, var(--store-border) 70%, var(--store-text));
   --font-display: var(--store-heading-font);
   --font-body: var(--store-body-font);
-  --radius-sm: var(--store-radius);
-  --radius-md: var(--store-radius);
-  --radius-lg: var(--store-radius);
-  --radius-xl: var(--store-radius);
+  /* Raios limitados: o canto "pill" vale para botões e chips, não para cartões e painéis. */
+  --store-radius-surface: min(var(--store-radius), 1.25rem);
+  --radius-sm: var(--store-radius-surface);
+  --radius-md: var(--store-radius-surface);
+  --radius-lg: var(--store-radius-surface);
+  --radius-xl: var(--store-radius-surface);
 
   min-height: 100vh;
   color: var(--store-text);
@@ -2661,7 +2671,7 @@ body {
   height: 4.5rem;
   flex: none;
   border: 1px solid var(--store-border);
-  border-radius: var(--store-radius);
+  border-radius: var(--store-radius-surface);
   background: var(--store-surface);
   object-fit: cover;
 }
@@ -2721,7 +2731,7 @@ body {
   gap: 0.25rem;
   margin-top: 0.75rem;
   border: 1px solid var(--store-border);
-  border-radius: var(--store-radius);
+  border-radius: var(--store-radius-surface);
   padding: 0.25rem;
   background: var(--store-background);
 }
@@ -2732,7 +2742,7 @@ body {
   min-width: 0;
   align-items: center;
   gap: 0.5rem;
-  border-radius: calc(var(--store-radius) * 0.75);
+  border-radius: calc(var(--store-radius-surface) * 0.75);
   padding: 0.25rem 0.5rem;
   color: var(--store-text);
   font-size: 0.875rem;
@@ -2784,7 +2794,7 @@ body {
   left: 0;
   width: 100%;
   border: 1px solid var(--store-border);
-  border-radius: var(--store-radius);
+  border-radius: var(--store-radius-surface);
   padding: 0.65rem;
   color: var(--store-text);
   background: var(--store-surface);
@@ -2797,22 +2807,6 @@ body {
   gap: 1rem;
   padding: 0.35rem 0.25rem;
   font-size: 0.875rem;
-}
-
-.storefront-layout-editorial-hero .storefront-location,
-.storefront-layout-editorial-hero .storefront-operational-item,
-.storefront-layout-editorial-hero .storefront-hours > summary {
-  color: var(--store-button-text);
-}
-
-.storefront-layout-editorial-hero .storefront-operational-info {
-  border-color: color-mix(in srgb, var(--store-button-text) 35%, transparent);
-  background: color-mix(in srgb, var(--store-button-text) 8%, transparent);
-}
-
-.storefront-layout-editorial-hero .storefront-hours[open] > summary {
-  color: var(--store-button-text);
-  background: color-mix(in srgb, var(--store-button-text) 12%, transparent);
 }
 
 @media (max-width: 639px) and (max-height: 700px) {
@@ -2960,7 +2954,7 @@ body {
   height: 2.75rem;
   flex: none;
   border: 1px solid color-mix(in srgb, var(--store-border) 70%, transparent);
-  border-radius: calc(var(--store-radius) * 0.8);
+  border-radius: calc(var(--store-radius-surface) * 0.8);
   object-fit: cover;
 }
 
@@ -2983,7 +2977,7 @@ body {
 .storefront-category-nav-vertical .storefront-category-button {
   width: 100%;
   justify-content: flex-start;
-  border-radius: var(--store-radius);
+  border-radius: var(--store-radius-surface);
   text-align: left;
 }
 
@@ -3055,7 +3049,7 @@ body {
   height: 4.5rem;
   flex: none;
   border: 1px solid var(--store-border);
-  border-radius: var(--store-radius);
+  border-radius: var(--store-radius-surface);
   object-fit: cover;
 }
 
@@ -3069,10 +3063,6 @@ body {
   gap: 0.6rem;
 }
 
-.storefront-product-grid:has(> .storefront-product-presentation-grid) {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .storefront-product-card {
   display: flex;
   width: 100%;
@@ -3080,7 +3070,7 @@ body {
   gap: 0.75rem;
   overflow: hidden;
   border: 1px solid var(--store-border);
-  border-radius: var(--store-radius);
+  border-radius: var(--store-radius-surface);
   padding: 0.75rem;
   color: var(--store-text);
   background: var(--store-surface);
@@ -3106,22 +3096,13 @@ body {
   opacity: 0.55;
 }
 
-.storefront-product-presentation-grid {
-  flex-direction: column;
-}
-
 .storefront-product-image-wrap {
   width: 4rem;
   height: 4rem;
   flex: none;
   overflow: hidden;
-  border-radius: calc(var(--store-radius) * 0.75);
+  border-radius: calc(var(--store-radius-surface) * 0.75);
   background: color-mix(in srgb, var(--store-border) 45%, var(--store-surface));
-}
-
-.storefront-product-presentation-grid .storefront-product-image-wrap {
-  width: 100%;
-  height: 8.5rem;
 }
 
 .storefront-product-image,
@@ -3184,7 +3165,7 @@ body {
 .storefront-skeleton-search {
   height: 2.75rem;
   margin: 1rem;
-  border-radius: var(--store-radius);
+  border-radius: var(--store-radius-surface);
 }
 
 .storefront-skeleton-categories {
@@ -3223,7 +3204,7 @@ body {
   gap: 0.75rem;
   min-height: 5.75rem;
   border: 1px solid var(--store-border);
-  border-radius: var(--store-radius);
+  border-radius: var(--store-radius-surface);
   padding: 0.75rem;
   background: var(--store-surface);
 }
@@ -3232,7 +3213,7 @@ body {
   width: 4rem;
   height: 4rem;
   flex: none;
-  border-radius: calc(var(--store-radius) * 0.75);
+  border-radius: calc(var(--store-radius-surface) * 0.75);
 }
 
 .storefront-skeleton-copy {
@@ -3382,42 +3363,6 @@ body {
   padding: 0.75rem 1rem;
   background: color-mix(in srgb, var(--store-background) 94%, transparent);
   backdrop-filter: blur(12px);
-}
-
-.storefront-layout-modern-grid .storefront-header-content,
-.storefront-layout-modern-grid .storefront-search-wrap,
-.storefront-layout-modern-grid .storefront-featured-section,
-.storefront-layout-modern-grid .storefront-catalog,
-.storefront-layout-modern-grid .storefront-store-info,
-.storefront-layout-modern-grid .storefront-category-list,
-.storefront-layout-modern-grid .storefront-category-dropdown {
-  width: min(100%, 72rem);
-}
-
-.storefront-layout-modern-grid .storefront-cover {
-  height: clamp(12rem, 30vw, 22rem);
-}
-
-.storefront-layout-modern-grid
-  .storefront-product-grid:has(> .storefront-product-presentation-grid) {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.storefront-layout-editorial-hero .storefront-header {
-  color: var(--store-button-text);
-  background: var(--store-secondary);
-}
-
-.storefront-layout-editorial-hero .storefront-header-content {
-  width: min(100%, 64rem);
-  padding-block: clamp(2rem, 6vw, 5rem);
-}
-
-.storefront-layout-editorial-hero .storefront-title,
-.storefront-layout-editorial-hero .storefront-slogan,
-.storefront-layout-editorial-hero .storefront-header .storefront-description,
-.storefront-layout-editorial-hero .storefront-header .storefront-quick-info {
-  color: var(--store-button-text);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -5879,39 +5824,6 @@ button.storefront-cart-line-row:focus-visible {
   }
 }
 
-.storefront-layout-editorial-hero .storefront-title {
-  max-width: 18ch;
-  font-size: clamp(2.5rem, 8vw, 5rem);
-}
-
-.storefront-layout-editorial-hero .storefront-cover {
-  height: clamp(16rem, 45vw, 32rem);
-}
-
-.storefront-layout-editorial-hero .storefront-featured-section,
-.storefront-layout-editorial-hero .storefront-catalog,
-.storefront-layout-editorial-hero .storefront-store-info,
-.storefront-layout-editorial-hero .storefront-search-wrap,
-.storefront-layout-editorial-hero .storefront-category-list,
-.storefront-layout-editorial-hero .storefront-category-dropdown {
-  width: min(100%, 64rem);
-}
-
-@media (max-width: 767px) {
-  .storefront-layout-modern-grid
-    .storefront-product-grid:has(> .storefront-product-presentation-grid) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 479px) {
-  .storefront-product-grid:has(> .storefront-product-presentation-grid),
-  .storefront-layout-modern-grid
-    .storefront-product-grid:has(> .storefront-product-presentation-grid) {
-    grid-template-columns: 1fr;
-  }
-}
-
 /* =============================================================================
  * Storefront mobile — experiência pública
  * ============================================================================= */
@@ -7710,8 +7622,28 @@ button.storefront-cart-line-row:focus-visible {
   gap: 0.75rem;
 }
 
+/*
+ * Grade de produtos: o número de colunas sai da largura do próprio catálogo
+ * (não da janela), então fica igual no celular, no desktop e na prévia do editor.
+ * Cartões com no mínimo ~9.5rem, no máximo --storefront-grid-columns colunas.
+ */
 .storefront-product-grid-compact {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  --storefront-grid-columns: 3;
+  --storefront-grid-gap: 0.75rem;
+  gap: var(--storefront-grid-gap);
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(
+      max(
+        9.5rem,
+        calc(
+          (100% - (var(--storefront-grid-columns) - 1) * var(--storefront-grid-gap)) /
+            var(--storefront-grid-columns)
+        )
+      ),
+      1fr
+    )
+  );
 }
 
 .storefront-product-card {
@@ -8567,23 +8499,73 @@ button.storefront-cart-line-row:focus-visible {
   aspect-ratio: auto;
 }
 
+/*
+ * Cartão em grade: foto quadrada, nome e descrição usando a largura toda,
+ * preço sempre na base (alinhado entre cartões da mesma linha) e o botão "+"
+ * ao lado do preço. O selo de destaque vai sobre a foto para não empurrar o texto.
+ */
 .storefront-product-variant-compact {
   min-width: 0;
+  flex-direction: column;
+}
+
+.storefront-product-variant-compact .storefront-product-main {
+  height: 100%;
 }
 
 .storefront-product-variant-compact .storefront-product-image-frame {
   width: 100%;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 1 / 1;
 }
 
 .storefront-product-variant-compact .storefront-product-copy {
-  min-height: 8.75rem;
-  padding: 0.75rem 3.25rem 0.75rem 0.75rem;
+  gap: 0;
+  padding: 0.7rem 0.75rem 0.75rem;
+}
+
+.storefront-product-variant-compact .storefront-product-name {
+  min-height: calc(2 * 1.25em);
+  font-size: 0.9375rem;
+}
+
+.storefront-product-variant-compact .storefront-product-description {
+  font-size: 0.75rem;
+  -webkit-line-clamp: 2;
+}
+
+.storefront-product-variant-compact .storefront-product-prices {
+  width: 100%;
+  min-height: 2.75rem;
+  margin-top: auto;
+  padding-top: 0.5rem;
+  padding-right: 3rem;
+  align-content: flex-end;
+}
+
+.storefront-product-variant-compact .storefront-product-price {
+  padding-top: 0;
 }
 
 .storefront-product-variant-compact .storefront-product-add {
   right: 0.6rem;
   bottom: 0.6rem;
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.storefront-product-variant-compact:has(.storefront-product-image-frame)
+  .storefront-featured-badge {
+  position: absolute;
+  z-index: 3;
+  top: 0.55rem;
+  left: 0.55rem;
+  margin-top: 0;
+  max-width: calc(100% - 4.5rem);
+  box-shadow: var(--store-shadow-sm);
+}
+
+.storefront-product-variant-compact .storefront-sold-out {
+  margin-top: 0.35rem;
 }
 
 .storefront-cart-fab {
@@ -9593,10 +9575,6 @@ button.storefront-more-row:active {
   .storefront-search-shell {
     padding-inline: 1rem;
   }
-
-  .storefront-product-grid-compact {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 767px) {
@@ -9670,7 +9648,8 @@ button.storefront-more-row:active {
   }
 
   .storefront-layout-modern-grid .storefront-product-grid-compact {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    --storefront-grid-columns: 4;
+    --storefront-grid-gap: 1rem;
   }
 
   .storefront-layout-editorial-hero .storefront-hero-content,
@@ -9792,10 +9771,6 @@ button.storefront-more-row:active {
   .storefront-hero .storefront-operational-item,
   .storefront-hero .storefront-hours > summary {
     font-size: 0.6875rem;
-  }
-
-  .storefront-product-grid-compact {
-    grid-template-columns: 1fr;
   }
 
   .storefront-cart-fab-link {
@@ -11330,5 +11305,209 @@ button.storefront-more-row:active {
     max-width: 72mm;
     color: #625e57;
     font-size: 9pt;
+  }
+}
+
+/* =============================================================================
+ * Estrutura "Grade moderna" — catálogo largo, cartões em grade e destaques maiores
+ * (o cartão em grade em si fica em .storefront-product-variant-compact).
+ * ============================================================================= */
+
+.storefront-layout-modern-grid .storefront-product-variant-featured {
+  width: clamp(12.5rem, 62vw, 16rem);
+}
+
+.storefront-layout-modern-grid
+  .storefront-product-variant-featured
+  .storefront-product-image-frame {
+  aspect-ratio: 4 / 3;
+}
+
+.storefront-layout-modern-grid .storefront-category-heading .storefront-section-title::after {
+  width: 2.25rem;
+  height: 3px;
+  background: var(--store-primary);
+}
+
+/* =============================================================================
+ * Estrutura "Capa editorial" — capa alta com título grande, categorias em abas
+ * sublinhadas e lista sem caixas, no ritmo de um cardápio impresso.
+ * ============================================================================= */
+
+.storefront-layout-editorial-hero .storefront-hero,
+.storefront-layout-editorial-hero .storefront-hero-content,
+.storefront-layout-editorial-hero .storefront-hero.is-compact,
+.storefront-layout-editorial-hero .storefront-hero.is-compact .storefront-hero-content {
+  min-height: clamp(21rem, 100vw, 30rem);
+}
+
+.storefront-layout-editorial-hero .storefront-hero-content {
+  padding-bottom: 2.25rem;
+}
+
+.storefront-layout-editorial-hero .storefront-hero-identity {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.9rem;
+}
+
+.storefront-layout-editorial-hero .storefront-hero-title {
+  max-width: 16ch;
+  font-size: clamp(2.125rem, 10.5vw, 3.75rem);
+  line-height: 0.98;
+  letter-spacing: -0.035em;
+}
+
+.storefront-layout-editorial-hero .storefront-hero-slogan {
+  margin-top: 0.65rem;
+  border-left: 3px solid var(--store-accent);
+  padding-left: 0.6rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.storefront-layout-editorial-hero .storefront-hero-description {
+  -webkit-line-clamp: 2;
+}
+
+.storefront-layout-editorial-hero .storefront-category-list {
+  gap: 1.25rem;
+  padding-block: 0;
+}
+
+.storefront-layout-editorial-hero .storefront-category-button {
+  min-height: 3rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding-inline: 0.1rem;
+  color: var(--store-text-muted);
+  background: transparent;
+  transform: none;
+}
+
+.storefront-layout-editorial-hero .storefront-category-button:hover {
+  color: var(--store-text);
+  background: transparent;
+}
+
+.storefront-layout-editorial-hero .storefront-category-button.is-active {
+  border-bottom-color: var(--store-primary);
+  color: var(--store-text);
+  background: transparent;
+  transform: none;
+}
+
+.storefront-layout-editorial-hero .storefront-section-title {
+  font-size: 1.5rem;
+  letter-spacing: -0.03em;
+}
+
+.storefront-layout-editorial-hero .storefront-category-heading .storefront-section-title {
+  padding-bottom: 0.75rem;
+}
+
+.storefront-layout-editorial-hero .storefront-category-heading .storefront-section-title::after {
+  width: 100%;
+  height: 1px;
+  border-radius: 0;
+  background: var(--store-border);
+}
+
+.storefront-layout-editorial-hero .storefront-category-heading .storefront-section-title::before {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  width: 2.5rem;
+  height: 3px;
+  background: var(--store-accent);
+  content: '';
+  transform: translateY(1px);
+}
+
+.storefront-layout-editorial-hero .storefront-product-grid:not(.storefront-product-grid-compact) {
+  gap: 0;
+}
+
+.storefront-layout-editorial-hero .storefront-product-variant-horizontal {
+  min-height: 0;
+  border: 0;
+  border-bottom: 1px solid var(--store-border);
+  border-radius: 0;
+  padding-block: 0.9rem;
+  background: transparent;
+}
+
+.storefront-layout-editorial-hero .storefront-product-variant-horizontal .storefront-product-main {
+  flex-direction: row-reverse;
+  gap: 0.85rem;
+}
+
+.storefront-layout-editorial-hero
+  .storefront-product-variant-horizontal
+  .storefront-product-image-frame {
+  width: clamp(5.75rem, 26vw, 7rem);
+  min-height: 0;
+  height: clamp(5.75rem, 26vw, 7rem);
+  align-self: flex-start;
+  border-radius: var(--store-radius-surface);
+}
+
+.storefront-layout-editorial-hero .storefront-product-variant-horizontal .storefront-product-copy {
+  padding: 0;
+}
+
+.storefront-layout-editorial-hero .storefront-product-variant-horizontal .storefront-product-name {
+  font-family: var(--store-heading-font);
+  font-size: 1.0625rem;
+}
+
+.storefront-layout-editorial-hero
+  .storefront-product-variant-horizontal
+  .storefront-product-prices {
+  margin-top: auto;
+}
+
+/* "+" e favorito ficam sobre os cantos da foto, à direita. */
+.storefront-layout-editorial-hero .storefront-product-variant-horizontal .storefront-product-add {
+  z-index: 3;
+  top: calc(0.9rem + clamp(5.75rem, 26vw, 7rem) - 2.85rem);
+  right: 0.35rem;
+  bottom: auto;
+  width: 2.5rem;
+  height: 2.5rem;
+  box-shadow: var(--store-shadow-md);
+}
+
+.storefront-layout-editorial-hero
+  .storefront-product-variant-horizontal
+  .storefront-product-favorite {
+  z-index: 3;
+  top: 1.25rem;
+  right: 0.35rem;
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+/* Sem foto, o texto ocupa a linha e o "+" volta para a direita. */
+.storefront-layout-editorial-hero
+  .storefront-product-variant-horizontal:not(:has(.storefront-product-image-frame))
+  .storefront-product-copy {
+  padding-right: 3.25rem;
+}
+
+.storefront-layout-editorial-hero
+  .storefront-product-variant-horizontal:not(:has(.storefront-product-image-frame))
+  .storefront-product-add {
+  top: auto;
+  bottom: 0.9rem;
+}
+
+@media (min-width: 900px) {
+  .storefront-layout-editorial-hero .storefront-product-grid:not(.storefront-product-grid-compact) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 2.5rem;
   }
 }
