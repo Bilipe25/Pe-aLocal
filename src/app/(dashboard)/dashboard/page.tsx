@@ -83,15 +83,10 @@ export default async function DashboardPage() {
         orderCounts={ordersResult.success ? ordersResult.data : undefined}
         dailyMetrics={metricsResult.success ? metricsResult.data : undefined}
       />
-      <StoreShareCard
-        className="mt-6"
-        storeName={store.name}
-        storeUrl={getStorefrontUrl(store.slug)}
-      />
       {relationshipInsights &&
       (relationshipInsights.attention > 0 || relationshipInsights.nearReward > 0) ? (
         <section
-          className="border-border mt-6 divide-y rounded-xl border"
+          className="border-border bg-surface mt-5 divide-y rounded-xl border sm:mt-6"
           aria-labelledby="customer-insights-title"
         >
           <h2 id="customer-insights-title" className="px-4 pt-4 pb-3 font-bold">
@@ -131,6 +126,11 @@ export default async function DashboardPage() {
           ) : null}
         </section>
       ) : null}
+      <StoreShareCard
+        className="mt-6"
+        storeName={store.name}
+        storeUrl={getStorefrontUrl(store.slug)}
+      />
     </div>
   );
 }

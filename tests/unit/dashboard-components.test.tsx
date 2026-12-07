@@ -110,7 +110,7 @@ describe('componentes do painel do tenant', () => {
           reason: 'Aberta agora. Fecha às 23:00.',
           nextTransitionAt: null,
         }}
-        orderCounts={{ total: 8, pending: 4, preparing: 3, ready: 1 }}
+        orderCounts={{ total: 8, pending: 4, preparing: 3, ready: 1, stale: 5, scheduled: 2 }}
         dailyMetrics={{
           financialMetricsVisible: true,
           orderCount: 14,
@@ -132,7 +132,13 @@ describe('componentes do painel do tenant', () => {
     expect(screen.getByText('8 pedidos exigem acompanhamento.')).toBeInTheDocument();
     expect(screen.getByText('R$ 1.349,00')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Resultado de hoje' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Pronta para vender' })).toBeInTheDocument();
+    // Tudo configurado: o cartão de preparação sai para dar espaço à operação.
+    expect(screen.queryByRole('heading', { name: 'Pronta para vender' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /5 pedidos abertos há mais de 24 h/ })).toHaveAttribute(
+      'href',
+      '/dashboard/orders',
+    );
+    expect(screen.getByText(/2 pedidos agendados/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Abrir central/ })).toHaveAttribute(
       'href',
       '/dashboard/orders',
