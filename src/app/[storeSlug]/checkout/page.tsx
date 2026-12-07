@@ -126,15 +126,17 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
           logoImageAssetId={logoAssetId}
         />
 
-        {!store.availability.acceptingOrders && (
+        {!store.availability.acceptingOrders && !store.scheduling && (
           <div className="storefront-checkout-availability">
             <StoreClosedBanner availability={store.availability} />
           </div>
         )}
 
         <main className="storefront-checkout-main">
-          {store.availability.acceptingOrders ? (
+          {store.availability.acceptingOrders || store.scheduling ? (
             <CheckoutFormLoader
+              scheduling={store.scheduling}
+              schedulingRequired={!store.availability.acceptingOrders}
               storeId={store.id}
               storeSlug={store.slug}
               minOrderValue={store.settings.minOrderValue}

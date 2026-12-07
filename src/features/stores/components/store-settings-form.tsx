@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import {
   AlertTriangle,
+  CalendarClock,
   CheckCircle2,
   ChevronDown,
   ShoppingBag,
@@ -47,6 +48,11 @@ interface StoreSettingsFormProps {
     estimatedTimeMaxMinutes: number;
     deliveryEnabled: boolean;
     pickupEnabled: boolean;
+    schedulingEnabled?: boolean;
+    schedulingAllowWhileOpen?: boolean;
+    schedulingLeadMinutes?: number;
+    schedulingMaxDaysAhead?: number;
+    schedulingSlotMinutes?: number;
   } | null;
 }
 
@@ -75,7 +81,16 @@ export function StoreSettingsForm({
     minOrderValue: (settings?.minOrderValue ?? 0) / 100,
     estimatedTimeMinMinutes: settings?.estimatedTimeMinMinutes ?? 30,
     estimatedTimeMaxMinutes: settings?.estimatedTimeMaxMinutes ?? 50,
+    schedulingEnabled: settings?.schedulingEnabled ?? false,
+    schedulingAllowWhileOpen: settings?.schedulingAllowWhileOpen ?? false,
+    schedulingLeadMinutes: settings?.schedulingLeadMinutes ?? 60,
+    schedulingMaxDaysAhead: settings?.schedulingMaxDaysAhead ?? 2,
+    schedulingSlotMinutes: settings?.schedulingSlotMinutes ?? 30,
   };
+  const [schedulingEnabled, setSchedulingEnabled] = useState(initial.schedulingEnabled);
+  const [schedulingAllowWhileOpen, setSchedulingAllowWhileOpen] = useState(
+    initial.schedulingAllowWhileOpen,
+  );
   const [deliveryEnabled, setDeliveryEnabled] = useState(initial.deliveryEnabled);
   const [pickupEnabled, setPickupEnabled] = useState(initial.pickupEnabled);
   const [minOrderValue, setMinOrderValue] = useState(initial.minOrderValue);
@@ -124,6 +139,8 @@ export function StoreSettingsForm({
     setMinOrderValue(initial.minOrderValue);
     setEstimatedTimeMinMinutes(initial.estimatedTimeMinMinutes);
     setEstimatedTimeMaxMinutes(initial.estimatedTimeMaxMinutes);
+    setSchedulingEnabled(initial.schedulingEnabled);
+    setSchedulingAllowWhileOpen(initial.schedulingAllowWhileOpen);
   }
 
   function setDelivery(nextValue: boolean) {
@@ -389,6 +406,142 @@ export function StoreSettingsForm({
                     mínimo.
                   </p>
                 ) : null}
+              </div>
+            </div>
+          </section>
+          <section
+            className="border-border bg-surface overflow-hidden rounded-xl border"
+            aria-labelledby="scheduling-heading"
+          >
+            <header className="border-border bg-surface-secondary/40 flex items-start gap-3 border-b px-4 py-3.5 sm:px-5">
+              <span className="bg-brand-50 text-brand-700 flex size-10 shrink-0 items-center justify-center rounded-lg">
+                <CalendarClock className="size-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <h2 id="scheduling-heading" className="text-text-primary font-semibold">
+                  Pedidos agendados
+                </h2>
+                <p className="text-text-secondary mt-0.5 text-sm">
+                  Com a loja fechada pelo horário, o cliente escolhe quando quer receber.
+                </p>
+              </div>
+            </header>
+
+            <div className="divide-border divide-y px-4 sm:px-5">
+              <div className="flex min-h-20 items-center justify-between gap-4 py-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Label htmlFor="schedulingEnabled" className="text-sm font-semibold">
+                      Aceitar pedidos agendados
+                    </Label>
+                    <Badge variant={schedulingEnabled ? 'success' : 'secondary'}>
+                      {schedulingEnabled ? 'Ativo' : 'Inativo'}
+                    </Badge>
+                  </div>
+                  <p className="text-text-secondary mt-0.5 text-sm">
+                    Os horários seguem o expediente cadastrado. Fechamento manual e pausa continuam
+                    bloqueando todos os pedidos.
+                  </p>
+                </div>
+                <input type="hidden" name="schedulingEnabled" value="false" />
+                <Switch
+                  id="schedulingEnabled"
+                  name="schedulingEnabled"
+                  checked={schedulingEnabled}
+                  onCheckedChange={(value) => {
+                    setSchedulingEnabled(value);
+                    markDirty();
+                  }}
+                  value="true"
+                />
+              </div>
+              <div className="flex min-h-20 items-center justify-between gap-4 py-3">
+                <div className="min-w-0">
+                  <Label htmlFor="schedulingAllowWhileOpen" className="text-sm font-semibold">
+                    Também com a loja aberta
+                  </Label>
+                  <p className="text-text-secondary mt-0.5 text-sm">
+                    O cliente pode escolher entre &quot;O quanto antes&quot; e um horário futuro.
+                  </p>
+                </div>
+                <input type="hidden" name="schedulingAllowWhileOpen" value="false" />
+                <Switch
+                  id="schedulingAllowWhileOpen"
+                  name="schedulingAllowWhileOpen"
+                  checked={schedulingAllowWhileOpen}
+                  disabled={!schedulingEnabled}
+                  onCheckedChange={(value) => {
+                    setSchedulingAllowWhileOpen(value);
+                    markDirty();
+                  }}
+                  value="true"
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-4 p-4 sm:grid-cols-3 sm:p-5">
+              <div className="space-y-1.5">
+                <Label htmlFor="schedulingLeadMinutes">Antecedência mínima (min)</Label>
+                <Input
+                  id="schedulingLeadMinutes"
+                  name="schedulingLeadMinutes"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={1440}
+                  defaultValue={initial.schedulingLeadMinutes}
+                  aria-invalid={Boolean(fieldErrors.schedulingLeadMinutes)}
+                  aria-describedby={
+                    fieldErrors.schedulingLeadMinutes ? 'schedulingLeadMinutes-error' : undefined
+                  }
+                />
+                <FieldMessage
+                  id="schedulingLeadMinutes-error"
+                  errors={fieldErrors.schedulingLeadMinutes}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="schedulingMaxDaysAhead">Até quantos dias à frente</Label>
+                <Input
+                  id="schedulingMaxDaysAhead"
+                  name="schedulingMaxDaysAhead"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={14}
+                  defaultValue={initial.schedulingMaxDaysAhead}
+                  aria-invalid={Boolean(fieldErrors.schedulingMaxDaysAhead)}
+                  aria-describedby={
+                    fieldErrors.schedulingMaxDaysAhead
+                      ? 'schedulingMaxDaysAhead-error schedulingMaxDaysAhead-help'
+                      : 'schedulingMaxDaysAhead-help'
+                  }
+                />
+                <p id="schedulingMaxDaysAhead-help" className="text-text-secondary text-xs">
+                  0 aceita agendamentos só para hoje.
+                </p>
+                <FieldMessage
+                  id="schedulingMaxDaysAhead-error"
+                  errors={fieldErrors.schedulingMaxDaysAhead}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="schedulingSlotMinutes">Intervalo dos horários</Label>
+                <select
+                  id="schedulingSlotMinutes"
+                  name="schedulingSlotMinutes"
+                  defaultValue={String(initial.schedulingSlotMinutes)}
+                  className="border-border bg-surface text-text-primary focus-visible:ring-brand-500 min-h-11 w-full rounded-md border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
+                  aria-invalid={Boolean(fieldErrors.schedulingSlotMinutes)}
+                >
+                  <option value="15">15 minutos</option>
+                  <option value="30">30 minutos</option>
+                  <option value="60">1 hora</option>
+                </select>
+                <FieldMessage
+                  id="schedulingSlotMinutes-error"
+                  errors={fieldErrors.schedulingSlotMinutes}
+                />
               </div>
             </div>
           </section>

@@ -136,6 +136,27 @@ export const updateStoreOperationalSettingsSchema = z
       .max(1440, 'O prazo máximo deve ser de até 1440 minutos.'),
     deliveryEnabled: formBooleanSchema.default(true),
     pickupEnabled: formBooleanSchema.default(true),
+    schedulingEnabled: formBooleanSchema.default(false),
+    schedulingAllowWhileOpen: formBooleanSchema.default(false),
+    schedulingLeadMinutes: z.coerce
+      .number()
+      .int('Informe a antecedência em minutos inteiros.')
+      .min(0, 'A antecedência não pode ser negativa.')
+      .max(1440, 'A antecedência deve ser de até 1440 minutos.')
+      .default(60),
+    schedulingMaxDaysAhead: z.coerce
+      .number()
+      .int('Informe a quantidade de dias.')
+      .min(0, 'Informe 0 para aceitar agendamentos só para hoje.')
+      .max(14, 'Aceite agendamentos com até 14 dias de antecedência.')
+      .default(2),
+    schedulingSlotMinutes: z.coerce
+      .number()
+      .int()
+      .refine((value) => value === 15 || value === 30 || value === 60, {
+        message: 'Escolha intervalos de 15, 30 ou 60 minutos.',
+      })
+      .default(30),
   })
   .strict()
   .superRefine((settings, context) => {

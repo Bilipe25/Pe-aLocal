@@ -27,6 +27,7 @@ import {
 } from '@/domain/orders/order-time';
 import { useOrderDetails, useOrderHistory } from '@/hooks/use-orders';
 import { normalizePhone } from '@/lib/brazil';
+import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
 import { cn, formatCurrency } from '@/lib/utils';
 import type { OrderStatus } from '@prisma/client';
 import type { OrderDetailsDTO, OrderHistoryItemDTO } from '@/types/order-query';
@@ -588,6 +589,18 @@ function OrderDetails({
                     {paymentInfo.label}
                   </dd>
                 </div>
+                {order.scheduledFor ? (
+                  <div className="border-border col-span-2 border-t pt-2.5">
+                    <dt className="text-text-secondary text-xs">Pedido agendado</dt>
+                    <dd className="text-info mt-0.5 text-sm font-semibold">
+                      {formatScheduledSlotLabel(
+                        order.scheduledFor,
+                        order.promisedFulfillmentMaxAt,
+                        timeZone,
+                      )}
+                    </dd>
+                  </div>
+                ) : null}
                 {promisedWindow ? (
                   <div className="border-border col-span-2 border-t pt-2.5">
                     <dt className="sr-only">Previsão</dt>

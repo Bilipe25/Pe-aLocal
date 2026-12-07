@@ -79,7 +79,10 @@ import type {
   CheckoutQuoteDto,
   PublicCheckoutPaymentConfig,
   PublicDeliveryZoneDto,
+  PublicStoreSchedulingDto,
 } from '@/types/storefront';
+import { ScheduledSlotPicker } from '@/components/storefront/scheduled-slot-picker';
+import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
 
 export function preloadCustomerRecognitionDialog() {
   return import('@/components/storefront/customer-recognition-dialog');
@@ -257,6 +260,10 @@ export interface CheckoutFormProps {
     } | null;
   };
   loyaltyAdvancedEnabled?: boolean;
+  /** Horários agendáveis; `null` quando a loja não aceita agendamento agora. */
+  scheduling?: PublicStoreSchedulingDto | null;
+  /** Loja fechada pelo horário: o pedido só pode ser agendado. */
+  schedulingRequired?: boolean;
 }
 
 const STEPS: Array<{ id: CheckoutStep; label: string; shortLabel: string }> = [
@@ -809,8 +816,14 @@ export function CheckoutForm({
   automaticRecognitionBootstrap,
   initialAuthenticatedCustomer,
   loyaltyAdvancedEnabled = false,
+  scheduling = null,
+  schedulingRequired = false,
 }: CheckoutFormProps) {
   const router = useRouter();
+  const schedulingAvailable = Boolean(scheduling?.available && scheduling.slots.length > 0);
+  const [scheduledFor, setScheduledFor] = useState<string | null>(() =>
+    schedulingRequired && schedulingAvailable ? (scheduling?.slots[0]?.startsAt ?? null) : null,
+  );
   const items = useCartStore((state) => state.items);
   const activeStoreId = useCartStore((state) => state.storeId);
   const setStore = useCartStore((state) => state.setStore);
@@ -974,10 +987,12 @@ export function CheckoutForm({
       couponCode: couponCode.trim() || undefined,
       loyaltyRewardId: selectedLoyaltyRewardId ?? undefined,
       useVerifiedOffers: identityMode === 'AUTHENTICATED',
+      scheduledFor: scheduledFor ?? undefined,
       items: items.map(cartItemToCheckoutLine),
     };
   }, [
     activeStoreId,
+    scheduledFor,
     couponCode,
     selectedLoyaltyRewardId,
     identityMode,
@@ -1989,6 +2004,20 @@ export function CheckoutForm({
               </div>
               <FieldError id="modality-error" message={errors.modality?.message} />
 
+              {schedulingAvailable && scheduling && (
+                <ScheduledSlotPicker
+                  scheduling={scheduling}
+                  required={schedulingRequired}
+                  value={scheduledFor}
+                  onChange={setScheduledFor}
+                />
+              )}
+              {quote?.issues.some((issue) => issue.code === 'SCHEDULE_UNAVAILABLE') && (
+                <p className="text-error text-sm font-semibold" role="alert">
+                  {quote.issues.find((issue) => issue.code === 'SCHEDULE_UNAVAILABLE')?.message}
+                </p>
+              )}
+
               {modality === 'DELIVERY' && (
                 <div className="space-y-4">
                   {recognitionNotice ? (
@@ -2567,6 +2596,19 @@ export function CheckoutForm({
                     <p className="text-tinta mt-1 font-semibold">
                       {modality === 'DELIVERY' ? 'Entrega' : 'Retirada no local'}
                     </p>
+                    {scheduledFor && scheduling && (
+                      <p className="text-tinta mt-1 text-sm font-semibold">
+                        Agendado:{' '}
+                        {formatScheduledSlotLabel(
+                          effectiveQuote?.scheduledFor ?? scheduledFor,
+                          effectiveQuote?.scheduledUntil ??
+                            scheduling.slots.find((slot) => slot.startsAt === scheduledFor)
+                              ?.endsAt ??
+                            null,
+                          scheduling.timeZone,
+                        )}
+                      </p>
+                    )}
                     {modality === 'DELIVERY' && (
                       <p className="text-text-muted mt-1 text-sm">
                         {confirmedSavedAddress

@@ -117,6 +117,10 @@ const checkoutQuoteShape = {
     .string()
     .regex(CHECKOUT_ADDRESS_REFERENCE_PATTERN, 'A referência do endereço é inválida.')
     .optional(),
+  // Início do horário agendado. O servidor só aceita horários que ele mesmo oferece.
+  scheduledFor: z.iso
+    .datetime({ offset: true, error: 'O horário agendado é inválido.' })
+    .optional(),
   ...checkoutCartShape,
 };
 

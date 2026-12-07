@@ -3,7 +3,10 @@ import { notFound } from 'next/navigation';
 
 import { getStorefrontThemeStyle, storefrontLayoutClass } from '@/features/customization/theme';
 import { getSiteUrl, getStorefrontCanonicalUrl } from '@/lib/storefront/urls';
-import { getPublicStoreBySlug, getPublicStoreShellBySlug } from '@/server/queries/public-store';
+import {
+  getPublicStoreShellBySlug,
+  getPublicStoreSnapshotBySlug,
+} from '@/server/queries/public-store';
 import { getPublicStorePwaBySlug } from '@/server/queries/public-store-pwa';
 import { storePwaIconUrl } from '@/features/assets/urls';
 
@@ -15,7 +18,8 @@ interface StoreLayoutProps {
 export async function generateMetadata({ params }: StoreLayoutProps): Promise<Metadata> {
   const { storeSlug } = await params;
   const [store, pwa] = await Promise.all([
-    getPublicStoreBySlug(storeSlug),
+    // Metadata não depende do horário: usa o snapshot cacheado, sem disponibilidade.
+    getPublicStoreSnapshotBySlug(storeSlug),
     getPublicStorePwaBySlug(storeSlug),
   ]);
 

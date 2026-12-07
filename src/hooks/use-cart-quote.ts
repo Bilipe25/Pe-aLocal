@@ -17,6 +17,8 @@ interface UseCartQuoteInput {
   couponCode?: string | null;
   enabled?: boolean;
   quoteEndpoint?: string;
+  /** Horário agendado usado na prévia quando a loja está fechada e aceita agendamento. */
+  scheduledFor?: string | null;
 }
 
 function responseErrorMessage(payload: unknown) {
@@ -39,6 +41,7 @@ export function useCartQuote({
   couponCode,
   enabled = true,
   quoteEndpoint,
+  scheduledFor,
 }: UseCartQuoteInput) {
   const [quote, setQuote] = useState<CheckoutQuoteDto | null>(null);
   const [status, setStatus] = useState<CartQuoteStatus>('idle');
@@ -51,9 +54,10 @@ export function useCartQuote({
     return {
       ...(modality === 'DINE_IN' ? {} : { modality }),
       couponCode: normalizedCouponCode || undefined,
+      ...(modality !== 'DINE_IN' && scheduledFor ? { scheduledFor } : {}),
       items: items.map(cartItemToCheckoutLine),
     };
-  }, [couponCode, items, modality]);
+  }, [couponCode, items, modality, scheduledFor]);
   const requestKey = useMemo(() => JSON.stringify(requestBody), [requestBody]);
   const canRequest = enabled && items.length > 0;
 

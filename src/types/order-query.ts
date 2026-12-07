@@ -75,6 +75,14 @@ export interface OrderBoardItemDTO extends OrderQueueItemDTO {
   itemPreview: OrderBoardItemPreviewDTO[];
   promisedFulfillmentMinAt: string | null;
   promisedFulfillmentMaxAt: string | null;
+  /** Início do horário agendado pelo cliente; null para pedido imediato. */
+  scheduledFor?: string | null;
+}
+
+/** Pedidos agendados ainda fora das colunas operacionais (faltando mais de 1 h). */
+export interface OrderBoardScheduledDTO {
+  items: OrderBoardItemDTO[];
+  total: number;
 }
 
 export interface OrderBoardLaneDTO {
@@ -96,6 +104,7 @@ export interface OrderBoardSnapshotDTO {
   summary: OrderBoardSummaryDTO;
   lanes: Record<OrderBoardLaneKey, OrderBoardLaneDTO>;
   operationalSla: OrderOperationalSlaConfigDTO;
+  scheduled?: OrderBoardScheduledDTO;
 }
 
 export interface OrderOperationalAlertDTO {
@@ -256,6 +265,7 @@ export interface OrderDetailsDTO {
   status: OrderStatus;
   promisedFulfillmentMinAt: string | null;
   promisedFulfillmentMaxAt: string | null;
+  scheduledFor?: string | null;
   acceptedAt: string | null;
   preparingAt: string | null;
   readyAt: string | null;

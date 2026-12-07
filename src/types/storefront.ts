@@ -250,7 +250,8 @@ export type CheckoutQuoteIssueCode =
   | 'DELIVERY_ZONE_REQUIRED'
   | 'SAVED_ADDRESS_UNAVAILABLE'
   | 'COUPON_INVALID'
-  | 'MIN_ORDER_NOT_REACHED';
+  | 'MIN_ORDER_NOT_REACHED'
+  | 'SCHEDULE_UNAVAILABLE';
 
 export interface CheckoutQuoteIssueDto {
   code: CheckoutQuoteIssueCode;
@@ -359,9 +360,27 @@ export interface CheckoutQuoteDto {
   estimatedMaxMinutes?: number;
   promisedFulfillmentMinAt: string;
   promisedFulfillmentMaxAt: string;
+  /** Início e fim do horário agendado validado pelo servidor; null para pedido imediato. */
+  scheduledFor?: string | null;
+  scheduledUntil?: string | null;
   coupon: CheckoutQuoteCouponDto | null;
   issues: CheckoutQuoteIssueDto[];
   canCheckout: boolean;
+}
+
+export interface PublicScheduledSlotDto {
+  startsAt: string;
+  endsAt: string;
+  /** Data local (YYYY-MM-DD) no fuso da loja. */
+  localDate: string;
+}
+
+export interface PublicStoreSchedulingDto {
+  /** A loja aceita agendar agora e há horários livres. */
+  available: boolean;
+  timeZone: string;
+  slotMinutes: number;
+  slots: PublicScheduledSlotDto[];
 }
 
 export interface CheckoutOfferNoticeDto {

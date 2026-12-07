@@ -60,7 +60,8 @@ interface CatalogViewProps {
   offers?: PublicStorefrontOfferDto[];
   storeId: string;
   storeSlug: string;
-  storeOpen: boolean;
+  /** `null` enquanto o horário ainda é avaliado no navegador (vitrine estática). */
+  storeOpen: boolean | null;
   customization: StoreCustomizationConfig;
   banners: PublicStorefrontBannerDto[];
   initialCouponCode?: string | null;

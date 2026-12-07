@@ -679,11 +679,13 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
                     ? 'COUPON_INVALID'
                     : issue?.code === 'STORE_UNAVAILABLE'
                       ? 'STORE_UNAVAILABLE'
-                      : 'CART_INVALID';
+                      : issue?.code === 'SCHEDULE_UNAVAILABLE'
+                        ? 'SCHEDULE_UNAVAILABLE'
+                        : 'CART_INVALID';
         throw new CheckoutError(
           code,
           issue?.message ?? 'Revise a sacola antes de confirmar o pedido.',
-          code === 'STORE_UNAVAILABLE' ? 409 : 422,
+          code === 'STORE_UNAVAILABLE' || code === 'SCHEDULE_UNAVAILABLE' ? 409 : 422,
           [{ quote: publicQuote }],
         );
       }
@@ -1022,9 +1024,13 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
           deliveryCity: address?.city ?? null,
           deliveryState: address?.state ?? null,
           deliveryReference: address?.reference || null,
-          promisedFulfillmentMinAt: onlinePayment ? null : new Date(quote.promisedFulfillmentMinAt),
-          promisedFulfillmentMaxAt: onlinePayment ? null : new Date(quote.promisedFulfillmentMaxAt),
+          // O horário agendado já é o prazo prometido, mesmo antes do pagamento online.
+          promisedFulfillmentMinAt:
+            onlinePayment && !quote.scheduledFor ? null : new Date(quote.promisedFulfillmentMinAt),
+          promisedFulfillmentMaxAt:
+            onlinePayment && !quote.scheduledFor ? null : new Date(quote.promisedFulfillmentMaxAt),
           operationalStartedAt: onlinePayment ? null : now,
+          scheduledFor: quote.scheduledFor ? new Date(quote.scheduledFor) : null,
           subtotal: quote.subtotal,
           deliveryFee: quote.deliveryFee,
           discount: quote.discount,

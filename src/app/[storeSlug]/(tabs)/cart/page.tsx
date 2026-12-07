@@ -32,6 +32,7 @@ export default async function CartPage({ params }: { params: Promise<{ storeSlug
       logoImageAssetId={store.customization.assets.logo?.id ?? null}
       acceptingOrders={store.availability.acceptingOrders}
       unavailableReason={store.availability.reason}
+      scheduling={store.scheduling}
       deliveryEnabled={Boolean(store.settings?.deliveryEnabled)}
       pickupEnabled={Boolean(store.settings?.pickupEnabled)}
       comboOffers={comboOffersPromise}

@@ -150,6 +150,11 @@ export async function findStoreOperationalSettingsById(id: string, tenantId: str
           paymentMode: true,
           pixKeyType: true,
           pixKey: true,
+          schedulingEnabled: true,
+          schedulingAllowWhileOpen: true,
+          schedulingLeadMinutes: true,
+          schedulingMaxDaysAhead: true,
+          schedulingSlotMinutes: true,
         },
       },
       deliveryZones: {
@@ -326,6 +331,11 @@ export async function findStoreReadinessById(
           acceptsCardInPerson: true,
           pixKeyType: true,
           pixKey: true,
+          schedulingEnabled: true,
+          schedulingAllowWhileOpen: true,
+          schedulingLeadMinutes: true,
+          schedulingMaxDaysAhead: true,
+          schedulingSlotMinutes: true,
         },
       },
       address: {

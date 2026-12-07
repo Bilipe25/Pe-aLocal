@@ -22,6 +22,7 @@ import type {
 } from '@/types/storefront';
 
 import { OptionGroupSelector } from './option-group-selector';
+import { useStorefrontCanSchedule } from './storefront-scheduling-context';
 
 interface ProductModalProps {
   product: PublicStorefrontProductSummaryDto;
@@ -31,7 +32,8 @@ interface ProductModalProps {
   onRetry: () => void;
   onClose: () => void;
   onAdded?: (productId: string) => void;
-  storeOpen: boolean;
+  /** `null` enquanto o horário da loja ainda está sendo verificado no navegador. */
+  storeOpen: boolean | null;
   isFavorite?: boolean;
   onFavoriteToggle?: () => void;
   cartItem?: CartItem;
@@ -63,6 +65,11 @@ export function ProductModal({
   const optionGroups = detail?.optionGroups ?? [];
   const detailsReady = detailStatus === 'success' && detail !== null;
   const productUnavailable = Boolean(detail?.isSoldOut);
+  const canSchedule = useStorefrontCanSchedule();
+  // Loja fechada pelo horário, mas aceitando agendamento: o item vai para a sacola
+  // e o cliente escolhe o horário no checkout.
+  const schedulingOrder = storeOpen === false && canSchedule;
+  const orderingEnabled = storeOpen === true || schedulingOrder;
 
   useEffect(() => {
     if (!cartItem || !detail || restoredCartOptionsRef.current) return;
@@ -336,7 +343,16 @@ export function ProductModal({
           </div>
 
           <div className="storefront-product-modal-footer">
-            {!storeOpen && (
+            {schedulingOrder && (
+              <p
+                id="store-scheduling-product-message"
+                role="status"
+                className="storefront-product-modal-message"
+              >
+                A loja está fechada agora. Agende o pedido e escolha o horário no checkout.
+              </p>
+            )}
+            {storeOpen === false && !schedulingOrder && (
               <p
                 id="store-closed-product-message"
                 role="status"
@@ -345,7 +361,7 @@ export function ProductModal({
                 A loja está fechada agora. Consulte o produto e volte quando os pedidos reabrirem.
               </p>
             )}
-            {storeOpen && detailsReady && productUnavailable && (
+            {orderingEnabled && detailsReady && productUnavailable && (
               <p
                 id="product-sold-out-message"
                 role="status"
@@ -354,7 +370,7 @@ export function ProductModal({
                 Este produto está esgotado no momento.
               </p>
             )}
-            {storeOpen && detailsReady && !productUnavailable && missingRequired && (
+            {orderingEnabled && detailsReady && !productUnavailable && missingRequired && (
               <p
                 id="required-options-message"
                 role="status"
@@ -400,9 +416,11 @@ export function ProductModal({
 
               <Button
                 onClick={handleAdd}
-                disabled={!storeOpen || !detailsReady || productUnavailable || missingRequired}
+                disabled={
+                  !orderingEnabled || !detailsReady || productUnavailable || missingRequired
+                }
                 aria-describedby={
-                  !storeOpen
+                  storeOpen === false && !schedulingOrder
                     ? 'store-closed-product-message'
                     : detailStatus === 'loading'
                       ? 'product-details-loading'
@@ -416,17 +434,21 @@ export function ProductModal({
                 }
                 className="storefront-primary-action storefront-product-modal-cta"
               >
-                {!storeOpen
-                  ? 'Loja fechada'
-                  : detailStatus === 'loading'
-                    ? 'Preparando opções…'
-                    : detailStatus === 'error'
-                      ? 'Detalhes indisponíveis'
-                      : productUnavailable
-                        ? 'Produto esgotado'
-                        : cartItem
-                          ? `Salvar alterações · ${formatCurrency(totalPrice)}`
-                          : `Adicionar · ${formatCurrency(totalPrice)}`}
+                {storeOpen === null
+                  ? 'Verificando horário…'
+                  : !orderingEnabled
+                    ? 'Loja fechada'
+                    : detailStatus === 'loading'
+                      ? 'Preparando opções…'
+                      : detailStatus === 'error'
+                        ? 'Detalhes indisponíveis'
+                        : productUnavailable
+                          ? 'Produto esgotado'
+                          : cartItem
+                            ? `Salvar alterações · ${formatCurrency(totalPrice)}`
+                            : schedulingOrder
+                              ? `Agendar pedido · ${formatCurrency(totalPrice)}`
+                              : `Adicionar · ${formatCurrency(totalPrice)}`}
               </Button>
             </div>
           </div>

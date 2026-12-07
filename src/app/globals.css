@@ -6897,6 +6897,27 @@ button.storefront-cart-line-row:focus-visible {
   background: #f2b84b;
 }
 
+/* Estado neutro enquanto o navegador avalia o horário (página estática). */
+.storefront-status-pending {
+  display: inline-block;
+  width: 6.5rem;
+  min-height: 1.6rem;
+  background: linear-gradient(
+    100deg,
+    var(--store-skeleton-base, rgba(255, 255, 255, 0.18)) 18%,
+    var(--store-skeleton-highlight, rgba(255, 255, 255, 0.32)) 46%,
+    var(--store-skeleton-base, rgba(255, 255, 255, 0.18)) 72%
+  );
+  background-size: 220% 100%;
+  animation: storefront-skeleton-sweep 1.65s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .storefront-status-pending {
+    animation: none;
+  }
+}
+
 .storefront-hero-unavailable {
   display: -webkit-box;
   min-width: 0;

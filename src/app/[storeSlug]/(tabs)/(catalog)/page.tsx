@@ -1,18 +1,32 @@
 import { notFound, redirect } from 'next/navigation';
-import { Suspense } from 'react';
 
-import { CatalogView } from '@/components/storefront/catalog-view';
-import { ConsumerRepurchaseLoader } from '@/components/storefront/consumer-repurchase-loader';
-import { StorefrontHero } from '@/components/storefront/storefront-hero';
+import { StorefrontCatalogIsland } from '@/components/storefront/storefront-catalog-island';
 import { buildMenuJsonLd, serializeJsonLd } from '@/lib/storefront/jsonld';
 import { getStorefrontCanonicalUrl } from '@/lib/storefront/urls';
-import { couponCodeSchema } from '@/schemas/checkout';
 import {
   getPublicCatalog,
   getPublicDeliveryZones,
   getPublicOffers,
-  getPublicStoreBySlug,
+  getPublicStoreAvailabilityInput,
+  getPublicStoreSnapshotBySlug,
 } from '@/server/queries/public-store';
+
+/**
+ * Vitrine estática com revalidação incremental (ISR).
+ *
+ * A página não lê cookies, cabeçalhos nem `searchParams`: cupom da URL,
+ * atalhos de recompra e aberto/fechado são resolvidos no navegador
+ * (`StorefrontCatalogIsland`). Os dados vêm de `unstable_cache` com as tags de
+ * `CACHE_TAGS`; as ações do painel chamam `updateTag`, o que expira esta página
+ * imediatamente (produtos, preços, horários, fechamento manual e pausa).
+ * `revalidate` limita a idade do HTML para mudanças sem tag.
+ */
+export const revalidate = 60;
+
+/** Nenhuma loja é gerada no build; cada uma é renderizada no primeiro acesso e cacheada. */
+export function generateStaticParams(): { storeSlug: string }[] {
+  return [];
+}
 
 function formatStorefrontEstimate(minMinutes: number, maxMinutes: number) {
   return minMinutes === maxMinutes
@@ -22,32 +36,25 @@ function formatStorefrontEstimate(minMinutes: number, maxMinutes: number) {
 
 interface StorePageProps {
   params: Promise<{ storeSlug: string }>;
-  searchParams: Promise<{ coupon?: string | string[] }>;
 }
 
-export default async function StorePage({ params, searchParams }: StorePageProps) {
+export default async function StorePage({ params }: StorePageProps) {
   const { storeSlug } = await params;
-  const query = await searchParams;
-  const rawCoupon = Array.isArray(query.coupon) ? query.coupon[0] : query.coupon;
-  const parsedCoupon = rawCoupon ? couponCodeSchema.safeParse(rawCoupon) : null;
-  const initialCouponCode = parsedCoupon?.success ? parsedCoupon.data : null;
-  const store = await getPublicStoreBySlug(storeSlug);
+  const store = await getPublicStoreSnapshotBySlug(storeSlug);
 
   if (!store) {
     notFound();
   }
   if (store.slug !== storeSlug) {
-    redirect(
-      `/${store.slug}${
-        initialCouponCode ? `?coupon=${encodeURIComponent(initialCouponCode)}` : ''
-      }`,
-    );
+    // A página é estática e não enxerga a query string; slugs antigos perdem `?coupon=`.
+    redirect(`/${store.slug}`);
   }
 
-  const [categories, deliveryZones, offers] = await Promise.all([
+  const [categories, deliveryZones, offers, availability] = await Promise.all([
     getPublicCatalog(store.id, store.tenantId, store.customization.categoryImages),
     store.settings?.deliveryEnabled ? getPublicDeliveryZones(store.id) : Promise.resolve([]),
     getPublicOffers(store.id, store.tenantId, store.timeZone),
+    getPublicStoreAvailabilityInput(store),
   ]);
   const minDeliveryFee =
     deliveryZones.length > 0 ? Math.min(...deliveryZones.map((zone) => zone.fee)) : null;
@@ -80,61 +87,49 @@ export default async function StorePage({ params, searchParams }: StorePageProps
         />
       )}
 
-      <StorefrontHero
-        name={store.name}
-        description={store.description}
-        availability={store.availability}
-        estimatedTime={
-          store.settings
+      <StorefrontCatalogIsland
+        availabilityInput={availability.input}
+        availabilityGeneratedAt={availability.generatedAt}
+        hero={{
+          name: store.name,
+          description: store.description,
+          estimatedTime: store.settings
             ? formatStorefrontEstimate(
                 store.settings.estimatedTimeMinMinutes,
                 store.settings.estimatedTimeMaxMinutes,
               )
-            : undefined
-        }
-        minOrderValue={store.settings?.minOrderValue}
-        deliveryEnabled={Boolean(store.settings?.deliveryEnabled && deliveryZones.length > 0)}
-        pickupEnabled={store.settings?.pickupEnabled}
-        minDeliveryFee={minDeliveryFee}
-        openingHours={store.openingHours}
-        acceptsPix={store.settings?.acceptsPix}
-        acceptsCash={store.settings?.acceptsCash}
-        acceptsCardOnDelivery={store.settings?.acceptsCardOnDelivery}
-        phone={store.phone}
-        whatsapp={store.whatsapp}
-        fullAddress={fullAddress}
-        showEstimatedTimeInHero={store.settings?.showEstimatedTimeInHero}
-        showFulfillmentInHero={store.settings?.showFulfillmentInHero}
-        showMinOrderValueInHero={store.settings?.showMinOrderValueInHero}
-        showOpeningHoursInHero={store.settings?.showOpeningHoursInHero}
-        logoUrl={store.customization.assets.logo?.url ?? store.logoUrl}
-        logoAssetId={store.customization.assets.logo?.id}
-        coverUrl={store.customization.assets.cover?.url ?? store.coverUrl}
-        coverAssetId={store.customization.assets.cover?.id}
-        config={config}
-      />
-
-      <CatalogView
-        categories={categories}
-        offers={offers}
-        storeId={store.id}
-        storeSlug={store.slug}
-        storeOpen={store.availability.acceptingOrders}
-        customization={config}
-        banners={store.customization.banners}
-        initialCouponCode={initialCouponCode}
-        showFeaturedProductsSection={store.settings?.showFeaturedProductsSection ?? true}
-        minOrderValue={store.settings?.minOrderValue}
-        personalizationSlot={
-          <Suspense fallback={null}>
-            <ConsumerRepurchaseLoader
-              tenantId={store.tenantId}
-              storeId={store.id}
-              storeSlug={store.slug}
-              recentOrdersEnabled={store.settings?.showRecentPurchasesSection ?? true}
-            />
-          </Suspense>
-        }
+            : undefined,
+          minOrderValue: store.settings?.minOrderValue,
+          deliveryEnabled: Boolean(store.settings?.deliveryEnabled && deliveryZones.length > 0),
+          pickupEnabled: store.settings?.pickupEnabled,
+          minDeliveryFee,
+          openingHours: store.openingHours,
+          acceptsPix: store.settings?.acceptsPix,
+          acceptsCash: store.settings?.acceptsCash,
+          acceptsCardOnDelivery: store.settings?.acceptsCardOnDelivery,
+          phone: store.phone,
+          whatsapp: store.whatsapp,
+          fullAddress,
+          showEstimatedTimeInHero: store.settings?.showEstimatedTimeInHero,
+          showFulfillmentInHero: store.settings?.showFulfillmentInHero,
+          showMinOrderValueInHero: store.settings?.showMinOrderValueInHero,
+          showOpeningHoursInHero: store.settings?.showOpeningHoursInHero,
+          logoUrl: store.customization.assets.logo?.url ?? store.logoUrl,
+          logoAssetId: store.customization.assets.logo?.id,
+          coverUrl: store.customization.assets.cover?.url ?? store.coverUrl,
+          coverAssetId: store.customization.assets.cover?.id,
+          config,
+        }}
+        catalog={{
+          categories,
+          offers,
+          storeId: store.id,
+          storeSlug: store.slug,
+          customization: config,
+          banners: store.customization.banners,
+          showFeaturedProductsSection: store.settings?.showFeaturedProductsSection ?? true,
+          minOrderValue: store.settings?.minOrderValue,
+        }}
       />
 
       {config.platformBranding.showPedidoLocalBranding && (

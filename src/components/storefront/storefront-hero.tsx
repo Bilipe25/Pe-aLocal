@@ -21,7 +21,8 @@ interface OpeningHour {
 export interface StorefrontHeroProps {
   name: string;
   description: string | null;
-  availability: EffectiveStoreAvailability;
+  /** `null` enquanto o navegador ainda não avaliou o horário: mostra um estado neutro. */
+  availability: EffectiveStoreAvailability | null;
   estimatedTime?: string;
   minOrderValue?: number;
   deliveryEnabled?: boolean;
@@ -128,7 +129,7 @@ export function StorefrontHero({
   const coverSrc = config.layout.showCover ? (coverAssetId ?? coverUrl) : null;
   const coverAvailable = Boolean(coverSrc && !failedCover);
 
-  const statusInfo = STATUS_CONFIG[availability.state];
+  const statusInfo = availability ? STATUS_CONFIG[availability.state] : null;
   const summary = config.identity.shortDescription || description;
   const deliveryLabel =
     minDeliveryFee && minDeliveryFee > 0
@@ -144,7 +145,7 @@ export function StorefrontHero({
           : null;
   // O preparo estimado só faz sentido quando dá para pedir agora.
   const showEstimate = Boolean(
-    showEstimatedTimeInHero && estimatedTime && availability.acceptingOrders,
+    showEstimatedTimeInHero && estimatedTime && availability?.acceptingOrders,
   );
   const heroOperationalItems = [
     showEstimate,
@@ -213,8 +214,17 @@ export function StorefrontHero({
         {summary && <p className="storefront-hero-description">{summary}</p>}
 
         <div className="storefront-hero-status-row">
-          <span className={`storefront-status ${statusInfo.classes}`}>{statusInfo.label}</span>
-          {!availability.acceptingOrders && (
+          {statusInfo ? (
+            <span className={`storefront-status ${statusInfo.classes}`}>{statusInfo.label}</span>
+          ) : (
+            <span
+              className="storefront-status storefront-status-pending"
+              data-testid="storefront-status-pending"
+            >
+              <span className="sr-only">Verificando horário de funcionamento…</span>
+            </span>
+          )}
+          {availability && !availability.acceptingOrders && (
             <p className="storefront-hero-unavailable" role="status">
               {customerAvailabilityDetail(availability)}
             </p>
