@@ -142,6 +142,15 @@ export async function getActiveOrderCountsAction() {
   }
 }
 
+export async function getNewOrderBadgeCountAction() {
+  try {
+    const context = await requireActiveStoreContext(Permission.VIEW_ORDERS);
+    return actionSuccess(await queryService.getNewOrderBadgeCount(queryContext(context)));
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
 export async function getOrderNotificationSignalsAction(rawInput: unknown) {
   try {
     const input = parseInput(orderNotificationSignalsInputSchema, rawInput);

@@ -3,6 +3,7 @@ import 'server-only';
 import { unstable_cache } from 'next/cache';
 import { cache } from 'react';
 
+import { PUBLIC_TENANT_STATUSES } from '@/domain/tenants/public-visibility';
 import { resolvePublicCustomization } from '@/features/customization/public';
 import { CACHE_TAGS } from '@/server/cache';
 import { getDb } from '@/server/database/client';
@@ -59,7 +60,10 @@ async function getStorePwaFromDb(requestedSlug: string) {
     store = redirect?.store ?? null;
   }
 
-  if (!store || !store.isActive || store.tenant.status !== 'ACTIVE') return null;
+  // Suspenso continua com cardápio público (sem pedidos), então o app instalável também.
+  if (!store || !store.isActive || !PUBLIC_TENANT_STATUSES.includes(store.tenant.status)) {
+    return null;
+  }
 
   const customization = resolvePublicCustomization({
     publishedConfig: store.customization?.publishedConfig,

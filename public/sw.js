@@ -1,13 +1,14 @@
 'use strict';
 
 const CACHE_PREFIX = 'pedidolocal-shell-';
-const CACHE_NAME = `${CACHE_PREFIX}v6`;
+const CACHE_NAME = `${CACHE_PREFIX}v7`;
 const OFFLINE_URL = '/offline.html';
 const PRECACHE_URLS = [
   OFFLINE_URL,
   '/pwa/pedidolocal-icon-v1-192.png',
   '/pwa/pedidolocal-icon-v1-512.png',
-  '/pwa/pedidolocal-maskable-v1-512.png',
+  '/pwa/pedidolocal-maskable-v2-512.png',
+  '/pwa/pedidolocal-badge-mono-v1-96.png',
   '/pwa/apple-touch-icon-v1-180.png',
 ];
 const PRECACHE_PATHS = new Set(PRECACHE_URLS);
@@ -118,7 +119,7 @@ self.addEventListener('push', (event) => {
     ? {
         body: parsed.notification.body,
         icon: parsed.notification.icon || '/pwa/pedidolocal-icon-v1-192.png',
-        badge: '/pwa/pedidolocal-icon-v1-192.png',
+        badge: '/pwa/pedidolocal-badge-mono-v1-96.png',
         tag: parsed.notification.tag,
         renotify: Boolean(parsed.notification.renotify),
         requireInteraction: Boolean(parsed.notification.requireInteraction),
@@ -138,7 +139,7 @@ self.addEventListener('push', (event) => {
     : {
         body: 'Há uma nova atualização do seu pedido.',
         icon: '/pwa/pedidolocal-icon-v1-192.png',
-        badge: '/pwa/pedidolocal-icon-v1-192.png',
+        badge: '/pwa/pedidolocal-badge-mono-v1-96.png',
         tag: 'pedidolocal-order-update',
         data: { relativeUrl: '/' },
       };

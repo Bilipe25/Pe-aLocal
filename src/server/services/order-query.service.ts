@@ -1643,25 +1643,59 @@ export async function getDailyOrderMetrics(
   });
 }
 
+/**
+ * Pedidos aguardando aceite que estão no quadro agora: ignora os agendados que
+ * ainda não entraram e os parados há mais de 24 h. Alimenta o contador da barra
+ * inferior do painel.
+ */
+export async function getNewOrderBadgeCount(context: OrderQueryContext): Promise<number> {
+  return measured('getNewOrderBadgeCount', context, async () => {
+    const now = new Date();
+    return getDb().order.count({
+      where: {
+        tenantId: context.tenantId,
+        storeId: context.storeId,
+        status: 'PENDING',
+        AND: [releasedScheduleCondition(now), freshActiveCondition(now)],
+      },
+    });
+  });
+}
+
 export async function getActiveOrderCounts(
   context: OrderQueryContext,
 ): Promise<ActiveOrderCountsDTO> {
   return measured('getActiveOrderCounts', context, async () => {
-    const groups = await getDb().order.groupBy({
-      by: ['status'],
-      where: {
-        tenantId: context.tenantId,
-        storeId: context.storeId,
-        status: { in: ACTIVE_STATUSES },
-      },
-      _count: { _all: true },
-    });
+    const now = new Date();
+    const scope = {
+      tenantId: context.tenantId,
+      storeId: context.storeId,
+      status: { in: ACTIVE_STATUSES },
+    } satisfies Prisma.OrderWhereInput;
+    // Mesmo recorte do quadro da Central: agendados ainda fora do quadro e
+    // pedidos parados há mais de 24 h aparecem à parte.
+    const [groups, stale, scheduled] = await Promise.all([
+      getDb().order.groupBy({
+        by: ['status'],
+        where: {
+          ...scope,
+          AND: [releasedScheduleCondition(now), freshActiveCondition(now)],
+        },
+        _count: { _all: true },
+      }),
+      getDb().order.count({
+        where: { ...scope, AND: [releasedScheduleCondition(now), staleActiveCondition(now)] },
+      }),
+      getDb().order.count({ where: { ...scope, AND: [awaitingScheduleCondition(now)] } }),
+    ]);
     const counts = new Map(groups.map((group) => [group.status, group._count._all]));
     return {
       total: groups.reduce((total, group) => total + group._count._all, 0),
       pending: counts.get('PENDING') ?? 0,
       preparing: (counts.get('CONFIRMED') ?? 0) + (counts.get('PREPARING') ?? 0),
       ready: (counts.get('READY') ?? 0) + (counts.get('OUT_FOR_DELIVERY') ?? 0),
+      stale,
+      scheduled,
     };
   });
 }

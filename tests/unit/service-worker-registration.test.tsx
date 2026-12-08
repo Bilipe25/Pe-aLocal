@@ -10,8 +10,7 @@ describe('registro do Service Worker', () => {
   beforeEach(() => vi.restoreAllMocks());
 
   it.each([
-    '/dashboard',
-    '/admin/tenants',
+    '/dashboard/pos',
     '/login',
     '/auth/callback',
     '/loja/cart',
@@ -25,12 +24,20 @@ describe('registro do Service Worker', () => {
     expect(isPwaUpdateSafePath(pathname)).toBe(false);
   });
 
-  it.each(['/', '/offline', '/offline.html', '/loja', '/sobre'])(
-    'permite aviso na rota segura %s',
-    (pathname) => {
-      expect(isPwaUpdateSafePath(pathname)).toBe(true);
-    },
-  );
+  it.each([
+    '/',
+    '/offline',
+    '/offline.html',
+    '/loja',
+    '/sobre',
+    // Painéis ficam abertos o dia todo: o aviso aparece e a pessoa escolhe quando atualizar.
+    '/dashboard',
+    '/dashboard/orders',
+    '/dashboard/kds',
+    '/admin/tenants',
+  ])('permite aviso na rota segura %s', (pathname) => {
+    expect(isPwaUpdateSafePath(pathname)).toBe(true);
+  });
 
   it('registra na raiz sem cachear a atualização e anuncia worker waiting', async () => {
     const waiting = { postMessage: vi.fn() } as unknown as ServiceWorker;

@@ -1,5 +1,6 @@
 import { Prisma, type StoreAssetType } from '@prisma/client';
 
+import { PUBLIC_TENANT_STATUSES } from '@/domain/tenants/public-visibility';
 import { getDb } from '@/server/database/client';
 
 const assetSelect = {
@@ -33,13 +34,22 @@ export function findScopedStoreAsset(tenantId: string, storeId: string, assetId:
   });
 }
 
+/** Ids das imagens da loja, para limpar o cache público quando a loja muda de status. */
+export async function listStoreAssetIds(storeId: string) {
+  const assets = await getDb().storeAsset.findMany({
+    where: { storeId, deletedAt: null },
+    select: { id: true },
+  });
+  return assets.map((asset) => asset.id);
+}
+
 export function findPublicStoreAsset(assetId: string) {
   return getDb().storeAsset.findFirst({
     where: {
       id: assetId,
       status: 'ACTIVE',
       deletedAt: null,
-      store: { isActive: true, tenant: { status: 'ACTIVE' } },
+      store: { isActive: true, tenant: { status: { in: [...PUBLIC_TENANT_STATUSES] } } },
     },
     select: {
       id: true,

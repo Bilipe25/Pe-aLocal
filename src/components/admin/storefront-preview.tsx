@@ -1,6 +1,7 @@
 'use client';
 
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
 
 import { CategoryNav } from '@/components/storefront/category-nav';
@@ -9,10 +10,118 @@ import { StorefrontHero } from '@/components/storefront/storefront-hero';
 import { StorefrontSearch } from '@/components/storefront/storefront-search';
 import type { AdminStoreAssetItem } from '@/components/admin/store-assets-manager';
 import type { AdminStoreCategoryItem } from '@/components/admin/store-category-images-manager';
-import { getStorefrontThemeStyle, storefrontLayoutClass } from '@/features/customization/theme';
+import { getStorefrontThemeStyle, storefrontThemeClass } from '@/features/customization/theme';
 import type { StoreCustomizationConfig } from '@/schemas/customization';
 
 type PreviewMode = 'mobile' | 'tablet' | 'desktop';
+
+const PREVIEW_FRAME_HEIGHT = 640;
+const PREVIEW_FRAME_DOC = '<!DOCTYPE html><html><head></head><body></body></html>';
+
+function syncFrameStyles(doc: Document) {
+  doc.head.querySelectorAll('[data-preview-copied-style]').forEach((node) => node.remove());
+  document.head.querySelectorAll('link[rel="stylesheet"], style').forEach((node) => {
+    const copy = node.cloneNode(true) as HTMLElement;
+    copy.setAttribute('data-preview-copied-style', '');
+    doc.head.appendChild(copy);
+  });
+}
+
+/** Copia fontes, classes e estilos da página para o iframe e acompanha mudanças nos estilos. */
+function prepareFrameDocument(iframe: HTMLIFrameElement): MutationObserver | null {
+  const doc = iframe.contentDocument;
+  if (!doc?.body) return null;
+  doc.documentElement.className = document.documentElement.className;
+  doc.documentElement.lang = document.documentElement.lang;
+  doc.body.className = document.body.className;
+  doc.body.style.margin = '0';
+  syncFrameStyles(doc);
+  const observer = new MutationObserver(() => syncFrameStyles(doc));
+  observer.observe(document.head, { childList: true, subtree: true, characterData: true });
+  return observer;
+}
+
+/**
+ * Renderiza a prévia dentro de um iframe com a largura do aparelho: assim as
+ * media queries do cardápio valem para a largura da prévia (390px no "Celular"),
+ * e não para a janela do painel. Os estilos da página são copiados para o iframe
+ * e acompanhados enquanto mudam (recarga de CSS em desenvolvimento).
+ */
+function PreviewFrame({
+  width,
+  title,
+  children,
+  ...dataAttributes
+}: {
+  width: number;
+  title: string;
+  children: ReactNode;
+  'data-preview-mode': PreviewMode;
+  'data-preview-layout': string;
+}) {
+  const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
+  const [mountNode, setMountNode] = useState<HTMLElement | null>(null);
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  const [scale, setScale] = useState(1);
+
+  // Encolhe a moldura para caber na coluna, mantendo a largura real do aparelho por dentro.
+  useEffect(() => {
+    if (!container) return;
+    const update = () => setScale(Math.min(1, container.clientWidth / width));
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [container, width]);
+
+  useEffect(() => {
+    if (!frame) return;
+    let observer: MutationObserver | null = null;
+
+    function handleLoad() {
+      if (!frame) return;
+      observer?.disconnect();
+      observer = prepareFrameDocument(frame);
+      const body = frame.contentDocument?.body;
+      if (body) setMountNode(body);
+    }
+
+    if (frame.contentDocument?.readyState === 'complete' && frame.contentDocument.body) {
+      handleLoad();
+    }
+    frame.addEventListener('load', handleLoad);
+    return () => {
+      frame.removeEventListener('load', handleLoad);
+      observer?.disconnect();
+    };
+  }, [frame]);
+
+  return (
+    <div ref={setContainer} className="w-full min-w-0">
+      <div
+        className="mx-auto overflow-hidden rounded-md shadow-sm"
+        style={{ width: width * scale, height: PREVIEW_FRAME_HEIGHT * scale }}
+      >
+        <iframe
+          ref={setFrame}
+          srcDoc={PREVIEW_FRAME_DOC}
+          title={title}
+          tabIndex={-1}
+          className="block border-0 bg-white"
+          style={{
+            width,
+            height: PREVIEW_FRAME_HEIGHT,
+            transform: scale < 1 ? `scale(${scale})` : undefined,
+            transformOrigin: 'top left',
+          }}
+          {...dataAttributes}
+        />
+      </div>
+      {mountNode ? createPortal(children, mountNode) : null}
+    </div>
+  );
+}
 
 const PREVIEW_MODES: Record<PreviewMode, { label: string; width: number }> = {
   mobile: { label: 'Celular', width: 390 },
@@ -132,116 +241,127 @@ export const StorefrontPreview = memo(function StorefrontPreview({
 
       <div
         id="storefront-preview-canvas"
-        className={`border-border bg-surface-secondary mt-4 max-h-[42rem] max-w-full min-w-0 overflow-auto rounded-lg border p-2 [contain:inline-size] ${mobileOpen ? 'block' : 'hidden'} xl:block`}
+        className={`border-border bg-surface-secondary mt-4 max-w-full min-w-0 rounded-lg border p-2 [contain:inline-size] ${mobileOpen ? 'block' : 'hidden'} xl:block`}
         role="region"
         tabIndex={0}
         aria-label={`Prévia do cardápio em modo ${PREVIEW_MODES[mode].label.toLowerCase()}`}
       >
-        <div
-          className={`storefront-theme ${storefrontLayoutClass(config)} storefront-button-${config.typography.buttonStyle} mx-auto min-h-[34rem] overflow-hidden rounded-md shadow-sm`}
-          style={{ ...getStorefrontThemeStyle(config), width: PREVIEW_MODES[mode].width }}
+        <PreviewFrame
+          width={PREVIEW_MODES[mode].width}
+          title={`Prévia do cardápio em modo ${PREVIEW_MODES[mode].label.toLowerCase()}`}
           data-preview-mode={mode}
           data-preview-layout={config.theme.layoutTemplate}
-          aria-hidden="true"
-          inert
         >
-          <StorefrontHero
-            name={storeName}
-            description="Cardápio demonstrativo para revisar a personalização."
-            availability={{
-              acceptingOrders: storeStatus === 'OPEN',
-              state:
-                storeStatus === 'OPEN'
-                  ? 'OPEN'
-                  : storeStatus === 'PAUSED'
-                    ? 'PAUSED'
-                    : 'MANUALLY_CLOSED',
-              reason:
-                storeStatus === 'OPEN'
-                  ? 'Aberta agora.'
-                  : storeStatus === 'PAUSED'
-                    ? 'Os pedidos estão pausados temporariamente.'
-                    : 'A loja está fechada manualmente.',
-              nextTransitionAt: null,
-            }}
-            estimatedTime="30–45 min"
-            minOrderValue={2000}
-            deliveryEnabled
-            pickupEnabled
-            openingHours={[
-              { dayOfWeek: 'MONDAY', openTime: '18:00', closeTime: '23:00' },
-              { dayOfWeek: 'FRIDAY', openTime: '18:00', closeTime: '00:00' },
-            ]}
-            showEstimatedTimeInHero={displaySettings?.showEstimatedTimeInHero ?? true}
-            showFulfillmentInHero={displaySettings?.showFulfillmentInHero ?? false}
-            showMinOrderValueInHero={displaySettings?.showMinOrderValueInHero ?? true}
-            showOpeningHoursInHero={displaySettings?.showOpeningHoursInHero ?? false}
-            logoUrl={logoUrl}
-            coverUrl={coverUrl}
-            config={config}
-          />
-
-          {config.layout.showSearch && (
-            <StorefrontSearch
-              value={previewSearch}
-              onChange={setPreviewSearch}
-              onFilterClick={() => undefined}
+          <div
+            className={`storefront-theme ${storefrontThemeClass(config)} storefront-button-${config.typography.buttonStyle} storefront-cart-${config.layout.cartPresentation.toLowerCase()} min-h-full`}
+            style={getStorefrontThemeStyle(config)}
+            aria-hidden="true"
+            inert
+          >
+            <StorefrontHero
+              name={storeName}
+              description="Cardápio demonstrativo para revisar a personalização."
+              availability={{
+                acceptingOrders: storeStatus === 'OPEN',
+                state:
+                  storeStatus === 'OPEN'
+                    ? 'OPEN'
+                    : storeStatus === 'PAUSED'
+                      ? 'PAUSED'
+                      : 'MANUALLY_CLOSED',
+                reason:
+                  storeStatus === 'OPEN'
+                    ? 'Aberta agora.'
+                    : storeStatus === 'PAUSED'
+                      ? 'Os pedidos estão pausados temporariamente.'
+                      : 'A loja está fechada manualmente.',
+                nextTransitionAt: null,
+              }}
+              estimatedTime="30–45 min"
+              minOrderValue={2000}
+              deliveryEnabled
+              pickupEnabled
+              openingHours={[
+                { dayOfWeek: 'MONDAY', openTime: '18:00', closeTime: '23:00' },
+                { dayOfWeek: 'FRIDAY', openTime: '18:00', closeTime: '00:00' },
+              ]}
+              showEstimatedTimeInHero={displaySettings?.showEstimatedTimeInHero ?? true}
+              showFulfillmentInHero={displaySettings?.showFulfillmentInHero ?? false}
+              showMinOrderValueInHero={displaySettings?.showMinOrderValueInHero ?? true}
+              showOpeningHoursInHero={displaySettings?.showOpeningHoursInHero ?? false}
+              logoUrl={logoUrl}
+              coverUrl={coverUrl}
+              config={config}
             />
-          )}
 
-          <CategoryNav
-            categories={previewCategories}
-            activeCategoryId={firstCategory?.id ?? null}
-            onCategoryClick={() => undefined}
-            variant={config.layout.categoryNavigation}
-            showImages={config.layout.showCategoryImages}
-          />
+            {config.layout.showSearch && (
+              <StorefrontSearch
+                value={previewSearch}
+                onChange={setPreviewSearch}
+                onFilterClick={() => undefined}
+              />
+            )}
 
-          <div className="storefront-catalog">
-            <section className="storefront-category-section">
-              <div className="storefront-category-heading">
-                {config.layout.showCategoryImages &&
-                  config.layout.categoryNavigation === 'DROPDOWN' &&
-                  firstCategory?.imageUrl && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={firstCategory.imageUrl}
-                      alt={firstCategory.imageAlt ?? firstCategory.name}
-                      width={72}
-                      height={72}
-                      className="storefront-category-heading-image"
+            <CategoryNav
+              categories={previewCategories}
+              activeCategoryId={firstCategory?.id ?? null}
+              onCategoryClick={() => undefined}
+              variant={config.layout.categoryNavigation}
+              showImages={config.layout.showCategoryImages}
+            />
+
+            <div className="storefront-catalog">
+              <section className="storefront-category-section">
+                <div className="storefront-category-heading">
+                  {config.layout.showCategoryImages &&
+                    config.layout.categoryNavigation === 'DROPDOWN' &&
+                    firstCategory?.imageUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={firstCategory.imageUrl}
+                        alt={firstCategory.imageAlt ?? firstCategory.name}
+                        width={72}
+                        height={72}
+                        className="storefront-category-heading-image"
+                      />
+                    )}
+                  <h3 className="storefront-section-title">
+                    {firstCategory?.name ?? 'Produtos de exemplo'}
+                  </h3>
+                </div>
+                <div
+                  className={`storefront-product-grid ${
+                    config.layout.productPresentation === 'GRID'
+                      ? 'storefront-product-grid-compact'
+                      : ''
+                  }`}
+                >
+                  {PREVIEW_PRODUCTS.map((product) => (
+                    <ProductCard
+                      key={product.name}
+                      {...product}
+                      imageUrl={null}
+                      imageAssetId={null}
+                      isSoldOut={false}
+                      onClick={() => undefined}
+                      showImage={config.layout.showProductImages}
+                      showBadges={config.layout.showProductBadges}
+                      variant={
+                        config.layout.productPresentation === 'GRID' ? 'compact' : 'horizontal'
+                      }
                     />
-                  )}
-                <h3 className="storefront-section-title">
-                  {firstCategory?.name ?? 'Produtos de exemplo'}
-                </h3>
-              </div>
-              <div className="storefront-product-grid">
-                {PREVIEW_PRODUCTS.map((product) => (
-                  <ProductCard
-                    key={product.name}
-                    {...product}
-                    imageUrl={null}
-                    imageAssetId={null}
-                    isSoldOut={false}
-                    onClick={() => undefined}
-                    showImage={config.layout.showProductImages}
-                    showBadges={config.layout.showProductBadges}
-                    variant={
-                      config.layout.productPresentation === 'GRID' ? 'compact' : 'horizontal'
-                    }
-                  />
-                ))}
-              </div>
-            </section>
-          </div>
+                  ))}
+                </div>
+              </section>
+            </div>
 
-          {config.platformBranding.showPedidoLocalBranding && (
-            <footer className="storefront-branding px-4 py-8 text-center text-xs">
-              Tecnologia por PedidoLocal
-            </footer>
-          )}
-        </div>
+            {config.platformBranding.showPedidoLocalBranding && (
+              <footer className="storefront-branding px-4 py-8 text-center text-xs">
+                Tecnologia por PedidoLocal
+              </footer>
+            )}
+          </div>
+        </PreviewFrame>
       </div>
     </section>
   );

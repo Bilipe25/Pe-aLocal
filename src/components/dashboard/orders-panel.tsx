@@ -614,7 +614,7 @@ export function OrdersPanel({
       <div className="orders-workspace-main">
         <header className="orders-page-heading">
           <div>
-            <h1 className="text-text-primary text-2xl font-bold">Central de Pedidos</h1>
+            <h1 className="text-text-primary text-xl font-bold sm:text-2xl">Central de Pedidos</h1>
             <p className="text-text-secondary mt-1 text-sm">
               Acompanhe a operação de {storeName} em tempo real.
             </p>

@@ -10,7 +10,7 @@ interface PageHeaderProps {
 
 export function PageHeader({ title, description, backHref, actions }: PageHeaderProps) {
   return (
-    <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <div className="mb-4 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
       <div className="flex min-w-0 items-start gap-2 sm:gap-3">
         {backHref && (
           <Link
@@ -22,8 +22,12 @@ export function PageHeader({ title, description, backHref, actions }: PageHeader
           </Link>
         )}
         <div className="min-w-0">
-          <h1 className="text-text-primary text-2xl font-bold text-balance">{title}</h1>
-          {description && <p className="text-text-secondary mt-1 text-sm">{description}</p>}
+          <h1 className="text-text-primary text-xl leading-tight font-bold text-balance sm:text-2xl">
+            {title}
+          </h1>
+          {description && (
+            <p className="text-text-secondary mt-1 text-sm leading-snug">{description}</p>
+          )}
         </div>
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2 sm:shrink-0">{actions}</div>}

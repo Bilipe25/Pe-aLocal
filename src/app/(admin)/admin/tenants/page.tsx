@@ -1,8 +1,10 @@
 import { ChevronLeft, ChevronRight, Eye, Plus, Search, X } from 'lucide-react';
 import Link from 'next/link';
 
+import { TenantStatusAction } from '@/components/admin/tenant-status-action';
 import { TenantStatusBadge } from '@/components/admin/tenant-status-badge';
 import { buttonVariants } from '@/components/ui/button';
+import { storePlanLabel } from '@/domain/entitlements/plans';
 import { cn } from '@/lib/utils';
 import { getAdminTenantsData } from '@/server/services/admin.service';
 
@@ -12,6 +14,19 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
+}
+
+function formatDate(value: Date) {
+  return new Intl.DateTimeFormat('pt-BR', {
+    dateStyle: 'short',
+    timeZone: 'America/Fortaleza',
+  }).format(value);
+}
+
+/** Plano das lojas; quando diferem, lista cada um. */
+function plansLabel(stores: { entitlement: Parameters<typeof storePlanLabel>[0] }[]) {
+  if (stores.length === 0) return 'Sem lojas';
+  return [...new Set(stores.map((store) => storePlanLabel(store.entitlement)))].join(', ');
 }
 
 function pageHref(filters: { query?: string; status?: string; sort?: string }, page: number) {
@@ -151,29 +166,46 @@ export default async function AdminTenantsPage({ searchParams }: { searchParams:
                     <div className="min-w-0">
                       <h3 className="text-text-primary font-semibold break-words">{tenant.name}</h3>
                       <p className="text-text-secondary mt-1 text-sm">
-                        {tenant._count.members} acessos · {tenant._count.stores} lojas
+                        {tenant._count.members} {tenant._count.members === 1 ? 'acesso' : 'acessos'}{' '}
+                        · {tenant._count.stores} {tenant._count.stores === 1 ? 'loja' : 'lojas'}
+                      </p>
+                      <p className="text-text-muted mt-1 text-xs">
+                        Plano {plansLabel(tenant.stores)} · criado em {formatDate(tenant.createdAt)}
                       </p>
                     </div>
                     <TenantStatusBadge status={tenant.status} />
                   </div>
-                  <Link
-                    href={`/admin/tenants/${tenant.id}`}
-                    className={buttonVariants({ variant: 'outline', className: 'min-h-11 w-full' })}
-                  >
-                    <Eye aria-hidden="true" /> Ver detalhes
-                  </Link>
+                  <div className="grid gap-2 sm:flex">
+                    <Link
+                      href={`/admin/tenants/${tenant.id}`}
+                      className={buttonVariants({
+                        variant: 'outline',
+                        className: 'min-h-11 w-full sm:w-auto',
+                      })}
+                    >
+                      <Eye aria-hidden="true" /> Ver detalhes
+                    </Link>
+                    <TenantStatusAction
+                      tenantId={tenant.id}
+                      tenantName={tenant.name}
+                      status={tenant.status}
+                      compact
+                    />
+                  </div>
                 </li>
               ))}
             </ul>
             <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[680px] text-left text-sm">
+              <table className="w-full min-w-[900px] text-left text-sm">
                 <thead className="bg-surface-secondary text-text-secondary">
                   <tr>
                     <th className="px-5 py-3 font-medium">Estabelecimento</th>
                     <th className="px-5 py-3 font-medium">Status</th>
                     <th className="px-5 py-3 font-medium">Acessos</th>
                     <th className="px-5 py-3 font-medium">Lojas</th>
-                    <th className="px-5 py-3 text-right font-medium">Ação</th>
+                    <th className="px-5 py-3 font-medium">Plano</th>
+                    <th className="px-5 py-3 font-medium">Criado em</th>
+                    <th className="px-5 py-3 text-right font-medium">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-border divide-y">
@@ -187,13 +219,24 @@ export default async function AdminTenantsPage({ searchParams }: { searchParams:
                       </td>
                       <td className="text-text-secondary px-5 py-4">{tenant._count.members}</td>
                       <td className="text-text-secondary px-5 py-4">{tenant._count.stores}</td>
-                      <td className="px-5 py-4 text-right">
-                        <Link
-                          href={`/admin/tenants/${tenant.id}`}
-                          className={buttonVariants({ variant: 'outline', size: 'sm' })}
-                        >
-                          <Eye aria-hidden="true" /> Ver detalhes
-                        </Link>
+                      <td className="text-text-secondary px-5 py-4">{plansLabel(tenant.stores)}</td>
+                      <td className="text-text-secondary px-5 py-4">
+                        {formatDate(tenant.createdAt)}
+                      </td>
+                      <td className="px-5 py-4">
+                        <div className="flex justify-end gap-2">
+                          <Link
+                            href={`/admin/tenants/${tenant.id}`}
+                            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                          >
+                            <Eye aria-hidden="true" /> Ver detalhes
+                          </Link>
+                          <TenantStatusAction
+                            tenantId={tenant.id}
+                            tenantName={tenant.name}
+                            status={tenant.status}
+                          />
+                        </div>
                       </td>
                     </tr>
                   ))}

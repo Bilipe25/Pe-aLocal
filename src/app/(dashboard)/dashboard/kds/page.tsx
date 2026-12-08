@@ -1,14 +1,22 @@
+import type { Metadata, Viewport } from 'next';
 import { redirect } from 'next/navigation';
 import { dehydrate, HydrationBoundary, QueryClient } from '@tanstack/react-query';
 
 import { KdsBoard } from '@/components/kds/kds-board';
+import { PANEL_APPS, panelAppMetadata } from '@/lib/pwa/manifest';
 import { kdsQueryKeys } from '@/lib/query/keys/kds';
 import { hasTenantPermission, Permission } from '@/server/permissions';
 import { getKdsSnapshot } from '@/server/services/kds-query.service';
 import { getActiveStoreContext } from '@/server/services/store-context.service';
 
-export const metadata = {
+export const metadata: Metadata = {
   title: 'Tela da cozinha - PedidoLocal',
+  // A cozinha é instalada como app próprio, separado do painel.
+  ...panelAppMetadata('cozinha'),
+};
+
+export const viewport: Viewport = {
+  themeColor: PANEL_APPS.cozinha.themeColor,
 };
 
 export default async function KdsPage() {

@@ -307,7 +307,14 @@ export function CatalogView({
     if (effectiveMinOrder <= 0 || cartTotalForStore <= 0) return 0;
     return Math.max(0, effectiveMinOrder - cartTotalForStore);
   }, [effectiveMinOrder, cartTotalForStore]);
-  const stickyCategoryNavigation = customization.layout.categoryNavigation === 'HORIZONTAL_STICKY';
+  // Ocultar "Menu de categorias" na ordem das seções esconde o menu em qualquer formato.
+  const showCategoryNavigation = customization.layout.sectionOrder.includes('CATEGORIES');
+  const stickyCategoryNavigation =
+    showCategoryNavigation && customization.layout.categoryNavigation === 'HORIZONTAL_STICKY';
+  // "Lista vertical": barra lateral fixa ao lado do catálogo no computador; no celular
+  // vira uma barra horizontal fixa sobre o catálogo (ver .storefront-catalog-layout).
+  const sidebarCategoryNavigation =
+    showCategoryNavigation && customization.layout.categoryNavigation === 'VERTICAL';
   const featuredSectionEnabled =
     customization.layout.showFeaturedProducts && showFeaturedProductsSection;
   const resolvedActiveCategoryId = visibleCategories.some(
@@ -633,7 +640,9 @@ export function CatalogView({
 
   function renderSection(section: StoreSection) {
     if (section === 'CATEGORIES' && visibleCategories.length > 0) {
-      return stickyCategoryNavigation ? null : <div key={section}>{categoryNavigation}</div>;
+      if (stickyCategoryNavigation || sidebarCategoryNavigation) return null;
+      // Sem contêiner extra: o menu de seleção continua fixo no topo ao rolar.
+      return <Fragment key={section}>{categoryNavigation}</Fragment>;
     }
 
     if (section === 'BANNERS') {
@@ -661,9 +670,8 @@ export function CatalogView({
     }
 
     if (section === 'CATALOG') {
-      return (
+      const catalog = (
         <main
-          key={section}
           ref={catalogRef}
           className="storefront-catalog storefront-content-arrival"
           aria-busy={search !== deferredSearch}
@@ -748,6 +756,15 @@ export function CatalogView({
             ))
           )}
         </main>
+      );
+      if (!sidebarCategoryNavigation || !categoryNavigation) {
+        return <Fragment key={section}>{catalog}</Fragment>;
+      }
+      return (
+        <div key={section} className="storefront-catalog-layout">
+          <div className="storefront-catalog-sidebar">{categoryNavigation}</div>
+          {catalog}
+        </div>
       );
     }
 

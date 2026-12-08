@@ -1,14 +1,22 @@
 import { LogOut, ShieldCheck } from 'lucide-react';
+import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 
 import { AdminNavigation } from '@/components/admin/admin-navigation';
+import { InstallAppButton } from '@/components/pwa/install-app-button';
+import { PANEL_APPS, panelAppMetadata } from '@/lib/pwa/manifest';
 import { requireSuperAdmin } from '@/server/auth';
 import { AuthenticationError } from '@/server/errors';
 
-export const metadata = {
+export const metadata: Metadata = {
   title: { default: 'Administração geral', template: '%s | PedidoLocal Admin' },
+  ...panelAppMetadata('admin'),
+};
+
+export const viewport: Viewport = {
+  themeColor: PANEL_APPS.admin.themeColor,
 };
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -37,6 +45,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             <AdminNavigation />
           </div>
           <div className="flex items-center gap-4">
+            <InstallAppButton appName="Admin" compact className="hidden sm:inline-flex" />
             <span className="text-text-secondary hidden text-sm sm:inline">{session.name}</span>
             <form action="/api/auth/logout" method="POST">
               <button

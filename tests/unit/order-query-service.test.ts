@@ -885,12 +885,20 @@ describe('OrderQueryService', () => {
       { status: 'READY', _count: { _all: 10 } },
       { status: 'OUT_FOR_DELIVERY', _count: { _all: 5 } },
     ]);
+    mocks.orderCount.mockResolvedValueOnce(4).mockResolvedValueOnce(2);
 
     await expect(getActiveOrderCounts(context)).resolves.toEqual({
       total: 165,
       pending: 120,
       preparing: 30,
       ready: 15,
+      stale: 4,
+      scheduled: 2,
     });
+    expect(mocks.orderGroupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ AND: expect.any(Array) }),
+      }),
+    );
   });
 });

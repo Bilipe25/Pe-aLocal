@@ -102,6 +102,14 @@ describe('consulta pública PWA da loja', () => {
     expect(mocks.assetFindMany).not.toHaveBeenCalled();
   });
 
+  it('mantém o app de estabelecimento suspenso e esconde o ainda pendente', async () => {
+    mocks.storeFindUnique.mockResolvedValue({ ...store(), tenant: { status: 'SUSPENDED' } });
+    expect(await getPublicStorePwaBySlug('loja-um')).not.toBeNull();
+
+    mocks.storeFindUnique.mockResolvedValue({ ...store(), tenant: { status: 'PENDING' } });
+    expect(await getPublicStorePwaBySlug('loja-um')).toBeNull();
+  });
+
   it('rejeita asset de outro papel mesmo quando o id foi referenciado', async () => {
     mocks.assetFindMany.mockResolvedValue([
       {

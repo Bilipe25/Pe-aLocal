@@ -1,5 +1,6 @@
 'use client';
 
+import { LAYOUT_LABELS, PRESET_LABELS } from '@/components/admin/customization-labels';
 import { CircleAlert, SlidersHorizontal } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
@@ -40,23 +41,6 @@ export interface AdminStoreEntitlementItem {
   loyaltyAdvancedRewardsEnabled?: boolean;
   customerRelationshipEnabled?: boolean;
 }
-
-const LAYOUT_LABELS: Record<LayoutTemplate, string> = {
-  CLASSIC_LIST: 'Lista clássica',
-  MODERN_GRID: 'Grade moderna',
-  EDITORIAL_HERO: 'Capa editorial',
-};
-
-const PRESET_LABELS: Record<VisualPreset, string> = {
-  CLASSIC: 'Clássico',
-  MODERN: 'Moderno',
-  MINIMALIST: 'Minimalista',
-  BURGER: 'Hamburgueria',
-  PIZZA: 'Pizzaria',
-  ACAI_DESSERT: 'Açaí e sobremesas',
-  EXECUTIVE_RESTAURANT: 'Restaurante executivo',
-  DARK_PREMIUM: 'Escuro premium',
-};
 
 /** Nome legível do campo citado no erro de validação do servidor. */
 function fieldLabel(field: string) {

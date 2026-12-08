@@ -27,12 +27,15 @@ export async function getAdminDashboardData(filters: AdminAuditFilters = {}) {
   return adminRepo.getPlatformOverview({ ...normalizeAuditFilters(filters), pageSize: 25 });
 }
 
+/** Máximo de eventos por arquivo CSV; o painel avisa quando o filtro passa disso. */
+export const AUDIT_EXPORT_LIMIT = 1000;
+
 export async function getAdminAuditExportData(filters: AdminAuditFilters = {}) {
   await requireSuperAdmin();
   return adminRepo.listAuditLogsForAdmin({
     ...normalizeAuditFilters(filters),
     page: 1,
-    pageSize: 1000,
+    pageSize: AUDIT_EXPORT_LIMIT,
   });
 }
 

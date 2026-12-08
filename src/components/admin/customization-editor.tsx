@@ -1,5 +1,10 @@
 'use client';
 
+import {
+  LAYOUT_LABELS,
+  LAYOUT_DESCRIPTIONS,
+  REVISION_ORIGIN_LABELS,
+} from '@/components/admin/customization-labels';
 import { useDeferredValue, useMemo, useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Check, ChevronDown, History, RotateCcw, Save, Send } from 'lucide-react';
@@ -24,6 +29,11 @@ import {
   type AdminStoreEntitlementItem,
 } from '@/components/admin/store-entitlements-form';
 import { StorefrontPreview } from '@/components/admin/storefront-preview';
+import {
+  LayoutOptions,
+  PresetGallery,
+  SectionOrderEditor,
+} from '@/components/admin/customization-theme-controls';
 import { InstallableAppPreview } from '@/components/admin/installable-app-preview';
 import { UnsavedChangesGuard } from '@/components/admin/unsaved-changes-guard';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -147,12 +157,6 @@ const PALETTE_LABELS: Record<keyof StoreCustomizationConfig['palette'], string> 
   border: 'Bordas',
   buttonBackground: 'Fundo do botão',
   buttonText: 'Texto do botão',
-};
-
-const LAYOUT_LABELS: Record<(typeof LAYOUT_TEMPLATES)[number], string> = {
-  CLASSIC_LIST: 'Lista clássica',
-  MODERN_GRID: 'Grade moderna',
-  EDITORIAL_HERO: 'Capa editorial',
 };
 
 function errorMessage(result: { error: { message: string; details?: Record<string, unknown>[] } }) {
@@ -373,7 +377,7 @@ export function CustomizationEditor({
             <div>
               <h2 className="text-text-primary font-semibold">Estado da personalização</h2>
               <p className="text-text-secondary mt-1 text-sm">
-                Versão publicada {publishedVersion} · draft {draftVersion}
+                Versão publicada {publishedVersion} · rascunho {draftVersion}
                 {publishedAt
                   ? ` · publicada em ${new Date(publishedAt).toLocaleString('pt-BR')}`
                   : ''}
@@ -510,6 +514,24 @@ export function CustomizationEditor({
           </section>
 
           <section className="border-border bg-surface rounded-xl border p-5 shadow-sm">
+            <h3 className="text-text-primary text-lg font-semibold">Estilo pronto</h3>
+            <p className="text-text-secondary mt-1 text-sm">
+              Escolha um ponto de partida. Depois ajuste cores, estrutura e seções à vontade.
+            </p>
+            <div className="mt-5">
+              <PresetGallery
+                presets={VISUAL_PRESETS.filter((preset) =>
+                  initialEntitlement.allowedVisualPresets.includes(preset),
+                )}
+                selected={selectedPreset}
+                current={config.theme.visualPreset}
+                onSelect={setSelectedPreset}
+                onApply={applyPresetProposal}
+              />
+            </div>
+          </section>
+
+          <section className="border-border bg-surface rounded-xl border p-5 shadow-sm">
             <h3 className="text-text-primary text-lg font-semibold">Cores</h3>
             <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
               {(Object.keys(PALETTE_LABELS) as (keyof typeof PALETTE_LABELS)[]).map((key) => (
@@ -551,7 +573,7 @@ export function CustomizationEditor({
           </section>
 
           <section className="border-border bg-surface rounded-xl border p-5 shadow-sm">
-            <h3 className="text-text-primary text-lg font-semibold">Tipografia, tema e layout</h3>
+            <h3 className="text-text-primary text-lg font-semibold">Fontes, estrutura e seções</h3>
             <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <label className="text-text-secondary grid gap-1.5 text-sm">
                 Fonte dos títulos
@@ -608,40 +630,10 @@ export function CustomizationEditor({
                     </option>
                   ))}
                 </select>
+                <span className="text-text-tertiary text-xs">
+                  {LAYOUT_DESCRIPTIONS[config.theme.layoutTemplate]}
+                </span>
               </label>
-              <div className="grid min-w-0 gap-1.5">
-                <label htmlFor="visual-preset" className="text-text-secondary text-sm">
-                  Preset visual
-                </label>
-                <div className="flex min-w-0 gap-2">
-                  <select
-                    id="visual-preset"
-                    value={selectedPreset}
-                    onChange={(event) => setSelectedPreset(event.target.value as VisualPreset)}
-                    className="border-border bg-surface text-text-primary min-h-11 min-w-0 flex-1 rounded-md border px-3 py-2"
-                  >
-                    {VISUAL_PRESETS.filter((preset) =>
-                      initialEntitlement.allowedVisualPresets.includes(preset),
-                    ).map((preset) => (
-                      <option key={preset}>{preset}</option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => applyPresetProposal(false)}
-                    className="border-border hover:bg-surface-secondary min-h-11 rounded-md border px-3 text-sm"
-                  >
-                    Aplicar estrutura
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyPresetProposal(true)}
-                    className="border-border hover:bg-surface-secondary min-h-11 rounded-md border px-3 text-sm"
-                  >
-                    Incluir cores
-                  </button>
-                </div>
-              </div>
             </div>
             <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
               {(
@@ -670,6 +662,18 @@ export function CustomizationEditor({
                   {label}
                 </label>
               ))}
+            </div>
+            <div className="border-border mt-6 border-t pt-5">
+              <LayoutOptions
+                layout={config.layout}
+                onChange={(layout) => updateSection('layout', layout)}
+              />
+            </div>
+            <div className="mt-6">
+              <SectionOrderEditor
+                layout={config.layout}
+                onChange={(layout) => updateSection('layout', layout)}
+              />
             </div>
           </section>
         </CustomizationGroup>
@@ -846,7 +850,10 @@ export function CustomizationEditor({
                 >
                   <div>
                     <p className="text-text-primary text-sm font-medium">
-                      Versão {revision.version} · {revision.origin}
+                      Versão {revision.version} ·{' '}
+                      {REVISION_ORIGIN_LABELS[
+                        revision.origin as keyof typeof REVISION_ORIGIN_LABELS
+                      ] ?? revision.origin}
                     </p>
                     <p className="text-text-secondary mt-1 text-sm">{revision.reason}</p>
                     <p className="text-text-muted mt-1 text-xs">

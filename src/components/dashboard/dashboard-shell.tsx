@@ -49,6 +49,12 @@ import { cn } from '@/lib/utils';
 import type { TenantRole } from '@/server/permissions';
 import { useDashboardOperations } from '@/components/dashboard/dashboard-operations-context';
 import {
+  MobileStoreStatus,
+  type DashboardStoreStatus,
+} from '@/components/dashboard/mobile-store-status';
+import { useNewOrderBadge } from '@/components/dashboard/use-new-order-badge';
+import { InstallAppButton } from '@/components/pwa/install-app-button';
+import {
   StorePushSubscription,
   StorePushSubscriptionProvider,
 } from '@/components/dashboard/store-push-subscription';
@@ -72,6 +78,10 @@ interface DashboardShellProps {
   canViewCustomers?: boolean;
   canViewLoyalty?: boolean;
   merchantPush?: { publicVapidKey: string; storeId: string; storeName: string };
+  /** Status efetivo da loja ativa para o atalho do cabeçalho no celular. */
+  storeStatus?: DashboardStoreStatus | null;
+  /** Permite o contador de pedidos novos na barra inferior. */
+  canViewOrders?: boolean;
 }
 
 const TENANT_ROLE_LABELS: Record<TenantRole, string> = {
@@ -80,13 +90,7 @@ const TENANT_ROLE_LABELS: Record<TenantRole, string> = {
   ATTENDANT: 'Atendente',
 };
 
-function Brand({
-  inverse = false,
-  compactOnNarrow = false,
-}: {
-  inverse?: boolean;
-  compactOnNarrow?: boolean;
-}) {
+function Brand({ inverse = false }: { inverse?: boolean }) {
   return (
     <Link
       href="/dashboard"
@@ -106,7 +110,7 @@ function Brand({
         className="h-10 w-10 shrink-0 object-contain"
         priority
       />
-      <span className={compactOnNarrow ? 'hidden min-[360px]:inline' : undefined}>
+      <span>
         Pedido<span className={inverse ? 'text-brand-300' : 'text-brand-600'}>Local</span>
       </span>
     </Link>
@@ -515,10 +519,12 @@ function MobileOperationsPanel({
 function MobileBottomNav({
   pathname,
   activeStoreId,
+  newOrderCount,
   onOpenMenu,
 }: {
   pathname: string;
   activeStoreId: string | null;
+  newOrderCount: number;
   onOpenMenu: () => void;
 }) {
   const fallbackHref = '/dashboard/stores';
@@ -533,6 +539,7 @@ function MobileBottomNav({
       href: activeStoreId ? '/dashboard/orders' : fallbackHref,
       label: 'Pedidos',
       icon: ShoppingBag,
+      badge: newOrderCount,
     },
     {
       href: activeStoreId ? '/dashboard/catalog' : fallbackHref,
@@ -546,24 +553,49 @@ function MobileBottomNav({
     },
   ];
 
+  const isActive = (item: (typeof items)[number]) =>
+    item.exact ? pathname === item.href : pathname.startsWith(item.href);
+  // Páginas que só existem no menu (Clientes, Cupons…) marcam o botão Mais.
+  const moreActive = !items.some(isActive);
+  const itemClass =
+    'focus-visible:ring-brand-500 flex min-h-14 flex-col items-center justify-center gap-0.5 text-[0.6875rem] font-semibold focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset';
+  const iconClass = (active: boolean) =>
+    cn(
+      'relative flex h-7 w-12 items-center justify-center rounded-full transition-colors',
+      active && 'bg-brand-50',
+    );
+
   return (
     <nav
       aria-label="Atalhos do painel"
       className="border-border bg-surface fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t pb-[env(safe-area-inset-bottom)] xl:hidden"
     >
       {items.map((item) => {
-        const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
+        const active = isActive(item);
+        const badge = item.badge ?? 0;
         return (
           <Link
             key={item.label}
             href={item.href}
             aria-current={active ? 'page' : undefined}
-            className={cn(
-              'focus-visible:ring-brand-500 flex min-h-14 flex-col items-center justify-center gap-0.5 text-[0.6875rem] font-semibold focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset',
-              active ? 'text-brand-700' : 'text-text-secondary',
-            )}
+            aria-label={
+              badge > 0
+                ? `${item.label}, ${badge} ${badge === 1 ? 'pedido novo' : 'pedidos novos'}`
+                : undefined
+            }
+            className={cn(itemClass, active ? 'text-brand-700' : 'text-text-secondary')}
           >
-            <item.icon className="h-5 w-5" aria-hidden="true" />
+            <span className={iconClass(active)}>
+              <item.icon className="h-5 w-5" aria-hidden="true" />
+              {badge > 0 ? (
+                <span
+                  className="bg-brand-600 ring-surface absolute -top-1 right-1 min-w-[1.125rem] rounded-full px-1 text-center font-mono text-[0.625rem] leading-[1.125rem] font-bold text-white ring-2"
+                  aria-hidden="true"
+                >
+                  {badge > 9 ? '9+' : badge}
+                </span>
+              ) : null}
+            </span>
             {item.label}
           </Link>
         );
@@ -571,9 +603,11 @@ function MobileBottomNav({
       <button
         type="button"
         onClick={onOpenMenu}
-        className="text-text-secondary focus-visible:ring-brand-500 flex min-h-14 flex-col items-center justify-center gap-0.5 text-[0.6875rem] font-semibold focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+        className={cn(itemClass, moreActive ? 'text-brand-700' : 'text-text-secondary')}
       >
-        <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+        <span className={iconClass(moreActive)}>
+          <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+        </span>
         Mais
       </button>
     </nav>
@@ -604,6 +638,8 @@ export function DashboardShell({
   canViewCustomers = false,
   canViewLoyalty = false,
   merchantPush,
+  storeStatus = null,
+  canViewOrders = false,
 }: DashboardShellProps) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -615,6 +651,7 @@ export function DashboardShell({
   const operations = useDashboardOperations();
   const trimmedSearch = operations.search.trim();
   const hasActiveSearch = /^#?\d+$/.test(trimmedSearch) || trimmedSearch.length >= 2;
+  const newOrderCount = useNewOrderBadge(canViewOrders && !isKdsWorkspace, pathname);
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
@@ -645,7 +682,10 @@ export function DashboardShell({
   const shell = isKdsWorkspace ? (
     <div className="kds-dashboard-shell min-h-dvh">{children}</div>
   ) : (
-    <div className="dashboard-shell bg-surface-secondary min-h-dvh xl:grid xl:grid-cols-[15rem_minmax(0,1fr)]">
+    <div
+      className="dashboard-shell bg-surface-secondary min-h-dvh xl:grid xl:grid-cols-[15rem_minmax(0,1fr)]"
+      data-bottom-nav={isPosWorkspace ? 'false' : 'true'}
+    >
       <aside className="bg-tinta sticky top-0 hidden h-dvh border-r border-white/8 p-4 xl:flex xl:flex-col">
         <div className="px-1 py-1">
           <Brand inverse />
@@ -665,6 +705,7 @@ export function DashboardShell({
             appearance="dark"
           />
         </div>
+        <InstallAppButton appName="Painel" appearance="dark" className="mb-2 w-full" />
         {merchantPush && (
           <div className="mb-2">
             <StorePushSubscription storeName={merchantPush.storeName} />
@@ -697,9 +738,42 @@ export function DashboardShell({
       </aside>
 
       <div className="min-w-0">
-        <header className="border-border bg-surface sticky top-0 z-30 flex min-h-16 items-center justify-between border-b px-4 xl:hidden">
-          <Brand compactOnNarrow={isOrdersWorkspace} />
-          <div className="flex items-center gap-1">
+        <header className="border-border bg-surface sticky top-0 z-30 flex min-h-16 items-center gap-2 border-b px-3 xl:hidden">
+          {activeStore ? (
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              <Link
+                href="/dashboard"
+                aria-label="PedidoLocal — ir para a visão geral"
+                className="focus-visible:ring-brand-500 shrink-0 rounded-md focus-visible:ring-2 focus-visible:outline-none"
+              >
+                <Image
+                  src="/pwa/pedidolocal-icon-v1-192.png"
+                  alt=""
+                  width={36}
+                  height={36}
+                  className="h-9 w-9 object-contain"
+                  priority
+                />
+              </Link>
+              <button
+                type="button"
+                onClick={() => setMenuOpen(true)}
+                aria-label={`Abrir menu do painel — loja ${activeStore.name}`}
+                className="focus-visible:ring-brand-500 hover:bg-surface-secondary flex min-h-11 min-w-0 items-center gap-1 rounded-lg px-1.5 text-left focus-visible:ring-2 focus-visible:outline-none"
+              >
+                <span className="text-text-primary truncate text-[0.9375rem] leading-tight font-bold">
+                  {activeStore.name}
+                </span>
+                <ChevronDown className="text-text-muted h-4 w-4 shrink-0" aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <div className="min-w-0 flex-1">
+              <Brand />
+            </div>
+          )}
+          <div className="flex shrink-0 items-center gap-1">
+            {storeStatus ? <MobileStoreStatus storeStatus={storeStatus} /> : null}
             {isOrdersWorkspace ? (
               <Dialog.Root open={mobileSearchOpen} onOpenChange={setMobileSearchOpen}>
                 <Dialog.Trigger asChild>
@@ -858,11 +932,14 @@ export function DashboardShell({
               </Button>
             ) : null}
             <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
-              <Dialog.Trigger asChild>
-                <Button variant="ghost" size="icon" aria-label="Abrir menu do painel">
-                  <Menu aria-hidden="true" />
-                </Button>
-              </Dialog.Trigger>
+              {/* Com a barra inferior, o menu abre pelo nome da loja ou pelo botão Mais. */}
+              {isPosWorkspace || !activeStore ? (
+                <Dialog.Trigger asChild>
+                  <Button variant="ghost" size="icon" aria-label="Abrir menu do painel">
+                    <Menu aria-hidden="true" />
+                  </Button>
+                </Dialog.Trigger>
+              ) : null}
               <Dialog.Portal>
                 <Dialog.Overlay className="bg-tinta/50 fixed inset-0 z-40" />
                 <Dialog.Content className="bg-surface fixed inset-y-0 right-0 z-50 flex w-[min(88vw,20rem)] flex-col p-4 shadow-lg focus:outline-none">
@@ -910,6 +987,7 @@ export function DashboardShell({
                       canViewLoyalty={canViewLoyalty}
                       onNavigate={() => setMenuOpen(false)}
                     />
+                    <InstallAppButton appName="Painel" className="mt-5 w-full" />
                     {merchantPush && (
                       <div className="mt-5 border-t pt-5">
                         <StorePushSubscription
@@ -1040,6 +1118,7 @@ export function DashboardShell({
           <MobileBottomNav
             pathname={pathname}
             activeStoreId={activeStore?.id ?? null}
+            newOrderCount={newOrderCount}
             onOpenMenu={() => setMenuOpen(true)}
           />
         )}

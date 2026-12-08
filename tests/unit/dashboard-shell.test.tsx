@@ -10,14 +10,21 @@ import {
 
 const mocks = vi.hoisted(() => ({
   pathname: '/dashboard/orders',
+  newOrders: 0,
 }));
 
 vi.mock('next/navigation', () => ({
   usePathname: () => mocks.pathname,
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
 
 vi.mock('@/features/stores/actions', () => ({
   selectStoreAction: vi.fn(),
+  toggleStoreStatusAction: vi.fn(),
+}));
+
+vi.mock('@/features/orders/query-actions', () => ({
+  getNewOrderBadgeCountAction: async () => ({ success: true, data: mocks.newOrders }),
 }));
 
 const store = {
@@ -187,7 +194,7 @@ describe('shell operacional do painel do tenant', () => {
 
     expect(container.querySelector('.kds-dashboard-shell')).toBeInTheDocument();
     expect(container.querySelector('aside')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Abrir menu do painel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Abrir menu do painel/ })).not.toBeInTheDocument();
   });
 
   it('mantem a Central em fluxo natural com a sidebar fixa', () => {
@@ -254,7 +261,7 @@ describe('shell operacional do painel do tenant', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Abrir filtros avançados, 2 filtros ativos' }),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir menu do painel' }));
+    fireEvent.click(screen.getByRole('button', { name: /Abrir menu do painel/ }));
     expect(
       await screen.findByRole('region', { name: 'Controles operacionais dos pedidos' }),
     ).toHaveTextContent('Conexão degradada');
@@ -343,7 +350,7 @@ describe('shell operacional do painel do tenant', () => {
       screen.getByRole('region', { name: `Alertas de novos pedidos — ${store.name}` }),
     ).toHaveTextContent(`Loja: ${store.name}`);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir menu do painel' }));
+    fireEvent.click(screen.getByRole('button', { name: /Abrir menu do painel/ }));
     expect(
       within(screen.getByRole('dialog', { name: 'Menu do painel' })).getByRole('button', {
         name: /Alertas de pedidos/,
@@ -405,5 +412,45 @@ describe('shell operacional do painel do tenant', () => {
 
     expect(screen.queryByRole('navigation', { name: 'Atalhos do painel' })).toBeNull();
   });
-});
 
+  it('mostra loja, status e pedidos novos no celular e marca Mais nas páginas do menu', async () => {
+    mocks.pathname = '/dashboard/customers';
+    mocks.newOrders = 3;
+    render(
+      <DashboardShell
+        userName="Rafael Lima"
+        tenantRole="OWNER"
+        stores={[store]}
+        activeStore={store}
+        activeStoreTimeZone="America/Fortaleza"
+        initialNowIso="2026-07-31T14:30:00.000Z"
+        canViewOrders
+        storeStatus={{
+          storeId: store.id,
+          status: 'OPEN',
+          configurationVersion: 1,
+          state: 'PAUSED',
+          reason: 'Pedidos pausados pela loja.',
+          canChange: true,
+        }}
+      >
+        <p>Conteúdo</p>
+      </DashboardShell>,
+    );
+
+    expect(
+      screen.getByRole('button', { name: `Abrir menu do painel — loja ${store.name}` }),
+    ).toBeInTheDocument();
+    const bottomNav = screen.getByRole('navigation', { name: 'Atalhos do painel' });
+    expect(
+      await within(bottomNav).findByRole('link', { name: 'Pedidos, 3 pedidos novos' }),
+    ).toBeInTheDocument();
+    expect(within(bottomNav).getByRole('button', { name: 'Mais' })).toHaveClass('text-brand-700');
+
+    fireEvent.click(screen.getByRole('button', { name: /Status da loja: Pausada/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Status da loja' });
+    expect(within(sheet).getByText('Pedidos pausados pela loja.')).toBeVisible();
+    expect(within(sheet).getByRole('group', { name: 'Status da loja' })).toBeVisible();
+    mocks.newOrders = 0;
+  });
+});

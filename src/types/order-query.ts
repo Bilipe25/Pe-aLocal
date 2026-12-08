@@ -325,4 +325,8 @@ export interface ActiveOrderCountsDTO {
   pending: number;
   preparing: number;
   ready: number;
+  /** Ativos parados há mais de 24 h, fora das colunas da Central. */
+  stale: number;
+  /** Agendados que ainda não entraram no quadro. */
+  scheduled: number;
 }

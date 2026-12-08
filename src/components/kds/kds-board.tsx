@@ -28,6 +28,7 @@ import {
 import { toast } from 'sonner';
 
 import { KdsOrderCard } from '@/components/kds/kds-order-card';
+import { InstallAppButton } from '@/components/pwa/install-app-button';
 import {
   KDS_LANES,
   applyConfirmedKdsTransition,
@@ -42,6 +43,7 @@ import {
 import { useKdsOrders, kdsQueryKeys } from '@/hooks/use-kds-orders';
 import { useOrderNotificationSound } from '@/hooks/use-order-notification-sound';
 import { useOrderRealtime, type OrderRealtimeState } from '@/hooks/use-order-realtime';
+import { useScreenWakeLock } from '@/hooks/use-screen-wake-lock';
 import { invalidateOperationalOrderData } from '@/lib/query/invalidation';
 import { cn } from '@/lib/utils';
 import type { KdsLaneKey, KdsOrderDTO, KdsSnapshotDTO } from '@/types/kds';
@@ -84,6 +86,8 @@ export function KdsBoard({
   initialSnapshot: KdsSnapshotDTO;
 }) {
   const queryClient = useQueryClient();
+  // A cozinha fica aberta o turno inteiro: a tela não pode apagar sozinha.
+  useScreenWakeLock();
   const [activeLane, setActiveLane] = useState<KdsLaneKey>('TODO');
   const [nowMs, setNowMs] = useState(() => new Date(initialSnapshot.updatedAt).getTime());
   const [pendingOrderIds, setPendingOrderIds] = useState<Set<string>>(() => new Set());
@@ -248,7 +252,7 @@ export function KdsBoard({
     <div className="kds-workspace">
       <header className="kds-topbar">
         <Link href="/dashboard" className="kds-brand" aria-label="PedidoLocal — voltar ao painel">
-          <Image src="/pwa/pedidolocal-icon-v1-192.png" alt="" width={40} height={40} priority />
+          <Image src="/pwa/cozinha-icon-v1-192.png" alt="" width={40} height={40} priority />
           <span>
             <strong>PedidoLocal</strong>
             <span>Tela da cozinha</span>
@@ -260,6 +264,7 @@ export function KdsBoard({
         </p>
 
         <div className="kds-global-actions">
+          <InstallAppButton appName="Cozinha" appearance="dark" compact />
           <div className="kds-connection" role="status" aria-label={realtime.label}>
             <span data-tone={realtime.tone} aria-hidden="true" />
             <strong>{realtime.label}</strong>
