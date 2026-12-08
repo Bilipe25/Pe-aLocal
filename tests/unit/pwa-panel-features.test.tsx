@@ -30,6 +30,28 @@ describe('recursos de app dos painéis', () => {
     ]);
   });
 
+  it('mostra capturas reais do Painel e da Cozinha na instalação, no tamanho declarado', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const webpSize = (src: string) => {
+      // WebP com perdas (bloco VP8): largura e altura em 14 bits após o código 9d 01 2a.
+      const bytes = readFileSync(join(process.cwd(), 'public', src));
+      expect(bytes.toString('ascii', 12, 16)).toBe('VP8 ');
+      return `${bytes.readUInt16LE(26) & 0x3fff}x${bytes.readUInt16LE(28) & 0x3fff}`;
+    };
+
+    for (const app of ['painel', 'cozinha'] as const) {
+      const shots = buildPanelManifest(app).screenshots ?? [];
+      expect(shots.map((shot) => shot.form_factor).sort()).toEqual(['narrow', 'wide']);
+      for (const shot of shots) {
+        expect(shot.label).toBeTruthy();
+        expect(shot.type).toBe('image/webp');
+        expect(webpSize(shot.src)).toBe(shot.sizes);
+      }
+    }
+    expect(buildPanelManifest('admin').screenshots).toBeUndefined();
+  });
+
   it('reconhece iPhone e iPad (inclusive iPadOS como Mac com toque)', () => {
     expect(isIosSafariLike('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 5)).toBe(true);
     expect(isIosSafariLike('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5)).toBe(true);

@@ -48,6 +48,10 @@ export const PANEL_APPS = {
       { name: 'PDV', shortName: 'PDV', url: '/dashboard/pos' },
       { name: 'Catálogo', shortName: 'Catálogo', url: '/dashboard/catalog' },
     ],
+    screenshots: [
+      { file: 'painel-narrow', formFactor: 'narrow', label: 'Central de pedidos no celular' },
+      { file: 'painel-wide', formFactor: 'wide', label: 'Visão geral da operação da loja' },
+    ],
   },
   cozinha: {
     name: 'Cozinha PedidoLocal',
@@ -58,6 +62,10 @@ export const PANEL_APPS = {
     backgroundColor: '#F6F1EB',
     orientation: 'landscape',
     shortcuts: [],
+    screenshots: [
+      { file: 'cozinha-wide', formFactor: 'wide', label: 'Fila de preparo em três etapas' },
+      { file: 'cozinha-narrow', formFactor: 'narrow', label: 'Fila de preparo no celular' },
+    ],
   },
   admin: {
     name: 'Admin PedidoLocal',
@@ -71,6 +79,7 @@ export const PANEL_APPS = {
       { name: 'Estabelecimentos', shortName: 'Lojistas', url: '/admin/tenants' },
       { name: 'Auditoria', shortName: 'Auditoria', url: '/admin/audit' },
     ],
+    screenshots: [],
   },
 } as const satisfies Record<
   string,
@@ -84,6 +93,8 @@ export const PANEL_APPS = {
     orientation: MetadataRoute.Manifest['orientation'];
     /** Atalhos ao tocar e segurar o ícone (Android e desktop). */
     shortcuts: readonly { name: string; shortName: string; url: string }[];
+    /** Capturas reais da tela, mostradas na janela de instalação do Chrome. */
+    screenshots: readonly { file: string; formFactor: 'narrow' | 'wide'; label: string }[];
   }
 >;
 
@@ -91,6 +102,13 @@ export type PanelApp = keyof typeof PANEL_APPS;
 
 export function isPanelApp(value: string): value is PanelApp {
   return Object.prototype.hasOwnProperty.call(PANEL_APPS, value);
+}
+
+/** Tamanho em pixels das capturas (390×844 a 2x e 1280×720 a 1,5x). */
+export const PANEL_SCREENSHOT_SIZES = { narrow: '780x1688', wide: '1920x1080' } as const;
+
+export function panelScreenshotUrl(file: string): string {
+  return `/pwa/screenshots/${file}-v1.webp`;
 }
 
 export function panelManifestUrl(app: PanelApp): string {
@@ -127,6 +145,17 @@ export function buildPanelManifest(app: PanelApp): MetadataRoute.Manifest {
             short_name: shortcut.shortName,
             url: shortcut.url,
             icons: [{ src: panelIconUrl(app, 'icon-192'), sizes: '192x192', type: 'image/png' }],
+          })),
+        }
+      : {}),
+    ...(config.screenshots.length
+      ? {
+          screenshots: config.screenshots.map((shot) => ({
+            src: panelScreenshotUrl(shot.file),
+            sizes: PANEL_SCREENSHOT_SIZES[shot.formFactor],
+            type: 'image/webp',
+            form_factor: shot.formFactor,
+            label: shot.label,
           })),
         }
       : {}),
