@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+
+import { buildLeadMessage } from '@/components/marketing/lead-form';
+import { calculateSavings } from '@/components/marketing/savings-calculator';
+import { FAQ_ITEMS, MARKETING_PLANS, findMarketingPlan, whatsappLink } from '@/content/marketing';
+import { STORE_PLANS } from '@/domain/entitlements/plans';
+import { isReservedSlug } from '@/lib/reserved-slugs';
+
+describe('conteúdo da página de vendas', () => {
+  it('publica os três planos com os preços decididos e os nomes do domínio', () => {
+    expect(MARKETING_PLANS.map((plan) => [plan.key, plan.monthlyPrice])).toEqual([
+      ['ESSENTIAL', 30],
+      ['PROFESSIONAL', 40],
+      ['COMPLETE', 50],
+    ]);
+    for (const plan of MARKETING_PLANS) expect(plan.name).toBe(STORE_PLANS[plan.key].label);
+    expect(MARKETING_PLANS.filter((plan) => plan.highlight).map((plan) => plan.slug)).toEqual([
+      'profissional',
+    ]);
+  });
+
+  it('não anuncia impressão de pedidos, que não está em nenhum plano', () => {
+    const texts = [
+      ...MARKETING_PLANS.flatMap((plan) => plan.features),
+      ...FAQ_ITEMS.flatMap((item) => [item.question, item.answer]),
+    ].join(' ');
+    expect(texts).not.toMatch(/impress/i);
+  });
+
+  it('resolve o plano pelo slug da URL', () => {
+    expect(findMarketingPlan('completo')?.key).toBe('COMPLETE');
+    expect(findMarketingPlan('inexistente')).toBeNull();
+    expect(findMarketingPlan(undefined)).toBeNull();
+  });
+
+  it('monta o link do WhatsApp comercial com a mensagem codificada', () => {
+    expect(whatsappLink('Olá & tchau')).toBe(
+      'https://wa.me/5579998601651?text=Ol%C3%A1%20%26%20tchau',
+    );
+  });
+
+  it('reserva o slug da rota /comecar', () => {
+    expect(isReservedSlug('comecar')).toBe(true);
+  });
+});
+
+describe('calculadora de economia', () => {
+  it('compara a comissão mensal com a mensalidade do Profissional', () => {
+    const result = calculateSavings(300, 50, 15);
+    expect(result.monthlyCommission).toBe(2250);
+    expect(result.monthlySavings).toBe(2210);
+    expect(result.yearlySavings).toBe(26520);
+  });
+
+  it('nunca mostra economia negativa', () => {
+    expect(calculateSavings(1, 10, 15).monthlySavings).toBe(0);
+  });
+});
+
+describe('mensagem do formulário "Quero minha loja"', () => {
+  it('leva os dados do lojista, o plano e a economia simulada', () => {
+    const message = buildLeadMessage(
+      {
+        name: ' Ana ',
+        storeName: 'Burger da Ana',
+        city: 'Aracaju, SE',
+        segment: 'Hamburgueria',
+        channels: ['Pelo WhatsApp'],
+        plan: 'completo',
+      },
+      1800,
+    );
+    expect(message).toContain('Nome: Ana\n');
+    expect(message).toContain('Estabelecimento: Burger da Ana');
+    expect(message).toContain('Vendo hoje: Pelo WhatsApp');
+    expect(message).toContain('Plano de interesse: Completo (R$');
+    expect(message).toContain('1 mês grátis');
+    expect(message).toMatch(/Economia estimada na calculadora: R\$\s?1\.800\/mês/);
+  });
+
+  it('omite canais e economia quando não informados', () => {
+    const message = buildLeadMessage({
+      name: 'Ana',
+      storeName: 'Loja',
+      city: 'Aracaju',
+      segment: 'Outro',
+      channels: [],
+      plan: 'essencial',
+    });
+    expect(message).not.toContain('Vendo hoje');
+    expect(message).not.toContain('Economia');
+  });
+});

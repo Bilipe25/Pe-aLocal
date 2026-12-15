@@ -6,7 +6,7 @@ test.describe('experiência pública', () => {
 
     await expect(page).toHaveTitle(/PedidoLocal/);
     await expect(
-      page.getByRole('heading', { level: 1, name: /Seu negócio local online/ }),
+      page.getByRole('heading', { level: 1, name: /Venda direto pelo seu cardápio/ }),
     ).toBeVisible();
     await expect(page.getByRole('main')).toBeVisible();
 

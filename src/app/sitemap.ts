@@ -14,6 +14,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: 'monthly' as const,
       priority: 1,
     },
+    {
+      url: new URL('/comecar', getSiteUrl()).toString(),
+      changeFrequency: 'monthly' as const,
+      priority: 0.9,
+    },
     ...stores.map((store) => ({
       url: getStorefrontUrl(store.slug),
       lastModified: store.lastModified,

@@ -11846,3 +11846,84 @@ button.storefront-more-row:active {
     --storefront-content-width: 64rem;
   }
 }
+
+/* =============================================================================
+ * Página de vendas (home) — componentes em src/components/marketing
+ * ============================================================================= */
+
+/* Comanda: borda serrilhada embaixo, como papel destacado do bloco. */
+.mk-ticket {
+  --mk-tooth: 10px;
+  padding-bottom: calc(var(--mk-tooth) + 1.25rem);
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% /
+    calc(var(--mk-tooth) * 2) 100%;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% /
+    calc(var(--mk-tooth) * 2) 100%;
+}
+
+.mk-dashed {
+  background-image: linear-gradient(to right, currentColor 50%, transparent 0);
+  background-size: 8px 1px;
+  background-repeat: repeat-x;
+  height: 1px;
+  opacity: 0.25;
+}
+
+.mk-hero-glow {
+  background:
+    radial-gradient(60% 55% at 70% 40%, rgb(217 72 15 / 0.1), transparent 70%),
+    radial-gradient(40% 40% at 15% 85%, rgb(239 224 195 / 0.6), transparent 70%);
+}
+
+@keyframes mk-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes mk-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.mk-float {
+  animation: mk-float 6s ease-in-out infinite;
+}
+
+.mk-float-delayed {
+  animation: mk-float 7s ease-in-out 1.2s infinite;
+}
+
+.mk-pop-in {
+  animation: mk-pop-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.mk-faq summary {
+  list-style: none;
+}
+
+.mk-faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.mk-faq[open] .mk-faq-icon {
+  transform: rotate(45deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mk-float,
+  .mk-float-delayed,
+  .mk-pop-in {
+    animation: none;
+  }
+}

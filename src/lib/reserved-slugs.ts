@@ -42,6 +42,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   'blog',
   'cadastro',
   'cart',
+  'comecar',
   'checkout',
   'configuracoes',
   'conta',

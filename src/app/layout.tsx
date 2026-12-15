@@ -27,12 +27,19 @@ const spaceMono = Space_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: 'PedidoLocal — Sua lanchonete online',
+    default: 'PedidoLocal | Cardápio digital e pedidos sem comissão',
     template: '%s | PedidoLocal',
   },
   description:
-    'Monte sua loja virtual própria. Receba pedidos diretamente pelo celular, sem comissões de marketplace.',
-  keywords: ['pedido online', 'lanchonete', 'cardápio digital', 'delivery', 'comida'],
+    'Cardápio digital e pedidos pelo celular para restaurantes, com Pix e sem comissão por pedido.',
+  keywords: [
+    'cardápio digital',
+    'sistema de pedidos para delivery',
+    'delivery sem comissão',
+    'cardápio digital com Pix',
+    'cardápio QR code mesa',
+    'pedido online para restaurante',
+  ],
   authors: [{ name: 'PedidoLocal' }],
   manifest: '/manifest.webmanifest',
   icons: {
