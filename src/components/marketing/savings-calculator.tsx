@@ -1,8 +1,9 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { MARKETING_PLANS, formatBRL } from '@/content/marketing';
+import { trackMarketingEvent } from '@/lib/marketing/analytics';
 
 const RATE_OPTIONS = [
   { value: 15, label: 'Você entrega', hint: '~12% de comissão + pagamento online' },
@@ -72,6 +73,28 @@ export function SavingsCalculator() {
   const [ticket, setTicket] = useState(50);
   const [rate, setRate] = useState<number>(RATE_OPTIONS[0].value);
   const rateGroupId = useId();
+  const usedRef = useRef(false);
+
+  function markUsed() {
+    if (usedRef.current) return;
+    usedRef.current = true;
+    trackMarketingEvent('calculator_used');
+  }
+
+  function handleOrdersChange(value: number) {
+    markUsed();
+    setOrders(value);
+  }
+
+  function handleTicketChange(value: number) {
+    markUsed();
+    setTicket(value);
+  }
+
+  function handleRateChange(value: number) {
+    markUsed();
+    setRate(value);
+  }
 
   const result = calculateSavings(orders, ticket, rate);
   const ctaHref = `/comecar?plano=${REFERENCE_PLAN.slug}&economia=${Math.round(result.monthlySavings)}`;
@@ -85,7 +108,7 @@ export function SavingsCalculator() {
           min={30}
           max={2000}
           step={10}
-          onChange={setOrders}
+          onChange={handleOrdersChange}
           display={orders.toLocaleString('pt-BR')}
         />
         <RangeField
@@ -94,7 +117,7 @@ export function SavingsCalculator() {
           min={15}
           max={200}
           step={1}
-          onChange={setTicket}
+          onChange={handleTicketChange}
           display={formatBRL(ticket, { cents: false })}
         />
 
@@ -119,7 +142,7 @@ export function SavingsCalculator() {
                     name={rateGroupId}
                     value={option.value}
                     checked={checked}
-                    onChange={() => setRate(option.value)}
+                    onChange={() => handleRateChange(option.value)}
                     className="sr-only"
                   />
                   <span className="font-semibold">
@@ -160,6 +183,8 @@ export function SavingsCalculator() {
 
         <a
           href={ctaHref}
+          data-track="cta_click"
+          data-track-location="calculadora"
           className="bg-brand-600 hover:bg-brand-700 mt-8 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-6 text-base font-semibold text-white transition-colors"
         >
           Quero economizar isso <span aria-hidden="true">→</span>

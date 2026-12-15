@@ -129,7 +129,7 @@ export function Problem() {
           </a>
         </div>
 
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="mk-reveal grid gap-5 sm:grid-cols-2">
           <figure className="mk-ticket bg-kraft text-tinta rounded-t-2xl p-5 shadow-md">
             <figcaption className="text-tinta/70 text-xs font-bold tracking-wide uppercase">
               Pedido no aplicativo*
@@ -205,7 +205,7 @@ export function HowItWorks() {
           {STEPS.map((step) => (
             <li
               key={step.number}
-              className="border-border bg-surface relative rounded-2xl border p-6 shadow-sm"
+              className="mk-reveal border-border bg-surface relative rounded-2xl border p-6 shadow-sm"
             >
               <span className="text-brand-600 font-mono text-sm font-bold">#{step.number}</span>
               <h3 className="font-display mt-4 text-xl font-bold">{step.title}</h3>
@@ -269,7 +269,7 @@ export function Segments() {
           {SEGMENTS.map(({ icon: Icon, name, text }) => (
             <li
               key={name}
-              className="border-border bg-surface hover:border-brand-200 rounded-2xl border p-4 transition-colors sm:p-5"
+              className="mk-reveal border-border bg-surface hover:border-brand-200 rounded-2xl border p-4 transition-colors sm:p-5"
             >
               <Icon className="text-brand-600 h-6 w-6" aria-hidden="true" strokeWidth={1.75} />
               <h3 className="mt-3 text-sm font-semibold sm:mt-4 sm:text-base">{name}</h3>
@@ -330,7 +330,7 @@ export function Comparison() {
           ))}
         </ul>
 
-        <div className="mt-12 hidden overflow-x-auto rounded-2xl border border-white/10 md:block">
+        <div className="mk-reveal mt-12 hidden overflow-x-auto rounded-2xl border border-white/10 md:block">
           <table className="w-full min-w-[36rem] text-left text-sm sm:text-base">
             <caption className="sr-only">
               Comparação entre vender pelo aplicativo e pelo seu canal
@@ -424,7 +424,7 @@ export function Support() {
           </ul>
         </div>
 
-        <div className="mk-ticket bg-kraft text-tinta rounded-t-3xl p-7 shadow-md sm:p-8">
+        <div className="mk-reveal mk-ticket bg-kraft text-tinta rounded-t-3xl p-7 shadow-md sm:p-8">
           <p className="text-tinta/70 text-xs font-bold tracking-wide uppercase">
             Fale com a gente
           </p>
@@ -436,6 +436,8 @@ export function Support() {
           <p className="mt-5 font-mono text-lg font-bold">{MARKETING_WHATSAPP_DISPLAY}</p>
           <a
             href={whatsappLink(WHATSAPP_DEFAULT_MESSAGE)}
+            data-track="whatsapp_click"
+            data-track-location="suporte"
             target="_blank"
             rel="noopener noreferrer"
             className="bg-tinta text-papel hover:bg-tinta/90 mt-6 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-5 font-semibold transition-colors"
@@ -471,9 +473,13 @@ export function FinalCta() {
             Comece hoje com {TRIAL_LABEL.toLowerCase()}, sem cartão e sem comissão por pedido.
           </p>
           <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
-            <ArrowCta href="/comecar">Quero minha loja</ArrowCta>
+            <ArrowCta href="/comecar" trackLocation="cta_final">
+              Quero minha loja
+            </ArrowCta>
             <Link
               href={DEMO_STORE_PATH}
+              data-track="demo_click"
+              data-track-location="cta_final"
               className="text-papel inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/25 px-6 py-3 text-base font-semibold transition-colors hover:border-white/40 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
             >
               Ver uma loja funcionando

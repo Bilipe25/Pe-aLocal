@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 
 import { Features } from '@/components/marketing/features';
 import { Hero } from '@/components/marketing/hero';
+import { MarketingAnalytics } from '@/components/marketing/marketing-analytics';
+import { MobileCtaBar } from '@/components/marketing/mobile-cta-bar';
 import { Faq, Pricing, Savings } from '@/components/marketing/pricing';
 import {
   Comparison,
@@ -124,7 +126,9 @@ export default function HomePage() {
       </main>
 
       <SiteFooter />
-      <WhatsAppFloatingButton />
+      <WhatsAppFloatingButton hideOnMobile />
+      <MobileCtaBar />
+      <MarketingAnalytics />
 
       <script
         type="application/ld+json"

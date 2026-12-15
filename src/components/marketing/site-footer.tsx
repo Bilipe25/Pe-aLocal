@@ -47,7 +47,12 @@ export function SiteFooter() {
               </Link>
             </li>
             <li>
-              <Link href={DEMO_STORE_PATH} className={linkClass}>
+              <Link
+                href={DEMO_STORE_PATH}
+                className={linkClass}
+                data-track="demo_click"
+                data-track-location="rodape"
+              >
                 Loja de demonstração
               </Link>
             </li>
@@ -60,7 +65,12 @@ export function SiteFooter() {
           </h2>
           <ul className="mt-3 text-sm">
             <li>
-              <Link href="/comecar" className={linkClass}>
+              <Link
+                href="/comecar"
+                className={linkClass}
+                data-track="cta_click"
+                data-track-location="rodape"
+              >
                 Quero minha loja
               </Link>
             </li>
@@ -86,6 +96,8 @@ export function SiteFooter() {
           <h2 className="text-sm font-semibold">Contato</h2>
           <a
             href={whatsappLink(WHATSAPP_DEFAULT_MESSAGE)}
+            data-track="whatsapp_click"
+            data-track-location="rodape"
             target="_blank"
             rel="noopener noreferrer"
             className="text-papel hover:text-brand-300 mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-semibold"
@@ -105,13 +117,15 @@ export function SiteFooter() {
   );
 }
 
-export function WhatsAppFloatingButton() {
+export function WhatsAppFloatingButton({ hideOnMobile = false }: { hideOnMobile?: boolean }) {
   return (
     <a
       href={whatsappLink(WHATSAPP_DEFAULT_MESSAGE)}
+      data-track="whatsapp_click"
+      data-track-location="flutuante"
       target="_blank"
       rel="noopener noreferrer"
-      className="fixed right-4 bottom-4 z-40 inline-flex h-14 w-14 items-center justify-center rounded-full bg-[#1f8f4e] text-white shadow-[0_12px_28px_-10px_rgb(0_0_0/0.45)] transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1f8f4e] motion-reduce:transition-none sm:right-6 sm:bottom-6"
+      className={`fixed right-4 bottom-4 z-40 ${hideOnMobile ? 'hidden sm:inline-flex' : 'inline-flex'} h-14 w-14 items-center justify-center rounded-full bg-[#1f8f4e] text-white shadow-[0_12px_28px_-10px_rgb(0_0_0/0.45)] transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1f8f4e] motion-reduce:transition-none sm:right-6 sm:bottom-6`}
       style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
     >
       <MessageCircle className="h-7 w-7" aria-hidden="true" />

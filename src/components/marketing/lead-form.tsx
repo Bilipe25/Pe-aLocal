@@ -12,6 +12,7 @@ import {
   whatsappLink,
   type MarketingPlan,
 } from '@/content/marketing';
+import { formatAttribution, readAttribution, trackMarketingEvent } from '@/lib/marketing/analytics';
 
 const SEGMENT_OPTIONS = [
   'Hamburgueria',
@@ -40,7 +41,11 @@ export interface LeadFormValues {
   plan: MarketingPlan['slug'];
 }
 
-export function buildLeadMessage(values: LeadFormValues, monthlySavings?: number | null) {
+export function buildLeadMessage(
+  values: LeadFormValues,
+  monthlySavings?: number | null,
+  origin?: string | null,
+) {
   const plan = MARKETING_PLANS.find((item) => item.slug === values.plan);
   const lines = [
     `Olá! Quero minha loja no PedidoLocal e começar com ${TRIAL_LABEL.toLowerCase()}.`,
@@ -57,6 +62,7 @@ export function buildLeadMessage(values: LeadFormValues, monthlySavings?: number
       `Economia estimada na calculadora: ${formatBRL(monthlySavings, { cents: false })}/mês`,
     );
   }
+  if (origin) lines.push(`Como conheci: ${origin}`);
   return lines.join('\n');
 }
 
@@ -102,7 +108,9 @@ export function LeadForm({
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const link = whatsappLink(buildLeadMessage(values, monthlySavings));
+    const origin = formatAttribution(readAttribution());
+    const link = whatsappLink(buildLeadMessage(values, monthlySavings, origin));
+    trackMarketingEvent('lead_whatsapp', { plan: values.plan, segment: values.segment });
     setSentLink(link);
     window.open(link, '_blank', 'noopener,noreferrer');
   }

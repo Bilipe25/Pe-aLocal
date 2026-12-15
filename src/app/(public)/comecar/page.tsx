@@ -2,6 +2,7 @@ import { Check } from 'lucide-react';
 import type { Metadata } from 'next';
 
 import { LeadForm } from '@/components/marketing/lead-form';
+import { MarketingAnalytics } from '@/components/marketing/marketing-analytics';
 import { Container } from '@/components/marketing/primitives';
 import { SiteFooter, WhatsAppFloatingButton } from '@/components/marketing/site-footer';
 import { SiteHeader } from '@/components/marketing/site-header';
@@ -82,6 +83,7 @@ export default async function StartPage({ searchParams }: { searchParams: Search
       </main>
       <SiteFooter />
       <WhatsAppFloatingButton />
+      <MarketingAnalytics />
     </div>
   );
 }

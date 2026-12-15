@@ -64,8 +64,15 @@ export function Hero() {
           </p>
 
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <ArrowCta href="/comecar">Quero minha loja</ArrowCta>
-            <Link href={DEMO_STORE_PATH} className={ctaSecondaryClass}>
+            <ArrowCta href="/comecar" trackLocation="hero">
+              Quero minha loja
+            </ArrowCta>
+            <Link
+              href={DEMO_STORE_PATH}
+              className={ctaSecondaryClass}
+              data-track="demo_click"
+              data-track-location="hero"
+            >
               Ver uma loja funcionando
             </Link>
           </div>
@@ -99,7 +106,11 @@ export function Hero() {
             >
               <div className="mk-float border-border bg-surface rounded-2xl border p-3.5 shadow-lg">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-brand-600 text-xs font-bold">Novo pedido</span>
+                  <span className="mk-cycle text-xs font-bold">
+                    <span className="text-brand-600">Novo pedido</span>
+                    <span className="text-azulejo">Em preparo</span>
+                    <span className="text-erva">Saiu para entrega</span>
+                  </span>
                   <span className="text-text-muted font-mono text-xs font-bold">#0042</span>
                 </div>
                 <p className="text-text-primary mt-1.5 text-sm font-semibold">
@@ -116,7 +127,7 @@ export function Hero() {
 
             <div
               aria-hidden="true"
-              className="mk-pop-in absolute -right-4 bottom-14 w-44 sm:-right-24 sm:w-52 lg:top-[12%] lg:bottom-auto"
+              className="mk-pop-in absolute -right-4 bottom-14 w-44 sm:-right-24 sm:w-52 lg:bottom-24"
               style={{ animationDelay: '0.6s' }}
             >
               <div className="mk-float-delayed bg-kraft text-tinta rounded-2xl p-4 shadow-lg">

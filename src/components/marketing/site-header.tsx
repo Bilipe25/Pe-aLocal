@@ -19,10 +19,10 @@ export function BrandMark({ tone = 'light' }: { tone?: 'light' | 'dark' }) {
         alt=""
         width={36}
         height={36}
-        className="h-9 w-9"
+        className="h-8 w-8 sm:h-9 sm:w-9"
       />
       <span
-        className={`font-display text-xl font-bold tracking-tight ${tone === 'dark' ? 'text-papel' : 'text-text-primary'}`}
+        className={`font-display text-lg font-bold tracking-tight sm:text-xl ${tone === 'dark' ? 'text-papel' : 'text-text-primary'}`}
       >
         Pedido<span className={tone === 'dark' ? 'text-brand-400' : 'text-brand-600'}>Local</span>
       </span>
@@ -33,7 +33,7 @@ export function BrandMark({ tone = 'light' }: { tone?: 'light' | 'dark' }) {
 export function SiteHeader() {
   return (
     <header className="border-border/70 bg-papel/85 supports-[backdrop-filter]:bg-papel/75 sticky top-0 z-30 border-b backdrop-blur-md">
-      <Container className="flex min-h-16 items-center justify-between gap-2 sm:gap-4">
+      <Container className="flex min-h-16 items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
         <Link
           href="/"
           className="flex min-h-11 shrink-0 items-center rounded-lg focus-visible:outline-offset-4"
@@ -66,6 +66,8 @@ export function SiteHeader() {
           </Link>
           <Link
             href="/comecar"
+            data-track="cta_click"
+            data-track-location="header"
             className="bg-brand-600 hover:bg-brand-700 inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold whitespace-nowrap text-white transition-colors sm:px-4"
           >
             <span className="sm:hidden">Começar grátis</span>

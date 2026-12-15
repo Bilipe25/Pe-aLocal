@@ -20,7 +20,7 @@ export function Savings() {
           title="Quanto fica com você no fim do mês?"
           description="Arraste e veja quanto a comissão leva hoje e quanto sobraria vendendo pelo seu próprio canal."
         />
-        <div className="mt-12">
+        <div className="mk-reveal mt-12">
           <SavingsCalculator />
         </div>
       </Container>
@@ -44,7 +44,7 @@ export function Pricing() {
           {MARKETING_PLANS.map((plan) => (
             <li
               key={plan.key}
-              className={`relative flex flex-col rounded-3xl p-7 ${
+              className={`mk-reveal relative flex flex-col rounded-3xl p-7 ${
                 plan.highlight
                   ? 'bg-tinta text-papel shadow-[0_30px_60px_-25px_rgb(36_28_21/0.6)] lg:-my-3 lg:py-10'
                   : 'border-border bg-surface border'
@@ -79,6 +79,9 @@ export function Pricing() {
 
               <Link
                 href={`/comecar?plano=${plan.slug}`}
+                data-track="plan_click"
+                data-track-location="precos"
+                data-track-plan={plan.slug}
                 className={`mt-7 inline-flex min-h-12 items-center justify-center rounded-xl px-5 font-semibold transition-colors ${
                   plan.highlight
                     ? 'bg-brand-600 hover:bg-brand-700 text-white'
@@ -152,7 +155,7 @@ export function Faq() {
           title="Perguntas que todo dono de restaurante faz."
           description="Não achou a sua? Chama a gente no WhatsApp."
         />
-        <div className="divide-border border-border bg-surface divide-y rounded-2xl border">
+        <div className="mk-reveal divide-border border-border bg-surface divide-y rounded-2xl border">
           {FAQ_ITEMS.map((item) => (
             <details key={item.question} className="mk-faq group">
               <summary className="hover:bg-surface-secondary/60 flex min-h-14 cursor-pointer items-center justify-between gap-4 px-5 py-4 font-semibold transition-colors focus-visible:outline-offset-[-2px]">

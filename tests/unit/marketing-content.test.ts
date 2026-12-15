@@ -4,6 +4,7 @@ import { buildLeadMessage } from '@/components/marketing/lead-form';
 import { calculateSavings } from '@/components/marketing/savings-calculator';
 import { FAQ_ITEMS, MARKETING_PLANS, findMarketingPlan, whatsappLink } from '@/content/marketing';
 import { STORE_PLANS } from '@/domain/entitlements/plans';
+import { formatAttribution, parseAttribution } from '@/lib/marketing/analytics';
 import { isReservedSlug } from '@/lib/reserved-slugs';
 
 describe('conteúdo da página de vendas', () => {
@@ -89,5 +90,56 @@ describe('mensagem do formulário "Quero minha loja"', () => {
     });
     expect(message).not.toContain('Vendo hoje');
     expect(message).not.toContain('Economia');
+  });
+});
+
+describe('origem da visita (funil)', () => {
+  it('lê UTMs e ignora o próprio site como referrer', () => {
+    expect(
+      parseAttribution(
+        '?utm_source=instagram&utm_medium=bio&utm_campaign=lancamento',
+        'https://pedidolocal.com.br/',
+        'pedidolocal.com.br',
+      ),
+    ).toEqual({ utm_source: 'instagram', utm_medium: 'bio', utm_campaign: 'lancamento' });
+  });
+
+  it('usa o site de origem quando não há campanha', () => {
+    expect(parseAttribution('', 'https://www.google.com/search?q=x', 'pedidolocal.com.br')).toEqual(
+      { referrer: 'www.google.com' },
+    );
+    expect(parseAttribution('', '', 'pedidolocal.com.br')).toBeNull();
+  });
+
+  it('limpa quebras de linha e limita o tamanho dos valores', () => {
+    const parsed = parseAttribution(`?utm_source=${'a'.repeat(200)}&utm_campaign=x%0Ay`, '', 'h');
+    expect(parsed?.utm_source).toHaveLength(80);
+    expect(parsed?.utm_campaign).toBe('x y');
+  });
+
+  it('resume a origem para a mensagem do WhatsApp', () => {
+    expect(formatAttribution({ utm_source: 'instagram', utm_medium: 'bio' })).toBe(
+      'instagram / bio',
+    );
+    expect(formatAttribution({ gclid: 'abc' })).toBe('anúncio Google');
+    expect(formatAttribution({ fbclid: 'abc' })).toBe('Facebook/Instagram');
+    expect(formatAttribution({ referrer: 'www.google.com' })).toBe('www.google.com');
+    expect(formatAttribution(null)).toBeNull();
+  });
+
+  it('inclui a origem na mensagem do lead', () => {
+    const message = buildLeadMessage(
+      {
+        name: 'Ana',
+        storeName: 'Loja',
+        city: 'Aracaju',
+        segment: 'Outro',
+        channels: [],
+        plan: 'essencial',
+      },
+      null,
+      'instagram / bio',
+    );
+    expect(message.endsWith('Como conheci: instagram / bio')).toBe(true);
   });
 });

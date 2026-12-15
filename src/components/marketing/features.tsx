@@ -237,7 +237,7 @@ export function Features() {
           {SHOWCASE.map((item, index) => (
             <article
               key={item.eyebrow}
-              className="grid items-center gap-10 lg:grid-cols-2 lg:gap-16"
+              className="mk-reveal grid items-center gap-10 lg:grid-cols-2 lg:gap-16"
             >
               <div className={index % 2 === 1 ? 'lg:order-2' : undefined}>
                 <p className="text-brand-600 font-mono text-sm font-bold">
@@ -273,7 +273,7 @@ export function Features() {
             {FEATURE_GRID.map(({ icon: Icon, title, text, plan }) => (
               <li
                 key={title}
-                className="border-border bg-surface flex gap-4 rounded-2xl border p-5"
+                className="mk-reveal border-border bg-surface flex gap-4 rounded-2xl border p-5"
               >
                 <Icon
                   className="text-brand-600 mt-0.5 h-5 w-5 shrink-0"

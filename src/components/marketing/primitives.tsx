@@ -34,7 +34,7 @@ export function SectionHeading({
   tone?: 'light' | 'dark';
 }) {
   return (
-    <div className={cn('max-w-2xl', align === 'center' && 'mx-auto text-center')}>
+    <div className={cn('mk-reveal max-w-2xl', align === 'center' && 'mx-auto text-center')}>
       {eyebrow ? (
         <p
           className={cn(
@@ -72,13 +72,20 @@ export function ArrowCta({
   href,
   children,
   className,
+  trackLocation,
 }: {
   href: string;
   children: React.ReactNode;
   className?: string;
+  trackLocation?: string;
 }) {
   return (
-    <Link href={href} className={cn(ctaPrimaryClass, className)}>
+    <Link
+      href={href}
+      className={cn(ctaPrimaryClass, className)}
+      data-track="cta_click"
+      data-track-location={trackLocation}
+    >
       {children}
       <span
         aria-hidden="true"
