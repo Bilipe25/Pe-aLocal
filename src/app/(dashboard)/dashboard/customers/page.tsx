@@ -7,6 +7,8 @@ import { Input } from '@/components/ui/input';
 import { CUSTOMER_RELATIONSHIP_LABELS } from '@/domain/customers/relationship';
 import { formatCurrency } from '@/lib/utils';
 import { listCustomersV1 } from '@/server/services/customers-v1.service';
+import { FeatureNotIncluded } from '@/components/dashboard/feature-not-included';
+import { isActiveStoreFeatureIncluded } from '@/server/services/store-feature-gate';
 
 export const metadata = { title: 'Clientes' };
 
@@ -38,6 +40,9 @@ export default async function CustomersPage({
 }: {
   searchParams: Promise<{ search?: string; page?: string; segment?: string; sort?: string }>;
 }) {
+  if (!(await isActiveStoreFeatureIncluded('consumerIdentity'))) {
+    return <FeatureNotIncluded feature="consumerIdentity" />;
+  }
   const query = await searchParams;
   const parsedPage = Number(query.page ?? '1');
   const page = Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;

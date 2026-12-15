@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  getCheckoutLoyaltyRewards,
   processClaimedDeliveredOrders,
   processLoyaltyForOrder,
   queueExpiringLoyaltyNotifications,
@@ -119,6 +120,55 @@ describe('progressão da Fidelidade V1', () => {
   it('não credita quando a capability está desligada', async () => {
     const tx = transaction();
     tx.storeEntitlement.findFirst.mockResolvedValueOnce(null);
+    const result = await processLoyaltyForOrder(tx as never, {
+      tenantId: 'tenant-a',
+      storeId: 'store-a',
+      orderId: 'order-a',
+    });
+    expect(result).toEqual({ credited: false, reason: 'disabled' });
+    expect(tx.loyaltyContribution.create).not.toHaveBeenCalled();
+  });
+
+  it('benefício já emitido continua resgatável com a Fidelidade fora do plano', async () => {
+    const tx = transaction();
+    tx.loyaltyReward.findMany.mockResolvedValueOnce([
+      {
+        id: 'reward-a',
+        rewardType: 'FIXED_DISCOUNT',
+        value: 1_000,
+        percentageBasisPoints: null,
+        maximumDiscountValue: null,
+        freeProductId: null,
+        freeProductNameSnapshot: null,
+        freeProductBaseValue: null,
+        minimumOrderValue: 3_000,
+        expiresAt: null,
+        createdAt: new Date('2026-08-01T12:00:00.000Z'),
+      },
+    ]);
+    const rewards = await getCheckoutLoyaltyRewards(tx as never, {
+      tenantId: 'tenant-a',
+      storeId: 'store-a',
+      consumerIdentityId: 'identity-a',
+    });
+    // Só a Conta do cliente é exigida; loyaltyEnabled não entra no filtro.
+    expect(tx.storeEntitlement.findFirst).toHaveBeenCalledWith({
+      where: { tenantId: 'tenant-a', storeId: 'store-a', consumerIdentityEnabled: true },
+      select: { id: true },
+    });
+    expect(rewards.map((reward) => reward.id)).toEqual(['reward-a']);
+  });
+
+  it('não acumula para benefício avançado quando o plano não cobre mais', async () => {
+    const tx = transaction();
+    tx.storeEntitlement.findFirst.mockResolvedValueOnce({
+      id: 'entitlement-a',
+      loyaltyAdvancedRewardsEnabled: false,
+    });
+    tx.loyaltyProgram.findFirst.mockResolvedValueOnce({
+      ...(await tx.loyaltyProgram.findFirst()),
+      rewardType: 'PERCENT_DISCOUNT',
+    });
     const result = await processLoyaltyForOrder(tx as never, {
       tenantId: 'tenant-a',
       storeId: 'store-a',

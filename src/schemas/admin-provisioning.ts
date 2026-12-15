@@ -33,6 +33,11 @@ const storeNameSchema = z
   .max(100, 'Nome da loja muito longo.');
 
 const storeSlugSchema = z.string().trim().toLowerCase().pipe(slugSchema);
+/** Plano inicial da loja; sem escolha, a loja nasce no Essencial. */
+export const storePlanKeySchema = z
+  .enum(['ESSENTIAL', 'PROFESSIONAL', 'COMPLETE'])
+  .optional()
+  .transform((value) => value ?? 'ESSENTIAL');
 
 const documentSchema = z
   .string()
@@ -57,6 +62,7 @@ export const createTenantSchema = z.object({
   ownerPassword: initialPasswordSchema,
   storeName: storeNameSchema,
   storeSlug: storeSlugSchema,
+  storePlan: storePlanKeySchema,
 });
 
 export type CreateTenantInput = z.input<typeof createTenantSchema>;
@@ -64,6 +70,7 @@ export type CreateTenantInput = z.input<typeof createTenantSchema>;
 export const createStoreSchema = z.object({
   name: storeNameSchema,
   slug: storeSlugSchema,
+  plan: storePlanKeySchema,
 });
 
 export type CreateStoreInput = z.input<typeof createStoreSchema>;

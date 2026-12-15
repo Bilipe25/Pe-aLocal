@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from 'next';
 import { redirect } from 'next/navigation';
+
 import { dehydrate, HydrationBoundary, QueryClient } from '@tanstack/react-query';
 
+import { FeatureNotIncluded } from '@/components/dashboard/feature-not-included';
 import { KdsBoard } from '@/components/kds/kds-board';
 import { PANEL_APPS, panelAppMetadata } from '@/lib/pwa/manifest';
 import { kdsQueryKeys } from '@/lib/query/keys/kds';
@@ -22,10 +24,9 @@ export const viewport: Viewport = {
 export default async function KdsPage() {
   const context = await getActiveStoreContext(Permission.VIEW_ORDERS);
   if (!context) redirect('/dashboard/stores');
-  if (
-    !context.store.entitlement?.kdsEnabled ||
-    !hasTenantPermission(context.session.tenantRole, Permission.UPDATE_ORDER_STATUS)
-  ) {
+  // Dentro do escopo do app Cozinha: sem o recurso, explica em vez de sair do app.
+  if (!context.store.entitlement?.kdsEnabled) return <FeatureNotIncluded feature="kds" />;
+  if (!hasTenantPermission(context.session.tenantRole, Permission.UPDATE_ORDER_STATUS)) {
     redirect('/dashboard');
   }
 

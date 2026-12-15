@@ -643,7 +643,8 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
       if (loyaltyRewardId) {
         if (
           standardInput?.identityMode !== 'AUTHENTICATED' ||
-          !store.entitlement?.loyaltyEnabled ||
+          // Recompensa já emitida vale mesmo com a Fidelidade fora do plano.
+          !store.entitlement?.consumerIdentityEnabled ||
           !authenticatedIdentity
         ) {
           throw new CheckoutError(

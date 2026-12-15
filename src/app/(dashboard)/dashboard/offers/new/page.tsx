@@ -4,10 +4,15 @@ import { Gift, PackageOpen, ShoppingCart, Tag, Truck } from 'lucide-react';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { getOfferEditorProducts } from '@/server/services/offer.service';
+import { FeatureNotIncluded } from '@/components/dashboard/feature-not-included';
+import { isActiveStoreFeatureIncluded } from '@/server/services/store-feature-gate';
 
 export const metadata = { title: 'Criar oferta' };
 
 export default async function NewOfferPage() {
+  if (!(await isActiveStoreFeatureIncluded('combosPromotions'))) {
+    return <FeatureNotIncluded feature="combosPromotions" />;
+  }
   await getOfferEditorProducts();
   return (
     <div className="mx-auto max-w-4xl">

@@ -25,6 +25,15 @@ export const diningSessionOrderSelect = {
   createdAt: true,
 } satisfies Prisma.OrderSelect;
 
+/** Há algum atendimento de mesa aberto na loja? (para manter o Salão acessível). */
+export async function hasOpenDiningSessions(tenantId: string, storeId: string) {
+  const session = await getDb().diningTableSession.findFirst({
+    where: { tenantId, storeId, status: 'OPEN' },
+    select: { id: true },
+  });
+  return session !== null;
+}
+
 export function findOpenSessionForTable(
   client: DiningSessionClient,
   scope: { tenantId: string; storeId: string; diningTableId: string },

@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 
 import type { CustomizationEditor } from '@/components/admin/customization-editor';
 import { getMercadoPagoOperationalReadiness } from '@/lib/mercado-pago/config';
+import { getEntitlementEnvironmentAvailability } from '@/server/services/entitlement-availability';
 import type { getAdminCustomizationData } from '@/server/services/store-customization.service';
 
 type EditorProps = ComponentProps<typeof CustomizationEditor>;
@@ -65,6 +66,7 @@ export function toCustomizationEditorProps(
     })),
     initialEntitlement: entitlement,
     mercadoPagoReadiness: getMercadoPagoOperationalReadiness(),
+    entitlementAvailability: getEntitlementEnvironmentAvailability(),
     destinations,
   };
 }

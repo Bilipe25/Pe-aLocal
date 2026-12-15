@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import {
+  BadgeCheck,
   ArrowRight,
   Clock,
   CreditCard,
@@ -136,6 +137,18 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
           href: `${basePath}/display`,
           icon: Eye,
           visible: capabilities.viewDisplay,
+        },
+      ],
+    },
+    {
+      title: 'Conta',
+      links: [
+        {
+          title: 'Plano e recursos',
+          description: 'O que está incluído no plano da loja',
+          href: '/dashboard/plan',
+          icon: BadgeCheck,
+          visible: true,
         },
       ],
     },

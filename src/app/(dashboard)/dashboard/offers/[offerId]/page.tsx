@@ -4,8 +4,13 @@ import {
   getCanonicalOfferForActiveStore,
   getOfferEditorProducts,
 } from '@/server/services/offer.service';
+import { FeatureNotIncluded } from '@/components/dashboard/feature-not-included';
+import { isActiveStoreFeatureIncluded } from '@/server/services/store-feature-gate';
 export const metadata = { title: 'Editar oferta' };
 export default async function EditOfferPage({ params }: { params: Promise<{ offerId: string }> }) {
+  if (!(await isActiveStoreFeatureIncluded('combosPromotions'))) {
+    return <FeatureNotIncluded feature="combosPromotions" />;
+  }
   const [{ offer }, { products }] = await Promise.all([
     getCanonicalOfferForActiveStore((await params).offerId),
     getOfferEditorProducts(),

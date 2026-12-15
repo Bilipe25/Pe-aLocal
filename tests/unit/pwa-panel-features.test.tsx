@@ -16,7 +16,6 @@ describe('recursos de app dos painéis', () => {
     const painel = buildPanelManifest('painel');
     expect(painel.shortcuts?.map((shortcut) => shortcut.url)).toEqual([
       '/dashboard/orders',
-      '/dashboard/pos',
       '/dashboard/catalog',
     ]);
     for (const shortcut of painel.shortcuts ?? []) {

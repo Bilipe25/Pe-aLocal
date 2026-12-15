@@ -69,6 +69,7 @@ export async function createTenantAction(
       ownerPassword: text(formData, 'ownerPassword'),
       storeName: text(formData, 'storeName'),
       storeSlug: text(formData, 'storeSlug'),
+      storePlan: text(formData, 'storePlan') || undefined,
     });
     revalidatePath('/admin');
     revalidatePath('/admin/tenants');
@@ -102,6 +103,7 @@ export async function createStoreAction(
     const result = await createStoreForTenant(tenantId, {
       name: text(formData, 'name'),
       slug: text(formData, 'slug'),
+      plan: text(formData, 'plan') || undefined,
     });
     revalidatePath('/admin/tenants');
     revalidatePath(`/admin/tenants/${tenantId}`);

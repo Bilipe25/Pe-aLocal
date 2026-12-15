@@ -11,6 +11,8 @@ import {
 import { formatPhone } from '@/lib/brazil';
 import { formatCurrency } from '@/lib/utils';
 import { getCustomerProfileV1 } from '@/server/services/customers-v1.service';
+import { FeatureNotIncluded } from '@/components/dashboard/feature-not-included';
+import { isActiveStoreFeatureIncluded } from '@/server/services/store-feature-gate';
 
 const legacyLabels = {
   NEW: 'Novo',
@@ -29,6 +31,9 @@ export default async function CustomerProfilePage({
 }: {
   params: Promise<{ customerId: string }>;
 }) {
+  if (!(await isActiveStoreFeatureIncluded('consumerIdentity'))) {
+    return <FeatureNotIncluded feature="consumerIdentity" />;
+  }
   const { customerId } = await params;
   let result;
   try {

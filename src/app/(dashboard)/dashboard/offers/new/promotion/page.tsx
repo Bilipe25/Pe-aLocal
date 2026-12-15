@@ -1,10 +1,15 @@
 import { PageHeader } from '@/components/shared/page-header';
 import { CanonicalOfferForm } from '@/features/offers/components/canonical-offer-form';
 import { getOfferEditorProducts } from '@/server/services/offer.service';
+import { FeatureNotIncluded } from '@/components/dashboard/feature-not-included';
+import { isActiveStoreFeatureIncluded } from '@/server/services/store-feature-gate';
 
 export const metadata = { title: 'Criar promoção' };
 
 export default async function NewPromotionPage() {
+  if (!(await isActiveStoreFeatureIncluded('combosPromotions'))) {
+    return <FeatureNotIncluded feature="combosPromotions" />;
+  }
   const data = await getOfferEditorProducts();
   const products = data.products.map((product) => ({
     id: product.id,

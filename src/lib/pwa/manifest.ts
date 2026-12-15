@@ -43,9 +43,10 @@ export const PANEL_APPS = {
     themeColor: PEDIDOLOCAL_PWA_COLORS.theme,
     backgroundColor: PEDIDOLOCAL_PWA_COLORS.background,
     orientation: 'any',
+    // Só atalhos que toda loja tem: o manifesto é o mesmo para todos os planos,
+    // e PDV/Cozinha dependem do plano da loja.
     shortcuts: [
       { name: 'Central de pedidos', shortName: 'Pedidos', url: '/dashboard/orders' },
-      { name: 'PDV', shortName: 'PDV', url: '/dashboard/pos' },
       { name: 'Catálogo', shortName: 'Catálogo', url: '/dashboard/catalog' },
     ],
     screenshots: [

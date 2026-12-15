@@ -4,6 +4,8 @@ import { PageHeader } from '@/components/shared/page-header';
 import { ReturnCampaignForm } from '@/features/customers/components/return-campaign-form';
 import { formatCurrency } from '@/lib/utils';
 import { getCustomerReturnCampaignDashboard } from '@/server/services/customer-return-campaign.service';
+import { FeatureNotIncluded } from '@/components/dashboard/feature-not-included';
+import { isActiveStoreFeatureIncluded } from '@/server/services/store-feature-gate';
 
 const targetLabels = {
   COOLING: 'Estão sumindo',
@@ -22,6 +24,9 @@ function campaignRewardLabel(
 }
 
 export default async function CustomerReturnPage() {
+  if (!(await isActiveStoreFeatureIncluded('customerRelationship'))) {
+    return <FeatureNotIncluded feature="customerRelationship" />;
+  }
   const dashboard = await getCustomerReturnCampaignDashboard();
   return (
     <div>

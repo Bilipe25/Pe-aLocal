@@ -40,6 +40,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { ChangeScopeBadge } from '@/components/admin/change-scope-badge';
 import { cn } from '@/lib/utils';
 import type { MercadoPagoOperationalReadiness } from '@/lib/mercado-pago/config';
+import type { EntitlementEnvironmentAvailability } from '@/domain/entitlements/availability';
 
 import {
   discardCustomizationDraftAction,
@@ -86,6 +87,8 @@ interface CustomizationEditorProps {
   initialDomains: AdminStoreDomainItem[];
   initialEntitlement: AdminStoreEntitlementItem;
   mercadoPagoReadiness: MercadoPagoOperationalReadiness;
+  /** Recursos que dependem de integração ainda não ligada neste ambiente. */
+  entitlementAvailability?: EntitlementEnvironmentAvailability;
   destinations: {
     categories: AdminStoreCategoryItem[];
     products: { id: string; name: string }[];
@@ -180,6 +183,7 @@ export function CustomizationEditor({
   initialDomains,
   initialEntitlement,
   mercadoPagoReadiness,
+  entitlementAvailability,
   destinations,
   storeSlug,
   storeName,
@@ -834,6 +838,7 @@ export function CustomizationEditor({
               storeId={storeId}
               initialEntitlement={initialEntitlement}
               mercadoPagoReadiness={mercadoPagoReadiness}
+              environment={entitlementAvailability}
             />
           )}
 

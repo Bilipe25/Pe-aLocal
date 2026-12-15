@@ -8,7 +8,19 @@ import { useEffect, useState, useTransition } from 'react';
 import { ChangeScopeBadge } from '@/components/admin/change-scope-badge';
 import { updateStoreEntitlementAction } from '@/features/entitlements/actions';
 import { STORE_FEATURE_DEFINITIONS } from '@/domain/entitlements/store-features';
-import { STORE_PLANS, detectStorePlan, type StorePlanKey } from '@/domain/entitlements/plans';
+import {
+  STORE_PLANS,
+  detectStorePlan,
+  expandUnavailableFields,
+  resolveStorePlanEntitlement,
+  type StorePlanEntitlement,
+  type StorePlanKey,
+} from '@/domain/entitlements/plans';
+import {
+  FULLY_AVAILABLE_ENVIRONMENT,
+  unavailableEntitlementFields,
+  type EntitlementEnvironmentAvailability,
+} from '@/domain/entitlements/availability';
 import type { MercadoPagoOperationalReadiness } from '@/lib/mercado-pago/config';
 import {
   LAYOUT_TEMPLATES,
@@ -58,6 +70,14 @@ function fieldLabel(field: string) {
   return labels[field] ?? field;
 }
 
+/** Recurso base de que um campo depende (ex.: Fidelidade depende de Conta do cliente). */
+const FEATURE_BASE: Partial<Record<string, keyof AdminStoreEntitlementItem>> = {
+  consumerConvenienceV2Enabled: 'consumerIdentityEnabled',
+  loyaltyEnabled: 'consumerIdentityEnabled',
+  customerRelationshipEnabled: 'consumerIdentityEnabled',
+  loyaltyAdvancedRewardsEnabled: 'loyaltyEnabled',
+};
+
 function snapshot(value: AdminStoreEntitlementItem) {
   return JSON.stringify({
     ...value,
@@ -77,11 +97,13 @@ export function StoreEntitlementsForm({
   storeId,
   initialEntitlement,
   mercadoPagoReadiness,
+  environment = FULLY_AVAILABLE_ENVIRONMENT,
 }: {
   tenantId: string;
   storeId: string;
   initialEntitlement: AdminStoreEntitlementItem;
   mercadoPagoReadiness: MercadoPagoOperationalReadiness;
+  environment?: EntitlementEnvironmentAvailability;
 }) {
   const router = useRouter();
   const [form, setForm] = useState(initialEntitlement);
@@ -93,7 +115,13 @@ export function StoreEntitlementsForm({
   } | null>(null);
   const [isPending, startTransition] = useTransition();
   const isDirty = snapshot(form) !== snapshot(saved);
-  const currentPlan = detectStorePlan(form);
+  const unavailable = unavailableEntitlementFields(environment);
+  const blockedFields = expandUnavailableFields(unavailable);
+  const currentPlan = detectStorePlan(form, unavailable);
+  const environmentReason: Partial<Record<string, string | null>> = {
+    onlinePaymentsEnabled: environment.onlinePayments.reason,
+    consumerIdentityEnabled: environment.consumerIdentity.reason,
+  };
 
   useEffect(() => {
     if (!isDirty) return;
@@ -103,8 +131,40 @@ export function StoreEntitlementsForm({
   }, [isDirty]);
 
   function applyPlan(key: StorePlanKey) {
-    setForm({ ...form, ...STORE_PLANS[key].entitlement });
-    setFeedback(null);
+    const { entitlement, skipped } = resolveStorePlanEntitlement(key, unavailable);
+    setForm({ ...form, ...entitlement });
+    setFeedback(
+      skipped.length
+        ? {
+            tone: 'success',
+            message: `Plano ${STORE_PLANS[key].label} aplicado sem o que não funciona neste ambiente. Revise e salve.`,
+            details: skipped.map((field) => fieldLabel(field)),
+          }
+        : null,
+    );
+  }
+
+  function setFeature(field: keyof StorePlanEntitlement, checked: boolean) {
+    const next: AdminStoreEntitlementItem = { ...form, [field]: checked };
+    // Desligar o recurso base desliga junto o que depende dele.
+    if (!checked) {
+      for (const dependent of expandUnavailableFields([field])) {
+        if (
+          dependent !== field &&
+          typeof next[dependent as keyof AdminStoreEntitlementItem] === 'boolean'
+        ) {
+          (next as unknown as Record<string, boolean>)[dependent] = false;
+        }
+      }
+    }
+    setForm(next);
+  }
+
+  function planNote(key: StorePlanKey) {
+    const { skipped } = resolveStorePlanEntitlement(key, unavailable);
+    return skipped.length
+      ? `Neste ambiente, sem: ${skipped.map((field) => fieldLabel(field)).join(', ')}.`
+      : null;
   }
 
   function toggleLayout(value: LayoutTemplate) {
@@ -190,6 +250,11 @@ export function StoreEntitlementsForm({
             >
               <span className="text-text-primary block font-semibold">{plan.label}</span>
               <span className="text-text-secondary mt-0.5 block text-xs">{plan.description}</span>
+              {planNote(plan.key) ? (
+                <span className="text-warning mt-1 block text-xs font-medium">
+                  {planNote(plan.key)}
+                </span>
+              ) : null}
             </button>
           ))}
         </div>
@@ -296,21 +361,31 @@ export function StoreEntitlementsForm({
           Recursos do estabelecimento
         </legend>
         <p className="text-text-secondary mt-1 max-w-3xl text-sm">
-          Estes controles concedem capacidade à loja. Recursos marcados como “Em breve” ainda não
-          aparecem no painel do estabelecimento.
+          Estes controles concedem capacidade à loja. Cupons, entrega por regiões, agendamento de
+          pedidos e notificações ao cliente já estão incluídos em todos os planos.
         </p>
         <div className="divide-border mt-3 divide-y">
           {Object.values(STORE_FEATURE_DEFINITIONS).map((feature) => {
             const field = feature.entitlementField;
             const available = feature.implementationStatus === 'AVAILABLE';
+            // Recursos ainda não implementados só aparecem se já estiverem ligados.
+            if (!available && !form[field]) return null;
             const isOnlinePayment = feature.key === 'onlinePayments';
+            const checked = form[field] === true;
+            const base = FEATURE_BASE[field] ?? null;
+            const missingBase = base !== null && form[base] !== true;
+            const environmentBlocked = blockedFields.has(field) && !checked;
+            const reason = environmentReason[field] ?? null;
+            const reasonId = `entitlement-${feature.key}-reason`;
             return (
               <label key={feature.key} className="flex min-h-16 items-start gap-3 py-3">
                 <input
                   type="checkbox"
                   className="mt-0.5 h-5 w-5 shrink-0"
-                  checked={form[field]}
-                  onChange={(event) => setForm({ ...form, [field]: event.target.checked })}
+                  checked={checked}
+                  disabled={!checked && (environmentBlocked || missingBase)}
+                  aria-describedby={environmentBlocked || missingBase ? reasonId : undefined}
+                  onChange={(event) => setFeature(field, event.target.checked)}
                 />
                 <span className="min-w-0">
                   <span className="text-text-primary flex flex-wrap items-center gap-2 text-sm font-medium">
@@ -338,6 +413,24 @@ export function StoreEntitlementsForm({
                   <span className="text-text-secondary mt-0.5 block text-sm">
                     {feature.description}
                   </span>
+                  {reason && blockedFields.has(field) ? (
+                    <span
+                      id={reasonId}
+                      className="text-warning mt-2 flex max-w-2xl items-start gap-2 text-xs font-medium"
+                    >
+                      <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        Indisponível neste ambiente: {reason}
+                        {checked
+                          ? ' A loja já tinha o recurso; ele volta a funcionar quando a integração for ligada.'
+                          : ''}
+                      </span>
+                    </span>
+                  ) : missingBase && !checked ? (
+                    <span id={reasonId} className="text-text-secondary mt-2 block text-xs">
+                      Ligue antes: {fieldLabel(base!)}.
+                    </span>
+                  ) : null}
                   {isOnlinePayment ? (
                     <span className="text-text-secondary mt-2 flex max-w-2xl items-start gap-2 text-xs">
                       <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />

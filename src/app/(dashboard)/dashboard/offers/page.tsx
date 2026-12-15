@@ -10,6 +10,8 @@ import {
   getOfferPerformanceAndOpportunities,
   listOffersForActiveStore,
 } from '@/server/services/offer.service';
+import { FeatureNotIncluded } from '@/components/dashboard/feature-not-included';
+import { isActiveStoreFeatureIncluded } from '@/server/services/store-feature-gate';
 
 export const metadata = { title: 'Ofertas', description: 'Combos e promoções da loja.' };
 
@@ -22,6 +24,9 @@ export default async function OffersPage({
 }: {
   searchParams: Promise<{ page?: string; kind?: string; status?: string; period?: string }>;
 }) {
+  if (!(await isActiveStoreFeatureIncluded('combosPromotions'))) {
+    return <FeatureNotIncluded feature="combosPromotions" />;
+  }
   const query = await searchParams;
   const [data, insights] = await Promise.all([
     listOffersForActiveStore({ page: query.page, kind: query.kind, status: query.status }),

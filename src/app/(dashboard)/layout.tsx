@@ -11,6 +11,7 @@ import { DashboardOperationsProvider } from '@/components/dashboard/dashboard-op
 import { SetupStepBar } from '@/features/stores/components/setup-step-bar';
 import { getStorefrontUrl } from '@/lib/storefront/urls';
 import { getStoreAvailabilityStateForTenant } from '@/server/services/store-availability.service';
+import { hasOpenDiningSessions } from '@/server/repositories/dining-table-session.repository';
 import {
   getActiveStoreContext,
   listAccessibleStores,
@@ -61,6 +62,13 @@ export default async function DashboardLayout({ children }: { children: React.Re
         .then((state) => state.availability)
         .catch(() => null)
     : null;
+  // Sem QR no salão, o Salão some do menu, a não ser que ainda haja mesa
+  // aberta para encerrar (ex.: recurso desligado no meio do expediente).
+  const diningRoomIncluded =
+    activeContext?.store.entitlement?.dineInQrEnabled === true ||
+    (activeContext
+      ? await hasOpenDiningSessions(session.tenantId, activeContext.store.id).catch(() => false)
+      : false);
 
   return (
     <DashboardOperationsProvider>
@@ -101,7 +109,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
           hasTenantPermission(session.tenantRole, Permission.VIEW_ORDERS) &&
           hasTenantPermission(session.tenantRole, Permission.UPDATE_ORDER_STATUS),
         )}
-        canViewDiningRoom={hasTenantPermission(session.tenantRole, Permission.VIEW_DINING_ROOM)}
+        canViewDiningRoom={
+          diningRoomIncluded && hasTenantPermission(session.tenantRole, Permission.VIEW_DINING_ROOM)
+        }
         canViewReports={Boolean(
           activeContext?.store.entitlement?.advancedReportsEnabled &&
           hasTenantPermission(session.tenantRole, Permission.VIEW_REPORTS),

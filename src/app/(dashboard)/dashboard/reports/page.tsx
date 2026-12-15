@@ -4,6 +4,8 @@ import { requireAdvancedReportsContext } from '@/features/reports/access';
 import { ReportsDashboard } from '@/features/reports/components/reports-dashboard';
 import { AuthorizationError, TenantAccessError } from '@/server/errors';
 import { getAdvancedReports } from '@/server/services/reports.service';
+import { FeatureNotIncluded } from '@/components/dashboard/feature-not-included';
+import { isActiveStoreFeatureIncluded } from '@/server/services/store-feature-gate';
 
 export const metadata = {
   title: 'Relatórios — PedidoLocal',
@@ -11,6 +13,9 @@ export const metadata = {
 };
 
 export default async function ReportsPage() {
+  if (!(await isActiveStoreFeatureIncluded('advancedReports'))) {
+    return <FeatureNotIncluded feature="advancedReports" />;
+  }
   let reportsContext;
   try {
     ({ reportsContext } = await requireAdvancedReportsContext());
