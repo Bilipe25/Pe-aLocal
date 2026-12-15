@@ -146,6 +146,11 @@ async function synchronizeOrder(providerUserId: string, providerOrderId: string)
   if (connections.length > 0 && !fetchedProviderOrder) {
     throw new Error('Nenhuma credencial candidata conseguiu consultar a ordem.');
   }
+  // Antes o evento era marcado como processado sem deixar rastro: um Pix pago
+  // de conta desconectada ou sem pedido local ficava invisível para o suporte.
+  const code = connections.length === 0 ? 'WEBHOOK_NO_CONNECTION' : 'WEBHOOK_ORDER_NOT_MATCHED';
+  console.warn('[MP_WEBHOOK_UNMATCHED]', { code, providerOrderId });
+  await recordPaymentProviderAlert({ code, priority: 'HIGH' });
 }
 
 async function processClaimedWebhook(event: {

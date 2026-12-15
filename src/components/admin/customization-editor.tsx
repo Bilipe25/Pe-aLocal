@@ -95,6 +95,7 @@ interface CustomizationEditorProps {
     coupons: { id: string; code: string }[];
   };
   storeSlug: string;
+  storeTimeZone: string;
   storeName: string;
   storeStatus: 'OPEN' | 'CLOSED' | 'PAUSED';
   displaySettings?: {
@@ -186,6 +187,7 @@ export function CustomizationEditor({
   entitlementAvailability,
   destinations,
   storeSlug,
+  storeTimeZone,
   storeName,
   storeStatus,
   displaySettings,
@@ -727,6 +729,7 @@ export function CustomizationEditor({
             destinations={destinations}
             maxBanners={initialEntitlement.maxBanners}
             scheduledEnabled={initialEntitlement.scheduledBannersEnabled}
+            timeZone={storeTimeZone}
           />
         </CustomizationGroup>
 

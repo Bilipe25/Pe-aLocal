@@ -19,6 +19,7 @@ function couponInput(formData: FormData): CouponAdminInput {
     minOrderValue: formData.get('minOrderValue'),
     maxDiscount: formData.get('maxDiscount'),
     maxUsages: formData.get('maxUsages'),
+    maxUsesPerCustomer: formData.get('maxUsesPerCustomer'),
     startsAt: formData.get('startsAt'),
     expiresAt: formData.get('expiresAt'),
     isActive: formData.getAll('isActive').includes('true'),

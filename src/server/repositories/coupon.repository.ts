@@ -12,6 +12,7 @@ export const couponAdminSelect = {
   minOrderValue: true,
   maxDiscount: true,
   maxUsages: true,
+  maxUsesPerCustomer: true,
   usageCount: true,
   isActive: true,
   startsAt: true,

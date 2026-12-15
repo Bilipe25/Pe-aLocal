@@ -20,7 +20,10 @@ vi.mock('@/server/services/store-context.service', () => ({
   requireActiveStoreContext: mocks.requireActiveStoreContext,
 }));
 vi.mock('@/server/database/client', () => ({
-  getDb: () => ({ $transaction: mocks.transaction }),
+  getDb: () => ({
+    $transaction: mocks.transaction,
+    store: { findFirst: async () => ({ timeZone: 'America/Fortaleza' }) },
+  }),
 }));
 vi.mock('@/server/repositories/coupon.repository', () => ({
   listScopedCoupons: mocks.listScopedCoupons,
@@ -81,6 +84,7 @@ const input = {
   minOrderValue: '',
   maxDiscount: '10',
   maxUsages: '100',
+  maxUsesPerCustomer: '',
   startsAt: '',
   expiresAt: '',
   isActive: true,

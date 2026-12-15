@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { unstable_cache } from 'next/cache';
+
 import {
   ADVANCED_REPORT_THRESHOLDS,
   buildAdvancedReportInsights,
@@ -440,10 +442,38 @@ function buildTrend(
   };
 }
 
+const REPORTS_CACHE_SECONDS = 120;
+
+/**
+ * Relatórios fazem ~12 agregações. Guardamos o resultado por até 2 minutos
+ * por loja e período (o "agora" é arredondado ao minuto para a chave
+ * repetir), então abrir a página várias vezes não refaz tudo no banco.
+ */
 export async function getAdvancedReports(
   context: ReportsServiceContext,
   input: ReportsPeriodInput,
   now: Date = new Date(),
+): Promise<AdvancedReportsDTO> {
+  const minute = new Date(Math.floor(now.getTime() / 60_000) * 60_000);
+  return unstable_cache(
+    () => computeAdvancedReports(context, input, minute),
+    [
+      'advanced-reports-v1',
+      context.tenantId,
+      context.storeId,
+      context.timeZone,
+      String(context.operationalSlaEnabled),
+      JSON.stringify(input),
+      minute.toISOString(),
+    ],
+    { revalidate: REPORTS_CACHE_SECONDS, tags: [`reports:${context.storeId}`] },
+  )();
+}
+
+async function computeAdvancedReports(
+  context: ReportsServiceContext,
+  input: ReportsPeriodInput,
+  now: Date,
 ): Promise<AdvancedReportsDTO> {
   const period = resolveReportPeriod(input, context.timeZone, now);
   const currentScope: reportsRepo.ReportsQueryScope = {

@@ -36,6 +36,7 @@ describe('CouponsManager', () => {
         totalPages={1}
         total={1}
         referenceTime={Date.parse('2026-07-27T13:00:00.000Z')}
+        timeZone="America/Sao_Paulo"
       />,
     );
 
@@ -54,6 +55,7 @@ describe('CouponsManager', () => {
         totalPages={1}
         total={1}
         referenceTime={Date.parse('2026-07-27T13:00:00.000Z')}
+        timeZone="America/Sao_Paulo"
       />,
     );
 

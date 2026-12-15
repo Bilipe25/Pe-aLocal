@@ -4,6 +4,7 @@ import { useState } from 'react';
 import {
   acceptOrderAction,
   cancelOrderAction,
+  refundOnlineAndCancelOrderAction,
   completeOrderAction,
   confirmPaymentAction,
   dispatchOrderAction,
@@ -201,18 +202,18 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
     (order.status === 'READY' || order.status === 'OUT_FOR_DELIVERY'),
   );
 
+  const refundOnline = Boolean(order.allowedActions.refundOnlineAndCancel);
+
   async function handleCancel(
     reasonCode: CancelOrderInput['reasonCode'],
     note: string | undefined,
   ) {
     setLoading(true);
     try {
-      const result = await cancelOrderAction({
-        orderId: order.id,
-        expectedVersion: order.version,
-        reasonCode,
-        note,
-      });
+      const input = { orderId: order.id, expectedVersion: order.version, reasonCode, note };
+      const result = refundOnline
+        ? await refundOnlineAndCancelOrderAction(input)
+        : await cancelOrderAction(input);
       if (!result.success) {
         toast.error(result.error.message);
         if (result.error.code === 'CONFLICT') {
@@ -220,8 +221,15 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
         }
         return false;
       }
+      if ('refundPending' in result.data) {
+        toast.success(
+          'Reembolso solicitado ao Mercado Pago. Assim que ele confirmar, cancele o pedido por aqui.',
+        );
+        await refreshOrderData();
+        return true;
+      }
       await settleConfirmed(result.data);
-      toast.success('Pedido cancelado.');
+      toast.success(refundOnline ? 'Pix reembolsado e pedido cancelado.' : 'Pedido cancelado.');
       if (result.data.notificationPending) {
         toast.warning('Cancelamento salvo. A atualização em tempo real está pendente.');
       }
@@ -442,11 +450,12 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
           <Loader2 className="animate-spin" aria-hidden="true" /> Atualizando pedido…
         </span>
       )}
-      {order.allowedActions.cancel ? (
+      {order.allowedActions.cancel || refundOnline ? (
         <div className="order-detail-cancel-action border-border order-5 flex justify-end border-t pt-1.5">
           <CancelOrderDialog
             orderNumber={order.orderNumber}
             onConfirm={handleCancel}
+            refundOnline={refundOnline}
             trigger={
               <Button
                 type="button"
@@ -455,7 +464,7 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
                 disabled={loading}
                 className="text-error hover:bg-error-light hover:text-error"
               >
-                Cancelar pedido
+                {refundOnline ? 'Reembolsar e cancelar' : 'Cancelar pedido'}
               </Button>
             }
           />

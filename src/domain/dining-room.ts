@@ -135,9 +135,22 @@ export function evaluateDiningSessionClose(input: {
   };
 }
 
+/**
+ * Um novo escaneamento só abre outro atendimento depois deste tempo sem
+ * pedidos: quem chega à mesa enquanto o grupo ainda está lá entra na mesma conta.
+ */
+export const DINING_ROLLOVER_IDLE_MINUTES = 20;
+
 export function canAutoRolloverDiningSession(input: {
   orders: readonly DiningSessionFinancialOrder[];
   openRequestCount: number;
+  /** Último pedido ou abertura do atendimento. */
+  lastActivityAt?: Date | null;
+  now?: Date;
 }) {
+  if (input.lastActivityAt) {
+    const idleMs = (input.now ?? new Date()).getTime() - input.lastActivityAt.getTime();
+    if (idleMs < DINING_ROLLOVER_IDLE_MINUTES * 60_000) return false;
+  }
   return input.orders.length > 0 && evaluateDiningSessionClose(input).canClose;
 }

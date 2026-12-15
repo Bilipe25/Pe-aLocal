@@ -23,6 +23,7 @@ describe('couponAdminInputSchema', () => {
       minOrderValue: 2_590,
       maxDiscount: 1_250,
       maxUsages: 100,
+      maxUsesPerCustomer: null,
       isActive: true,
     });
     expect(parsed.startsAt).toEqual(new Date('2026-08-01T13:00:00.000Z'));
@@ -48,6 +49,7 @@ describe('couponAdminInputSchema', () => {
       minOrderValue: null,
       maxDiscount: null,
       maxUsages: null,
+      maxUsesPerCustomer: null,
       startsAt: null,
       expiresAt: null,
       isActive: false,

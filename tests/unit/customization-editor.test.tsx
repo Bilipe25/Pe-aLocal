@@ -60,6 +60,7 @@ function renderEditor(hasDraft = false) {
       }}
       destinations={{ categories: [], products: [], coupons: [] }}
       storeSlug="loja-1"
+      storeTimeZone="America/Sao_Paulo"
       storeName="Loja de teste"
       storeStatus="OPEN"
       initialConfig={config}

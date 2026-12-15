@@ -47,7 +47,9 @@ export function CouponsManager({
   totalPages,
   total,
   referenceTime,
+  timeZone,
 }: {
+  timeZone: string;
   coupons: CouponData[];
   canEdit: boolean;
   page: number;
@@ -107,6 +109,7 @@ export function CouponsManager({
             </p>
           </div>
           <CouponForm
+            timeZone={timeZone}
             onCancel={total > 0 ? () => setCreating(false) : undefined}
             onSaved={() => setCreating(false)}
           />
@@ -230,6 +233,7 @@ export function CouponsManager({
                 {canEdit && editingId === coupon.id && (
                   <div className="border-border border-t p-4 sm:p-5">
                     <CouponForm
+                      timeZone={timeZone}
                       coupon={coupon}
                       onCancel={() => setEditingId(null)}
                       onSaved={() => setEditingId(null)}

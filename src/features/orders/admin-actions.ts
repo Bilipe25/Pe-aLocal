@@ -1,7 +1,16 @@
 'use server';
 
 import { hasTenantPermission, Permission } from '@/server/permissions';
-import { actionSuccess, actionError, type ActionResult, ValidationError } from '@/server/errors';
+import {
+  actionSuccess,
+  actionError,
+  ConflictError,
+  NotFoundError,
+  type ActionResult,
+  ValidationError,
+} from '@/server/errors';
+import { getDb } from '@/server/database/client';
+import { refundMercadoPagoPaymentForOrder } from '@/server/services/mercado-pago-payment.service';
 import { triggerOrderUpdated, triggerPaymentUpdated } from '@/lib/pusher/server';
 import type { OrderStatus, PaymentStatus } from '@prisma/client';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
@@ -174,6 +183,74 @@ export async function cancelOrderAction(
   } catch (error) {
     return actionError(error);
   }
+}
+
+/**
+ * Pedido pago pelo Pix automático: reembolsa no Mercado Pago e, com o
+ * reembolso confirmado, cancela o pedido com o motivo escolhido.
+ */
+export async function refundOnlineAndCancelOrderAction(
+  rawInput: unknown,
+): Promise<ActionResult<OrderStatusActionData | { refundPending: true }>> {
+  try {
+    const input: CancelOrderInput = parseActionInput(cancelOrderInputSchema, rawInput);
+    const context = await requireActiveStoreContext(Permission.CANCEL_ORDERS);
+    if (!hasTenantPermission(context.session.tenantRole, Permission.REFUND_PAYMENT)) {
+      throw new ValidationError('Seu perfil não pode reembolsar pagamentos.');
+    }
+    const scope = {
+      tenantId: context.session.tenantId,
+      storeId: context.store.id,
+      orderId: input.orderId,
+    };
+    const current = await getOrderVersion(scope);
+    if (current !== input.expectedVersion) {
+      throw new ConflictError('O pedido mudou. Atualize a tela e tente de novo.');
+    }
+    const refund = await refundMercadoPagoPaymentForOrder(scope);
+    if (refund?.eventIds.length) {
+      await dispatchCommittedOrderEvents({
+        eventIds: refund.eventIds,
+        publishDirect: async () => {
+          await triggerPaymentUpdated(refund.storeId, refund.orderId, refund.paymentStatus);
+        },
+      });
+    }
+    const afterRefund = await getOrderSnapshotForCancel(scope);
+    if (afterRefund.paymentStatus !== 'REFUNDED') {
+      // Reembolso aceito mas ainda processando: o webhook confirma depois.
+      return actionSuccess({ refundPending: true as const });
+    }
+    const result = await workflowService.cancelOrder(mutationContext(context), {
+      ...input,
+      expectedVersion: afterRefund.version,
+    });
+    const notificationPending = await publishMutation(result, true);
+    return actionSuccess({
+      ...result,
+      statusChangedAt: result.statusChangedAt.toISOString(),
+      notificationPending,
+    });
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+async function getOrderVersion(scope: { tenantId: string; storeId: string; orderId: string }) {
+  return (await getOrderSnapshotForCancel(scope)).version;
+}
+
+async function getOrderSnapshotForCancel(scope: {
+  tenantId: string;
+  storeId: string;
+  orderId: string;
+}) {
+  const order = await getDb().order.findFirst({
+    where: { id: scope.orderId, tenantId: scope.tenantId, storeId: scope.storeId },
+    select: { version: true, paymentStatus: true },
+  });
+  if (!order) throw new NotFoundError('Pedido');
+  return order;
 }
 
 export async function undoLastOrderTransitionAction(

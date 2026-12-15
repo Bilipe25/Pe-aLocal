@@ -110,9 +110,10 @@ export const RATE_LIMITS = {
   passwordRecovery: { maxAttempts: 5, windowInSeconds: 60 },
   // Estes valores refletem exatamente os bindings nativos configurados no
   // Wrangler. Cooldown e tentativas por challenge continuam autoritativos no banco.
-  consumerVerificationByPhone: { maxAttempts: 5, windowInSeconds: 60 },
-  consumerVerificationByEmail: { maxAttempts: 5, windowInSeconds: 60 },
-  consumerVerificationByIp: { maxAttempts: 30, windowInSeconds: 60 },
+  // Cada envio custa um SMS/e-mail: poucos por número e por endereço de internet.
+  consumerVerificationByPhone: { maxAttempts: 3, windowInSeconds: 600 },
+  consumerVerificationByEmail: { maxAttempts: 3, windowInSeconds: 600 },
+  consumerVerificationByIp: { maxAttempts: 10, windowInSeconds: 600 },
   consumerVerificationByStore: { maxAttempts: 60, windowInSeconds: 60 },
   consumerVerificationConfirm: { maxAttempts: 10, windowInSeconds: 60 },
 } as const;

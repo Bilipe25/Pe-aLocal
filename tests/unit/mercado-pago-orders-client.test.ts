@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createMercadoPagoPixOrder,
   MercadoPagoApiError,
+  refundMercadoPagoOrder,
   searchMercadoPagoOrders,
 } from '@/lib/mercado-pago/client';
 
@@ -43,6 +44,29 @@ afterEach(() => {
 });
 
 describe('cliente Mercado Pago Orders', () => {
+  it('reembolsa a order inteira sem corpo, com chave de idempotência e JSON', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ id: 'ORD01JTEST', status: 'refunded' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await refundMercadoPagoOrder({
+      accessToken: 'APP_USR-access',
+      orderId: 'ORD01JTEST',
+      idempotencyKey: 'refund-local-a',
+    });
+
+    expect(result).toEqual({ id: 'ORD01JTEST', status: 'refunded' });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toMatch(/\/v1\/orders\/ORD01JTEST\/refund$/u);
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeUndefined();
+    const headers = new Headers(init.headers);
+    expect(headers.get('Content-Type')).toBe('application/json');
+    expect(headers.get('X-Idempotency-Key')).toBe('refund-local-a');
+    expect(headers.get('Authorization')).toBe('Bearer APP_USR-access');
+  });
+
   it('envia o contrato Pix de produção com processamento e expiração', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(createResponse));
     vi.stubGlobal('fetch', fetchMock);

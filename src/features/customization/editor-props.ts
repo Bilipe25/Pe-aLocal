@@ -24,6 +24,7 @@ export function toCustomizationEditorProps(
     tenantId,
     storeId,
     storeSlug: store.slug,
+    storeTimeZone: data.storeTimeZone,
     storeName: store.name,
     storeStatus: store.status,
     displaySettings: {

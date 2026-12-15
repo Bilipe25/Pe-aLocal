@@ -50,6 +50,7 @@ function readySnapshot(overrides: Partial<StoreReadinessSnapshot> = {}): StoreRe
       schedulingLeadMinutes: 60,
       schedulingMaxDaysAhead: 2,
       schedulingSlotMinutes: 30,
+      schedulingMaxOrdersPerSlot: null,
     },
     address: {
       street: 'Rua Um',
@@ -116,6 +117,7 @@ describe('StoreReadinessService', () => {
           schedulingLeadMinutes: 60,
           schedulingMaxDaysAhead: 2,
           schedulingSlotMinutes: 30,
+          schedulingMaxOrdersPerSlot: null,
         },
         openingHours: [],
         categories: [],

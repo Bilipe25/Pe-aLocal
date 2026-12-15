@@ -794,11 +794,13 @@ model StoreSettings {
   pickupEnabled           Boolean @default(true)
 
   // Pedidos agendados
-  schedulingEnabled        Boolean @default(false)
-  schedulingAllowWhileOpen Boolean @default(false)
-  schedulingLeadMinutes    Int     @default(60)
-  schedulingMaxDaysAhead   Int     @default(2)
-  schedulingSlotMinutes    Int     @default(30)
+  schedulingEnabled          Boolean @default(false)
+  schedulingAllowWhileOpen   Boolean @default(false)
+  schedulingLeadMinutes      Int     @default(60)
+  schedulingMaxDaysAhead     Int     @default(2)
+  schedulingSlotMinutes      Int     @default(30)
+  /// Máximo de pedidos agendados por horário; null = sem limite.
+  schedulingMaxOrdersPerSlot Int?
 
   // Exibição no cardápio público
   showEstimatedTimeInHero     Boolean @default(true)
@@ -3244,21 +3246,22 @@ model OrderOperationalSlaDelivery {
 // =============================================================================
 
 model Coupon {
-  id            String     @id @default(uuid())
-  tenantId      String
-  storeId       String?
-  code          String
-  type          CouponType
-  value         Int // Percentual (ex: 10 = 10%) ou centavos
-  minOrderValue Int? // Pedido mínimo em centavos
-  maxDiscount   Int? // Desconto máximo em centavos
-  maxUsages     Int? // Limite total de usos
-  usageCount    Int        @default(0)
-  isActive      Boolean    @default(true)
-  startsAt      DateTime?
-  expiresAt     DateTime?
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+  id                 String     @id @default(uuid())
+  tenantId           String
+  storeId            String?
+  code               String
+  type               CouponType
+  value              Int // Percentual (ex: 10 = 10%) ou centavos
+  minOrderValue      Int? // Pedido mínimo em centavos
+  maxDiscount        Int? // Desconto máximo em centavos
+  maxUsages          Int? // Limite total de usos
+  maxUsesPerCustomer Int? // Limite por cliente (telefone); null = sem limite
+  usageCount         Int        @default(0)
+  isActive           Boolean    @default(true)
+  startsAt           DateTime?
+  expiresAt          DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
 
   tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   store        Store?              @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)

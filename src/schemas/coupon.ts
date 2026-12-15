@@ -68,6 +68,7 @@ const commonShape = {
   code: couponCodeSchema,
   minOrderValue: optionalCurrencySchema,
   maxUsages: optionalUsageLimitSchema,
+  maxUsesPerCustomer: optionalUsageLimitSchema.optional().transform((value) => value ?? null),
   startsAt: optionalDateSchema,
   expiresAt: optionalDateSchema,
   isActive: formBooleanSchema.default(true),

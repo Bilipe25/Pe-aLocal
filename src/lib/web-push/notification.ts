@@ -12,11 +12,17 @@ export const WEB_PUSH_EVENT_STATUS = {
   ORDER_CANCELLED: 'CANCELLED',
 } as const satisfies Partial<Record<string, OrderStatus>>;
 
+/**
+ * `PENDING` só é notificado quando o pedido nasce pago pelo Pix automático
+ * (ORDER_CREATED com pagamento PAID): "pagamento confirmado".
+ */
 export type NotifiableOrderStatus =
-  (typeof WEB_PUSH_EVENT_STATUS)[keyof typeof WEB_PUSH_EVENT_STATUS];
+  (typeof WEB_PUSH_EVENT_STATUS)[keyof typeof WEB_PUSH_EVENT_STATUS] | 'PENDING';
 
 function notificationBody(status: NotifiableOrderStatus, modality: OrderModality): string {
   switch (status) {
+    case 'PENDING':
+      return 'Pagamento confirmado. A loja já recebeu seu pedido.';
     case 'CONFIRMED':
       return 'Seu pedido foi confirmado.';
     case 'PREPARING':

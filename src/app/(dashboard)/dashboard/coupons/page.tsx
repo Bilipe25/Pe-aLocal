@@ -42,6 +42,7 @@ export default async function CouponsPage({
         totalPages={data.totalPages}
         total={data.total}
         referenceTime={data.referenceTime}
+        timeZone={data.timeZone}
       />
     </div>
   );

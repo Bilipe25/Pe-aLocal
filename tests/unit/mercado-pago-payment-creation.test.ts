@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   decryptCredential: vi.fn(),
   getOrdersCredential: vi.fn(),
   markReauthRequired: vi.fn(),
+  restoreLoyalty: vi.fn(),
   db: {
     order: {
       findFirst: vi.fn(),
@@ -44,6 +45,9 @@ vi.mock('@/lib/mercado-pago/crypto', () => ({
 }));
 
 vi.mock('@/server/database/client', () => ({ getDb: () => mocks.db }));
+vi.mock('@/server/services/loyalty.service', () => ({
+  restoreLoyaltyRewardForCancelledOrder: mocks.restoreLoyalty,
+}));
 
 vi.mock('@/server/services/mercado-pago-connection.service', () => ({
   markMercadoPagoReauthRequired: mocks.markReauthRequired,
@@ -113,6 +117,87 @@ beforeEach(() => {
   mocks.decryptCredential.mockResolvedValue('payer@example.test');
   mocks.db.mercadoPagoPayment.updateMany.mockResolvedValue({ count: 1 });
   mocks.db.order.findFirst.mockResolvedValue({ id: localCreation.orderId });
+});
+
+describe('Pix que expira sem pagamento', () => {
+  it('cancela o pedido, devolve o benefício de fidelidade e emite ORDER_CANCELLED', async () => {
+    const currentOrder = {
+      id: localCreation.orderId,
+      tenantId: localCreation.tenantId,
+      storeId: localCreation.storeId,
+      orderNumber: 48,
+      total: 1234,
+      status: 'AWAITING_PAYMENT',
+      paymentStatus: 'PENDING',
+      version: 0,
+      scheduledFor: null,
+      payment: { id: 'payment-1', status: 'PENDING', amount: 1234, provider: 'MERCADO_PAGO' },
+      couponReservation: null,
+      store: { settings: { estimatedTimeMinMinutes: 20, estimatedTimeMaxMinutes: 40 } },
+    };
+    mocks.db.mercadoPagoPayment.findUnique.mockResolvedValue({
+      ...localCreation,
+      order: currentOrder,
+      payment: currentOrder.payment,
+    });
+    const tx = {
+      order: {
+        findFirst: vi.fn().mockResolvedValue(currentOrder),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      mercadoPagoPayment: { update: vi.fn().mockResolvedValue({}) },
+      paymentProviderAlert: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      paymentStatusHistory: { create: vi.fn().mockResolvedValue({ id: 'payment-history-2' }) },
+      orderStatusHistory: { create: vi.fn().mockResolvedValue({ id: 'order-history-2' }) },
+      payment: { update: vi.fn().mockResolvedValue({}) },
+      storeOfferUsage: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-2' }) },
+      orderOutboxEvent: {
+        create: vi
+          .fn()
+          .mockResolvedValueOnce({ id: 'payment-event-2' })
+          .mockResolvedValueOnce({ id: 'cancel-event-2' }),
+      },
+    };
+    mocks.db.$transaction.mockImplementation(async (callback: (client: typeof tx) => unknown) =>
+      callback(tx),
+    );
+
+    const result = await reconcileMercadoPagoOrder(
+      {
+        ...canonicalOrder,
+        currency: 'BRL',
+        status: 'expired',
+        status_detail: 'expired',
+        transactions: {
+          payments: [
+            {
+              ...canonicalOrder.transactions.payments[0],
+              status: 'expired',
+              status_detail: 'expired',
+            },
+          ],
+        },
+      },
+      '321',
+      'RECONCILIATION',
+    );
+
+    expect(result?.eventIds).toEqual(['payment-event-2', 'cancel-event-2']);
+    expect(mocks.restoreLoyalty).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        tenantId: 'tenant-1',
+        storeId: 'store-1',
+        orderId: 'order-1',
+      }),
+    );
+    expect(tx.orderOutboxEvent.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ eventType: 'ORDER_CANCELLED' }),
+      }),
+    );
+  });
 });
 
 describe('criação idempotente do Pix Mercado Pago', () => {

@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { createCouponAction, updateCouponAction } from '@/features/coupons/actions';
+import { isoToStoreLocalInput, storeLocalInputToIso } from '@/lib/store-local-time';
 
 export interface CouponData {
   id: string;
@@ -22,6 +23,7 @@ export interface CouponData {
   minOrderValue: number | null;
   maxDiscount: number | null;
   maxUsages: number | null;
+  maxUsesPerCustomer?: number | null;
   usageCount: number;
   isActive: boolean;
   startsAt: string | null;
@@ -32,26 +34,21 @@ export interface CouponData {
 
 interface CouponFormProps {
   coupon?: CouponData;
+  /** Fuso da loja: as datas do formulário valem no horário dela. */
+  timeZone: string;
   onCancel?: () => void;
   onSaved?: () => void;
 }
 
-function localDateTime(value: string | null | undefined) {
-  if (!value) return '';
-  const date = new Date(value);
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-}
-
-function normalizeDate(formData: FormData, field: 'startsAt' | 'expiresAt') {
+function normalizeDate(formData: FormData, field: 'startsAt' | 'expiresAt', timeZone: string) {
   const value = formData.get(field);
   if (typeof value === 'string' && value) {
-    const date = new Date(value);
-    if (!Number.isNaN(date.getTime())) formData.set(field, date.toISOString());
+    const iso = storeLocalInputToIso(value, timeZone);
+    if (iso) formData.set(field, iso);
   }
 }
 
-export function CouponForm({ coupon, onCancel, onSaved }: CouponFormProps) {
+export function CouponForm({ coupon, timeZone, onCancel, onSaved }: CouponFormProps) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [type, setType] = useState<CouponData['type']>(coupon?.type ?? 'PERCENTAGE');
@@ -60,8 +57,8 @@ export function CouponForm({ coupon, onCancel, onSaved }: CouponFormProps) {
 
   async function handleSubmit(formData: FormData) {
     setError(null);
-    normalizeDate(formData, 'startsAt');
-    normalizeDate(formData, 'expiresAt');
+    normalizeDate(formData, 'startsAt', timeZone);
+    normalizeDate(formData, 'expiresAt', timeZone);
     const result = coupon
       ? await updateCouponAction(coupon.id, formData)
       : await createCouponAction(formData);
@@ -197,12 +194,30 @@ export function CouponForm({ coupon, onCancel, onSaved }: CouponFormProps) {
         </div>
 
         <div className="space-y-2">
+          <Label htmlFor={`${prefix}-per-customer`}>Usos por cliente</Label>
+          <Input
+            id={`${prefix}-per-customer`}
+            name="maxUsesPerCustomer"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            step={1}
+            defaultValue={coupon?.maxUsesPerCustomer ?? ''}
+            placeholder="Sem limite"
+            aria-describedby={`${prefix}-per-customer-hint`}
+          />
+          <p id={`${prefix}-per-customer-hint`} className="text-text-secondary text-sm">
+            Contado pelo telefone do pedido. Use 1 para cupom de primeira compra.
+          </p>
+        </div>
+
+        <div className="space-y-2">
           <Label htmlFor={`${prefix}-starts`}>Início da validade</Label>
           <Input
             id={`${prefix}-starts`}
             name="startsAt"
             type="datetime-local"
-            defaultValue={localDateTime(coupon?.startsAt)}
+            defaultValue={isoToStoreLocalInput(coupon?.startsAt, timeZone)}
           />
         </div>
 
@@ -212,7 +227,7 @@ export function CouponForm({ coupon, onCancel, onSaved }: CouponFormProps) {
             id={`${prefix}-expires`}
             name="expiresAt"
             type="datetime-local"
-            defaultValue={localDateTime(coupon?.expiresAt)}
+            defaultValue={isoToStoreLocalInput(coupon?.expiresAt, timeZone)}
           />
         </div>
       </div>

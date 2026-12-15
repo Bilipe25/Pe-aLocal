@@ -23,13 +23,20 @@ const REASONS: Array<{ value: CancelOrderInput['reasonCode']; label: string }> =
 interface CancelOrderDialogProps {
   orderNumber: number;
   trigger: ReactNode;
+  /** Pix automático pago: o cancelamento reembolsa o cliente no Mercado Pago. */
+  refundOnline?: boolean;
   onConfirm: (
     reasonCode: CancelOrderInput['reasonCode'],
     note: string | undefined,
   ) => Promise<boolean>;
 }
 
-export function CancelOrderDialog({ orderNumber, trigger, onConfirm }: CancelOrderDialogProps) {
+export function CancelOrderDialog({
+  orderNumber,
+  trigger,
+  onConfirm,
+  refundOnline = false,
+}: CancelOrderDialogProps) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [reasonCode, setReasonCode] = useState<CancelOrderInput['reasonCode'] | ''>('');
@@ -61,11 +68,14 @@ export function CancelOrderDialog({ orderNumber, trigger, onConfirm }: CancelOrd
           <div className="flex items-start justify-between gap-4">
             <div>
               <Dialog.Title className="text-text-primary text-lg font-semibold">
-                Cancelar o pedido #{orderNumber}?
+                {refundOnline
+                  ? `Reembolsar e cancelar o pedido #${orderNumber}?`
+                  : `Cancelar o pedido #${orderNumber}?`}
               </Dialog.Title>
               <Dialog.Description className="text-text-secondary mt-2 text-sm">
-                O pedido será encerrado. Pagamentos pendentes também serão cancelados; pedidos pagos
-                exigem reembolso antes desta ação.
+                {refundOnline
+                  ? 'O valor total do Pix volta para o cliente pelo Mercado Pago e o pedido é encerrado. Não dá para desfazer.'
+                  : 'O pedido será encerrado. Pagamentos pendentes também serão cancelados; pedidos pagos exigem reembolso antes desta ação.'}
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
@@ -126,7 +136,13 @@ export function CancelOrderDialog({ orderNumber, trigger, onConfirm }: CancelOrd
               onClick={handleConfirm}
             >
               {pending && <Loader2 className="animate-spin" aria-hidden="true" />}
-              {pending ? 'Cancelando…' : 'Confirmar cancelamento'}
+              {pending
+                ? refundOnline
+                  ? 'Reembolsando…'
+                  : 'Cancelando…'
+                : refundOnline
+                  ? 'Reembolsar e cancelar'
+                  : 'Confirmar cancelamento'}
             </Button>
           </div>
         </Dialog.Content>

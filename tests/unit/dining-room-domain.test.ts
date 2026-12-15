@@ -75,4 +75,25 @@ describe('domínio da sessão de mesa', () => {
       }),
     ).toBe(true);
   });
+
+  it('mantém o mesmo atendimento enquanto a mesa teve pedido recente', () => {
+    const now = new Date('2026-12-15T20:00:00.000Z');
+    const settled = [order('1', 'DELIVERED', 'PAID', 1_000)];
+    expect(
+      canAutoRolloverDiningSession({
+        orders: settled,
+        openRequestCount: 0,
+        lastActivityAt: new Date('2026-12-15T19:50:00.000Z'),
+        now,
+      }),
+    ).toBe(false);
+    expect(
+      canAutoRolloverDiningSession({
+        orders: settled,
+        openRequestCount: 0,
+        lastActivityAt: new Date('2026-12-15T19:30:00.000Z'),
+        now,
+      }),
+    ).toBe(true);
+  });
 });

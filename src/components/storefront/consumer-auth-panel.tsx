@@ -3,11 +3,12 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowLeft, Loader2, Mail, MessageSquareText, Smartphone, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatPhoneInput } from '@/lib/brazil';
+import { getTurnstileToken } from '@/lib/turnstile-client';
 
 type Purpose = 'LOGIN' | 'ORDER_CLAIM' | 'DEVICE_CLAIM';
 
@@ -38,6 +39,7 @@ export function ConsumerAuthPanel({
   const [now, setNow] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const turnstileRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open || step !== 'code') return;
@@ -68,11 +70,16 @@ export function ConsumerAuthPanel({
     setError(null);
     startTransition(async () => {
       try {
+        const turnstileToken = await getTurnstileToken(
+          turnstileRef.current,
+          'consumer-verification',
+        );
         const payload = await post('request-verification', {
           ...(verificationMethod === 'email' && email ? { email } : {}),
           ...(verificationMethod === 'phone' && phone ? { phone } : {}),
           purpose,
           ...(trackingToken ? { trackingToken } : {}),
+          ...(turnstileToken ? { turnstileToken } : {}),
         });
         if (!payload?.challengeToken) throw new Error('Não foi possível iniciar a confirmação.');
         setChallengeToken(payload.challengeToken);
@@ -252,6 +259,7 @@ export function ConsumerAuthPanel({
                 {error}
               </p>
             ) : null}
+            <div ref={turnstileRef} className="mt-3 empty:hidden" />
             <Button
               className="mt-5 w-full"
               disabled={

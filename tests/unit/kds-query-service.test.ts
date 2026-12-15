@@ -70,6 +70,12 @@ describe('consulta dedicada do KDS', () => {
       tenantId: 'tenant-a',
       storeId: 'store-a',
       status: 'CONFIRMED',
+      // Agendado só entra na cozinha perto do horário.
+      OR: [
+        { status: { not: 'CONFIRMED' } },
+        { scheduledFor: null },
+        { scheduledFor: { lte: expect.any(Date) } },
+      ],
     });
     expect(query.orderBy).toEqual([{ statusChangedAt: 'asc' }, { id: 'asc' }]);
     expect(query.take).toBe(1);

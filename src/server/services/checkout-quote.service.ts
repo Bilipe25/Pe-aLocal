@@ -85,6 +85,7 @@ type QuoteClient = Pick<
   | 'deliveryZone'
   | 'deliveryZonePostalRange'
   | 'coupon'
+  | 'order'
 >;
 
 export interface ResolvedSavedCheckoutAddress {
@@ -651,7 +652,17 @@ export async function calculateCheckoutQuote(
       requestedStartsAt: requestedScheduledFor,
       now,
     });
-    if (validation.ok) {
+    const slotStillOpen =
+      validation.ok &&
+      scheduling.slots.some(
+        (slot) => slot.startsAt.getTime() === validation.slot.startsAt.getTime(),
+      );
+    if (validation.ok && !slotStillOpen) {
+      issues.push({
+        code: 'SCHEDULE_UNAVAILABLE',
+        message: 'Este horário acabou de lotar. Escolha outro horário.',
+      });
+    } else if (validation.ok) {
       scheduledSlot = validation.slot;
     } else if (validation.reason === 'SCHEDULING_UNAVAILABLE' && !availability.acceptingOrders) {
       issues.push({ code: 'STORE_UNAVAILABLE', message: availability.reason });

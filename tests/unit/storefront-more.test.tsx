@@ -132,10 +132,8 @@ describe('hub Mais do storefront', () => {
       'href',
       '/sabor-da-vila/favorites',
     );
-    expect(screen.getByRole('link', { name: /Ofertas e cupons/ })).toHaveAttribute(
-      'href',
-      '/sabor-da-vila',
-    );
+    // Sem ofertas, a linha some em vez de levar ao cardápio com "cupons" que não existem.
+    expect(screen.queryByRole('link', { name: /Ofertas/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Fidelidade')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Sobre a loja/ })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Compartilhar loja Sabor da Vila' })).toBeVisible();
@@ -195,9 +193,10 @@ describe('hub Mais do storefront', () => {
   it('mostra somente contagem de ofertas recebida da consulta pública', () => {
     renderMore(false, 2);
 
-    expect(
-      screen.getByRole('link', { name: 'Ofertas e cupons, 2 ofertas disponíveis' }),
-    ).toHaveAttribute('href', '/sabor-da-vila#ofertas');
+    expect(screen.getByRole('link', { name: 'Ofertas, 2 ofertas disponíveis' })).toHaveAttribute(
+      'href',
+      '/sabor-da-vila#ofertas',
+    );
     expect(screen.getByText('2')).toBeVisible();
   });
 

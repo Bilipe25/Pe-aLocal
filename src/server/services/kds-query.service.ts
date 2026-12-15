@@ -4,6 +4,7 @@ import { getOrderStageAlertThresholdMinutes } from '@/domain/orders/order-operat
 import { getKdsLaneForStatus, isKdsOrderStatus } from '@/domain/orders/kds';
 import { getDb } from '@/server/database/client';
 import type { KdsLaneDTO, KdsOrderDTO, KdsOrderStatus, KdsSnapshotDTO } from '@/types/kds';
+import { SCHEDULED_ORDER_RELEASE_LEAD_MINUTES } from '@/features/stores/scheduling';
 import { KDS_ORDER_STATUSES } from '@/types/kds';
 
 export const KDS_SNAPSHOT_LIMIT = 200;
@@ -48,14 +49,35 @@ export function allocateKdsSnapshotLimits(
   return limits;
 }
 
+/**
+ * Pedido agendado e só aceito fica fora da cozinha até faltar
+ * SCHEDULED_ORDER_RELEASE_LEAD_MINUTES para o horário, como no quadro do painel.
+ * Se alguém já começou o preparo, ele aparece normalmente.
+ */
+function releasedScheduledOrdersWhere(now: Date) {
+  return {
+    OR: [
+      { status: { not: 'CONFIRMED' as const } },
+      { scheduledFor: null },
+      {
+        scheduledFor: {
+          lte: new Date(now.getTime() + SCHEDULED_ORDER_RELEASE_LEAD_MINUTES * 60_000),
+        },
+      },
+    ],
+  };
+}
+
 export async function getKdsSnapshot(context: KdsQueryContext): Promise<KdsSnapshotDTO> {
   const database = getDb();
+  const releasedWhere = releasedScheduledOrdersWhere(new Date());
   const groupedCounts = await database.order.groupBy({
     by: ['status'],
     where: {
       tenantId: context.tenantId,
       storeId: context.storeId,
       status: { in: [...KDS_ORDER_STATUSES] },
+      ...releasedWhere,
     },
     _count: { _all: true },
   });
@@ -72,6 +94,7 @@ export async function getKdsSnapshot(context: KdsQueryContext): Promise<KdsSnaps
           tenantId: context.tenantId,
           storeId: context.storeId,
           status,
+          ...releasedWhere,
         },
         orderBy: [{ statusChangedAt: 'asc' }, { id: 'asc' }],
         take: limits[status],

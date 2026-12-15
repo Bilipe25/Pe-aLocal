@@ -62,8 +62,17 @@ describe('lifecycle transacional da sessão de mesa', () => {
       id: 'session-old',
       publicToken: 'O'.repeat(43),
       version: 8,
-      openedAt: now,
-      orders: [{ id: 'order-a', status: 'DELIVERED', paymentStatus: 'PAID', total: 2_000 }],
+      // Mesa parada há mais tempo que o limite de inatividade.
+      openedAt: new Date(now.getTime() - 3 * 60 * 60_000),
+      orders: [
+        {
+          id: 'order-a',
+          status: 'DELIVERED',
+          paymentStatus: 'PAID',
+          total: 2_000,
+          createdAt: new Date(now.getTime() - 2 * 60 * 60_000),
+        },
+      ],
       serviceRequests: [],
     });
 

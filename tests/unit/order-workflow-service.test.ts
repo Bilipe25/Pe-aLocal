@@ -23,6 +23,13 @@ const mocks = vi.hoisted(() => {
     storeOfferUsage: {
       updateMany: vi.fn(),
     },
+    couponUsage: {
+      findMany: vi.fn(),
+      delete: vi.fn(),
+    },
+    coupon: {
+      updateMany: vi.fn(),
+    },
     paymentStatusHistory: {
       create: vi.fn(),
     },
@@ -106,6 +113,9 @@ describe('OrderWorkflowService', () => {
     mocks.tx.payment.updateMany.mockResolvedValue({ count: 1 });
     mocks.tx.couponReservation.updateMany.mockResolvedValue({ count: 1 });
     mocks.tx.storeOfferUsage.updateMany.mockResolvedValue({ count: 0 });
+    mocks.tx.couponUsage.findMany.mockResolvedValue([]);
+    mocks.tx.couponUsage.delete.mockResolvedValue({});
+    mocks.tx.coupon.updateMany.mockResolvedValue({ count: 1 });
     mocks.tx.paymentStatusHistory.create.mockResolvedValue({ id: 'payment-history-a' });
     mocks.tx.orderStatusHistory.create.mockResolvedValue({ id: 'history-new' });
     mocks.tx.auditLog.create.mockResolvedValue({ id: 'audit-new' });
@@ -315,6 +325,22 @@ describe('OrderWorkflowService', () => {
     expect(mocks.tx.order.updateMany).not.toHaveBeenCalled();
   });
 
+  it('permite encerrar o pedido depois que o Pix automático foi reembolsado', async () => {
+    mocks.tx.order.findFirst.mockResolvedValue({
+      ...orderSnapshot({ status: 'CONFIRMED', paymentStatus: 'REFUNDED', version: 3 }),
+      payment: { ...orderSnapshot().payment, status: 'REFUNDED', provider: 'MERCADO_PAGO' },
+    });
+
+    const result = await cancelOrder(context, {
+      orderId: 'order-a',
+      expectedVersion: 3,
+      reasonCode: 'CUSTOMER_REQUEST',
+    });
+
+    expect(result).toMatchObject({ status: 'CANCELLED', version: 4 });
+    expect(mocks.tx.payment.updateMany).not.toHaveBeenCalled();
+  });
+
   it('bloqueia cancelamento local enquanto o Pix do provedor ainda pode ser pago', async () => {
     mocks.tx.order.findFirst.mockResolvedValue({
       ...orderSnapshot({ status: 'PENDING', paymentStatus: 'PENDING' }),
@@ -350,6 +376,23 @@ describe('OrderWorkflowService', () => {
     expect(mocks.tx.couponReservation.updateMany).toHaveBeenCalledWith({
       where: { id: 'reservation-a', orderId: 'order-a', status: 'ACTIVE' },
       data: { status: 'RELEASED', releasedAt: expect.any(Date) },
+    });
+  });
+
+  it('devolve o uso do cupom já contado quando o pedido é cancelado', async () => {
+    mocks.tx.order.findFirst.mockResolvedValue(orderSnapshot());
+    mocks.tx.couponUsage.findMany.mockResolvedValue([{ id: 'usage-a', couponId: 'coupon-a' }]);
+
+    await cancelOrder(context, {
+      orderId: 'order-a',
+      expectedVersion: 0,
+      reasonCode: 'CUSTOMER_REQUEST',
+    });
+
+    expect(mocks.tx.couponUsage.delete).toHaveBeenCalledWith({ where: { id: 'usage-a' } });
+    expect(mocks.tx.coupon.updateMany).toHaveBeenCalledWith({
+      where: { id: 'coupon-a', usageCount: { gt: 0 } },
+      data: { usageCount: { decrement: 1 } },
     });
   });
 

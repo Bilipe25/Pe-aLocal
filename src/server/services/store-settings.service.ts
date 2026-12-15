@@ -270,6 +270,7 @@ export async function getStoreOperationalSettings(storeId: string) {
             schedulingLeadMinutes: settings.schedulingLeadMinutes,
             schedulingMaxDaysAhead: settings.schedulingMaxDaysAhead,
             schedulingSlotMinutes: settings.schedulingSlotMinutes,
+            schedulingMaxOrdersPerSlot: settings.schedulingMaxOrdersPerSlot,
           }
         : null,
       hasActiveDeliveryZone: store.deliveryZones.length > 0,
@@ -482,6 +483,7 @@ export async function updateStoreOperationalSettings(
         schedulingLeadMinutes: true,
         schedulingMaxDaysAhead: true,
         schedulingSlotMinutes: true,
+        schedulingMaxOrdersPerSlot: true,
       },
     });
 
@@ -524,6 +526,7 @@ export async function updateStoreOperationalSettings(
           schedulingLeadMinutes: previous.schedulingLeadMinutes,
           schedulingMaxDaysAhead: previous.schedulingMaxDaysAhead,
           schedulingSlotMinutes: previous.schedulingSlotMinutes,
+          schedulingMaxOrdersPerSlot: previous.schedulingMaxOrdersPerSlot,
         }
       : null;
     await advanceConfigurationVersion(tx, store.id, session.tenantId, configurationVersion);

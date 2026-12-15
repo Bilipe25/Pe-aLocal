@@ -8,11 +8,19 @@
  */
 
 const MERCADO_PAGO_AUTH_ORIGIN = 'https://auth.mercadopago.com';
+// Cloudflare Turnstile (anti-robô no envio de código), só com a chave pública no build.
+const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
+const turnstileEnabled = () => Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim());
 
 export function buildContentSecurityPolicy({ isDevelopment }: { isDevelopment: boolean }) {
   const directives: Record<string, string[]> = {
     'default-src': ["'self'"],
-    'script-src': ["'self'", "'unsafe-inline'", ...(isDevelopment ? ["'unsafe-eval'"] : [])],
+    'script-src': [
+      "'self'",
+      "'unsafe-inline'",
+      ...(isDevelopment ? ["'unsafe-eval'"] : []),
+      ...(turnstileEnabled() ? [TURNSTILE_ORIGIN] : []),
+    ],
     'style-src': ["'self'", "'unsafe-inline'"],
     // Fotos legadas de produto podem vir de qualquer endereço https.
     'img-src': ["'self'", 'data:', 'blob:', 'https:'],
@@ -27,7 +35,7 @@ export function buildContentSecurityPolicy({ isDevelopment }: { isDevelopment: b
     ],
     'worker-src': ["'self'", 'blob:'],
     'manifest-src': ["'self'"],
-    'frame-src': ["'none'"],
+    'frame-src': turnstileEnabled() ? [TURNSTILE_ORIGIN] : ["'none'"],
     'frame-ancestors': ["'none'"],
     'object-src': ["'none'"],
     'base-uri': ["'self'"],
