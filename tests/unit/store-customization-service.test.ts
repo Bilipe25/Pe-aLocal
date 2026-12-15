@@ -152,6 +152,7 @@ describe('StoreCustomizationService', () => {
       category: { findMany: mocks.categoryFindMany },
       product: { findMany: mocks.productFindMany },
       coupon: { findMany: mocks.couponFindMany },
+      store: { findFirst: vi.fn().mockResolvedValue({ timeZone: 'America/Sao_Paulo' }) },
     });
   });
 
