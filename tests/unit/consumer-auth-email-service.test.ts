@@ -262,6 +262,7 @@ describe('consumer email verification service', () => {
       $executeRaw: vi.fn().mockResolvedValue(1),
       consumerVerificationChallenge: {
         count: vi.fn().mockResolvedValue(0),
+        findMany: vi.fn().mockResolvedValue([]),
         create,
       },
     };
