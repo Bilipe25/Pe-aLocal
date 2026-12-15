@@ -153,6 +153,8 @@ export interface OrderAllowedActionsDTO {
   dispatch: boolean;
   complete: boolean;
   cancel: boolean;
+  /** Pago pelo Pix automático: reembolsa no Mercado Pago e cancela. */
+  refundOnlineAndCancel?: boolean;
   confirmPayment: boolean;
   markPaymentFailed: boolean;
   retryPayment: boolean;

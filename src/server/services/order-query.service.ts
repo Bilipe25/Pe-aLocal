@@ -1150,6 +1150,7 @@ function allowedActions(
     modality: OrderModality;
     paymentMethod: PaymentMethodType;
     paymentStatus: OrderDetailsDTO['payment']['status'];
+    paymentProvider?: 'MERCADO_PAGO' | null;
     version: number;
   },
   latestHistory: {
@@ -1182,6 +1183,13 @@ function allowedActions(
     dispatch: capabilities.canDispatch && canMove('OUT_FOR_DELIVERY'),
     complete: capabilities.canComplete && completionPaymentAllowed && canMove('DELIVERED'),
     cancel: capabilities.canCancel && order.paymentStatus !== 'PAID' && canMove('CANCELLED'),
+    refundOnlineAndCancel:
+      capabilities.canCancel &&
+      capabilities.canRefundPayment &&
+      order.paymentProvider === 'MERCADO_PAGO' &&
+      order.paymentStatus === 'PAID' &&
+      order.status !== 'DELIVERED' &&
+      order.status !== 'CANCELLED',
     confirmPayment:
       capabilities.canConfirmPayment &&
       canTransitionPayment(paymentWorkflowContext, 'CONFIRM_MANUALLY'),
@@ -1304,6 +1312,7 @@ export async function getOrderDetails(
             refundedAt: true,
             refundReasonCode: true,
             refundAmount: true,
+            provider: true,
           },
         },
         statusHistory: {
@@ -1493,7 +1502,11 @@ export async function getOrderDetails(
         durations: operational.durations,
       },
       operationalSla: operationalSlaConfig(context),
-      allowedActions: allowedActions(context, order, latestHistory),
+      allowedActions: allowedActions(
+        context,
+        { ...order, paymentProvider: order.payment.provider },
+        latestHistory,
+      ),
     };
   });
 }
@@ -1593,7 +1606,10 @@ export async function getDailyOrderMetrics(
         : Promise.resolve([]),
       getDb().$queryRaw<DurationMetricsRow[]>`
         SELECT
-          AVG(EXTRACT(EPOCH FROM ("acceptedAt" - COALESCE("operationalStartedAt", "createdAt"))) / 60.0)::double precision AS "averageAcceptanceMinutes",
+          -- Agendados e PDV não esperam a loja aceitar: ficam fora da média de aceite.
+          AVG(EXTRACT(EPOCH FROM ("acceptedAt" - COALESCE("operationalStartedAt", "createdAt"))) / 60.0) FILTER (
+            WHERE "scheduledFor" IS NULL AND ("origin" IS NULL OR "origin"::text <> 'POS')
+          )::double precision AS "averageAcceptanceMinutes",
           AVG(EXTRACT(EPOCH FROM ("readyAt" - "preparingAt")) / 60.0)::double precision AS "averagePreparationMinutes"
         FROM "orders"
         WHERE "tenantId" = ${context.tenantId}

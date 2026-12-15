@@ -1,6 +1,6 @@
 import 'server-only';
 
-import type { z } from 'zod';
+import { z } from 'zod';
 
 import { MERCADO_LIBRE_API_ORIGIN, MERCADO_PAGO_API_ORIGIN } from './config';
 import {
@@ -76,6 +76,8 @@ async function requestJson<T>(input: {
   accessToken?: string;
   idempotencyKey?: string;
   body?: unknown;
+  /** Algumas rotas exigem Content-Type JSON mesmo sem corpo (ex.: refund). */
+  jsonWithoutBody?: boolean;
   schema: z.ZodType<T>;
   timeoutMs?: number;
   origin?: typeof MERCADO_PAGO_API_ORIGIN | typeof MERCADO_LIBRE_API_ORIGIN;
@@ -89,7 +91,9 @@ async function requestJson<T>(input: {
       cache: 'no-store',
       headers: {
         Accept: 'application/json',
-        ...(input.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(input.body === undefined && !input.jsonWithoutBody
+          ? {}
+          : { 'Content-Type': 'application/json' }),
         ...(input.accessToken ? { Authorization: `Bearer ${input.accessToken}` } : {}),
         ...(input.idempotencyKey ? { 'X-Idempotency-Key': input.idempotencyKey } : {}),
       },
@@ -245,5 +249,30 @@ export function getMercadoPagoOrder(input: { accessToken: string; orderId: strin
     method: 'GET',
     accessToken: input.accessToken,
     schema: mercadoPagoOrderSchema,
+  });
+}
+
+const mercadoPagoRefundResponseSchema = z.object({
+  id: z.string().min(1),
+  status: z.string().min(1),
+});
+
+/**
+ * Reembolso total de uma order (Orders API). A API não aceita reembolso
+ * parcial nesta rota; o estado final chega também pelo webhook.
+ */
+export function refundMercadoPagoOrder(input: {
+  accessToken: string;
+  orderId: string;
+  idempotencyKey: string;
+}) {
+  return requestJson({
+    path: `/v1/orders/${encodeURIComponent(input.orderId)}/refund`,
+    method: 'POST',
+    accessToken: input.accessToken,
+    idempotencyKey: input.idempotencyKey,
+    jsonWithoutBody: true,
+    schema: mercadoPagoRefundResponseSchema,
+    timeoutMs: 15_000,
   });
 }

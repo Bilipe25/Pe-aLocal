@@ -40,6 +40,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { ChangeScopeBadge } from '@/components/admin/change-scope-badge';
 import { cn } from '@/lib/utils';
 import type { MercadoPagoOperationalReadiness } from '@/lib/mercado-pago/config';
+import type { EntitlementEnvironmentAvailability } from '@/domain/entitlements/availability';
 
 import {
   discardCustomizationDraftAction,
@@ -86,12 +87,15 @@ interface CustomizationEditorProps {
   initialDomains: AdminStoreDomainItem[];
   initialEntitlement: AdminStoreEntitlementItem;
   mercadoPagoReadiness: MercadoPagoOperationalReadiness;
+  /** Recursos que dependem de integração ainda não ligada neste ambiente. */
+  entitlementAvailability?: EntitlementEnvironmentAvailability;
   destinations: {
     categories: AdminStoreCategoryItem[];
     products: { id: string; name: string }[];
     coupons: { id: string; code: string }[];
   };
   storeSlug: string;
+  storeTimeZone: string;
   storeName: string;
   storeStatus: 'OPEN' | 'CLOSED' | 'PAUSED';
   displaySettings?: {
@@ -180,8 +184,10 @@ export function CustomizationEditor({
   initialDomains,
   initialEntitlement,
   mercadoPagoReadiness,
+  entitlementAvailability,
   destinations,
   storeSlug,
+  storeTimeZone,
   storeName,
   storeStatus,
   displaySettings,
@@ -723,6 +729,7 @@ export function CustomizationEditor({
             destinations={destinations}
             maxBanners={initialEntitlement.maxBanners}
             scheduledEnabled={initialEntitlement.scheduledBannersEnabled}
+            timeZone={storeTimeZone}
           />
         </CustomizationGroup>
 
@@ -834,6 +841,7 @@ export function CustomizationEditor({
               storeId={storeId}
               initialEntitlement={initialEntitlement}
               mercadoPagoReadiness={mercadoPagoReadiness}
+              environment={entitlementAvailability}
             />
           )}
 

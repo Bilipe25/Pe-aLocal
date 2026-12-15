@@ -155,6 +155,7 @@ export async function findStoreOperationalSettingsById(id: string, tenantId: str
           schedulingLeadMinutes: true,
           schedulingMaxDaysAhead: true,
           schedulingSlotMinutes: true,
+          schedulingMaxOrdersPerSlot: true,
         },
       },
       deliveryZones: {
@@ -336,6 +337,7 @@ export async function findStoreReadinessById(
           schedulingLeadMinutes: true,
           schedulingMaxDaysAhead: true,
           schedulingSlotMinutes: true,
+          schedulingMaxOrdersPerSlot: true,
         },
       },
       address: {

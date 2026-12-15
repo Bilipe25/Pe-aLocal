@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Download, Eye, Pencil, Plus, Printer, RefreshCw, ToggleLeft } from 'lucide-react';
 import { useMemo, useState, useTransition } from 'react';
 import { toast } from 'sonner';
@@ -131,10 +132,13 @@ export function DiningTablesManager({
   if (!enabled) {
     return (
       <section className="border-border bg-surface max-w-3xl rounded-xl border p-5" role="status">
-        <h2 className="text-text-primary text-lg font-bold">Recurso ainda não habilitado</h2>
+        <h2 className="text-text-primary text-lg font-bold">Salão não está no plano da loja</h2>
         <p className="text-text-secondary mt-2 text-sm">
-          O Pedido por QR Code no salão está desligado para esta loja. Nenhuma mesa pode ser criada
-          até que o entitlement seja habilitado pela administração da plataforma.
+          Mesas, pedidos pelo QR Code e pedidos de mesa no PDV não fazem parte do plano atual. Para
+          liberar, fale com o suporte PedidoLocal.{' '}
+          <Link href="/dashboard/plan" className="text-brand-700 font-medium underline">
+            Ver o plano da loja
+          </Link>
         </p>
       </section>
     );

@@ -44,8 +44,9 @@ export const STORE_FEATURE_DEFINITIONS = {
   },
   dineInQr: {
     key: 'dineInQr',
-    label: 'Pedido por QR Code no salão',
-    description: 'Permite cadastrar mesas e receber pedidos presenciais pelo cardápio da loja.',
+    label: 'Salão: mesas e pedido por QR Code',
+    description:
+      'Cadastro de mesas, pedidos do cliente pelo QR Code da mesa e pedidos de mesa lançados no PDV.',
     entitlementField: 'dineInQrEnabled',
     implementationStatus: 'AVAILABLE',
   },

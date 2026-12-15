@@ -94,9 +94,15 @@ export async function getOrCreateDiningSessionForCheckout(
   });
 
   if (current) {
+    const lastActivityAt = current.orders.reduce<Date>(
+      (latest, order) => (order.createdAt > latest ? order.createdAt : latest),
+      current.openedAt,
+    );
     const canRollover = canAutoRolloverDiningSession({
       orders: current.orders,
       openRequestCount: current.serviceRequests.length,
+      lastActivityAt,
+      now,
     });
     if (!canRollover) return { id: current.id, publicToken: current.publicToken };
 

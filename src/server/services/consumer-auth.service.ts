@@ -39,10 +39,13 @@ const RESEND_COOLDOWN_MS = 60 * 1_000;
 const PHONE_CHALLENGE_TTL_MS = 5 * 60 * 1_000;
 const EMAIL_CHALLENGE_TTL_MS = 10 * 60 * 1_000;
 const MAX_ATTEMPTS = 5;
-const VERIFICATION_LIMIT_WINDOW_MS = 5 * 60 * 1_000;
-const VERIFICATION_SUBJECT_LIMIT = 5;
-const VERIFICATION_IP_LIMIT = 20;
+const VERIFICATION_LIMIT_WINDOW_MS = 10 * 60 * 1_000;
+const VERIFICATION_SUBJECT_LIMIT = 3;
+const VERIFICATION_IP_LIMIT = 10;
 const VERIFICATION_STORE_LIMIT = 100;
+// Tetos longos: barram o envio lento e constante que escapa da janela curta.
+const VERIFICATION_SUBJECT_DAILY_LIMIT = 10;
+const VERIFICATION_IP_HOURLY_LIMIT = 30;
 const DEVELOPMENT_OTP_SECRET = 'pedidolocal-development-only-otp-secret-v1';
 
 export const CONSUMER_SESSION_COOKIE = isDeployedRuntime()
@@ -290,22 +293,39 @@ export async function requestConsumerVerification(input: {
         );
       }
       const since = new Date(now.getTime() - VERIFICATION_LIMIT_WINDOW_MS);
-      const [subjectCount, ipCount, storeCount] = await Promise.all([
-        tx.consumerVerificationChallenge.count({
-          where: {
-            tenantId: scope.tenantId,
-            storeId: scope.id,
-            createdAt: { gte: since },
-            ...(subject.kind === 'email'
-              ? { emailNormalized: subject.normalized }
-              : { phoneNormalized: subject.normalized }),
-          },
+      const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1_000);
+      const hourAgo = new Date(now.getTime() - 60 * 60 * 1_000);
+      const subjectWhere =
+        subject.kind === 'email'
+          ? { emailNormalized: subject.normalized }
+          : { phoneNormalized: subject.normalized };
+      const [subjectDaily, ipHourly] = await Promise.all([
+        tx.consumerVerificationChallenge.findMany({
+          where: { tenantId: scope.tenantId, createdAt: { gte: dayAgo }, ...subjectWhere },
+          select: { createdAt: true, storeId: true },
+          take: VERIFICATION_SUBJECT_DAILY_LIMIT + 1,
+          orderBy: { createdAt: 'desc' },
         }),
         input.requestIpHash
-          ? tx.consumerVerificationChallenge.count({
-              where: { requestIpHash: input.requestIpHash, createdAt: { gte: since } },
+          ? tx.consumerVerificationChallenge.findMany({
+              where: { requestIpHash: input.requestIpHash, createdAt: { gte: hourAgo } },
+              select: { createdAt: true },
+              take: VERIFICATION_IP_HOURLY_LIMIT + 1,
+              orderBy: { createdAt: 'desc' },
             })
-          : Promise.resolve(0),
+          : Promise.resolve([]),
+      ]);
+      if (
+        subjectDaily.length >= VERIFICATION_SUBJECT_DAILY_LIMIT ||
+        ipHourly.length >= VERIFICATION_IP_HOURLY_LIMIT
+      ) {
+        throw new RateLimitError('Muitas tentativas. Tente de novo mais tarde.');
+      }
+      const subjectCount = subjectDaily.filter(
+        (row) => row.storeId === scope.id && row.createdAt >= since,
+      ).length;
+      const ipCount = ipHourly.filter((row) => row.createdAt >= since).length;
+      const [storeCount] = await Promise.all([
         tx.consumerVerificationChallenge.count({
           where: { tenantId: scope.tenantId, storeId: scope.id, createdAt: { gte: since } },
         }),

@@ -643,7 +643,8 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
       if (loyaltyRewardId) {
         if (
           standardInput?.identityMode !== 'AUTHENTICATED' ||
-          !store.entitlement?.loyaltyEnabled ||
+          // Recompensa já emitida vale mesmo com a Fidelidade fora do plano.
+          !store.entitlement?.consumerIdentityEnabled ||
           !authenticatedIdentity
         ) {
           throw new CheckoutError(
@@ -838,6 +839,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
         const lockedCoupon = await tx.coupon.findUnique({
           where: { id: quote.couponId },
           select: {
+            maxUsesPerCustomer: true,
             maxUsages: true,
             usageCount: true,
             _count: {
@@ -857,6 +859,40 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
             'Este cupom acabou de atingir o limite de usos.',
             409,
           );
+        }
+        if (lockedCoupon.maxUsesPerCustomer != null) {
+          const phone = resolvedIdentity.phoneNormalized;
+          if (!phone) {
+            throw new CheckoutError(
+              'COUPON_INVALID',
+              'Informe o telefone para usar este cupom.',
+              409,
+            );
+          }
+          // Usos já pagos/confirmados + Pix aguardando pagamento do mesmo telefone.
+          const [used, reserved] = await Promise.all([
+            tx.couponUsage.count({
+              where: {
+                couponId: quote.couponId,
+                order: { tenantId: store.tenantId, customerPhoneNormalized: phone },
+              },
+            }),
+            tx.couponReservation.count({
+              where: {
+                couponId: quote.couponId,
+                status: 'ACTIVE',
+                expiresAt: { gt: now },
+                order: { tenantId: store.tenantId, customerPhoneNormalized: phone },
+              },
+            }),
+          ]);
+          if (used + reserved >= lockedCoupon.maxUsesPerCustomer) {
+            throw new CheckoutError(
+              'COUPON_INVALID',
+              'Você já usou este cupom o máximo de vezes permitido.',
+              409,
+            );
+          }
         }
       }
 

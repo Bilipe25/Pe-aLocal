@@ -11,10 +11,11 @@ import {
   type StoreSchedulingSettings,
 } from '@/features/stores/scheduling';
 import type { EffectiveStoreAvailability } from '@/features/stores/availability';
+import { getDb } from '@/server/database/client';
 import { getStoreAvailabilityStateForTenant } from '@/server/services/store-availability.service';
 import type { PublicStoreSchedulingDto } from '@/types/storefront';
 
-type SchedulingClient = Pick<Prisma.TransactionClient, 'store'>;
+type SchedulingClient = Pick<Prisma.TransactionClient, 'store' | 'order'>;
 
 export interface StoreSchedulingState {
   availability: EffectiveStoreAvailability;
@@ -41,11 +42,47 @@ export async function getStoreSchedulingStateForTenant(
     openingHours: snapshot.openingHours,
     scheduleExceptions: snapshot.scheduleExceptions,
   };
-  const slots = canScheduleOrders(availability, settings)
+  const allSlots = canScheduleOrders(availability, settings)
     ? listScheduledOrderSlots(calendar, settings, now)
     : [];
+  const slots = await withoutFullSlots(tenantId, storeId, allSlots, settings, options.client);
 
   return { availability, settings, calendar, canSchedule: slots.length > 0, slots };
+}
+
+/**
+ * Remove os horários que já têm o máximo de pedidos agendados. Dentro da
+ * transação Serializable do pedido, esta contagem impede dois clientes de
+ * levarem a última vaga ao mesmo tempo (um deles recebe novo orçamento).
+ */
+async function withoutFullSlots(
+  tenantId: string,
+  storeId: string,
+  slots: ScheduledOrderSlot[],
+  settings: StoreSchedulingSettings,
+  client?: SchedulingClient,
+) {
+  const limit = settings.maxOrdersPerSlot;
+  if (!limit || slots.length === 0) return slots;
+  const groups = await (client ?? getDb()).order.groupBy({
+    by: ['scheduledFor'],
+    where: {
+      tenantId,
+      storeId,
+      status: { not: 'CANCELLED' },
+      scheduledFor: {
+        gte: slots[0]!.startsAt,
+        lte: slots[slots.length - 1]!.startsAt,
+      },
+    },
+    _count: { _all: true },
+  });
+  const taken = new Map(
+    groups
+      .filter((group) => group.scheduledFor)
+      .map((group) => [group.scheduledFor!.getTime(), group._count._all]),
+  );
+  return slots.filter((slot) => (taken.get(slot.startsAt.getTime()) ?? 0) < limit);
 }
 
 export function toPublicStoreScheduling(state: StoreSchedulingState): PublicStoreSchedulingDto {

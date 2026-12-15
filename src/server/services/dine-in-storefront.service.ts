@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { cache } from 'react';
+
 import { diningTableTokenFingerprint } from '@/domain/dining-tables';
 import {
   isMercadoPagoEnabled,
@@ -8,7 +10,10 @@ import {
 import { getPublicStoreBySlug } from '@/server/queries/public-store';
 import { resolveDiningTableContext } from '@/server/services/dining-table.service';
 
-export async function getDineInStorefrontContext(tableToken: string) {
+/** Uma consulta por requisição: layout, metadados e página usam o mesmo resultado. */
+export const getDineInStorefrontContext = cache(loadDineInStorefrontContext);
+
+async function loadDineInStorefrontContext(tableToken: string) {
   const table = await resolveDiningTableContext(tableToken);
   if (!table) return { state: 'INVALID' as const };
 

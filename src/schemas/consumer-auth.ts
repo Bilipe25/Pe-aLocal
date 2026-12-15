@@ -29,6 +29,8 @@ export const consumerVerificationRequestSchema = z
     email: emailSchema.optional(),
     purpose: z.enum(['LOGIN', 'ORDER_CLAIM', 'DEVICE_CLAIM']).default('LOGIN'),
     trackingToken: z.uuid().optional(),
+    /** Token do Cloudflare Turnstile; exigido só quando a chave está configurada. */
+    turnstileToken: z.string().min(1).max(2048).optional(),
   })
   .strict()
   .superRefine((value, context) => {

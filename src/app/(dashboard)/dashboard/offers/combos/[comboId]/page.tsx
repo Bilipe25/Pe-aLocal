@@ -1,10 +1,15 @@
 import { PageHeader } from '@/components/shared/page-header';
 import { ComboForm } from '@/features/offers/components/combo-form';
 import { getComboForActiveStore, getOfferEditorProducts } from '@/server/services/offer.service';
+import { FeatureNotIncluded } from '@/components/dashboard/feature-not-included';
+import { isActiveStoreFeatureIncluded } from '@/server/services/store-feature-gate';
 
 export const metadata = { title: 'Editar combo' };
 
 export default async function EditComboPage({ params }: { params: Promise<{ comboId: string }> }) {
+  if (!(await isActiveStoreFeatureIncluded('combosPromotions'))) {
+    return <FeatureNotIncluded feature="combosPromotions" />;
+  }
   const { comboId } = await params;
   const [details, editor] = await Promise.all([
     getComboForActiveStore(comboId),

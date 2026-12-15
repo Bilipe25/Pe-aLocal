@@ -68,6 +68,20 @@ async function assertNoPostalRangeOverlap(
     excludeDeliveryZoneId?: string;
   },
 ) {
+  // Faixas repetidas no mesmo envio (ex.: 60000-60100 e 60050-60200) também conflitam.
+  const sorted = [...input.postalRanges].sort((left, right) =>
+    left.postalCodeStart.localeCompare(right.postalCodeStart),
+  );
+  for (let index = 1; index < sorted.length; index += 1) {
+    const previous = sorted[index - 1]!;
+    const current = sorted[index]!;
+    if (current.postalCodeStart <= previous.postalCodeEnd) {
+      throw new ConflictError(
+        `As faixas ${previous.postalCodeStart}–${previous.postalCodeEnd} e ${current.postalCodeStart}–${current.postalCodeEnd} se sobrepõem.`,
+      );
+    }
+  }
+
   const overlap = await tx.deliveryZonePostalRange.findFirst({
     where: {
       tenantId: input.tenantId,

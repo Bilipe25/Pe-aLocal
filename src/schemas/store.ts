@@ -112,6 +112,18 @@ export const updateStoreOperationalSettingsSchema = z
         message: 'Escolha intervalos de 15, 30 ou 60 minutos.',
       })
       .default(30),
+    schedulingMaxOrdersPerSlot: z
+      .union([z.literal(''), z.null(), z.undefined(), z.coerce.number()])
+      .transform((value) => (value === '' || value == null ? null : value))
+      .pipe(
+        z
+          .number()
+          .int('Informe um número inteiro de pedidos.')
+          .min(1, 'Use pelo menos 1 pedido por horário, ou deixe vazio para não limitar.')
+          .max(500, 'Use até 500 pedidos por horário.')
+          .nullable(),
+      )
+      .default(null),
   })
   .strict()
   .superRefine((settings, context) => {

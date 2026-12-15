@@ -66,6 +66,7 @@ describe('coupon actions', () => {
       minOrderValue: '20',
       maxDiscount: '10',
       maxUsages: '100',
+      maxUsesPerCustomer: null,
       startsAt: '',
       expiresAt: '',
       isActive: true,

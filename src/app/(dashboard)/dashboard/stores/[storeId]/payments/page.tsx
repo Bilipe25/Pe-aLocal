@@ -1,10 +1,15 @@
+import Link from 'next/link';
+
 import { PageHeader } from '@/components/shared/page-header';
 import { PaymentSettingsForm } from '@/features/stores/components/payment-settings-form';
 import { OnlinePaymentSettings } from '@/features/stores/components/online-payment-settings';
 import { loadStorePageData } from '@/features/stores/page-access';
 import { parseMercadoPagoConnectionFeedback } from '@/lib/mercado-pago/oauth-feedback';
 import { getStorePaymentSettings } from '@/server/services/store-settings.service';
-import { getMercadoPagoCapability } from '@/server/services/mercado-pago-connection.service';
+import {
+  getMercadoPagoCapability,
+  getOnlinePaymentUnavailableReason,
+} from '@/server/services/mercado-pago-connection.service';
 
 export const metadata = { title: 'Pagamentos' };
 
@@ -20,6 +25,9 @@ export default async function StorePaymentsPage({
     loadStorePageData(() => getStorePaymentSettings(storeId)),
     getMercadoPagoCapability(storeId),
   ]);
+  const onlineUnavailableReason = onlineCapability
+    ? null
+    : await getOnlinePaymentUnavailableReason(storeId);
   const requestedFeedback = parseMercadoPagoConnectionFeedback(query.connection);
   const connectionFeedback =
     requestedFeedback === 'connected' && onlineCapability?.connection?.status !== 'ACTIVE'
@@ -43,6 +51,23 @@ export default async function StorePaymentsPage({
             connectionFeedback={connectionFeedback}
             readOnly={!canEdit}
           />
+        ) : onlineUnavailableReason ? (
+          <p
+            className="border-border bg-surface text-text-secondary mb-4 rounded-xl border p-4 text-sm"
+            role="note"
+          >
+            <span className="text-text-primary font-semibold">Pix automático: </span>
+            {onlineUnavailableReason === 'not_in_plan' ? (
+              <>
+                não faz parte do plano desta loja. Os pedidos usam o Pix manual configurado abaixo.{' '}
+                <Link href="/dashboard/plan" className="text-brand-700 font-medium underline">
+                  Ver o plano da loja
+                </Link>
+              </>
+            ) : (
+              'faz parte do seu plano e será liberado assim que a integração com o Mercado Pago estiver pronta na plataforma. Até lá, os pedidos usam o Pix manual configurado abaixo.'
+            )}
+          </p>
         ) : null}
         <PaymentSettingsForm
           key={`manual-${store.configurationVersion}`}

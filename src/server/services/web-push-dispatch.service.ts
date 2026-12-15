@@ -1,9 +1,15 @@
-import type { OrderOutboxEventType, PrismaClient } from '@prisma/client';
+import type { OrderOutboxEventType, Prisma, PrismaClient } from '@prisma/client';
 
 import { ORDER_EVENT_SCHEMA_VERSION, orderEventPayloadSchema } from '@/domain/orders/order-events';
 import { WEB_PUSH_EVENT_STATUS, type NotifiableOrderStatus } from '@/lib/web-push/notification';
 
 const ELIGIBLE_EVENT_TYPES = Object.keys(WEB_PUSH_EVENT_STATUS) as OrderOutboxEventType[];
+// Só os ORDER_CREATED já pagos entram; os demais nunca geram envio e ficariam
+// voltando na reconciliação para sempre.
+const ELIGIBLE_EVENT_FILTER: Prisma.OrderOutboxEventWhereInput[] = [
+  { eventType: { in: ELIGIBLE_EVENT_TYPES } },
+  { eventType: 'ORDER_CREATED', payload: { path: ['paymentStatus'], equals: 'PAID' } },
+];
 
 function statusForEvent(eventType: OrderOutboxEventType): NotifiableOrderStatus | null {
   return WEB_PUSH_EVENT_STATUS[eventType as keyof typeof WEB_PUSH_EVENT_STATUS] ?? null;
@@ -25,9 +31,15 @@ export async function projectWebPushDispatch(db: PrismaClient, eventId: string) 
     },
   });
   if (!event) return { projected: false, reason: 'missing' } as const;
-  const expectedStatus = statusForEvent(event.eventType);
   const parsedPayload = orderEventPayloadSchema.safeParse(event.payload);
   const payload = parsedPayload.success ? parsedPayload.data : null;
+  // Pedido que só chega à loja depois do Pix pago: avisa o cliente da confirmação.
+  const expectedStatus: NotifiableOrderStatus | null =
+    event.eventType === 'ORDER_CREATED'
+      ? payload?.paymentStatus === 'PAID'
+        ? 'PENDING'
+        : null
+      : statusForEvent(event.eventType);
   if (
     event.schemaVersion !== ORDER_EVENT_SCHEMA_VERSION ||
     !expectedStatus ||
@@ -86,7 +98,7 @@ export async function projectWebPushDispatch(db: PrismaClient, eventId: string) 
 
 export async function reconcileWebPushDispatches(db: PrismaClient, batchSize = 100) {
   const events = await db.orderOutboxEvent.findMany({
-    where: { eventType: { in: ELIGIBLE_EVENT_TYPES }, webPushDispatch: null },
+    where: { OR: ELIGIBLE_EVENT_FILTER, webPushDispatch: null },
     orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
     take: batchSize,
     select: { id: true },

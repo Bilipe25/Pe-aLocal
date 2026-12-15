@@ -6,6 +6,7 @@ import {
   createMercadoPagoPixOrder,
   getMercadoPagoOrder,
   MercadoPagoApiError,
+  refundMercadoPagoOrder,
   searchMercadoPagoOrders,
 } from '@/lib/mercado-pago/client';
 import { getMercadoPagoConfig, MERCADO_PAGO_PIX_EXPIRATION } from '@/lib/mercado-pago/config';
@@ -15,6 +16,7 @@ import { mapMercadoPagoOrderStatus } from '@/lib/mercado-pago/status-mapper';
 import { decideMercadoPagoTransition } from '@/lib/mercado-pago/transition-matrix';
 import { getDb } from '@/server/database/client';
 import { BusinessRuleError, ConflictError, NotFoundError } from '@/server/errors';
+import { restoreLoyaltyRewardForCancelledOrder } from './loyalty.service';
 import { appendOrderOutboxEvent } from './order-outbox.service';
 import { appendPaymentStatusHistory } from './order-payment-history.service';
 import {
@@ -38,6 +40,58 @@ export interface MercadoPagoSyncResult {
 }
 
 export type MercadoPagoSyncSource = 'WEBHOOK' | 'RECONCILIATION';
+
+/**
+ * Pedido cancelado porque o Pix não foi pago (expirou, foi cancelado ou falhou):
+ * devolve o benefício de fidelidade reservado e emite ORDER_CANCELLED, que
+ * avisa o cliente por push como qualquer outro cancelamento.
+ */
+async function recordOnlinePaymentCancellation(
+  tx: Prisma.TransactionClient,
+  input: {
+    tenantId: string;
+    storeId: string;
+    orderId: string;
+    orderNumber: number;
+    previousStatus: string;
+    paymentStatus: PaymentStatus;
+    aggregateVersion: number;
+    reasonCode: string;
+    occurredAt: Date;
+  },
+) {
+  await restoreLoyaltyRewardForCancelledOrder(tx, input);
+  const audit = await tx.auditLog.create({
+    data: {
+      tenantId: input.tenantId,
+      storeId: input.storeId,
+      userId: null,
+      action: 'ORDER_CANCELLED',
+      entity: 'Order',
+      entityId: input.orderId,
+      metadata: {
+        source: 'ONLINE_PAYMENT',
+        previousStatus: input.previousStatus,
+        nextStatus: 'CANCELLED',
+        reasonCode: input.reasonCode,
+      },
+    },
+    select: { id: true },
+  });
+  const event = await appendOrderOutboxEvent(tx, {
+    tenantId: input.tenantId,
+    storeId: input.storeId,
+    orderId: input.orderId,
+    auditLogId: audit.id,
+    eventType: 'ORDER_CANCELLED',
+    orderNumber: input.orderNumber,
+    status: 'CANCELLED',
+    paymentStatus: input.paymentStatus,
+    aggregateVersion: input.aggregateVersion,
+    occurredAt: input.occurredAt,
+  });
+  return event.id;
+}
 
 function centsToAmount(cents: number): string {
   return `${Math.trunc(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
@@ -479,10 +533,26 @@ export async function reconcileMercadoPagoOrder(
     });
     if (current.couponReservation && current.couponReservation.status !== 'CONSUMED') {
       if (nextPaymentStatus === 'PAID') {
-        await tx.coupon.update({
+        // O cliente já pagou o valor com desconto, então o uso é registrado de
+        // qualquer forma. Se a reserva tinha expirado e a vaga foi para outro
+        // pedido, o cupom passa do limite: fica registrado para a loja revisar.
+        const coupon = await tx.coupon.update({
           where: { id: current.couponReservation.couponId },
           data: { usageCount: { increment: 1 } },
+          select: { usageCount: true, maxUsages: true },
         });
+        if (
+          current.couponReservation.status !== 'ACTIVE' &&
+          coupon.maxUsages !== null &&
+          coupon.usageCount > coupon.maxUsages
+        ) {
+          console.warn('[COUPON_LATE_PAYMENT_OVER_LIMIT]', {
+            couponId: current.couponReservation.couponId,
+            orderId: current.id,
+            usageCount: coupon.usageCount,
+            maxUsages: coupon.maxUsages,
+          });
+        }
         await tx.couponUsage.create({
           data: {
             couponId: current.couponReservation.couponId,
@@ -539,6 +609,21 @@ export async function reconcileMercadoPagoOrder(
       occurredAt: now,
     });
     eventIds.push(paymentEvent.id);
+    if (nextOrderStatus === 'CANCELLED' && current.status !== 'CANCELLED') {
+      eventIds.push(
+        await recordOnlinePaymentCancellation(tx, {
+          tenantId: current.tenantId,
+          storeId: current.storeId,
+          orderId: current.id,
+          orderNumber: current.orderNumber,
+          previousStatus: current.status,
+          paymentStatus: nextPaymentStatus,
+          aggregateVersion: nextVersion,
+          reasonCode: cancellationReasonCode ?? 'PAYMENT_NOT_IDENTIFIED',
+          occurredAt: now,
+        }),
+      );
+    }
     const becameActionable = current.status === 'AWAITING_PAYMENT' && nextOrderStatus === 'PENDING';
     if (becameActionable) {
       const orderAudit = await tx.auditLog.create({
@@ -922,12 +1007,23 @@ async function failCreation(
       aggregateVersion: nextVersion,
       occurredAt: now,
     });
+    const cancellationEventId = await recordOnlinePaymentCancellation(tx, {
+      tenantId: local.order.tenantId,
+      storeId: local.order.storeId,
+      orderId: local.order.id,
+      orderNumber: local.order.orderNumber,
+      previousStatus: 'AWAITING_PAYMENT',
+      paymentStatus: 'FAILED',
+      aggregateVersion: nextVersion,
+      reasonCode: cancellationReasonCode,
+      occurredAt: now,
+    });
     return {
       orderId: local.order.id,
       storeId: local.order.storeId,
       orderNumber: local.order.orderNumber,
       paymentStatus: 'FAILED',
-      eventIds: [event.id],
+      eventIds: [event.id, cancellationEventId],
       becameActionable: false,
       failureCode: errorCode,
     };
@@ -1140,6 +1236,81 @@ export async function getMercadoPagoPaymentPresentation(orderId: string) {
       providerStatusDetail: true,
     },
   });
+}
+
+/**
+ * Reembolsa no Mercado Pago o Pix automático de um pedido pago e concilia o
+ * resultado (o pagamento vira REFUNDED). O cancelamento do pedido fica com o
+ * chamador, depois do reembolso confirmado.
+ */
+export async function refundMercadoPagoPaymentForOrder(scope: {
+  tenantId: string;
+  storeId: string;
+  orderId: string;
+}) {
+  const local = await getDb().mercadoPagoPayment.findFirst({
+    where: { tenantId: scope.tenantId, storeId: scope.storeId, orderId: scope.orderId },
+    select: {
+      id: true,
+      connectionId: true,
+      providerOrderId: true,
+      order: { select: { paymentStatus: true } },
+    },
+  });
+  if (!local) throw new NotFoundError('Pagamento online');
+  if (!local.providerOrderId) {
+    throw new BusinessRuleError('Este Pix ainda não foi criado no Mercado Pago.');
+  }
+  if (local.order.paymentStatus === 'REFUNDED') return null;
+  if (local.order.paymentStatus !== 'PAID') {
+    throw new BusinessRuleError('Só é possível reembolsar um Pix já pago.');
+  }
+  const providerOrderId = local.providerOrderId;
+  let credential = await getMercadoPagoOrdersCredential(local.connectionId, {
+    allowReconciliation: true,
+  });
+  const refund = async () => {
+    try {
+      await refundMercadoPagoOrder({
+        accessToken: credential.accessToken,
+        orderId: providerOrderId,
+        // Mesma chave em toda tentativa: um clique duplo não reembolsa duas vezes.
+        idempotencyKey: `refund-${local.id}`,
+      });
+    } catch (error) {
+      // Já reembolsado (por outra tentativa ou pelo app do Mercado Pago): só concilia.
+      if (error instanceof MercadoPagoApiError && /already_refunded/iu.test(error.code)) return;
+      throw error;
+    }
+  };
+  try {
+    await refund();
+  } catch (error) {
+    if (!(error instanceof MercadoPagoApiError) || error.status !== 401) {
+      console.error('[MP_REFUND_FAILED]', {
+        mercadoPagoPaymentId: local.id,
+        code: safeProviderErrorCode(error),
+      });
+      throw new BusinessRuleError(
+        'O Mercado Pago não aceitou o reembolso agora. Tente de novo em instantes ou reembolse pelo app do Mercado Pago.',
+      );
+    }
+    credential = await getMercadoPagoOrdersCredential(local.connectionId, {
+      allowReconciliation: true,
+      forceRefresh: true,
+    });
+    await refund();
+  }
+  console.info('[MP_REFUND_REQUESTED]', { mercadoPagoPaymentId: local.id });
+  const providerOrder = await getMercadoPagoOrder({
+    accessToken: credential.accessToken,
+    orderId: providerOrderId,
+  });
+  return reconcileMercadoPagoOrder(
+    providerOrder,
+    credential.expectedProviderUserId,
+    'RECONCILIATION',
+  );
 }
 
 export async function reconcilePendingMercadoPagoPayments(options?: {

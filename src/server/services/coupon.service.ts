@@ -69,6 +69,7 @@ function couponWriteData(input: ParsedCouponAdminInput) {
     minOrderValue: input.minOrderValue,
     maxDiscount: input.type === 'PERCENTAGE' ? input.maxDiscount : null,
     maxUsages: input.maxUsages,
+    maxUsesPerCustomer: input.maxUsesPerCustomer,
     startsAt: input.startsAt,
     expiresAt: input.expiresAt,
     isActive: input.isActive,
@@ -101,16 +102,21 @@ export async function listCouponsForActiveStore(rawQuery: { page?: unknown } = {
     throw new ValidationError('A página solicitada é inválida.', issues(parsed.error));
   }
   const pageSize = 25;
-  const [coupons, total] = await Promise.all([
+  const [coupons, total, storeTime] = await Promise.all([
     couponRepo.listScopedCoupons(session.tenantId, store.id, {
       skip: (parsed.data.page - 1) * pageSize,
       take: pageSize,
     }),
     couponRepo.countScopedCoupons(session.tenantId, store.id),
+    getDb().store.findFirst({
+      where: { id: store.id, tenantId: session.tenantId },
+      select: { timeZone: true },
+    }),
   ]);
   return {
     session,
     store,
+    timeZone: storeTime?.timeZone ?? 'America/Sao_Paulo',
     coupons,
     total,
     page: parsed.data.page,

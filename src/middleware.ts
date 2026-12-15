@@ -6,6 +6,58 @@ import {
   STRICT_TRANSPORT_SECURITY,
 } from '@/lib/security/headers';
 import { shouldRefreshStaffSession } from '@/lib/supabase/session-scope';
+import {
+  CUSTOM_DOMAIN_RESOLVE_PATH,
+  customDomainRewritePath,
+  isPlatformHost,
+  normalizeRequestHost,
+  resolveCustomDomainSlug,
+} from '@/lib/custom-domain/routing';
+
+interface ServiceBindingLike {
+  fetch: (input: string | Request, init?: RequestInit) => Promise<Response>;
+}
+
+/** Consulta a rota interna pelo próprio Worker (service binding), sem sair para a rede. */
+async function lookupCustomDomain(request: NextRequest, host: string): Promise<string | null> {
+  const path = `${CUSTOM_DOMAIN_RESOLVE_PATH}?host=${encodeURIComponent(host)}`;
+  let selfBinding: ServiceBindingLike | undefined;
+  try {
+    const { getCloudflareContext } = await import('@opennextjs/cloudflare');
+    selfBinding = Reflect.get(getCloudflareContext().env, 'WORKER_SELF_REFERENCE') as
+      ServiceBindingLike | undefined;
+  } catch {
+    selfBinding = undefined;
+  }
+  const response = selfBinding
+    ? await selfBinding.fetch(`https://${host}${path}`)
+    : await fetch(new URL(path, request.nextUrl.origin));
+  if (!response.ok) throw new Error(`domain lookup ${response.status}`);
+  const body = (await response.json()) as { slug?: unknown };
+  return typeof body.slug === 'string' && body.slug ? body.slug : null;
+}
+
+async function customDomainRewrite(request: NextRequest): Promise<URL | null> {
+  const host = normalizeRequestHost(request.headers.get('host'));
+  if (
+    !host ||
+    isPlatformHost(host, {
+      appUrl: process.env.APP_URL ?? process.env.NEXT_PUBLIC_APP_URL,
+      platformHosts: process.env.PLATFORM_HOSTS,
+    })
+  ) {
+    return null;
+  }
+  const pathname = request.nextUrl.pathname;
+  if (pathname === CUSTOM_DOMAIN_RESOLVE_PATH) return null;
+  const slug = await resolveCustomDomainSlug(host, (value) => lookupCustomDomain(request, value));
+  if (!slug) return null;
+  const target = customDomainRewritePath(pathname, slug);
+  if (!target) return null;
+  const url = request.nextUrl.clone();
+  url.pathname = target;
+  return url;
+}
 
 const LEGACY_COOKIE = 'pedidolocal_session';
 
@@ -31,7 +83,11 @@ export async function middleware(request: NextRequest) {
       response = NextResponse.next({ request });
     }
   } else {
-    response = NextResponse.next({ request });
+    // Domínio próprio da loja: mostra a vitrine dela sem mudar a URL do cliente.
+    const rewriteUrl = await customDomainRewrite(request).catch(() => null);
+    response = rewriteUrl
+      ? NextResponse.rewrite(rewriteUrl, { request })
+      : NextResponse.next({ request });
   }
 
   // O cookie legado nunca concede acesso após a ativação do Supabase Auth.

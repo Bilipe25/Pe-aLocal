@@ -11,6 +11,7 @@ import {
 } from '@/server/http/consumer-route';
 import { getRateLimiter, RATE_LIMITS } from '@/server/rate-limit';
 import { isDeployedRuntime } from '@/server/runtime-environment';
+import { verifyTurnstileToken } from '@/server/security/turnstile';
 import {
   getConsumerDeviceToken,
   getConsumerStoreScope,
@@ -49,6 +50,14 @@ export async function POST(request: Request, context: { params: Promise<{ storeS
       throw new RateLimitError('A confirmação está temporariamente indisponível.');
     }
     if (baseResults.some((result) => !result.allowed)) throw new RateLimitError();
+    const humanVerified = await verifyTurnstileToken({
+      token: input.data.turnstileToken,
+      remoteIp: consumerClientAddress(request),
+      expectedAction: 'consumer-verification',
+    });
+    if (!humanVerified) {
+      throw new ValidationError('Confirme que você não é um robô e tente de novo.');
+    }
 
     const verificationContext = await resolveConsumerVerificationContext({
       storeSlug: params.data.storeSlug,

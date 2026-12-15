@@ -446,7 +446,9 @@ export async function cancelOrder(
       throw new BusinessRuleError('Um pedido pago precisa ser reembolsado antes do cancelamento.');
     }
 
-    if (order.payment?.provider) {
+    // Pagamento online já reembolsado (pelo painel ou no app do provedor) pode
+    // encerrar o pedido; nos demais estados o provedor é a fonte da verdade.
+    if (order.payment?.provider && order.paymentStatus !== 'REFUNDED') {
       throw new BusinessRuleError(
         'O pagamento online precisa ser cancelado ou expirar no provedor antes de cancelar o pedido.',
       );
@@ -535,6 +537,19 @@ export async function cancelOrder(
       where: { orderId: order.id, status: 'RESERVED' },
       data: { status: 'RELEASED', releasedAt: changedAt },
     });
+    // Cupom já contado (pagamento manual ou Pix pago e reembolsado): o pedido
+    // cancelado devolve o uso, senão o limite do cupom esgota com pedidos que não existiram.
+    const consumedCoupons = await tx.couponUsage.findMany({
+      where: { orderId: order.id },
+      select: { id: true, couponId: true },
+    });
+    for (const usage of consumedCoupons) {
+      await tx.couponUsage.delete({ where: { id: usage.id } });
+      await tx.coupon.updateMany({
+        where: { id: usage.couponId, usageCount: { gt: 0 } },
+        data: { usageCount: { decrement: 1 } },
+      });
+    }
 
     await createStatusHistory(tx, context, {
       orderId: order.id,

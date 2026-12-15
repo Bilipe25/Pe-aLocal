@@ -4,6 +4,8 @@ import {
   getOfferEditorProducts,
   getProductPromotionForActiveStore,
 } from '@/server/services/offer.service';
+import { FeatureNotIncluded } from '@/components/dashboard/feature-not-included';
+import { isActiveStoreFeatureIncluded } from '@/server/services/store-feature-gate';
 
 export const metadata = { title: 'Editar promoção' };
 
@@ -12,6 +14,9 @@ export default async function EditPromotionPage({
 }: {
   params: Promise<{ promotionId: string }>;
 }) {
+  if (!(await isActiveStoreFeatureIncluded('combosPromotions'))) {
+    return <FeatureNotIncluded feature="combosPromotions" />;
+  }
   const { promotionId } = await params;
   const [details, editor] = await Promise.all([
     getProductPromotionForActiveStore(promotionId),

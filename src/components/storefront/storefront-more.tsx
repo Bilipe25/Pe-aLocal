@@ -150,27 +150,24 @@ function OffersLink({
   catalogHref: string;
 }) {
   const count = useStreamedValue(offerCount);
+  // Cupons são códigos privados da loja e não têm lista pública: a linha só
+  // aparece quando há ofertas para mostrar, e leva direto a elas no cardápio.
+  if (count <= 0) return null;
 
   return (
     <Link
-      href={count > 0 ? `${catalogHref}#ofertas` : catalogHref}
+      href={`${catalogHref}#ofertas`}
       className="storefront-more-row storefront-content-arrival"
-      aria-label={
-        count > 0
-          ? `Ofertas e cupons, ${count} ${count === 1 ? 'oferta disponível' : 'ofertas disponíveis'}`
-          : 'Ofertas e cupons, ver cardápio'
-      }
+      aria-label={`Ofertas, ${count} ${count === 1 ? 'oferta disponível' : 'ofertas disponíveis'}`}
     >
       <MoreRowContent
         icon={Ticket}
-        title="Ofertas e cupons"
-        description={count > 0 ? 'Veja benefícios disponíveis' : 'Confira o cardápio da loja'}
+        title="Ofertas"
+        description="Veja os benefícios disponíveis hoje"
         badge={
-          count > 0 ? (
-            <span className="storefront-more-count" aria-hidden="true">
-              {count > 99 ? '99+' : count}
-            </span>
-          ) : undefined
+          <span className="storefront-more-count" aria-hidden="true">
+            {count > 99 ? '99+' : count}
+          </span>
         }
       />
     </Link>

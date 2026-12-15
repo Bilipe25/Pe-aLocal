@@ -187,16 +187,23 @@ export interface DurationRow {
   preparationSampleSize: number;
 }
 
+/**
+ * Tempo de aceite só conta pedidos que esperaram a loja: agendados (aceitos
+ * com horas de antecedência) e lançados no PDV (já nascem aceitos) distorcem a média.
+ */
+const ACCEPTANCE_SAMPLE = Prisma.sql`"acceptedAt" IS NOT NULL
+          AND "acceptedAt" >= "operationalStartedAt"
+          AND "scheduledFor" IS NULL
+          AND ("origin" IS NULL OR "origin"::text <> 'POS')`;
+
 export async function getReportsDurations(scope: ReportsQueryScope) {
   const rows = await getDb().$queryRaw<DurationRow[]>(Prisma.sql`
     SELECT
       AVG(EXTRACT(EPOCH FROM ("acceptedAt" - "operationalStartedAt"))) FILTER (
-        WHERE "acceptedAt" IS NOT NULL
-          AND "acceptedAt" >= "operationalStartedAt"
+        WHERE ${ACCEPTANCE_SAMPLE}
       )::double precision AS "averageAcceptanceSeconds",
       COUNT(*) FILTER (
-        WHERE "acceptedAt" IS NOT NULL
-          AND "acceptedAt" >= "operationalStartedAt"
+        WHERE ${ACCEPTANCE_SAMPLE}
       )::integer AS "acceptanceSampleSize",
       AVG(EXTRACT(EPOCH FROM ("readyAt" - "preparingAt"))) FILTER (
         WHERE "readyAt" IS NOT NULL
@@ -233,12 +240,10 @@ export async function getReportsDurationsByHour(scope: ReportsQueryScope) {
     SELECT
       EXTRACT(HOUR FROM "operationalStartedAt" AT TIME ZONE ${scope.timeZone})::integer AS "hour",
       AVG(EXTRACT(EPOCH FROM ("acceptedAt" - "operationalStartedAt"))) FILTER (
-        WHERE "acceptedAt" IS NOT NULL
-          AND "acceptedAt" >= "operationalStartedAt"
+        WHERE ${ACCEPTANCE_SAMPLE}
       )::double precision AS "averageAcceptanceSeconds",
       COUNT(*) FILTER (
-        WHERE "acceptedAt" IS NOT NULL
-          AND "acceptedAt" >= "operationalStartedAt"
+        WHERE ${ACCEPTANCE_SAMPLE}
       )::integer AS "acceptanceSampleSize",
       AVG(EXTRACT(EPOCH FROM ("readyAt" - "preparingAt"))) FILTER (
         WHERE "readyAt" IS NOT NULL

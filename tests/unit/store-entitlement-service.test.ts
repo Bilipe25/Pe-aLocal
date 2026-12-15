@@ -18,7 +18,16 @@ const mocks = vi.hoisted(() => ({
   auditCreate: vi.fn(),
   slaDeliveryUpdate: vi.fn(),
   slaAlertUpdate: vi.fn(),
+  loyaltyProgramCount: vi.fn(),
+  returnCampaignCount: vi.fn(),
+  availability: vi.fn(),
+  isDeployedRuntime: vi.fn(),
 }));
+
+vi.mock('@/server/services/entitlement-availability', () => ({
+  getEntitlementEnvironmentAvailability: mocks.availability,
+}));
+vi.mock('@/server/runtime-environment', () => ({ isDeployedRuntime: mocks.isDeployedRuntime }));
 
 vi.mock('@/server/auth', () => ({
   requireSuperAdminStoreAccess: mocks.requireSuperAdminStoreAccess,
@@ -92,6 +101,13 @@ describe('StoreEntitlementService', () => {
     mocks.domainCount.mockResolvedValue(0);
     mocks.customizationFind.mockResolvedValue(null);
     mocks.auditCreate.mockResolvedValue({ id: 'audit-1' });
+    mocks.loyaltyProgramCount.mockResolvedValue(0);
+    mocks.returnCampaignCount.mockResolvedValue(0);
+    mocks.isDeployedRuntime.mockReturnValue(false);
+    mocks.availability.mockReturnValue({
+      onlinePayments: { available: true, reason: null },
+      consumerIdentity: { available: true, reason: null },
+    });
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ now: new Date('2026-08-17T12:00:00.000Z') }]),
       storeEntitlement: {
@@ -105,6 +121,8 @@ describe('StoreEntitlementService', () => {
       auditLog: { create: mocks.auditCreate },
       orderOperationalSlaDelivery: { updateMany: mocks.slaDeliveryUpdate },
       orderOperationalSlaAlert: { updateMany: mocks.slaAlertUpdate },
+      loyaltyProgram: { count: mocks.loyaltyProgramCount },
+      customerReturnCampaign: { count: mocks.returnCampaignCount },
     };
     mocks.getDb.mockReturnValue({
       $transaction: (callback: (client: typeof tx) => unknown) => callback(tx),
@@ -202,5 +220,97 @@ describe('StoreEntitlementService', () => {
     ).rejects.toBeInstanceOf(ValidationError);
     expect(mocks.entitlementUpdate).not.toHaveBeenCalled();
     expect(mocks.auditCreate).not.toHaveBeenCalled();
+  });
+
+  it('não liga Pix automático novo em ambiente publicado sem a integração pronta', async () => {
+    mocks.isDeployedRuntime.mockReturnValue(true);
+    mocks.availability.mockReturnValue({
+      onlinePayments: { available: false, reason: 'Mercado Pago desligado.' },
+      consumerIdentity: { available: true, reason: null },
+    });
+
+    await expect(
+      updateStoreEntitlement('tenant-1', 'store-1', { ...input, onlinePaymentsEnabled: true }),
+    ).rejects.toThrow('Pagamento online indisponível neste ambiente: Mercado Pago desligado.');
+    expect(mocks.entitlementUpdate).not.toHaveBeenCalled();
+  });
+
+  it('mantém Pix automático de quem já tinha mesmo com a integração desligada', async () => {
+    mocks.isDeployedRuntime.mockReturnValue(true);
+    mocks.availability.mockReturnValue({
+      onlinePayments: { available: false, reason: 'Mercado Pago desligado.' },
+      consumerIdentity: { available: true, reason: null },
+    });
+    mocks.entitlementFind.mockResolvedValue({ ...current, onlinePaymentsEnabled: true });
+
+    await updateStoreEntitlement('tenant-1', 'store-1', { ...input, onlinePaymentsEnabled: true });
+    expect(mocks.entitlementUpdate).toHaveBeenCalled();
+  });
+
+  it('recusa Conta do cliente quando o provedor de confirmação não está pronto', async () => {
+    mocks.availability.mockReturnValue({
+      onlinePayments: { available: true, reason: null },
+      consumerIdentity: { available: false, reason: 'Sem provedor.' },
+    });
+
+    await expect(
+      updateStoreEntitlement('tenant-1', 'store-1', { ...input, consumerIdentityEnabled: true }),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it('não desliga a Fidelidade com programa ativo', async () => {
+    const loyaltyOn = { ...input, consumerIdentityEnabled: true, loyaltyEnabled: true };
+    mocks.entitlementFind.mockResolvedValue({ ...current, ...loyaltyOn });
+    mocks.loyaltyProgramCount.mockResolvedValue(1);
+
+    await expect(
+      updateStoreEntitlement('tenant-1', 'store-1', { ...loyaltyOn, loyaltyEnabled: false }),
+    ).rejects.toThrow('O programa de fidelidade está ativo');
+    expect(mocks.loyaltyProgramCount).toHaveBeenCalledWith({
+      where: { tenantId: 'tenant-1', storeId: 'store-1', isActive: true },
+    });
+    expect(mocks.entitlementUpdate).not.toHaveBeenCalled();
+  });
+
+  it('não desliga benefícios avançados enquanto um programa ativo usa desconto % ou brinde', async () => {
+    const advancedOn = {
+      ...input,
+      consumerIdentityEnabled: true,
+      loyaltyEnabled: true,
+      loyaltyAdvancedRewardsEnabled: true,
+    };
+    mocks.entitlementFind.mockResolvedValue({ ...current, ...advancedOn });
+    mocks.loyaltyProgramCount.mockResolvedValue(1);
+
+    await expect(
+      updateStoreEntitlement('tenant-1', 'store-1', {
+        ...advancedOn,
+        loyaltyAdvancedRewardsEnabled: false,
+      }),
+    ).rejects.toThrow('benefício avançado');
+    expect(mocks.loyaltyProgramCount).toHaveBeenCalledWith({
+      where: {
+        tenantId: 'tenant-1',
+        storeId: 'store-1',
+        isActive: true,
+        rewardType: { not: 'FIXED_DISCOUNT' },
+      },
+    });
+  });
+
+  it('desliga benefícios avançados quando o programa usa desconto fixo', async () => {
+    const advancedOn = {
+      ...input,
+      consumerIdentityEnabled: true,
+      loyaltyEnabled: true,
+      loyaltyAdvancedRewardsEnabled: true,
+    };
+    mocks.entitlementFind.mockResolvedValue({ ...current, ...advancedOn });
+
+    await updateStoreEntitlement('tenant-1', 'store-1', {
+      ...advancedOn,
+      loyaltyAdvancedRewardsEnabled: false,
+    });
+    expect(mocks.entitlementUpdate).toHaveBeenCalled();
   });
 });

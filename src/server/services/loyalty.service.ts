@@ -24,6 +24,28 @@ async function requireLoyaltyContext(permission: Permission) {
   return context;
 }
 
+/**
+ * Benefícios ainda válidos de uma loja cuja Fidelidade saiu do plano: eles
+ * continuam valendo até o uso ou o vencimento.
+ */
+export async function getOutstandingLoyaltyRewardsSummary(tenantId: string, storeId: string) {
+  const db = getDb();
+  const now = await databaseNow(db);
+  const available = { tenantId, storeId, status: 'AVAILABLE' as const };
+  const [count, withoutExpiry, latest] = await Promise.all([
+    db.loyaltyReward.count({
+      where: { ...available, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+    }),
+    db.loyaltyReward.count({ where: { ...available, expiresAt: null } }),
+    db.loyaltyReward.findFirst({
+      where: { ...available, expiresAt: { gt: now } },
+      orderBy: { expiresAt: 'desc' },
+      select: { expiresAt: true },
+    }),
+  ]);
+  return { count, withoutExpiry, lastExpiresAt: latest?.expiresAt ?? null };
+}
+
 async function databaseNow(client: LoyaltyTx | ReturnType<typeof getDb>) {
   const [clock] = await client.$queryRaw<Array<{ now: Date }>>(
     Prisma.sql`SELECT CURRENT_TIMESTAMP AS "now"`,
@@ -347,7 +369,7 @@ export async function processLoyaltyForOrder(
       loyaltyEnabled: true,
       consumerIdentityEnabled: true,
     },
-    select: { id: true },
+    select: { id: true, loyaltyAdvancedRewardsEnabled: true },
   });
   if (!entitlement) return { credited: false as const, reason: 'disabled' as const };
   const program = await tx.loyaltyProgram.findFirst({
@@ -360,6 +382,11 @@ export async function processLoyaltyForOrder(
     orderBy: { version: 'desc' },
   });
   if (!program) return { credited: false as const, reason: 'inactive' as const };
+  // Benefício avançado (desconto % ou brinde) fora do plano: não acumula para
+  // um prêmio que a loja não pode mais oferecer.
+  if (program.rewardType !== 'FIXED_DISCOUNT' && !entitlement.loyaltyAdvancedRewardsEnabled) {
+    return { credited: false as const, reason: 'disabled' as const };
+  }
   let cycle = await tx.loyaltyCycle.findFirst({
     where: {
       tenantId: input.tenantId,
@@ -451,9 +478,8 @@ export async function queueExpiringLoyaltyNotifications(
     where: {
       status: 'AVAILABLE',
       expiresAt: { gt: now, lte: until },
-      store: {
-        entitlement: { loyaltyEnabled: true, consumerIdentityEnabled: true },
-      },
+      // Recompensas emitidas valem mesmo com a Fidelidade fora do plano.
+      store: { entitlement: { consumerIdentityEnabled: true } },
     },
     orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
     take: Math.min(1_000, Math.max(1, input.batchSize ?? 500)),
@@ -570,11 +596,12 @@ export async function getCheckoutLoyaltyRewards(
   tx: LoyaltyTx,
   input: { tenantId: string; storeId: string; consumerIdentityId: string },
 ): Promise<AuthorizedLoyaltyReward[]> {
+  // Recompensa já emitida vale até ser usada ou vencer, mesmo com a
+  // Fidelidade fora do plano; só a Conta do cliente é necessária.
   const entitlement = await tx.storeEntitlement.findFirst({
     where: {
       tenantId: input.tenantId,
       storeId: input.storeId,
-      loyaltyEnabled: true,
       consumerIdentityEnabled: true,
     },
     select: { id: true },
@@ -642,12 +669,14 @@ export async function getConsumerLoyaltyState(input: {
     where: {
       tenantId: input.tenantId,
       storeId: input.storeId,
-      loyaltyEnabled: true,
       consumerIdentityEnabled: true,
     },
-    select: { id: true, loyaltyAdvancedRewardsEnabled: true },
+    select: { id: true, loyaltyEnabled: true, loyaltyAdvancedRewardsEnabled: true },
   });
   if (!entitlement) return null;
+  // Fidelidade fora do plano: sem programa nem progresso, só as recompensas
+  // já emitidas (que valem até vencer).
+  if (!entitlement.loyaltyEnabled && !input.consumerIdentityId) return null;
   if (input.consumerIdentityId) {
     await expireAvailableLoyaltyRewards(db, {
       tenantId: input.tenantId,
@@ -655,14 +684,16 @@ export async function getConsumerLoyaltyState(input: {
       consumerIdentityId: input.consumerIdentityId,
     });
   }
-  const activeProgram = await db.loyaltyProgram.findFirst({
-    where: {
-      tenantId: input.tenantId,
-      storeId: input.storeId,
-      isActive: true,
-    },
-    orderBy: { version: 'desc' },
-  });
+  const activeProgram = entitlement.loyaltyEnabled
+    ? await db.loyaltyProgram.findFirst({
+        where: {
+          tenantId: input.tenantId,
+          storeId: input.storeId,
+          isActive: true,
+        },
+        orderBy: { version: 'desc' },
+      })
+    : null;
   if (!input.consumerIdentityId) {
     return activeProgram
       ? {
@@ -734,12 +765,12 @@ export async function getConsumerLoyaltySummaryState(input: {
     where: {
       tenantId: input.tenantId,
       storeId: input.storeId,
-      loyaltyEnabled: true,
       consumerIdentityEnabled: true,
     },
-    select: { id: true },
+    select: { id: true, loyaltyEnabled: true },
   });
   if (!entitlement) return null;
+  if (!entitlement.loyaltyEnabled && !input.consumerIdentityId) return null;
   if (input.consumerIdentityId) {
     await expireAvailableLoyaltyRewards(db, {
       tenantId: input.tenantId,
@@ -748,29 +779,12 @@ export async function getConsumerLoyaltySummaryState(input: {
     });
   }
   const [program, cycle, availableRewards, nearestReward] = await Promise.all([
-    db.loyaltyProgram.findFirst({
-      where: { tenantId: input.tenantId, storeId: input.storeId, isActive: true },
-      orderBy: { version: 'desc' },
-      select: {
-        requiredOrders: true,
-        rewardType: true,
-        rewardValue: true,
-        percentageBasisPoints: true,
-        maximumDiscountValue: true,
-        freeProductNameSnapshot: true,
-      },
-    }),
-    input.consumerIdentityId
-      ? db.loyaltyCycle.findFirst({
-          where: {
-            tenantId: input.tenantId,
-            storeId: input.storeId,
-            consumerIdentityId: input.consumerIdentityId,
-            status: 'ACTIVE',
-          },
-          orderBy: { startedAt: 'asc' },
+    !entitlement.loyaltyEnabled
+      ? null
+      : db.loyaltyProgram.findFirst({
+          where: { tenantId: input.tenantId, storeId: input.storeId, isActive: true },
+          orderBy: { version: 'desc' },
           select: {
-            progress: true,
             requiredOrders: true,
             rewardType: true,
             rewardValue: true,
@@ -778,8 +792,29 @@ export async function getConsumerLoyaltySummaryState(input: {
             maximumDiscountValue: true,
             freeProductNameSnapshot: true,
           },
-        })
-      : null,
+        }),
+    !entitlement.loyaltyEnabled
+      ? null
+      : input.consumerIdentityId
+        ? db.loyaltyCycle.findFirst({
+            where: {
+              tenantId: input.tenantId,
+              storeId: input.storeId,
+              consumerIdentityId: input.consumerIdentityId,
+              status: 'ACTIVE',
+            },
+            orderBy: { startedAt: 'asc' },
+            select: {
+              progress: true,
+              requiredOrders: true,
+              rewardType: true,
+              rewardValue: true,
+              percentageBasisPoints: true,
+              maximumDiscountValue: true,
+              freeProductNameSnapshot: true,
+            },
+          })
+        : null,
     input.consumerIdentityId
       ? db.loyaltyReward.count({
           where: {

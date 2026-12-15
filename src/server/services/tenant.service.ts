@@ -14,7 +14,9 @@ import {
 import { requireSuperAdmin } from '@/server/auth';
 import { getDb } from '@/server/database/client';
 import { BusinessRuleError, ConflictError, NotFoundError, ValidationError } from '@/server/errors';
-import { DEFAULT_STORE_ENTITLEMENT } from '@/server/repositories/store-entitlement.repository';
+import { unavailableEntitlementFields } from '@/domain/entitlements/availability';
+import { resolveStorePlanEntitlement, type StorePlanKey } from '@/domain/entitlements/plans';
+import { getEntitlementEnvironmentAvailability } from '@/server/services/entitlement-availability';
 
 // =============================================================================
 // Cadastro administrativo: estabelecimentos, lojas e acessos da equipe
@@ -136,7 +138,7 @@ async function assertSlugAvailable(tx: SlugLookupClient, slug: string) {
 
 async function createStoreRecords(
   tx: Tx,
-  data: { tenantId: string; name: string; slug: string; actorUserId: string },
+  data: { tenantId: string; name: string; slug: string; actorUserId: string; plan: StorePlanKey },
 ) {
   await assertSlugAvailable(tx, data.slug);
 
@@ -153,8 +155,19 @@ async function createStoreRecords(
   });
 
   await tx.storeSettings.create({ data: { storeId: store.id } });
+  // O plano preenche os recursos; o que o ambiente ainda não entrega (ex.: Pix
+  // automático sem Mercado Pago) fica desligado em vez de prometer e falhar.
+  const { entitlement } = resolveStorePlanEntitlement(
+    data.plan,
+    unavailableEntitlementFields(getEntitlementEnvironmentAvailability()),
+  );
   await tx.storeEntitlement.create({
-    data: { tenantId: data.tenantId, storeId: store.id, ...DEFAULT_STORE_ENTITLEMENT },
+    data: {
+      tenantId: data.tenantId,
+      storeId: store.id,
+      ...entitlement,
+      operationalSlaEnabledAt: entitlement.operationalSlaEnabled ? new Date() : null,
+    },
   });
   await tx.auditLog.create({
     data: {
@@ -164,7 +177,7 @@ async function createStoreRecords(
       action: 'CREATE',
       entity: 'Store',
       entityId: store.id,
-      metadata: { name: store.name, slug: store.slug, origin: 'PLATFORM_ADMIN' },
+      metadata: { name: store.name, slug: store.slug, origin: 'PLATFORM_ADMIN', plan: data.plan },
     },
   });
 
@@ -259,6 +272,7 @@ export async function createTenantWithOwner(input: unknown) {
           tenantId: tenant.id,
           name: data.storeName,
           slug: data.storeSlug,
+          plan: data.storePlan,
           actorUserId: session.userId,
         });
 
@@ -284,6 +298,7 @@ export async function createStoreForTenant(tenantId: string, input: unknown) {
         tenantId,
         name: data.name,
         slug: data.slug,
+        plan: data.plan,
         actorUserId: session.userId,
       });
       return { storeId: store.id };

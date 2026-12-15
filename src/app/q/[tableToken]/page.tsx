@@ -1,4 +1,5 @@
 import { Utensils } from 'lucide-react';
+import type { Metadata } from 'next';
 
 import { CatalogView } from '@/components/storefront/catalog-view';
 import { DineInUnavailable } from '@/components/storefront/dine-in-unavailable';
@@ -9,6 +10,22 @@ import { getPublicCatalog, getPublicOffers } from '@/server/queries/public-store
 import { getDineInStorefrontContext } from '@/server/services/dine-in-storefront.service';
 
 export const dynamic = 'force-dynamic';
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ tableToken: string }>;
+}): Promise<Metadata> {
+  const { tableToken } = await params;
+  const context = await getDineInStorefrontContext(tableToken);
+  if (context.state === 'READY') {
+    return { title: `${context.table.label} · ${context.store.name}` };
+  }
+  if (context.state === 'INVALID') return { title: 'QR Code inválido' };
+  return {
+    title: context.store ? `Mesa indisponível · ${context.store.name}` : 'Mesa indisponível',
+  };
+}
 
 export default async function DineInMenuPage({
   params,

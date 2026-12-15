@@ -212,6 +212,82 @@ export async function createPosOrder(input: PosOrderInput) {
   }
 }
 
+/** Escapa `%`, `_` e `\\` para LIKE: o termo digitado é literal. */
+function escapeLikeTerm(term: string) {
+  return term.replace(/[\\%_]/gu, (char) => `\\${char}`);
+}
+
+/**
+ * Busca de clientes do PDV. Primeiro filtra os clientes da loja que batem com
+ * o nome ou telefone (no máximo 20); só então agrega pedidos e o produto
+ * favorito desses poucos, sem varrer todos os pedidos da loja a cada tecla.
+ */
+export function buildPosCustomerSearchSql(input: {
+  tenantId: string;
+  storeId: string;
+  term: string;
+  phoneNormalized: string;
+}) {
+  const namePrefix = `${escapeLikeTerm(input.term.toLowerCase())}%`;
+  const wordPrefix = `% ${escapeLikeTerm(input.term.toLowerCase())}%`;
+  const phonePrefix = `${escapeLikeTerm(input.phoneNormalized)}%`;
+  const delivered = Prisma.sql`order_row.status = 'DELIVERED'::"OrderStatus" AND order_row."paymentStatus" = 'PAID'::"PaymentStatus"`;
+  return Prisma.sql`
+    WITH matched AS (
+      SELECT customer.id, customer.name, customer.phone
+      FROM customers customer
+      WHERE customer."tenantId" = ${input.tenantId}
+        AND (
+          lower(customer.name) LIKE ${namePrefix} ESCAPE '\\'
+          OR lower(customer.name) LIKE ${wordPrefix} ESCAPE '\\'
+          OR (${input.phoneNormalized !== ''} AND customer."phoneNormalized" LIKE ${phonePrefix} ESCAPE '\\')
+        )
+        AND EXISTS (
+          SELECT 1 FROM orders store_order
+          WHERE store_order."customerId" = customer.id
+            AND store_order."tenantId" = customer."tenantId"
+            AND store_order."storeId" = ${input.storeId}
+        )
+      LIMIT 20
+    ), product_counts AS (
+      SELECT order_row."customerId", item."productId", item."productName",
+        COUNT(DISTINCT order_row.id)::bigint AS "orderCount"
+      FROM orders order_row
+      INNER JOIN order_items item ON item."orderId" = order_row.id
+        AND item."tenantId" = order_row."tenantId" AND item."storeId" = order_row."storeId"
+      WHERE order_row."tenantId" = ${input.tenantId}
+        AND order_row."storeId" = ${input.storeId}
+        AND order_row."customerId" IN (SELECT id FROM matched)
+        AND ${delivered}
+      GROUP BY order_row."customerId", item."productId", item."productName"
+    ), top_product AS (
+      SELECT DISTINCT ON ("customerId") "customerId", "productName", "orderCount"
+      FROM product_counts
+      ORDER BY "customerId", "orderCount" DESC, "productName" ASC, "productId" ASC
+    )
+    SELECT customer.id, customer.name, customer.phone,
+      COUNT(order_row.id) FILTER (WHERE ${delivered})::bigint AS "completedOrders",
+      COALESCE(SUM(order_row.total) FILTER (WHERE ${delivered}), 0)::bigint AS "totalSpent",
+      MAX(COALESCE(order_row."deliveredAt", order_row."statusChangedAt")) FILTER (WHERE ${delivered}) AS "lastOrderAt",
+      CASE
+        WHEN COUNT(order_row.id) FILTER (WHERE ${delivered}) = 1 THEN 'NEW'
+        WHEN COUNT(order_row.id) FILTER (WHERE ${delivered}) >= 2 AND MAX(COALESCE(order_row."deliveredAt", order_row."statusChangedAt")) FILTER (WHERE ${delivered}) >= CURRENT_TIMESTAMP - INTERVAL '60 days' THEN 'RECURRING'
+        WHEN COUNT(order_row.id) FILTER (WHERE ${delivered}) >= 2 THEN 'LAPSED'
+        ELSE NULL
+      END AS classification,
+      top_product."productName" AS "mostOrderedProductName",
+      top_product."orderCount" AS "mostOrderedCount"
+    FROM matched customer
+    LEFT JOIN orders order_row ON order_row."customerId" = customer.id
+      AND order_row."tenantId" = ${input.tenantId}
+      AND order_row."storeId" = ${input.storeId}
+    LEFT JOIN top_product ON top_product."customerId" = customer.id
+    GROUP BY customer.id, customer.name, customer.phone, top_product."productName", top_product."orderCount"
+    ORDER BY "lastOrderAt" DESC NULLS LAST, customer.name ASC
+    LIMIT 5
+  `;
+}
+
 export async function searchPosCustomers(search: string) {
   const context = await requirePosContext();
   if (!hasTenantPermission(context.session.tenantRole, Permission.VIEW_CUSTOMER_CONTACT)) {
@@ -233,51 +309,14 @@ export async function searchPosCustomers(search: string) {
       mostOrderedProductName: string | null;
       mostOrderedCount: bigint | null;
     }>
-  >(Prisma.sql`
-    WITH product_counts AS (
-      SELECT order_row."customerId", item."productId", item."productName",
-        COUNT(DISTINCT order_row.id)::bigint AS "orderCount"
-      FROM orders order_row
-      INNER JOIN order_items item ON item."orderId" = order_row.id
-        AND item."tenantId" = order_row."tenantId" AND item."storeId" = order_row."storeId"
-      WHERE order_row."tenantId" = ${context.session.tenantId}
-        AND order_row."storeId" = ${context.store.id}
-        AND order_row.status = 'DELIVERED'::"OrderStatus"
-        AND order_row."paymentStatus" = 'PAID'::"PaymentStatus"
-        AND order_row."customerId" IS NOT NULL
-      GROUP BY order_row."customerId", item."productId", item."productName"
-    ), top_product AS (
-      SELECT DISTINCT ON ("customerId") "customerId", "productName", "orderCount"
-      FROM product_counts
-      ORDER BY "customerId", "orderCount" DESC, "productName" ASC, "productId" ASC
-    )
-    SELECT customer.id, customer.name, customer.phone,
-      COUNT(order_row.id) FILTER (WHERE order_row.status = 'DELIVERED'::"OrderStatus" AND order_row."paymentStatus" = 'PAID'::"PaymentStatus")::bigint AS "completedOrders",
-      COALESCE(SUM(order_row.total) FILTER (WHERE order_row.status = 'DELIVERED'::"OrderStatus" AND order_row."paymentStatus" = 'PAID'::"PaymentStatus"), 0)::bigint AS "totalSpent",
-      MAX(COALESCE(order_row."deliveredAt", order_row."statusChangedAt")) FILTER (WHERE order_row.status = 'DELIVERED'::"OrderStatus" AND order_row."paymentStatus" = 'PAID'::"PaymentStatus") AS "lastOrderAt",
-      CASE
-        WHEN COUNT(order_row.id) FILTER (WHERE order_row.status = 'DELIVERED'::"OrderStatus" AND order_row."paymentStatus" = 'PAID'::"PaymentStatus") = 1 THEN 'NEW'
-        WHEN COUNT(order_row.id) FILTER (WHERE order_row.status = 'DELIVERED'::"OrderStatus" AND order_row."paymentStatus" = 'PAID'::"PaymentStatus") >= 2 AND MAX(COALESCE(order_row."deliveredAt", order_row."statusChangedAt")) FILTER (WHERE order_row.status = 'DELIVERED'::"OrderStatus" AND order_row."paymentStatus" = 'PAID'::"PaymentStatus") >= CURRENT_TIMESTAMP - INTERVAL '60 days' THEN 'RECURRING'
-        WHEN COUNT(order_row.id) FILTER (WHERE order_row.status = 'DELIVERED'::"OrderStatus" AND order_row."paymentStatus" = 'PAID'::"PaymentStatus") >= 2 THEN 'LAPSED'
-        ELSE NULL
-      END AS classification,
-      top_product."productName" AS "mostOrderedProductName",
-      top_product."orderCount" AS "mostOrderedCount"
-    FROM customers customer
-    LEFT JOIN orders order_row ON order_row."customerId" = customer.id AND order_row."tenantId" = customer."tenantId" AND order_row."storeId" = ${context.store.id}
-    WHERE customer."tenantId" = ${context.session.tenantId}
-      AND EXISTS (
-        SELECT 1 FROM orders store_order
-        WHERE store_order."customerId" = customer.id
-          AND store_order."tenantId" = customer."tenantId"
-          AND store_order."storeId" = ${context.store.id}
-      )
-      AND (lower(customer.name) LIKE lower(${`${term}%`}) OR (${phoneNormalized !== ''} AND customer."phoneNormalized" LIKE ${`${phoneNormalized}%`}))
-    LEFT JOIN top_product ON top_product."customerId" = customer.id
-    GROUP BY customer.id, top_product."productName", top_product."orderCount"
-    ORDER BY "lastOrderAt" DESC NULLS LAST, customer.name ASC
-    LIMIT 5
-  `);
+  >(
+    buildPosCustomerSearchSql({
+      tenantId: context.session.tenantId,
+      storeId: context.store.id,
+      term,
+      phoneNormalized,
+    }),
+  );
   if (!customers.length) return [];
   const addresses = await getDb().customerAddress.findMany({
     where: {

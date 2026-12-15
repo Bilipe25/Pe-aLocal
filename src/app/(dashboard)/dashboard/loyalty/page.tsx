@@ -2,11 +2,39 @@ import { CircleCheck, Clock3, Gift, Sparkles, UsersRound } from 'lucide-react';
 
 import { PageHeader } from '@/components/shared/page-header';
 import { LoyaltyProgramForm } from '@/features/loyalty/components/loyalty-program-form';
-import { getLoyaltyDashboard } from '@/server/services/loyalty.service';
+import {
+  getLoyaltyDashboard,
+  getOutstandingLoyaltyRewardsSummary,
+} from '@/server/services/loyalty.service';
+import { getActiveStoreContext } from '@/server/services/store-context.service';
+import { FeatureNotIncluded } from '@/components/dashboard/feature-not-included';
+import { isActiveStoreFeatureIncluded } from '@/server/services/store-feature-gate';
 
 export const metadata = { title: 'Fidelidade' };
 
+/** Benefícios já emitidos continuam valendo depois que a Fidelidade sai do plano. */
+async function outstandingRewardsNote() {
+  const context = await getActiveStoreContext();
+  if (!context) return null;
+  const summary = await getOutstandingLoyaltyRewardsSummary(
+    context.session.tenantId,
+    context.store.id,
+  );
+  if (summary.count === 0) return null;
+  const plural = summary.count === 1 ? 'benefício ainda vale' : 'benefícios ainda valem';
+  const until =
+    summary.withoutExpiry > 0
+      ? 'até serem usados (há benefício sem prazo de validade)'
+      : summary.lastExpiresAt
+        ? `até serem usados ou vencerem; o último vence em ${summary.lastExpiresAt.toLocaleDateString('pt-BR', { timeZone: context.store.timeZone ?? 'America/Sao_Paulo' })}`
+        : 'até serem usados';
+  return `${summary.count} ${plural} para os clientes, ${until}. Eles podem usar no checkout normalmente.`;
+}
+
 export default async function LoyaltyPage() {
+  if (!(await isActiveStoreFeatureIncluded('loyalty'))) {
+    return <FeatureNotIncluded feature="loyalty" note={await outstandingRewardsNote()} />;
+  }
   const result = await getLoyaltyDashboard();
   const metrics = [
     { label: 'Clientes participando', value: result.metrics.participating, icon: UsersRound },

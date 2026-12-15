@@ -23,6 +23,8 @@ export interface StoreSchedulingSettings {
   /** Quantos dias após hoje (no fuso da loja) o cliente pode escolher. 0 = só hoje. */
   maxDaysAhead: number;
   slotMinutes: number;
+  /** Máximo de pedidos agendados por horário; null = sem limite. */
+  maxOrdersPerSlot?: number | null;
 }
 
 export type SchedulingCalendarInput = Pick<
@@ -43,6 +45,7 @@ export interface StoreSchedulingSettingsRow {
   schedulingLeadMinutes: number;
   schedulingMaxDaysAhead: number;
   schedulingSlotMinutes: number;
+  schedulingMaxOrdersPerSlot?: number | null;
 }
 
 export function schedulingSettingsFromRow(
@@ -54,6 +57,7 @@ export function schedulingSettingsFromRow(
     leadMinutes: row?.schedulingLeadMinutes ?? 60,
     maxDaysAhead: row?.schedulingMaxDaysAhead ?? 2,
     slotMinutes: row?.schedulingSlotMinutes ?? 30,
+    maxOrdersPerSlot: row?.schedulingMaxOrdersPerSlot ?? null,
   };
 }
 

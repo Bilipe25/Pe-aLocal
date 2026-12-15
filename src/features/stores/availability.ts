@@ -186,7 +186,11 @@ export function createOpeningIntervalResolver(
   };
 }
 
-export { addDays as addLocalDays, localDateTime as storeLocalDateTime };
+export {
+  addDays as addLocalDays,
+  localDateTime as storeLocalDateTime,
+  wallTimeAsUtc as storeWallTimeAsUtc,
+};
 
 export function evaluateEffectiveStoreAvailability(
   input: StoreAvailabilityInput,

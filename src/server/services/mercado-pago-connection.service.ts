@@ -223,6 +223,21 @@ export async function getMercadoPagoCapability(storeId: string) {
   return { ...capability, paymentHealth };
 }
 
+/**
+ * Por que o Pix automático não aparece para a loja: fora do plano ou ainda
+ * não ligado na plataforma. `null` quando está disponível.
+ */
+export async function getOnlinePaymentUnavailableReason(storeId: string) {
+  const { session } = await requireTenantStoreAccess(storeId, Permission.VIEW_PAYMENT_SETTINGS);
+  const entitlement = await getDb().storeEntitlement.findFirst({
+    where: { storeId, tenantId: session.tenantId },
+    select: { onlinePaymentsEnabled: true },
+  });
+  if (!entitlement?.onlinePaymentsEnabled) return 'not_in_plan' as const;
+  if (!isMercadoPagoEnabled()) return 'platform_off' as const;
+  return null;
+}
+
 export async function startMercadoPagoOAuth(storeId: string) {
   const { session } = await requireTenantStoreAccess(storeId, Permission.EDIT_PAYMENT_SETTINGS);
   const store = await getDb().store.findFirst({

@@ -53,6 +53,7 @@ interface StoreSettingsFormProps {
     schedulingLeadMinutes?: number;
     schedulingMaxDaysAhead?: number;
     schedulingSlotMinutes?: number;
+    schedulingMaxOrdersPerSlot?: number | null;
   } | null;
 }
 
@@ -86,6 +87,7 @@ export function StoreSettingsForm({
     schedulingLeadMinutes: settings?.schedulingLeadMinutes ?? 60,
     schedulingMaxDaysAhead: settings?.schedulingMaxDaysAhead ?? 2,
     schedulingSlotMinutes: settings?.schedulingSlotMinutes ?? 30,
+    schedulingMaxOrdersPerSlot: settings?.schedulingMaxOrdersPerSlot ?? null,
   };
   const [schedulingEnabled, setSchedulingEnabled] = useState(initial.schedulingEnabled);
   const [schedulingAllowWhileOpen, setSchedulingAllowWhileOpen] = useState(
@@ -541,6 +543,28 @@ export function StoreSettingsForm({
                 <FieldMessage
                   id="schedulingSlotMinutes-error"
                   errors={fieldErrors.schedulingSlotMinutes}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="schedulingMaxOrdersPerSlot">Pedidos por horário</Label>
+                <Input
+                  id="schedulingMaxOrdersPerSlot"
+                  name="schedulingMaxOrdersPerSlot"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={500}
+                  placeholder="Sem limite"
+                  defaultValue={initial.schedulingMaxOrdersPerSlot ?? ''}
+                  aria-invalid={Boolean(fieldErrors.schedulingMaxOrdersPerSlot)}
+                  aria-describedby="schedulingMaxOrdersPerSlot-help"
+                />
+                <p id="schedulingMaxOrdersPerSlot-help" className="text-text-secondary text-xs">
+                  Quando o horário enche, ele some da lista do cliente.
+                </p>
+                <FieldMessage
+                  id="schedulingMaxOrdersPerSlot-error"
+                  errors={fieldErrors.schedulingMaxOrdersPerSlot}
                 />
               </div>
             </div>

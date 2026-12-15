@@ -10,7 +10,7 @@ import { requireSuperAdminStoreAccess } from '@/server/auth';
 import { getDb } from '@/server/database/client';
 import { ConflictError, ValidationError } from '@/server/errors';
 import { isDeployedRuntime } from '@/server/runtime-environment';
-import { isConsumerVerificationReady } from '@/server/consumer-verification/provider';
+import { getEntitlementEnvironmentAvailability } from '@/server/services/entitlement-availability';
 import {
   ensureStoreEntitlement,
   entitlementSelect,
@@ -50,11 +50,8 @@ export async function updateStoreEntitlement(
     );
   }
   await ensureStoreEntitlement(tenantId, storeId);
-  if (
-    parsed.data.consumerIdentityEnabled &&
-    isDeployedRuntime() &&
-    !isConsumerVerificationReady()
-  ) {
+  const availability = getEntitlementEnvironmentAvailability();
+  if (parsed.data.consumerIdentityEnabled && !availability.consumerIdentity.available) {
     throw new ValidationError(
       'Configure e valide o provedor de confirmação antes de ativar Conta do cliente e Clientes.',
     );
@@ -67,6 +64,19 @@ export async function updateStoreEntitlement(
       where: { storeId },
       select: entitlementSelect,
     });
+    // Pix automático: não liga uma capacidade nova que o ambiente publicado não
+    // consegue entregar. Quem já tinha continua com ela (volta a funcionar
+    // quando a integração for ligada).
+    if (
+      parsed.data.onlinePaymentsEnabled &&
+      !current.onlinePaymentsEnabled &&
+      isDeployedRuntime() &&
+      !availability.onlinePayments.available
+    ) {
+      throw new ValidationError(
+        `Pagamento online indisponível neste ambiente: ${availability.onlinePayments.reason}`,
+      );
+    }
     const [assets, bannerCount, scheduledBannerCount, customDomainCount, customization] =
       await Promise.all([
         tx.storeAsset.aggregate({
@@ -113,6 +123,44 @@ export async function updateStoreEntitlement(
     }
     if (!parsed.data.customDomainEnabled && customDomainCount > 0) {
       throw new ValidationError('Desabilite os domínios personalizados existentes primeiro.');
+    }
+
+    // Fidelidade: não desliga por baixo de um programa ou campanha em andamento.
+    // A loja (ou o suporte) pausa primeiro; assim o cliente não perde o
+    // progresso em silêncio e o programa não continua emitindo um tipo de
+    // benefício que o plano não cobre mais.
+    const turningOffLoyalty = current.loyaltyEnabled && !parsed.data.loyaltyEnabled;
+    const turningOffAdvanced =
+      current.loyaltyAdvancedRewardsEnabled && !parsed.data.loyaltyAdvancedRewardsEnabled;
+    if (turningOffLoyalty || turningOffAdvanced) {
+      const advancedOnly = !turningOffLoyalty;
+      const rewardFilter = advancedOnly ? { rewardType: { not: 'FIXED_DISCOUNT' as const } } : {};
+      const [activePrograms, activeCampaigns] = await Promise.all([
+        tx.loyaltyProgram.count({ where: { tenantId, storeId, isActive: true, ...rewardFilter } }),
+        tx.customerReturnCampaign.count({
+          where: {
+            tenantId,
+            storeId,
+            status: 'ACTIVE',
+            endsAt: { gt: new Date() },
+            ...rewardFilter,
+          },
+        }),
+      ]);
+      if (activePrograms > 0) {
+        throw new ValidationError(
+          advancedOnly
+            ? 'O programa de fidelidade ativo usa um benefício avançado. Peça à loja para trocar por desconto fixo ou pausar o programa antes.'
+            : 'O programa de fidelidade está ativo. Peça à loja para pausá-lo antes de desligar a Fidelidade.',
+        );
+      }
+      if (activeCampaigns > 0) {
+        throw new ValidationError(
+          advancedOnly
+            ? 'Há campanha de volta em andamento com benefício avançado. Aguarde terminar ou encerre-a antes.'
+            : 'Há campanha de volta em andamento com benefício de fidelidade. Aguarde terminar ou encerre-a antes.',
+        );
+      }
     }
 
     const published = customization ? parseCustomization(customization.publishedConfig) : null;

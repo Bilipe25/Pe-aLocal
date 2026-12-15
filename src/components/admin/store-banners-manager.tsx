@@ -9,6 +9,7 @@ import type { AdminStoreAssetItem } from '@/components/admin/store-assets-manage
 import { deleteStoreBannerAction, saveStoreBannerAction } from '@/features/banners/actions';
 import { BANNER_DESTINATION_TYPES, type BannerDestinationTypeValue } from '@/schemas/store-banner';
 import { ChangeScopeBadge } from '@/components/admin/change-scope-badge';
+import { isoToStoreLocalInput, storeLocalInputToIso } from '@/lib/store-local-time';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
 export interface AdminStoreBannerItem {
@@ -46,13 +47,6 @@ const EMPTY_FORM = {
   priority: 0,
 };
 
-function localDate(value: string | null) {
-  if (!value) return '';
-  const date = new Date(value);
-  const offset = date.getTimezoneOffset() * 60_000;
-  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
-}
-
 export function StoreBannersManager({
   tenantId,
   storeId,
@@ -61,7 +55,10 @@ export function StoreBannersManager({
   destinations,
   maxBanners,
   scheduledEnabled,
+  timeZone,
 }: {
+  /** Fuso da loja: início e fim do banner valem no horário dela. */
+  timeZone: string;
   tenantId: string;
   storeId: string;
   initialBanners: AdminStoreBannerItem[];
@@ -95,8 +92,8 @@ export function StoreBannersManager({
       buttonText: banner.buttonText ?? '',
       destinationType: banner.destinationType,
       destinationValue: banner.destinationValue ?? '',
-      startsAt: localDate(banner.startsAt),
-      endsAt: localDate(banner.endsAt),
+      startsAt: isoToStoreLocalInput(banner.startsAt, timeZone),
+      endsAt: isoToStoreLocalInput(banner.endsAt, timeZone),
       isActive: banner.isActive,
       priority: banner.priority,
     });
@@ -113,8 +110,8 @@ export function StoreBannersManager({
         buttonText: form.buttonText || null,
         destinationType: form.destinationType,
         destinationValue: form.destinationValue || null,
-        startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : null,
-        endsAt: form.endsAt ? new Date(form.endsAt).toISOString() : null,
+        startsAt: storeLocalInputToIso(form.startsAt, timeZone),
+        endsAt: storeLocalInputToIso(form.endsAt, timeZone),
         isActive: form.isActive,
         priority: form.priority,
       });

@@ -213,33 +213,44 @@ export async function getAdminCustomizationData(tenantId: string, storeId: strin
   const { context, customization } = await ensureScopedCustomization(tenantId, storeId);
   const publishedConfig = parseConfig(customization.publishedConfig);
   const draftConfig = customization.draftConfig ? parseConfig(customization.draftConfig) : null;
-  const [revisions, assets, banners, domains, entitlement, categories, products, coupons] =
-    await Promise.all([
-      customizationRepo.listRevisions(tenantId, storeId),
-      assetRepo.listActiveStoreAssets(tenantId, storeId),
-      bannerRepo.listAdminStoreBanners(tenantId, storeId),
-      domainRepo.listAdminStoreDomains(tenantId, storeId),
-      ensureStoreEntitlement(tenantId, storeId),
-      getDb().category.findMany({
-        where: { tenantId, storeId },
-        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-        select: { id: true, name: true, description: true, sortOrder: true, isActive: true },
-      }),
-      getDb().product.findMany({
-        where: { tenantId, storeId, isAvailable: true },
-        orderBy: { name: 'asc' },
-        select: { id: true, name: true },
-      }),
-      getDb().coupon.findMany({
-        where: { tenantId, isActive: true },
-        orderBy: { code: 'asc' },
-        select: { id: true, code: true },
-      }),
-    ]);
+  const [
+    revisions,
+    assets,
+    banners,
+    domains,
+    entitlement,
+    categories,
+    products,
+    coupons,
+    storeTime,
+  ] = await Promise.all([
+    customizationRepo.listRevisions(tenantId, storeId),
+    assetRepo.listActiveStoreAssets(tenantId, storeId),
+    bannerRepo.listAdminStoreBanners(tenantId, storeId),
+    domainRepo.listAdminStoreDomains(tenantId, storeId),
+    ensureStoreEntitlement(tenantId, storeId),
+    getDb().category.findMany({
+      where: { tenantId, storeId },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      select: { id: true, name: true, description: true, sortOrder: true, isActive: true },
+    }),
+    getDb().product.findMany({
+      where: { tenantId, storeId, isAvailable: true },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true },
+    }),
+    getDb().coupon.findMany({
+      where: { tenantId, isActive: true },
+      orderBy: { code: 'asc' },
+      select: { id: true, code: true },
+    }),
+    getDb().store.findFirst({ where: { id: storeId, tenantId }, select: { timeZone: true } }),
+  ]);
   const effectiveConfig = draftConfig ?? publishedConfig;
 
   return {
     store: context.store,
+    storeTimeZone: storeTime?.timeZone ?? 'America/Sao_Paulo',
     customization: {
       id: customization.id,
       schemaVersion: customization.schemaVersion,

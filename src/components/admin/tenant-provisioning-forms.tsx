@@ -21,6 +21,7 @@ import {
   createTenantAction,
 } from '@/features/admin/actions';
 import { slugify } from '@/lib/utils';
+import { STORE_PLANS } from '@/domain/entitlements/plans';
 import type { ActionResult } from '@/server/errors';
 
 type FailedResult = Extract<ActionResult<unknown>, { success: false }>;
@@ -158,6 +159,41 @@ function StoreIdentityFields({
   );
 }
 
+/** Plano inicial da loja. Ajustes finos ficam em Personalização › Recursos. */
+function StorePlanField({ name, idPrefix }: { name: string; idPrefix: string }) {
+  return (
+    <fieldset>
+      <legend className="text-text-primary text-sm font-medium">Plano</legend>
+      <p className="text-text-secondary mt-1 text-xs">
+        Recursos que ainda não funcionam neste ambiente (ex.: Pix automático) ficam desligados até a
+        integração ser ligada.
+      </p>
+      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {Object.values(STORE_PLANS).map((plan) => (
+          <label
+            key={plan.key}
+            htmlFor={`${idPrefix}-${name}-${plan.key}`}
+            className="border-border has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50 flex min-h-11 cursor-pointer gap-2 rounded-lg border p-3 text-sm"
+          >
+            <input
+              id={`${idPrefix}-${name}-${plan.key}`}
+              type="radio"
+              name={name}
+              value={plan.key}
+              defaultChecked={plan.key === 'ESSENTIAL'}
+              className="mt-0.5 h-4 w-4 shrink-0"
+            />
+            <span>
+              <span className="text-text-primary block font-semibold">{plan.label}</span>
+              <span className="text-text-secondary mt-0.5 block text-xs">{plan.description}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 export function CreateTenantForm() {
   const router = useRouter();
   const feedback = useFormFeedback();
@@ -243,6 +279,7 @@ export function CreateTenantForm() {
           slugField="storeSlug"
           fieldErrors={feedback.fieldErrors}
         />
+        <StorePlanField name="storePlan" idPrefix={id} />
       </fieldset>
 
       <div className="flex justify-end">
@@ -311,6 +348,7 @@ export function CreateStoreForm({ tenantId }: { tenantId: string }) {
             slugField="slug"
             fieldErrors={feedback.fieldErrors}
           />
+          <StorePlanField name="plan" idPrefix={id} />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={close}>
               Cancelar
