@@ -11,6 +11,7 @@ import {
   actionSuccess,
   actionError,
   errorToResponse,
+  isDatabaseBusyError,
 } from '@/server/errors';
 
 describe('Domain Errors', () => {
@@ -148,5 +149,40 @@ describe('Action Results', () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+});
+
+describe('banco sem folga', () => {
+  function prismaError(code: string) {
+    const error = new Error(
+      'Transaction API error: Unable to start a transaction in the given time.',
+    );
+    error.name = 'PrismaClientKnownRequestError';
+    Object.assign(error, { code });
+    return error;
+  }
+
+  it('reconhece só os códigos de transação e pool esgotados', () => {
+    expect(isDatabaseBusyError(prismaError('P2028'))).toBe(true);
+    expect(isDatabaseBusyError(prismaError('P2024'))).toBe(true);
+    expect(isDatabaseBusyError(prismaError('P2002'))).toBe(false);
+    expect(isDatabaseBusyError(new Error('P2028'))).toBe(false);
+  });
+
+  it('responde 503 com mensagem de tentar de novo, sem detalhes internos', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const response = errorToResponse(prismaError('P2028'));
+    expect(response.status).toBe(503);
+    expect(response.headers.get('Retry-After')).toBe('2');
+    const body = (await response.json()) as { code: string; message: string };
+    expect(body).toMatchObject({ code: 'SERVICE_BUSY' });
+    expect(body.message).toMatch(/Tente de novo/);
+    expect(JSON.stringify(body)).not.toContain('Transaction API');
+
+    expect(actionError(prismaError('P2024'))).toMatchObject({
+      success: false,
+      error: { code: 'SERVICE_BUSY' },
+    });
+    spy.mockRestore();
   });
 });

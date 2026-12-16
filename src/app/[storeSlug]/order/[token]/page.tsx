@@ -10,6 +10,8 @@ import {
 } from '@/server/queries/public-store';
 import { formatCurrency } from '@/lib/utils';
 import { PixPaymentInfo } from '@/components/storefront/pix-payment-info';
+import { buildStaticPixPayload } from '@/lib/pix/br-code';
+import { qrSvg } from '@/lib/qr/qr-download';
 import { OnlinePixPayment } from '@/components/storefront/online-pix-payment';
 import { cache } from 'react';
 import { CustomerOrderTracking } from '@/components/storefront/customer-order-tracking';
@@ -115,6 +117,17 @@ export default async function OrderPage({ params }: OrderPageProps) {
   const trackingChannel = await privateCustomerOrderChannel(order.publicToken);
   const pickupAddress =
     order.modality === 'PICKUP' ? formatPickupAddress(order.store.address) : null;
+  const pixPayload =
+    order.paymentMethod === 'PIX' && order.payment?.provider === null
+      ? buildStaticPixPayload({
+          keyType: order.store.settings?.pixKeyType ?? null,
+          key: order.store.settings?.pixKey ?? null,
+          recipientName: order.store.settings?.pixRecipient || order.store.name,
+          city: order.store.address?.city ?? null,
+          amountCents: order.total,
+          reference: `PEDIDO${String(order.orderNumber).padStart(4, '0')}`,
+        })
+      : null;
   const contactUrl = storeWhatsappUrl(
     order.store.whatsapp,
     `Olá! Sobre o pedido #${String(order.orderNumber).padStart(4, '0')} na ${order.store.name}.`,
@@ -178,6 +191,8 @@ export default async function OrderPage({ params }: OrderPageProps) {
                 storeName={order.store.name}
                 publicToken={order.publicToken}
                 paymentStatus={order.paymentStatus}
+                pixPayload={pixPayload}
+                pixQrSvg={pixPayload ? qrSvg(pixPayload) : null}
               />
             )}
 

@@ -594,6 +594,12 @@ export async function calculateCheckoutQuote(
     channel?: 'STOREFRONT' | 'POS';
     /** Server-resolved, never read from the submitted cart. */
     verifiedOfferIdentityId?: string | null;
+    /**
+     * Exige o CEP de um endereço digitado na entrega. Sem ele, o cliente poderia
+     * escolher a região de taxa mais barata; o CEP prova que o endereço é dela.
+     * Ligado na criação do pedido do cardápio; a cotação parcial não exige.
+     */
+    requireDeliveryPostalCode?: boolean;
   } = {},
 ): Promise<ResolvedCheckoutQuote | null> {
   const client = options.client ?? getDb();
@@ -1447,6 +1453,11 @@ export async function calculateCheckoutQuote(
         issues.push({
           code: 'OUTSIDE_DELIVERY_AREA',
           message: 'A região escolhida não está disponível para entrega.',
+        });
+      } else if (options.requireDeliveryPostalCode && !savedAddress && !effectivePostalCode) {
+        issues.push({
+          code: 'DELIVERY_ZONE_REQUIRED',
+          message: 'Informe o CEP do endereço de entrega.',
         });
       } else {
         const matchingPostalRange = effectivePostalCode

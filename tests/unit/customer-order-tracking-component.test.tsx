@@ -46,6 +46,36 @@ describe('CustomerOrderTracking', () => {
     });
   });
 
+  it('usa rótulos curtos na linha do tempo e some com "Atualizar" no pedido concluído', () => {
+    const delivered = {
+      ...initialState,
+      modality: 'DELIVERY' as const,
+      status: 'DELIVERED' as const,
+    };
+    mocks.useCustomerOrderTracking.mockReturnValue({
+      state: delivered,
+      expired: false,
+      connection: 'connected',
+      lastSynchronizedAt: delivered.updatedAt,
+      error: null,
+      isRefreshing: false,
+      refresh: mocks.refresh,
+    });
+    render(
+      <CustomerOrderTracking
+        publicToken="4da03571-bffd-45ef-8c44-20686c487838"
+        storeSlug="burger-do-ze"
+        channelName={`private-order-${'a'.repeat(64)}`}
+        timeZone="America/Fortaleza"
+        initialState={delivered}
+      />,
+    );
+
+    const timeline = screen.getByRole('list', { name: 'Etapas do pedido' });
+    expect(timeline).toHaveTextContent('RecebidoAceitoPreparoProntoA caminhoEntregue');
+    expect(screen.queryByRole('button', { name: 'Atualizar' })).not.toBeInTheDocument();
+  });
+
   it('restringe aria-live ao resumo conciso do status', () => {
     const { container } = render(
       <CustomerOrderTracking

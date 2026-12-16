@@ -13,8 +13,11 @@ const baseline = {
   hasMore: false,
 };
 
-vi.mock('@/features/orders/query-actions', () => ({
-  getOrderNotificationSignalsAction: mocks.getOrderNotificationSignalsAction,
+vi.mock('@/features/orders/query-client', () => ({
+  runOrderQuery: (query: string, input: unknown) =>
+    query === 'orderNotificationSignals'
+      ? mocks.getOrderNotificationSignalsAction(input)
+      : Promise.reject(new Error(`consulta inesperada: ${query}`)),
 }));
 
 describe('useOrderNotificationSignals', () => {

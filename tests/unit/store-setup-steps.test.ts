@@ -16,7 +16,9 @@ describe('assistente de configuração', () => {
     expect(result.steps.find((step) => step.key === 'general')?.done).toBe(true);
     expect(result.steps.find((step) => step.key === 'catalog')?.done).toBe(false);
     expect(result.steps.find((step) => step.key === 'open')?.done).toBe(false);
-    expect(result.completed).toBe(SETUP_STEPS.length - 4);
+    // Só as etapas essenciais contam (as opcionais não pesam no número).
+    expect(result.total).toBe(SETUP_STEPS.filter((step) => !step.optional).length);
+    expect(result.completed).toBe(result.total - 3);
   });
 
   it('só conclui quando não há bloqueios e o recebimento está ligado', () => {

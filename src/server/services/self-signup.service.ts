@@ -2,6 +2,7 @@ import 'server-only';
 
 import { Prisma } from '@prisma/client';
 
+import { STARTER_OPENING_HOURS, starterMenuFor } from '@/content/starter-menus';
 import { STORE_PLAN_MONTHLY_PRICE_CENTS, trialEndsAtFrom } from '@/domain/billing/subscription';
 import { createClient as createServerSupabaseClient } from '@/lib/supabase/server';
 import { isReservedSlug } from '@/lib/reserved-slugs';
@@ -70,6 +71,7 @@ export async function requestSelfSignup(
           storeName: data.storeName,
           phone: data.phone,
           plan: data.plan,
+          ...(data.segment ? { segment: data.segment } : {}),
         },
       },
     },
@@ -124,6 +126,87 @@ async function pickAvailableSlug(storeName: string) {
   return usable.find((slug) => !taken.has(slug)) ?? `loja-${crypto.randomUUID().slice(0, 8)}`;
 }
 
+// A loja nasce com cardápio de exemplo, horário e pagamentos: mais gravações
+// que o padrão de 5 s aguenta com o banco longe.
+const STARTER_TRANSACTION_OPTIONS = { maxWait: 5_000, timeout: 20_000 } as const;
+
+/**
+ * Deixa a loja nova quase pronta para vender: horário sugerido (ter–dom,
+ * 18h–23h), dinheiro e cartão na entrega (Pix só depois da chave, senão bloqueia
+ * a abertura) e, se o lojista disse o tipo de negócio, um cardápio de exemplo
+ * para ele trocar nomes e preços.
+ */
+export async function createStarterSetup(
+  tx: Prisma.TransactionClient,
+  input: { tenantId: string; storeId: string; segment?: string | null },
+) {
+  const { tenantId, storeId } = input;
+  await tx.storeSettings.update({
+    where: { storeId },
+    data: { acceptsPix: false, acceptsCash: true, acceptsCardOnDelivery: true },
+  });
+  await tx.openingHour.createMany({
+    data: STARTER_OPENING_HOURS.map((hour) => ({ storeId, ...hour })),
+  });
+
+  const menu = starterMenuFor(input.segment);
+  if (!menu.length) return;
+
+  const categories: Prisma.CategoryCreateManyInput[] = [];
+  const products: Prisma.ProductCreateManyInput[] = [];
+  const groups: Prisma.ProductOptionGroupCreateManyInput[] = [];
+  const options: Prisma.ProductOptionCreateManyInput[] = [];
+  for (const [categoryIndex, category] of menu.entries()) {
+    const categoryId = crypto.randomUUID();
+    categories.push({
+      id: categoryId,
+      tenantId,
+      storeId,
+      name: category.name,
+      sortOrder: categoryIndex + 1,
+    });
+    for (const [productIndex, product] of category.products.entries()) {
+      const productId = crypto.randomUUID();
+      products.push({
+        id: productId,
+        tenantId,
+        storeId,
+        categoryId,
+        name: product.name,
+        description: product.description,
+        basePrice: product.price,
+        isFeatured: product.featured ?? false,
+        sortOrder: productIndex + 1,
+      });
+      for (const [groupIndex, group] of (product.optionGroups ?? []).entries()) {
+        const groupId = crypto.randomUUID();
+        groups.push({
+          id: groupId,
+          productId,
+          title: group.title,
+          isRequired: group.isRequired,
+          isMultiple: group.isMultiple,
+          minSelections: group.minSelections,
+          maxSelections: group.maxSelections,
+          sortOrder: groupIndex + 1,
+        });
+        for (const [optionIndex, option] of group.options.entries()) {
+          options.push({
+            groupId,
+            name: option.name,
+            price: option.price,
+            sortOrder: optionIndex + 1,
+          });
+        }
+      }
+    }
+  }
+  await tx.category.createMany({ data: categories });
+  await tx.product.createMany({ data: products });
+  if (groups.length) await tx.productOptionGroup.createMany({ data: groups });
+  if (options.length) await tx.productOption.createMany({ data: options });
+}
+
 function isUniqueViolation(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }
@@ -151,7 +234,7 @@ export async function completeSelfSignup(
     typeof rawName === 'string' && rawName.trim().length >= 2
       ? rawName.trim().slice(0, 100)
       : email.split('@')[0];
-  const { storeName, phone, plan } = profile.data;
+  const { storeName, phone, plan, segment } = profile.data;
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const slug = await pickAvailableSlug(storeName);
@@ -201,6 +284,7 @@ export async function completeSelfSignup(
           where: { id: store.id },
           data: { whatsapp: phone, phone },
         });
+        await createStarterSetup(tx, { tenantId: tenant.id, storeId: store.id, segment });
         await tx.storeSubscription.create({
           data: {
             tenantId: tenant.id,
@@ -211,7 +295,7 @@ export async function completeSelfSignup(
           },
         });
         return store.id;
-      });
+      }, STARTER_TRANSACTION_OPTIONS);
       return { status: 'CREATED', storeId };
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;

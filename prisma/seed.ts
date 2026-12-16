@@ -439,6 +439,101 @@ async function main() {
   });
   console.log('✅ Adicionais criados');
 
+  // 10b. Vitrine comercial: a demo mostra o que o cardápio sabe fazer.
+  // Ponto da carne (obrigatório), adicionais e "complete seu lanche" em todos
+  // os hambúrgueres. IDs fixos: rodar o seed de novo não duplica nada.
+  const burgerIds = [
+    '00000000-0000-0000-0002-000000000001',
+    '00000000-0000-0000-0002-000000000002',
+    '00000000-0000-0000-0002-000000000003',
+  ];
+  const showcaseGroups = [
+    {
+      key: 'a',
+      title: 'Ponto da carne',
+      description: 'Escolha como prefere o hambúrguer.',
+      isRequired: true,
+      isMultiple: false,
+      minSelections: 1,
+      maxSelections: 1,
+      sortOrder: 0,
+      options: [
+        { name: 'Ao ponto', price: 0 },
+        { name: 'Bem passado', price: 0 },
+        { name: 'Mal passado', price: 0 },
+      ],
+    },
+    {
+      key: 'b',
+      title: 'Turbine seu lanche',
+      description: null,
+      isRequired: false,
+      isMultiple: true,
+      minSelections: 0,
+      maxSelections: 4,
+      sortOrder: 2,
+      options: [
+        { name: 'Bacon extra', price: 400 },
+        { name: 'Cheddar extra', price: 300 },
+        { name: 'Cebola caramelizada', price: 300 },
+        { name: 'Ovo', price: 250 },
+      ],
+    },
+    {
+      key: 'c',
+      title: 'Complete seu lanche',
+      description: 'Batata e refri saem mais em conta junto com o lanche.',
+      isRequired: false,
+      isMultiple: false,
+      minSelections: 0,
+      maxSelections: 1,
+      sortOrder: 3,
+      options: [
+        { name: 'Batata frita + Coca-Cola 350ml', price: 1690 },
+        { name: 'Batata frita', price: 1190 },
+        { name: 'Coca-Cola 350ml', price: 590 },
+      ],
+    },
+  ] as const;
+
+  for (const [burgerIndex, productId] of burgerIds.entries()) {
+    for (const group of showcaseGroups) {
+      // O X-Burguer já tem "Adicionais" (grupo 1); não repete a mesma ideia.
+      if (group.key === 'b' && productId === xBurguer.id) continue;
+      const groupId = `00000000-0000-0000-0003-0000000001${group.key}${burgerIndex}`;
+      await prisma.productOptionGroup.upsert({
+        where: { id: groupId },
+        update: {},
+        create: {
+          id: groupId,
+          productId,
+          title: group.title,
+          description: group.description,
+          isRequired: group.isRequired,
+          isMultiple: group.isMultiple,
+          minSelections: group.minSelections,
+          maxSelections: group.maxSelections,
+          sortOrder: group.sortOrder,
+        },
+      });
+      for (const [optionIndex, option] of group.options.entries()) {
+        const optionId = `00000000-0000-0000-0004-00000001${group.key}${burgerIndex}${optionIndex}0`;
+        await prisma.productOption.upsert({
+          where: { id: optionId },
+          update: {},
+          create: {
+            id: optionId,
+            groupId,
+            name: option.name,
+            price: option.price,
+            sortOrder: optionIndex + 1,
+          },
+        });
+      }
+    }
+  }
+  console.log('✅ Ponto da carne, adicionais e combos da vitrine criados');
+
   // 11. Delivery Zones (field: fee, estimatedTime)
   const centroZone = await prisma.deliveryZone.upsert({
     where: { id: '00000000-0000-0000-0005-000000000001' },

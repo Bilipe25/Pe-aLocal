@@ -74,6 +74,32 @@ describe('PixPaymentInfo', () => {
     expect(mocks.clipboardWriteText).toHaveBeenCalledWith('financeiro@loja.test');
   });
 
+  it('copia o código Pix copia e cola com o valor e mostra o QR', async () => {
+    render(
+      <PixPaymentInfo
+        {...props}
+        pixPayload="00020126CODIGO6304ABCD"
+        pixQrSvg='<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+      />,
+    );
+
+    expect(
+      screen.getAllByRole('img', { name: /QR Code Pix de R\$\s25,00/ }).length,
+    ).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar código Pix copia e cola' }));
+
+    expect(await screen.findByText(/Código Pix copiado/)).toBeInTheDocument();
+    expect(mocks.clipboardWriteText).toHaveBeenCalledWith('00020126CODIGO6304ABCD');
+    expect(screen.getByRole('button', { name: 'Código Pix copiado' })).toBeInTheDocument();
+    // A chave continua disponível para quem prefere digitar.
+    expect(screen.getByRole('button', { name: 'Copiar chave Pix' })).toBeInTheDocument();
+  });
+
+  it('sem código gerado, mostra só a chave', () => {
+    render(<PixPaymentInfo {...props} />);
+    expect(screen.queryByRole('button', { name: /código Pix/ })).not.toBeInTheDocument();
+  });
+
   it('usa fallback por seleção quando a Clipboard API não está disponível', async () => {
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,

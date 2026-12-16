@@ -63,6 +63,8 @@ export function CartFab({ storeId, href }: { storeId: string; href?: string }) {
   const swipeRef = useRef<SwipeState>(initialSwipeState());
   const dismissTimerRef = useRef<number | null>(null);
   const previousRevisionRef = useRef(revision);
+  const previousCountRef = useRef(count);
+  const [bumpKey, setBumpKey] = useState(0);
   const [dragOffset, setDragOffset] = useState(0);
   const [dragWidth, setDragWidth] = useState(1);
   const [isDragging, setIsDragging] = useState(false);
@@ -82,6 +84,12 @@ export function CartFab({ storeId, href }: { storeId: string; href?: string }) {
     setDragOffset(0);
     setIsDragging(false);
   }, [revision]);
+
+  useEffect(() => {
+    // Só "pula" quando entra item: tirar da sacola não merece comemoração.
+    if (count > previousCountRef.current) setBumpKey((key) => key + 1);
+    previousCountRef.current = count;
+  }, [count]);
 
   useEffect(
     () => () => {
@@ -225,7 +233,10 @@ export function CartFab({ storeId, href }: { storeId: string; href?: string }) {
         onClick={handleClick}
       >
         <span className="storefront-cart-fab-leading">
-          <span className="storefront-cart-fab-icon">
+          <span
+            key={bumpKey}
+            className={cn('storefront-cart-fab-icon', bumpKey > 0 && 'is-bumping')}
+          >
             <ShoppingBag aria-hidden="true" />
             <span key={count} className="storefront-cart-count" aria-hidden="true">
               {count}

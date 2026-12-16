@@ -610,6 +610,7 @@ export function CatalogView({
       basePrice={product.basePrice}
       promotionalPrice={promotionalPrices.get(product.id)}
       isFeatured={product.isFeatured}
+      highlight={product.highlight}
       isSoldOut={product.isSoldOut}
       imageUrl={product.imageUrl}
       imageAssetId={product.imageAssetId}

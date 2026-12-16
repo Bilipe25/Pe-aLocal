@@ -1,8 +1,17 @@
 import { redirect } from 'next/navigation';
-import { CircleCheck, CircleMinus, Clock } from 'lucide-react';
+import { ArrowUpRight, CircleCheck, CircleMinus, Clock } from 'lucide-react';
 
 import { PageHeader } from '@/components/shared/page-header';
-import type { SubscriptionState } from '@/domain/billing/subscription';
+import {
+  STORE_PLAN_MONTHLY_PRICE_CENTS,
+  type SubscriptionState,
+} from '@/domain/billing/subscription';
+import {
+  featurePlanHint,
+  formatPlanPrice,
+  planUpgradeWhatsappHref,
+  upgradeOptions,
+} from '@/domain/entitlements/plan-upgrade';
 import { formatCurrency } from '@/lib/utils';
 import { getActiveStorePlanOverview } from '@/server/services/store-feature-gate';
 import { getStoreSubscriptionOverview } from '@/server/services/store-subscription.service';
@@ -52,12 +61,19 @@ export default async function StorePlanPage() {
 
   const included = overview.features.filter((feature) => feature.included);
   const notIncluded = overview.features.filter((feature) => !feature.included);
+  const currentPriceCents =
+    subscription?.monthlyPriceCents ??
+    (overview.planKey ? STORE_PLAN_MONTHLY_PRICE_CENTS[overview.planKey] : null);
+  const upgrades = upgradeOptions(
+    overview.planKey,
+    notIncluded.map((feature) => feature.key),
+  );
 
   return (
     <div className="max-w-3xl">
       <PageHeader
         title="Plano e recursos"
-        description={`O que está liberado para ${overview.storeName}. Para mudar de plano, fale com o suporte PedidoLocal.`}
+        description={`O que está liberado para ${overview.storeName} e o que outros planos acrescentam.`}
       />
 
       {subscription ? (
@@ -97,6 +113,32 @@ export default async function StorePlanPage() {
         ) : null}
       </section>
 
+      {upgrades.length > 0 ? (
+        <section className="border-brand-200 bg-brand-50 mt-4 rounded-xl border p-5">
+          <h2 className="text-text-primary text-base font-semibold">Mudar de plano</h2>
+          <p className="text-text-secondary mt-1 text-sm">
+            O botão abre o WhatsApp do suporte PedidoLocal com o pedido de troca já escrito.
+          </p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {upgrades.map((plan) => (
+              <a
+                key={plan.key}
+                href={planUpgradeWhatsappHref({
+                  storeName: overview.storeName,
+                  targetPlan: plan.key,
+                })}
+                target="_blank"
+                rel="noreferrer"
+                className="bg-brand-600 hover:bg-brand-700 focus-visible:ring-brand-500 inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold text-white focus-visible:ring-2 focus-visible:outline-none"
+              >
+                Mudar para {plan.label} · {formatPlanPrice(plan.monthlyPriceCents)}/mês
+                <ArrowUpRight className="size-4" aria-hidden="true" />
+              </a>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       <section className="border-border bg-surface mt-4 rounded-xl border p-5">
         <h2 className="text-text-primary text-base font-semibold">Em todos os planos</h2>
         <ul className="mt-3 space-y-2">
@@ -129,6 +171,11 @@ export default async function StorePlanPage() {
                         ? 'Já faz parte do seu plano e será liberado assim que a integração estiver pronta na plataforma.'
                         : feature.description}
                     </span>
+                    {!feature.included ? (
+                      <span className="text-brand-700 mt-1 block text-xs font-semibold">
+                        {featurePlanHint(feature.key, currentPriceCents)}
+                      </span>
+                    ) : null}
                   </span>
                   <IncludedMark
                     included={feature.included}

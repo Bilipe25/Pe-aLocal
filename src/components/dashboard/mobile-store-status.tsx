@@ -69,7 +69,13 @@ const STATE_PRESENTATION: Record<
  * Selo de status da loja no cabeçalho do celular: mostra se a loja recebe
  * pedidos agora e, com um toque, abre, pausa ou fecha.
  */
-export function MobileStoreStatus({ storeStatus }: { storeStatus: DashboardStoreStatus }) {
+export function MobileStoreStatus({
+  storeStatus,
+  share,
+}: {
+  storeStatus: DashboardStoreStatus;
+  share?: { storeName: string; storeUrl: string };
+}) {
   const [open, setOpen] = useState(false);
   const presentation = STATE_PRESENTATION[storeStatus.state];
 
@@ -116,6 +122,7 @@ export function MobileStoreStatus({ storeStatus }: { storeStatus: DashboardStore
                 storeId={storeStatus.storeId}
                 status={storeStatus.status}
                 expectedConfigurationVersion={storeStatus.configurationVersion}
+                share={share}
               />
             ) : (
               <p className="text-text-secondary text-sm">

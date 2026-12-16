@@ -571,6 +571,7 @@ describe('OrderRepository checkout v2', () => {
       client: mocks.tx,
       now,
       savedAddress: null,
+      requireDeliveryPostalCode: true,
     });
     expect(mocks.writeOrderCreatedAudit).toHaveBeenCalledWith(
       mocks.tx,
@@ -1064,6 +1065,7 @@ describe('OrderRepository checkout v2', () => {
       client: mocks.tx,
       now: expect.any(Date),
       savedAddress: { ...resolvedAddress, mappedDeliveryZoneId: 'zone-a' },
+      requireDeliveryPostalCode: true,
     });
     expect(mocks.tx.order.create.mock.calls[0][0].data).toMatchObject({
       deliveryAddress:

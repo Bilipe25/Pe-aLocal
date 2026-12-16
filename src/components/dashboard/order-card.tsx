@@ -308,10 +308,20 @@ export function OrderCard({
   const importantNote = preview.find((item) => item.notes?.trim())?.notes?.trim() ?? null;
 
   return (
+    // O card inteiro abre o pedido (no celular o olho era pequeno demais). Teclado
+    // e leitor de tela continuam no botão "Abrir pedido", que é o controle real.
     <article
       aria-labelledby={`order-card-title-${order.id}`}
       data-selected={selected ? 'true' : 'false'}
-      className={`order-card-operational bg-surface group w-full rounded-xl border p-3 shadow-sm transition-[border-color,box-shadow,transform] duration-150 motion-reduce:transition-none ${
+      onClick={(event) => {
+        const target = event.target as HTMLElement;
+        // Cliques em diálogos abertos pelo card (portais) também sobem até aqui.
+        if (!event.currentTarget.contains(target)) return;
+        if (target.closest('button, a, input, select, textarea, label, [role="dialog"]')) return;
+        if (window.getSelection()?.toString()) return;
+        onClick();
+      }}
+      className={`order-card-operational bg-surface group w-full cursor-pointer rounded-xl border p-3 shadow-sm transition-[border-color,box-shadow,transform] duration-150 motion-reduce:transition-none ${
         selected
           ? 'border-brand-500 ring-brand-500/20 ring-2'
           : order.hasOperationalAlert

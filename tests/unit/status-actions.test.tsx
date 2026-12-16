@@ -115,7 +115,11 @@ describe('ações de status no drawer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar pagamento' }));
     const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar pagamento' }));
+    // O diálogo diz quanto e como, para não confirmar o pedido errado.
+    expect(
+      within(dialog).getByText(/^Confirmar R\$\s[\d.,]+ recebidos via (Pix|dinheiro|cartão)\?$/),
+    ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Confirmar R\$/ }));
 
     await waitFor(() => expect(mocks.confirmPayment).toHaveBeenCalledOnce());
     expect(onOrderChanged).toHaveBeenCalledWith(order.id);

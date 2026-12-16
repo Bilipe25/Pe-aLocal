@@ -143,7 +143,7 @@ describe('CatalogClientView', () => {
     const { container } = renderCatalog();
 
     expect(
-      container.querySelector('img[src="/api/tenant/assets/asset-product-1?width=128"]'),
+      container.querySelector('img[src="/api/tenant/assets/asset-product-1?width=192"]'),
     ).toBeInTheDocument();
     expect(
       container.querySelector('img[src="https://cdn.example.com/x-salada.webp"]'),

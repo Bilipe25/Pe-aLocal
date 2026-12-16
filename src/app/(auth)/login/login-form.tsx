@@ -192,6 +192,12 @@ export function LoginForm({ demoCredentials }: { demoCredentials?: DemoCredentia
           Preciso de acesso à loja
         </Link>
       </div>
+      <p className="border-border border-t pt-4 text-center text-sm">
+        <span className="text-text-secondary">Ainda não tem loja? </span>
+        <Link className="text-brand-700 font-semibold underline underline-offset-4" href="/comecar">
+          Criar minha loja grátis
+        </Link>
+      </p>
 
       {demoCredentials && (
         <aside

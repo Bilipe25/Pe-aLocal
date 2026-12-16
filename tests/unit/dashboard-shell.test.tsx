@@ -23,8 +23,8 @@ vi.mock('@/features/stores/actions', () => ({
   toggleStoreStatusAction: vi.fn(),
 }));
 
-vi.mock('@/features/orders/query-actions', () => ({
-  getNewOrderBadgeCountAction: async () => ({ success: true, data: mocks.newOrders }),
+vi.mock('@/features/orders/query-client', () => ({
+  runOrderQuery: async () => ({ success: true, data: mocks.newOrders }),
 }));
 
 const store = {
@@ -143,6 +143,28 @@ describe('shell operacional do painel do tenant', () => {
       </DashboardShell>,
     );
     expect(screen.getAllByRole('link', { name: 'Cozinha' })).toHaveLength(1);
+  });
+
+  it('mostra recurso de outro plano com cadeado e o plano que libera', () => {
+    render(
+      <DashboardShell
+        userName="Rafael Lima"
+        tenantRole="OWNER"
+        stores={[store]}
+        activeStore={store}
+        activeStoreTimeZone="America/Fortaleza"
+        initialNowIso="2026-07-31T14:30:00.000Z"
+        lockedNav={{ kds: 'Profissional', diningRoom: 'Profissional' }}
+      >
+        <p>Painel</p>
+      </DashboardShell>,
+    );
+    const kitchen = screen.getByRole('link', {
+      name: /Cozinha.*Disponível no plano.*Profissional/,
+    });
+    expect(kitchen).toHaveAttribute('href', '/dashboard/kds');
+    // O Salão não tem tela própria de "fora do plano": leva à página de planos.
+    expect(screen.getByRole('link', { name: /Salão/ })).toHaveAttribute('href', '/dashboard/plan');
   });
 
   it('expõe Relatórios somente quando acesso avançado já foi autorizado', () => {

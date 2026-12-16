@@ -123,7 +123,11 @@ describe('ação operacional direta do card', () => {
 
     await waitFor(() =>
       expect(mocks.toastError).toHaveBeenCalledWith(
-        'Não foi possível atualizar o pedido. Verifique sua conexão e tente novamente.',
+        'Não deu para aceitar o pedido #1042.',
+        expect.objectContaining({
+          description: expect.stringContaining('Sem conexão'),
+          action: expect.objectContaining({ label: 'Tentar de novo' }),
+        }),
       ),
     );
     expect(screen.getByRole('button', { name: 'Aceitar pedido #1042' })).toBeEnabled();

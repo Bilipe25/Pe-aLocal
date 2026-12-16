@@ -33,8 +33,8 @@ export function StoreWelcome({
   const assistant = setupAssistantHref(storeId);
   const catalog = setup.steps.find((step) => step.key === 'catalog')!;
   const steps = setup.steps.filter((step) => !step.optional);
-  const completed = steps.filter((step) => step.done).length;
-  const percent = Math.round((completed / steps.length) * 100);
+  const { completed, total } = setup;
+  const percent = total ? Math.round((completed / total) * 100) : 100;
   const next = !catalog.done ? catalog : steps.find((step) => !step.done);
   const addCategory = next === catalog && categories === 0,
     addProduct = next === catalog && !addCategory && products === 0;
@@ -77,7 +77,7 @@ export function StoreWelcome({
           </p>
           <div className="mt-5 flex justify-between text-sm font-semibold">
             <span>
-              {completed} de {steps.length} etapas essenciais
+              {completed} de {total} etapas essenciais
             </span>
             <span>{percent}%</span>
           </div>
@@ -86,14 +86,15 @@ export function StoreWelcome({
             role="progressbar"
             aria-label="Etapas essenciais de abertura"
             aria-valuemin={0}
-            aria-valuemax={steps.length}
+            aria-valuemax={total}
             aria-valuenow={completed}
           >
-            {steps.map((step, i) => (
+            {/* Cada segmento é a etapa da lista ao lado: pinta as feitas, não as primeiras N. */}
+            {steps.map((step) => (
               <span
                 key={step.key}
                 className={
-                  'h-2 flex-1 rounded-full ' + (i < completed ? 'bg-[#306445]' : 'bg-[#d7c7b0]')
+                  'h-2 flex-1 rounded-full ' + (step.done ? 'bg-[#306445]' : 'bg-[#d7c7b0]')
                 }
               />
             ))}
@@ -106,6 +107,18 @@ export function StoreWelcome({
             {label}
             <ArrowRight size={18} className="shrink-0" aria-hidden />
           </Link>
+          {firstVisit && products > 0 ? (
+            <p className="text-text-secondary mt-3 text-sm">
+              Sua loja já tem um cardápio de exemplo.{' '}
+              <Link
+                href="/dashboard/catalog"
+                className="text-brand-700 font-semibold underline underline-offset-4"
+              >
+                Troque nomes e preços
+              </Link>{' '}
+              antes de divulgar.
+            </p>
+          ) : null}
         </div>
         <div className="bg-papel rounded-xl px-4 py-1">
           <ul className="divide-border divide-y">

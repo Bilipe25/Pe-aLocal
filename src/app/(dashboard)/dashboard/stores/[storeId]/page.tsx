@@ -188,6 +188,7 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
               storeId={store.id}
               status={store.status}
               expectedConfigurationVersion={store.configurationVersion}
+              share={{ storeName: store.name, storeUrl: getStorefrontUrl(store.slug) }}
             />
           ) : (
             <ReadOnlyNotice message="O status da unidade pode ser consultado acima, mas somente o proprietário pode alterá-lo." />

@@ -132,7 +132,7 @@ test.describe.serial('carrinho e checkout v2', () => {
     ).toBe(true);
   });
 
-  test('calcula entrega por zona e mantém o CEP opcional', async ({ page }) => {
+  test('calcula entrega por zona e exige o CEP antes do pagamento', async ({ page }) => {
     test.skip(!(await addFirstAvailableProduct(page)), 'A loja E2E não possui produto disponível.');
     test.skip(!(await openCheckout(page)), 'O checkout não está disponível.');
     await continueIdentificationAsGuest(page);
@@ -153,12 +153,13 @@ test.describe.serial('carrinho e checkout v2', () => {
 
     await zoneSelect.selectOption(zones[0]);
     await expect(page.getByText(/Entrega disponível/)).toBeVisible();
-    await expect(page.getByLabel('CEP (opcional)')).toHaveValue('');
+    await expect(page.getByLabel('CEP', { exact: true })).toHaveValue('');
 
     await page.getByLabel('Rua').fill('Rua E2E');
     await page.getByLabel('Número').fill('100');
     await page.getByRole('button', { name: 'Continuar para pagamento' }).click();
-    await expect(page.getByRole('heading', { name: 'Como prefere pagar?' })).toBeVisible();
+    await expect(page.getByText('Informe o CEP do endereço de entrega.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Como prefere pagar?' })).toHaveCount(0);
   });
 
   test('rejeita CEP incompatível com a zona escolhida sem bloquear o preenchimento manual', async ({
@@ -185,7 +186,7 @@ test.describe.serial('carrinho e checkout v2', () => {
         response.request().method() === 'POST' &&
         response.url().includes(`/api/storefront/${storeSlug}/checkout/quote`),
     );
-    await page.getByLabel('CEP (opcional)').fill(outsidePostalCode!);
+    await page.getByLabel('CEP', { exact: true }).fill(outsidePostalCode!);
     await quoteAfterPostalCode;
     await expect(
       page.getByText(/não pertence à região escolhida|não está na área de entrega/i),
@@ -215,7 +216,7 @@ test.describe.serial('carrinho e checkout v2', () => {
     let compatibleZoneFound = false;
     for (const zoneId of zones) {
       await zoneSelect.selectOption(zoneId);
-      const postalInput = page.getByLabel('CEP (opcional)');
+      const postalInput = page.getByLabel('CEP', { exact: true });
       await postalInput.clear();
       const quoteAfterPostalCode = page.waitForResponse(
         (response) =>

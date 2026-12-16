@@ -198,6 +198,7 @@ describe('POST checkout/quote', () => {
     expect(mocks.calculateCheckoutQuote).toHaveBeenCalledOnce();
     expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), {
       isolationLevel: 'ReadCommitted',
+      maxWait: 5_000,
       timeout: 10_000,
     });
   });

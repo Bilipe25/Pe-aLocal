@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   getDb: vi.fn(),
   unstableCache: vi.fn(),
   storeFindUnique: vi.fn(),
+  orderItemGroupBy: vi.fn(),
   storeFindMany: vi.fn(),
   storeSlugRedirectFindUnique: vi.fn(),
   categoryFindMany: vi.fn(),
@@ -111,6 +112,7 @@ function publicStore() {
 
 describe('queries públicas da loja', () => {
   beforeEach(() => {
+    mocks.orderItemGroupBy.mockResolvedValue([]);
     vi.clearAllMocks();
     mocks.requestId += 1;
     mocks.unstableCache.mockImplementation((callback: () => Promise<unknown>) => callback);
@@ -136,6 +138,7 @@ describe('queries públicas da loja', () => {
       storeSlugRedirect: { findUnique: mocks.storeSlugRedirectFindUnique },
       category: { findMany: mocks.categoryFindMany },
       product: { findFirst: mocks.productFindFirst },
+      orderItem: { groupBy: mocks.orderItemGroupBy },
       deliveryZone: { findMany: mocks.deliveryZoneFindMany },
       storeEntitlement: { findFirst: mocks.storeEntitlementFindFirst },
       storeAsset: {
@@ -541,6 +544,45 @@ describe('queries públicas da loja', () => {
         }),
       }),
     );
+  });
+
+  it('marca "Mais pedido" pelas vendas de 30 dias e "Novo" só quando há produtos antigos', async () => {
+    const now = Date.now();
+    const product = (id: string, ageDays: number) => ({
+      id,
+      name: id,
+      description: null,
+      imageUrl: null,
+      imageAssetId: null,
+      basePrice: 1_000,
+      isFeatured: false,
+      isSoldOut: false,
+      createdAt: new Date(now - ageDays * 86_400_000),
+      optionGroups: [],
+    });
+    mocks.categoryFindMany.mockResolvedValue([
+      {
+        id: 'category-1',
+        name: 'Lanches',
+        description: null,
+        products: [product('campeao', 90), product('pouco', 90), product('novo', 3)],
+      },
+    ]);
+    mocks.orderItemGroupBy.mockResolvedValue([
+      { productId: 'campeao', _sum: { quantity: 12 } },
+      { productId: 'pouco', _sum: { quantity: 2 } },
+    ]);
+
+    const [category] = await getPublicCatalog('store-1', 'tenant-1');
+    const highlight = Object.fromEntries(category.products.map((p) => [p.id, p.highlight]));
+
+    expect(highlight).toEqual({ campeao: 'BEST_SELLER', pouco: null, novo: 'NEW' });
+    expect(category.products[0]).not.toHaveProperty('createdAt');
+    expect(mocks.orderItemGroupBy.mock.calls[0][0].where.order).toMatchObject({
+      tenantId: 'tenant-1',
+      storeId: 'store-1',
+      status: { not: 'CANCELLED' },
+    });
   });
 
   it('mantém o catálogo inicial leve e escopa produtos por tenant e loja', async () => {

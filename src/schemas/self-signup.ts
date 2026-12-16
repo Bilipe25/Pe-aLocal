@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { STARTER_SEGMENTS } from '@/content/starter-menus';
 import { normalizePhone, validateBrazilianPhone } from '@/lib/brazil';
 
 // =============================================================================
@@ -36,6 +37,8 @@ export const selfSignupProfileSchema = z.object({
     .max(100, 'Nome da loja muito longo.'),
   phone: phoneSchema,
   plan: z.enum(SELF_SIGNUP_PLANS),
+  /** Tipo de negócio: define o cardápio de exemplo. Opcional para cadastros antigos. */
+  segment: z.enum(STARTER_SEGMENTS).optional(),
 });
 
 export const selfSignupSchema = selfSignupProfileSchema.extend({

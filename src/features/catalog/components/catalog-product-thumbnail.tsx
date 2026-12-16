@@ -16,7 +16,7 @@ export function CatalogProductThumbnail({
   imageUrl,
   imageAssetId,
 }: CatalogProductThumbnailProps) {
-  const resolvedUrl = imageAssetId ? tenantStoreAssetUrl(imageAssetId, 128) : imageUrl;
+  const resolvedUrl = imageAssetId ? tenantStoreAssetUrl(imageAssetId, 192) : imageUrl;
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const canRenderImage = Boolean(resolvedUrl && failedUrl !== resolvedUrl);
 

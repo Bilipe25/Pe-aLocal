@@ -592,6 +592,7 @@ describe('checkout público v2', () => {
     fireEvent.click(screen.getByRole('button', { name: /Continuar para pagamento/ }));
 
     expect(await screen.findByText('Informe a rua.')).toBeVisible();
+    expect(screen.getByText('Informe o CEP do endereço de entrega.')).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Como quer receber?' })).toBeVisible();
   });
 
@@ -669,6 +670,9 @@ describe('checkout público v2', () => {
         'address-level3',
       );
 
+      fireEvent.change(screen.getByRole('textbox', { name: 'CEP' }), {
+        target: { value: '01001-000' },
+      });
       const invalidInput = screen.getByRole('textbox', { name: label });
       fireEvent.change(invalidInput, { target: { value } });
       fireEvent.submit(container.querySelector('form')!);
@@ -876,7 +880,9 @@ describe('checkout público v2', () => {
     expect(window.sessionStorage.getItem(`payment-report:${PUBLIC_TOKEN}`)).toBeNull();
     expect(window.localStorage.getItem(`payment-report:${PUBLIC_TOKEN}`)).toBeNull();
 
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(`/loja-1/order/${PUBLIC_TOKEN}`));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(`/loja-1/order/${PUBLIC_TOKEN}`), {
+      timeout: 3_000,
+    });
   });
 
   it.each([

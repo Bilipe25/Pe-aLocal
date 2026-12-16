@@ -261,6 +261,24 @@ function logUnexpectedError(scope: '[UNEXPECTED_ERROR]' | '[ACTION_ERROR]', erro
   console.error(scope, databaseCode ? { kind, databaseCode } : { kind });
 }
 
+/**
+ * Banco momentaneamente sem folga: a transação não começou ou estourou o tempo
+ * (P2028) ou não havia conexão livre no pool (P2024). Nada foi gravado, então o
+ * cliente pode simplesmente tentar de novo.
+ */
+const DATABASE_BUSY_CODES = new Set(['P2024', 'P2028']);
+const DATABASE_BUSY_MESSAGE = 'Estamos com muito movimento agora. Tente de novo em instantes.';
+
+export function isDatabaseBusyError(error: unknown) {
+  if (!(error instanceof Error) || error.name !== 'PrismaClientKnownRequestError') return false;
+  try {
+    const code = Reflect.get(error, 'code');
+    return typeof code === 'string' && DATABASE_BUSY_CODES.has(code);
+  } catch {
+    return false;
+  }
+}
+
 // =============================================================================
 // Helper para converter DomainError em Response
 // =============================================================================
@@ -280,6 +298,13 @@ export function errorToResponse(error: unknown): Response {
 
   // Erro inesperado — log interno, resposta genérica
   logUnexpectedError('[UNEXPECTED_ERROR]', error);
+
+  if (isDatabaseBusyError(error)) {
+    return Response.json(
+      { statusCode: 503, code: 'SERVICE_BUSY', message: DATABASE_BUSY_MESSAGE, details: [] },
+      { ...responseInit, status: 503, headers: { ...responseInit.headers, 'Retry-After': '2' } },
+    );
+  }
 
   return Response.json(
     {
@@ -326,6 +351,10 @@ export function actionError(error: unknown): ActionResult<never> {
   }
 
   logUnexpectedError('[ACTION_ERROR]', error);
+
+  if (isDatabaseBusyError(error)) {
+    return { success: false, error: { code: 'SERVICE_BUSY', message: DATABASE_BUSY_MESSAGE } };
+  }
 
   return {
     success: false,

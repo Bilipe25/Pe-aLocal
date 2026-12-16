@@ -8,6 +8,11 @@ import { CirclePause, LockKeyhole, Store } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { toggleStoreStatusAction } from '@/features/stores/actions';
+import {
+  StoreLiveCelebration,
+  markStoreLiveCelebrated,
+  wasStoreLiveCelebrated,
+} from '@/features/stores/components/store-live-celebration';
 
 type StoreStatus = 'OPEN' | 'CLOSED' | 'PAUSED';
 
@@ -15,14 +20,18 @@ export function StoreStatusControl({
   storeId,
   status,
   expectedConfigurationVersion,
+  share,
 }: {
   storeId: string;
   status: StoreStatus;
   expectedConfigurationVersion: number;
+  /** Link público: com ele, a primeira abertura da loja vira comemoração com link e QR. */
+  share?: { storeName: string; storeUrl: string };
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [configurationVersion, setConfigurationVersion] = useState(expectedConfigurationVersion);
+  const [celebrating, setCelebrating] = useState(false);
 
   async function changeStatus(nextStatus: StoreStatus) {
     const result = await toggleStoreStatusAction(storeId, configurationVersion, nextStatus);
@@ -32,6 +41,13 @@ export function StoreStatusControl({
     }
 
     setConfigurationVersion(result.data.configurationVersion);
+
+    if (nextStatus === 'OPEN' && share && !wasStoreLiveCelebrated(storeId)) {
+      markStoreLiveCelebrated(storeId);
+      setCelebrating(true);
+      router.refresh();
+      return true;
+    }
 
     toast.success(
       nextStatus === 'OPEN'
@@ -109,6 +125,14 @@ export function StoreStatusControl({
           }
         />
       </div>
+      {share ? (
+        <StoreLiveCelebration
+          open={celebrating}
+          onOpenChange={setCelebrating}
+          storeName={share.storeName}
+          storeUrl={share.storeUrl}
+        />
+      ) : null}
     </div>
   );
 }

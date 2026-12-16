@@ -58,6 +58,8 @@ export interface PublicStorefrontProductSummaryDto {
   basePrice: number;
   isFeatured: boolean;
   isSoldOut: boolean;
+  /** Selo calculado: entre os mais vendidos dos últimos 30 dias, ou cadastrado há pouco. */
+  highlight?: 'BEST_SELLER' | 'NEW' | null;
   /**
    * false quando o produto não tem opções a escolher: o "+" do cardápio já
    * adiciona direto. Ausente (cache antigo) conta como "precisa abrir".

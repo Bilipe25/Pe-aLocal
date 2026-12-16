@@ -1287,6 +1287,29 @@ describe('cotação autoritativa do checkout', () => {
     });
   });
 
+  it('exige o CEP na criação do pedido para a região não ser escolhida pela taxa', async () => {
+    const client = createClient();
+    client.deliveryZone.findFirst.mockResolvedValue({
+      id: 'zone-a',
+      name: 'Centro',
+      fee: 600,
+      minOrderValue: 0,
+      estimatedTime: '40-55 min',
+    });
+
+    const quote = await calculateCheckoutQuote(
+      'loja-a',
+      input({ modality: 'DELIVERY', deliveryZoneId: 'zone-a' }),
+      { client: client as never, now, requireDeliveryPostalCode: true },
+    );
+
+    expect(quote).toMatchObject({ deliveryZoneId: null, deliveryFee: 0, canCheckout: false });
+    expect(quote?.issues).toContainEqual({
+      code: 'DELIVERY_ZONE_REQUIRED',
+      message: 'Informe o CEP do endereço de entrega.',
+    });
+  });
+
   it('normaliza o CEP legado do endereço salvo e vincula a versão ao fingerprint', async () => {
     const client = createClient();
     client.deliveryZone.findFirst.mockResolvedValue({

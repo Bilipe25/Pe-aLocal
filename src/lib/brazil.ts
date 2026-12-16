@@ -30,6 +30,22 @@ const BRAZILIAN_STATES = new Set([
 
 export type PixKeyKind = 'CPF' | 'CNPJ' | 'EMAIL' | 'PHONE' | 'RANDOM';
 
+export const PIX_KEY_KIND_LABELS: Record<PixKeyKind, string> = {
+  CPF: 'CPF',
+  CNPJ: 'CNPJ',
+  EMAIL: 'E-mail',
+  PHONE: 'Celular',
+  RANDOM: 'Chave aleatória',
+};
+
+/** Rótulo do tipo de chave Pix para exibição; valores desconhecidos não aparecem crus. */
+export function pixKeyKindLabel(value: string | null | undefined) {
+  if (!value) return null;
+  return Object.hasOwn(PIX_KEY_KIND_LABELS, value)
+    ? PIX_KEY_KIND_LABELS[value as PixKeyKind]
+    : null;
+}
+
 function digits(value: string) {
   return value.replace(/\D/g, '');
 }

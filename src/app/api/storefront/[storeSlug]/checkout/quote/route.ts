@@ -204,6 +204,9 @@ export async function POST(
       },
       {
         isolationLevel: 'ReadCommitted',
+        // Leitura só: esperar um pouco por conexão livre é melhor que devolver erro
+        // ao cliente (o padrão de 2 s estourava em horário de pico).
+        maxWait: 5_000,
         timeout: 10_000,
       },
     );

@@ -2,16 +2,7 @@
 
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 
-import {
-  getOrderBoardSnapshotAction,
-  getOrderBoardTemporalSummaryAction,
-  getDailyOrderMetricsAction,
-  getOrderDetailsAction,
-  getOrderHistoryAction,
-  getOrderInternalNotesAction,
-  getOrderNotificationSignalsAction,
-  getOrderQueueAction,
-} from '@/features/orders/query-actions';
+import { runOrderQuery } from '@/features/orders/query-client';
 import { ORDER_NOTIFICATION_SEEN_EVENT_LIMIT } from '@/features/orders/query-constants';
 import type { OrderRealtimeState } from '@/hooks/use-order-realtime';
 import { orderQueryKeys, safeOrderBoardFilterKey } from '@/lib/query/keys/orders';
@@ -50,7 +41,11 @@ export function useOrderQueue(
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
       if (signal.aborted) throw new DOMException('Consulta cancelada.', 'AbortError');
-      const result = await getOrderQueueAction({ ...filters, cursor: pageParam ?? undefined });
+      const result = await runOrderQuery(
+        'orderQueue',
+        { ...filters, cursor: pageParam ?? undefined },
+        signal,
+      );
       if (signal.aborted) throw new DOMException('Consulta cancelada.', 'AbortError');
       return actionData(result);
     },
@@ -80,7 +75,7 @@ export function useOrderBoard(
     queryKey: orderQueryKeys.board(storeId, authorizationScope, filters, searchToken),
     queryFn: async ({ signal }) => {
       if (signal.aborted) throw new DOMException('Consulta cancelada.', 'AbortError');
-      const result = actionData(await getOrderBoardSnapshotAction(filters));
+      const result = actionData(await runOrderQuery('orderBoardSnapshot', filters, signal));
       if (signal.aborted) throw new DOMException('Consulta cancelada.', 'AbortError');
       return result;
     },
@@ -108,7 +103,7 @@ export function useOrderBoardTemporalSummary(
     ),
     queryFn: async ({ signal }) => {
       if (signal.aborted) throw new DOMException('Consulta cancelada.', 'AbortError');
-      const result = actionData(await getOrderBoardTemporalSummaryAction(filters));
+      const result = actionData(await runOrderQuery('orderBoardTemporalSummary', filters, signal));
       if (signal.aborted) throw new DOMException('Consulta cancelada.', 'AbortError');
       return result;
     },
@@ -178,7 +173,7 @@ export function useOrderNotificationSignals(
         let pages = 0;
         do {
           const data = actionData(
-            await getOrderNotificationSignalsAction({
+            await runOrderQuery('orderNotificationSignals', {
               cursor,
               seenEventIds: [...processedEventIds.keys()],
             }),
@@ -263,7 +258,7 @@ export function useOrderDetails(
     queryFn: async ({ signal }) => {
       if (!orderId) throw new Error('Pedido não selecionado.');
       if (signal.aborted) throw new DOMException('Consulta cancelada.', 'AbortError');
-      return actionData(await getOrderDetailsAction({ orderId }));
+      return actionData(await runOrderQuery('orderDetails', { orderId }, signal));
     },
     enabled: Boolean(storeId && orderId),
     staleTime: 10_000,
@@ -288,11 +283,11 @@ export function useOrderHistory(
       if (!orderId) throw new Error('Pedido não selecionado.');
       if (signal.aborted) throw new DOMException('Consulta cancelada.', 'AbortError');
       return actionData(
-        await getOrderHistoryAction({
-          orderId,
-          cursor: pageParam ?? undefined,
-          pageSize: 20,
-        }),
+        await runOrderQuery(
+          'orderHistory',
+          { orderId, cursor: pageParam ?? undefined, pageSize: 20 },
+          signal,
+        ),
       );
     },
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
@@ -315,11 +310,11 @@ export function useOrderInternalNotes(
       if (!orderId) throw new Error('Pedido não selecionado.');
       if (signal.aborted) throw new DOMException('Consulta cancelada.', 'AbortError');
       return actionData(
-        await getOrderInternalNotesAction({
-          orderId,
-          cursor: pageParam ?? undefined,
-          pageSize: 20,
-        }),
+        await runOrderQuery(
+          'orderInternalNotes',
+          { orderId, cursor: pageParam ?? undefined, pageSize: 20 },
+          signal,
+        ),
       );
     },
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
@@ -339,7 +334,7 @@ export function useOrderMetrics(
     queryKey: orderQueryKeys.metrics(storeId, authorizationScope, localDate),
     queryFn: async ({ signal }) => {
       if (signal.aborted) throw new DOMException('Consulta cancelada.', 'AbortError');
-      return actionData(await getDailyOrderMetricsAction({ localDate }));
+      return actionData(await runOrderQuery('dailyOrderMetrics', { localDate }, signal));
     },
     enabled: Boolean(storeId && localDate),
     staleTime: 30_000,

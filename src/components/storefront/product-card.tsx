@@ -1,4 +1,4 @@
-import { Ban, Heart, Plus, Star } from 'lucide-react';
+import { Ban, Flame, Heart, Plus, Sparkles, Star } from 'lucide-react';
 
 import { ProductImage } from '@/components/storefront/product-image';
 import { useFavoriteFeedback } from '@/hooks/use-favorite-feedback';
@@ -13,6 +13,7 @@ interface ProductCardProps {
   basePrice: number;
   promotionalPrice?: number;
   isFeatured: boolean;
+  highlight?: 'BEST_SELLER' | 'NEW' | null;
   isSoldOut: boolean;
   imageUrl: string | null;
   imageAssetId: string | null;
@@ -37,6 +38,7 @@ export function ProductCard({
   basePrice,
   promotionalPrice,
   isFeatured,
+  highlight = null,
   isSoldOut,
   imageUrl,
   imageAssetId,
@@ -96,12 +98,22 @@ export function ProductCard({
           <span className="storefront-product-heading">
             <h3 className="storefront-product-name">{name}</h3>
           </span>
-          {showBadges && isFeatured && (
+          {showBadges && highlight === 'BEST_SELLER' ? (
+            <span className="storefront-featured-badge storefront-badge-best-seller">
+              <Flame aria-hidden="true" />
+              Mais pedido
+            </span>
+          ) : showBadges && isFeatured ? (
             <span className="storefront-featured-badge">
               <Star aria-hidden="true" />
               Destaque
             </span>
-          )}
+          ) : showBadges && highlight === 'NEW' ? (
+            <span className="storefront-featured-badge storefront-badge-new">
+              <Sparkles aria-hidden="true" />
+              Novo
+            </span>
+          ) : null}
           {showBadges && isSoldOut && (
             <span className="storefront-sold-out">
               <Ban aria-hidden="true" /> Esgotado

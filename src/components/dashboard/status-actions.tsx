@@ -44,6 +44,7 @@ import {
   refreshAfterConfirmedTransition,
 } from '@/lib/query/order-cache';
 import { PaymentDecisionDialog } from './payment-decision-dialog';
+import { NETWORK_ERROR, paymentConfirmationCopy, showOrderActionError } from './order-action-error';
 import { ORDER_ACTION_PRESENTATION } from './order-action-presentation';
 
 interface StatusActionsProps {
@@ -78,12 +79,23 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
     return refreshAfterConfirmedTransition(queryClient, storeId);
   }
 
-  async function handleMutation(mutation: OrderMutation, successMessage: string, allowUndo = true) {
+  async function handleMutation(
+    mutation: OrderMutation,
+    successMessage: string,
+    allowUndo = true,
+    errorVerb = 'atualizar o pedido',
+  ): Promise<boolean> {
+    const retry = () => void handleMutation(mutation, successMessage, allowUndo, errorVerb);
     setLoading(true);
     try {
       const result = await mutation({ orderId: order.id, expectedVersion: order.version });
       if (!result.success) {
-        toast.error(result.error.message);
+        showOrderActionError({
+          orderNumber: order.orderNumber,
+          actionLabel: errorVerb,
+          error: result.error,
+          retry,
+        });
         if (result.error.code === 'CONFLICT') {
           await refreshOrderData();
         }
@@ -108,7 +120,12 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
       onOrderChanged?.(order.id);
       return true;
     } catch {
-      toast.error('Não foi possível atualizar o pedido. Verifique sua conexão e tente novamente.');
+      showOrderActionError({
+        orderNumber: order.orderNumber,
+        actionLabel: errorVerb,
+        error: NETWORK_ERROR,
+        retry,
+      });
       return false;
     } finally {
       setLoading(false);
@@ -120,7 +137,11 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
     try {
       const result = await undoLastOrderTransitionAction({ orderId: order.id, expectedVersion });
       if (!result.success) {
-        toast.error(result.error.message);
+        showOrderActionError({
+          orderNumber: order.orderNumber,
+          actionLabel: 'desfazer a alteração do pedido',
+          error: result.error,
+        });
         await refreshOrderData();
         return;
       }
@@ -128,9 +149,11 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
       toast.success('Alteração desfeita.');
       onOrderChanged?.(order.id);
     } catch {
-      toast.error(
-        'Não foi possível desfazer a alteração. Verifique sua conexão e tente novamente.',
-      );
+      showOrderActionError({
+        orderNumber: order.orderNumber,
+        actionLabel: 'desfazer a alteração do pedido',
+        error: NETWORK_ERROR,
+      });
     } finally {
       setLoading(false);
     }
@@ -141,6 +164,7 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
       confirmPaymentAction,
       { orderId: order.id, expectedVersion: order.version },
       'Pagamento confirmado.',
+      ORDER_ACTION_PRESENTATION.CONFIRM_PAYMENT.errorVerb,
     );
   }
 
@@ -148,12 +172,19 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
     mutation: (input: unknown) => Promise<ActionResult<OrderActionData>>,
     input: unknown,
     successMessage: string,
-  ) {
+    errorVerb = 'atualizar o pagamento do pedido',
+  ): Promise<boolean> {
+    const retry = () => void handleFinancialMutation(mutation, input, successMessage, errorVerb);
     setLoading(true);
     try {
       const result = await mutation(input);
       if (!result.success) {
-        toast.error(result.error.message);
+        showOrderActionError({
+          orderNumber: order.orderNumber,
+          actionLabel: errorVerb,
+          error: result.error,
+          retry,
+        });
         if (result.error.code === 'CONFLICT') {
           await refreshOrderData();
         }
@@ -167,9 +198,12 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
       onOrderChanged?.(order.id);
       return true;
     } catch {
-      toast.error(
-        'Não foi possível atualizar o pagamento. Verifique sua conexão e tente novamente.',
-      );
+      showOrderActionError({
+        orderNumber: order.orderNumber,
+        actionLabel: errorVerb,
+        error: NETWORK_ERROR,
+        retry,
+      });
       return false;
     } finally {
       setLoading(false);
@@ -203,6 +237,13 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
   );
 
   const refundOnline = Boolean(order.allowedActions.refundOnlineAndCancel);
+  const hasWorkflowAction = Boolean(
+    order.allowedActions.accept ||
+    order.allowedActions.startPreparation ||
+    order.allowedActions.markReady ||
+    order.allowedActions.dispatch ||
+    order.allowedActions.complete,
+  );
 
   async function handleCancel(
     reasonCode: CancelOrderInput['reasonCode'],
@@ -215,7 +256,11 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
         ? await refundOnlineAndCancelOrderAction(input)
         : await cancelOrderAction(input);
       if (!result.success) {
-        toast.error(result.error.message);
+        showOrderActionError({
+          orderNumber: order.orderNumber,
+          actionLabel: 'cancelar o pedido',
+          error: result.error,
+        });
         if (result.error.code === 'CONFLICT') {
           await refreshOrderData();
         }
@@ -236,7 +281,11 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
       onOrderChanged?.(order.id);
       return true;
     } catch {
-      toast.error('Não foi possível cancelar o pedido. Verifique sua conexão e tente novamente.');
+      showOrderActionError({
+        orderNumber: order.orderNumber,
+        actionLabel: 'cancelar o pedido',
+        error: NETWORK_ERROR,
+      });
       return false;
     } finally {
       setLoading(false);
@@ -267,9 +316,11 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
       >
         {order.allowedActions.confirmPayment && (
           <ConfirmDialog
-            title="Confirmar o pagamento?"
-            description="Use esta ação somente depois de verificar o recebimento. O pedido será marcado como pago."
-            confirmLabel="Confirmar pagamento"
+            {...paymentConfirmationCopy({
+              orderNumber: order.orderNumber,
+              total: order.payment.amount ?? order.totals.total,
+              paymentMethod: order.payment.method,
+            })}
             onConfirm={handleConfirmPayment}
             trigger={
               <Button
@@ -278,7 +329,16 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
                 aria-describedby={
                   paymentConfirmationTakesPriority ? 'pix-payment-priority-hint' : undefined
                 }
-                className={ORDER_ACTION_PRESENTATION.CONFIRM_PAYMENT.className}
+                // Um só botão principal por vez: com "Aceitar"/"Iniciar preparo" na
+                // tela, confirmar o pagamento fica secundário (contorno).
+                variant={
+                  paymentConfirmationTakesPriority || !hasWorkflowAction ? 'default' : 'outline'
+                }
+                className={
+                  paymentConfirmationTakesPriority || !hasWorkflowAction
+                    ? ORDER_ACTION_PRESENTATION.CONFIRM_PAYMENT.className
+                    : undefined
+                }
               >
                 <CheckCircle2 aria-hidden="true" />
                 {ORDER_ACTION_PRESENTATION.CONFIRM_PAYMENT.label}
@@ -341,7 +401,14 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
       >
         {order.allowedActions.accept && (
           <Button
-            onClick={() => handleMutation(acceptOrderAction, 'Pedido aceito.')}
+            onClick={() =>
+              handleMutation(
+                acceptOrderAction,
+                'Pedido aceito.',
+                true,
+                ORDER_ACTION_PRESENTATION.CONFIRM_ORDER.errorVerb,
+              )
+            }
             disabled={loading}
             variant={paymentConfirmationTakesPriority ? 'outline' : 'default'}
             className={
@@ -357,7 +424,14 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
 
         {order.allowedActions.startPreparation && (
           <Button
-            onClick={() => handleMutation(startOrderPreparationAction, 'Preparo iniciado.')}
+            onClick={() =>
+              handleMutation(
+                startOrderPreparationAction,
+                'Preparo iniciado.',
+                true,
+                ORDER_ACTION_PRESENTATION.START_PREPARATION.errorVerb,
+              )
+            }
             disabled={loading}
             variant={paymentConfirmationTakesPriority ? 'outline' : 'default'}
             className={
@@ -373,7 +447,14 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
 
         {order.allowedActions.markReady && (
           <Button
-            onClick={() => handleMutation(markOrderReadyAction, 'Pedido marcado como pronto.')}
+            onClick={() =>
+              handleMutation(
+                markOrderReadyAction,
+                'Pedido marcado como pronto.',
+                true,
+                ORDER_ACTION_PRESENTATION.MARK_ORDER_READY.errorVerb,
+              )
+            }
             disabled={loading}
             variant={paymentConfirmationTakesPriority ? 'outline' : 'default'}
             className={
@@ -389,7 +470,14 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
 
         {order.allowedActions.dispatch && (
           <Button
-            onClick={() => handleMutation(dispatchOrderAction, 'Pedido despachado.')}
+            onClick={() =>
+              handleMutation(
+                dispatchOrderAction,
+                'Pedido despachado.',
+                true,
+                ORDER_ACTION_PRESENTATION.DISPATCH_FOR_DELIVERY.errorVerb,
+              )
+            }
             disabled={loading}
             variant={paymentConfirmationTakesPriority ? 'outline' : 'default'}
             aria-describedby={
@@ -415,7 +503,9 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
                 : 'Confirme depois que o cliente receber o pedido ou concluir a retirada.'
             }
             confirmLabel="Concluir pedido"
-            onConfirm={() => handleMutation(completeOrderAction, 'Pedido concluído.', false)}
+            onConfirm={() =>
+              handleMutation(completeOrderAction, 'Pedido concluído.', false, 'concluir o pedido')
+            }
             trigger={
               <Button
                 type="button"
