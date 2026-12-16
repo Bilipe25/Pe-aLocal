@@ -144,6 +144,7 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
               pickupEnabled={store.settings.pickupEnabled}
               paymentConfig={store.paymentConfig}
               deliveryZones={deliveryZones}
+              storeName={store.name}
               storeCity={store.address?.city ?? ''}
               storeState={store.address?.state ?? ''}
               initialModality={parseModality(

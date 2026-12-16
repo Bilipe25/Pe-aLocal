@@ -34,6 +34,9 @@ interface PixPaymentInfoProps {
   storeName: string;
   publicToken: string;
   paymentStatus: PaymentStatus;
+  /** "Pix copia e cola" com o valor do pedido, quando a loja tem dados para gerá-lo. */
+  pixPayload?: string | null;
+  pixQrSvg?: string | null;
 }
 
 function copyWithSelectionFallback(value: string) {
@@ -66,9 +69,12 @@ export function PixPaymentInfo({
   storeName,
   publicToken,
   paymentStatus,
+  pixPayload = null,
+  pixQrSvg = null,
 }: PixPaymentInfoProps) {
   const pixKeyTypeLabel = pixKeyKindLabel(pixKeyType);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const [copyTarget, setCopyTarget] = useState<'key' | 'code'>('key');
   const [reportedStatus, setReportedStatus] = useState<PaymentStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -155,19 +161,21 @@ export function PixPaymentInfo({
     );
   }
 
-  async function handleCopy() {
+  async function handleCopy(target: 'key' | 'code' = 'key') {
     if (copyStatusTimerRef.current) clearTimeout(copyStatusTimerRef.current);
+    const value = target === 'code' && pixPayload ? pixPayload : pixKey!;
+    setCopyTarget(target);
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(pixKey!);
-      } else if (!copyWithSelectionFallback(pixKey!)) {
+        await navigator.clipboard.writeText(value);
+      } else if (!copyWithSelectionFallback(value)) {
         throw new Error('Clipboard indisponível');
       }
       setCopyStatus('success');
       copyStatusTimerRef.current = setTimeout(() => setCopyStatus('idle'), 2500);
     } catch {
       try {
-        if (!copyWithSelectionFallback(pixKey!)) throw new Error('Fallback indisponível');
+        if (!copyWithSelectionFallback(value)) throw new Error('Fallback indisponível');
         setCopyStatus('success');
         copyStatusTimerRef.current = setTimeout(() => setCopyStatus('idle'), 2500);
       } catch {
@@ -190,6 +198,60 @@ export function PixPaymentInfo({
     <div className="border-tinta/10 bg-papel rounded-xl border p-4 shadow-sm">
       <h3 className="font-display text-tinta text-base font-bold">Pagamento via Pix</h3>
 
+      {pixPayload && (
+        <div className="mt-3 flex flex-col items-center gap-3 text-center">
+          <p className="text-text-muted text-sm">
+            Valor de <strong className="text-tinta">{totalFormatted}</strong> já vem preenchido.
+          </p>
+          {pixQrSvg && (
+            <div
+              role="img"
+              aria-label={`QR Code Pix de ${totalFormatted}`}
+              className="pix-qr-code border-tinta/10 hidden w-48 rounded-lg border bg-white p-2 sm:block [&_svg]:h-auto [&_svg]:w-full"
+              // SVG gerado no servidor a partir do código Pix (só números e letras).
+              dangerouslySetInnerHTML={{ __html: pixQrSvg }}
+            />
+          )}
+          <Button
+            type="button"
+            onClick={() => handleCopy('code')}
+            className="storefront-primary-action w-full"
+            aria-label={
+              copyStatus === 'success' && copyTarget === 'code'
+                ? 'Código Pix copiado'
+                : 'Copiar código Pix copia e cola'
+            }
+          >
+            {copyStatus === 'success' && copyTarget === 'code' ? (
+              <Check className="mr-2 h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Copy className="mr-2 h-4 w-4" aria-hidden="true" />
+            )}
+            {copyStatus === 'success' && copyTarget === 'code'
+              ? 'Código copiado!'
+              : 'Copiar código Pix'}
+          </Button>
+          <p className="text-text-muted text-xs">
+            No app do banco, escolha <strong>Pix copia e cola</strong>
+            {pixQrSvg ? <span className="hidden sm:inline"> ou leia o QR Code</span> : null}.
+          </p>
+          {pixQrSvg && (
+            <details className="text-text-muted w-full text-xs sm:hidden">
+              <summary className="cursor-pointer py-1">Mostrar QR Code</summary>
+              <div
+                role="img"
+                aria-label={`QR Code Pix de ${totalFormatted}`}
+                className="border-tinta/10 mx-auto mt-2 w-48 rounded-lg border bg-white p-2 [&_svg]:h-auto [&_svg]:w-full"
+                dangerouslySetInnerHTML={{ __html: pixQrSvg }}
+              />
+            </details>
+          )}
+          <p className="text-text-muted border-tinta/10 w-full border-t pt-3 text-left text-xs">
+            Prefere digitar? Use a chave:
+          </p>
+        </div>
+      )}
+
       <div className="mt-3 space-y-2 text-sm">
         {pixKeyTypeLabel && (
           <div className="flex justify-between gap-3">
@@ -205,11 +267,15 @@ export function PixPaymentInfo({
             </code>
             <button
               type="button"
-              onClick={handleCopy}
-              aria-label={copyStatus === 'success' ? 'Chave Pix copiada' : 'Copiar chave Pix'}
+              onClick={() => handleCopy('key')}
+              aria-label={
+                copyStatus === 'success' && copyTarget === 'key'
+                  ? 'Chave Pix copiada'
+                  : 'Copiar chave Pix'
+              }
               className="text-text-muted hover:bg-tinta/5 hover:text-tinta flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md"
             >
-              {copyStatus === 'success' ? (
+              {copyStatus === 'success' && copyTarget === 'key' ? (
                 <Check className="text-erva h-4 w-4" aria-hidden="true" />
               ) : (
                 <Copy className="h-4 w-4" aria-hidden="true" />
@@ -229,9 +295,13 @@ export function PixPaymentInfo({
           aria-live="polite"
         >
           {copyStatus === 'success'
-            ? 'Chave Pix copiada para a área de transferência.'
+            ? copyTarget === 'code'
+              ? 'Código Pix copiado. Abra o app do banco e escolha "Pix copia e cola".'
+              : 'Chave Pix copiada para a área de transferência.'
             : copyStatus === 'error'
-              ? 'Não foi possível copiar. Selecione a chave manualmente.'
+              ? copyTarget === 'code'
+                ? 'Não foi possível copiar. Use o QR Code ou a chave abaixo.'
+                : 'Não foi possível copiar. Selecione a chave manualmente.'
               : ''}
         </p>
         {pixRecipient && (

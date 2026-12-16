@@ -790,6 +790,69 @@ export async function getCanonicalPublicStoreSlug(slug: string) {
   return redirect?.store.slug ?? null;
 }
 
+const BEST_SELLER_WINDOW_DAYS = 30;
+const BEST_SELLER_LIMIT = 3;
+/** Abaixo disso não há "mais pedido" de verdade, só ruído de poucas vendas. */
+const BEST_SELLER_MIN_QUANTITY = 5;
+const NEW_PRODUCT_DAYS = 21;
+
+/**
+ * Selos do cardápio: "Mais pedido" para os campeões de venda recentes e "Novo"
+ * para cadastros recentes. Numa loja recém-criada todo produto é novo, então o
+ * selo "Novo" só aparece quando a loja já tem produtos mais antigos.
+ */
+async function getProductHighlights(
+  storeId: string,
+  tenantId: string,
+  products: { id: string; createdAt?: Date | null }[],
+): Promise<Map<string, 'BEST_SELLER' | 'NEW'>> {
+  const highlights = new Map<string, 'BEST_SELLER' | 'NEW'>();
+  if (products.length === 0) return highlights;
+  const now = Date.now();
+
+  try {
+    const sales = await getDb().orderItem.groupBy({
+      by: ['productId'],
+      where: {
+        productId: { in: products.map((product) => product.id) },
+        order: {
+          tenantId,
+          storeId,
+          status: { not: 'CANCELLED' },
+          createdAt: { gte: new Date(now - BEST_SELLER_WINDOW_DAYS * 86_400_000) },
+        },
+      },
+      _sum: { quantity: true },
+    });
+    sales
+      .map((row) => ({ productId: row.productId, quantity: row._sum.quantity ?? 0 }))
+      .filter((row) => row.quantity >= BEST_SELLER_MIN_QUANTITY)
+      .sort((a, b) => b.quantity - a.quantity || a.productId.localeCompare(b.productId))
+      .slice(0, BEST_SELLER_LIMIT)
+      .forEach((row) => highlights.set(row.productId, 'BEST_SELLER'));
+  } catch (error) {
+    // Selo é enfeite: sem ele o cardápio continua funcionando.
+    console.warn('[public-catalog] não foi possível calcular os mais pedidos', error);
+  }
+
+  const newSince = now - NEW_PRODUCT_DAYS * 86_400_000;
+  const createdAt = (product: { createdAt?: Date | null }) =>
+    product.createdAt instanceof Date ? product.createdAt.getTime() : null;
+  const hasOlderProducts = products.some((product) => {
+    const time = createdAt(product);
+    return time !== null && time < newSince;
+  });
+  if (hasOlderProducts) {
+    for (const product of products) {
+      const time = createdAt(product);
+      if (time !== null && time >= newSince && !highlights.has(product.id)) {
+        highlights.set(product.id, 'NEW');
+      }
+    }
+  }
+  return highlights;
+}
+
 async function getCatalogFromDb(
   storeId: string,
   tenantId: string,
@@ -818,6 +881,7 @@ async function getCatalogFromDb(
           basePrice: true,
           isFeatured: true,
           isSoldOut: true,
+          createdAt: true,
           optionGroups: {
             where: { isActive: true, archivedAt: null },
             select: {
@@ -829,12 +893,21 @@ async function getCatalogFromDb(
     },
   });
 
+  const highlights = await getProductHighlights(
+    storeId,
+    tenantId,
+    categories.flatMap((category) => category.products),
+  );
+
   return categories
     .filter((category) => category.products.length > 0)
     .map((category) => ({
       ...category,
-      products: category.products.map(({ optionGroups, ...product }) => ({
+      // createdAt só serve para o selo "Novo"; não vai para o cliente.
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      products: category.products.map(({ optionGroups, createdAt, ...product }) => ({
         ...product,
+        highlight: highlights.get(product.id) ?? null,
         // Sem a contagem (dados parciais), abre os detalhes por segurança.
         requiresConfiguration: optionGroups
           ? optionGroups.some((group) => group._count.options > 0)
@@ -1027,8 +1100,8 @@ async function getPublicCatalogForRequest(
 ): Promise<PublicStorefrontCategoryDto[]> {
   const catalog = await unstable_cache(
     () => getCatalogFromDb(storeId, tenantId),
-    // v2: produtos trazem requiresConfiguration (o "+" adiciona direto).
-    ['public-catalog-v2', storeId, tenantId],
+    // v3: produtos trazem o selo highlight ("Mais pedido"/"Novo").
+    ['public-catalog-v3', storeId, tenantId],
     {
       revalidate: PUBLIC_CACHE_SECONDS,
       tags: [CACHE_TAGS.catalog(storeId)],

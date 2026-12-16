@@ -7790,6 +7790,43 @@ button.storefront-cart-line-row:focus-visible {
   background: var(--store-surface-muted);
 }
 
+/* "Mais pedido" usa a cor da loja; "Novo", um verde discreto. */
+.storefront-badge-best-seller {
+  color: var(--store-primary-contrast, #fff);
+  background: var(--store-primary, var(--color-brand-600));
+}
+
+.storefront-badge-new {
+  color: var(--color-success, #15803d);
+  background: color-mix(in srgb, var(--color-success, #15803d) 14%, var(--store-surface));
+}
+
+/* A sacola "pula" quando um item entra. */
+.storefront-cart-fab-icon.is-bumping {
+  animation: storefront-cart-bump 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes storefront-cart-bump {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.28) rotate(-8deg);
+  }
+  70% {
+    transform: scale(0.94) rotate(3deg);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .storefront-cart-fab-icon.is-bumping {
+    animation: none;
+  }
+}
+
 .storefront-product-image-frame {
   position: relative;
   flex: none;

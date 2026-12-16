@@ -258,6 +258,7 @@ export interface CheckoutFormProps {
   initialModality?: 'DELIVERY' | 'PICKUP';
   initialCouponCode?: string;
   deliveryZones?: PublicDeliveryZoneDto[];
+  storeName?: string;
   storeCity?: string;
   storeState?: string;
   automaticRecognitionManaged?: boolean;
@@ -828,6 +829,7 @@ export function CheckoutForm({
   pickupEnabled,
   paymentConfig,
   deliveryZones = [],
+  storeName = '',
   storeCity = '',
   storeState = '',
   initialStep = 'identification',
@@ -860,6 +862,7 @@ export function CheckoutForm({
     orderNumber: number;
     token: string;
     onlinePaymentState: 'READY' | 'PENDING' | null;
+    firstName: string | null;
   } | null>(null);
   const successNavTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [couponReviewError, setCouponReviewError] = useState<string | null>(null);
@@ -1163,7 +1166,7 @@ export function CheckoutForm({
     if (!orderConfirmed) return;
     successNavTimerRef.current = setTimeout(() => {
       router.push(`/${storeSlug}/order/${orderConfirmed.token}`);
-    }, 800);
+    }, 1400);
     return () => {
       if (successNavTimerRef.current) clearTimeout(successNavTimerRef.current);
     };
@@ -1714,10 +1717,17 @@ export function CheckoutForm({
           }
         }
         clearCart();
+        try {
+          // Um toque curto no celular confirma que deu certo, mesmo sem olhar a tela.
+          navigator.vibrate?.(40);
+        } catch {
+          // Vibração é opcional.
+        }
         setOrderConfirmed({
           orderNumber: result.data.orderNumber,
           token: result.data.publicToken,
           onlinePaymentState: result.data.onlinePaymentState,
+          firstName: validValues.customerName.trim().split(/\s+/)[0]?.slice(0, 30) || null,
         });
       } catch {
         setSubmitError('Não foi possível enviar seu pedido agora. Seus dados foram preservados.');
@@ -2924,8 +2934,15 @@ export function CheckoutForm({
               ? `Pix do pedido #${orderConfirmed.orderNumber} gerado!`
               : orderConfirmed.onlinePaymentState === 'PENDING'
                 ? `Pedido #${orderConfirmed.orderNumber} criado. Gerando o Pix…`
-                : `Pedido #${orderConfirmed.orderNumber} enviado!`}
+                : orderConfirmed.firstName
+                  ? `Valeu, ${orderConfirmed.firstName}! Pedido #${orderConfirmed.orderNumber} enviado.`
+                  : `Pedido #${orderConfirmed.orderNumber} enviado!`}
           </p>
+          {orderConfirmed.onlinePaymentState === null && (
+            <p className="checkout-success-subtitle">
+              {storeName ? `${storeName} já recebeu seu pedido.` : 'A loja já recebeu seu pedido.'}
+            </p>
+          )}
         </div>
       )}
     </form>

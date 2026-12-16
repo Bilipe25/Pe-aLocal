@@ -100,6 +100,7 @@ export function StorefrontFavorites({
           description={product.description}
           basePrice={product.basePrice}
           isFeatured={product.isFeatured}
+          highlight={product.highlight}
           isSoldOut={product.isSoldOut}
           imageUrl={product.imageUrl}
           imageAssetId={product.imageAssetId}

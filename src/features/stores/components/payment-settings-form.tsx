@@ -57,6 +57,9 @@ interface PaymentSettingsFormProps {
   } | null;
 }
 
+const PIX_INSTRUCTIONS_EXAMPLE =
+  'Depois de pagar, toque em “Já paguei”. Se puder, envie o comprovante pelo WhatsApp.';
+
 export function PaymentSettingsForm({
   storeId,
   expectedConfigurationVersion,
@@ -70,6 +73,7 @@ export function PaymentSettingsForm({
     acceptsCardInPerson: settings?.acceptsCardInPerson ?? false,
   };
   const [acceptsPix, setAcceptsPix] = useState(initial.acceptsPix);
+  const [pixInstructions, setPixInstructions] = useState(settings?.pixInstructions ?? '');
   const [acceptsCash, setAcceptsCash] = useState(initial.acceptsCash);
   const [acceptsCardOnDelivery, setAcceptsCardOnDelivery] = useState(initial.acceptsCardOnDelivery);
   const [acceptsCardInPerson, setAcceptsCardInPerson] = useState(initial.acceptsCardInPerson);
@@ -303,19 +307,46 @@ export function PaymentSettingsForm({
                   </div>
 
                   <div className="mt-4 space-y-2">
-                    <Label htmlFor="pixInstructions">Instruções para o cliente</Label>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Label htmlFor="pixInstructions">Instruções para o cliente</Label>
+                      <button
+                        type="button"
+                        className="text-brand-700 hover:text-brand-800 min-h-9 text-sm font-semibold underline-offset-2 hover:underline"
+                        onClick={() => setPixInstructions(PIX_INSTRUCTIONS_EXAMPLE)}
+                      >
+                        Usar texto sugerido
+                      </button>
+                    </div>
                     <Textarea
                       id="pixInstructions"
                       name="pixInstructions"
-                      defaultValue={settings?.pixInstructions ?? ''}
+                      value={pixInstructions}
+                      onChange={(event) => setPixInstructions(event.target.value)}
                       rows={2}
-                      placeholder="Ex.: Envie o comprovante pelo WhatsApp"
+                      placeholder={PIX_INSTRUCTIONS_EXAMPLE}
                       aria-invalid={Boolean(fieldErrors.pixInstructions)}
                       aria-describedby={
-                        fieldErrors.pixInstructions ? 'pixInstructions-error' : undefined
+                        fieldErrors.pixInstructions
+                          ? 'pixInstructions-error'
+                          : 'pixInstructions-preview'
                       }
                     />
                     <FieldMessage id="pixInstructions-error" errors={fieldErrors.pixInstructions} />
+                    <div
+                      id="pixInstructions-preview"
+                      className="border-border bg-surface-secondary rounded-lg border p-3 text-sm"
+                    >
+                      <p className="text-text-muted text-xs font-semibold">
+                        Assim o cliente vê, abaixo do código Pix:
+                      </p>
+                      <p className="text-text-primary mt-1 break-words">
+                        {pixInstructions.trim() || (
+                          <span className="text-text-muted italic">
+                            Nada. Sem instruções, o cliente vê só a chave e o botão “Já paguei”.
+                          </span>
+                        )}
+                      </p>
+                    </div>
                   </div>
                 </div>
               ) : settings?.hasPixKey ? (

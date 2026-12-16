@@ -115,15 +115,20 @@ function formatTime(value: string, timeZone: string, withSeconds = false) {
   }).format(new Date(value));
 }
 
+// Rótulos curtos: com 6 etapas lado a lado no celular, palavras longas quebravam
+// no meio ("Confirma/do"). O nome completo da etapa atual aparece no título acima.
 function steps(modality: CustomerOrderTrackingStateDTO['modality']) {
   const base: Array<{ status: OrderStatus; label: string }> = [
     { status: 'PENDING', label: 'Recebido' },
-    { status: 'CONFIRMED', label: 'Confirmado' },
-    { status: 'PREPARING', label: 'Em preparo' },
+    { status: 'CONFIRMED', label: 'Aceito' },
+    { status: 'PREPARING', label: 'Preparo' },
     { status: 'READY', label: 'Pronto' },
   ];
-  if (modality === 'DELIVERY') base.push({ status: 'OUT_FOR_DELIVERY', label: 'Em entrega' });
-  base.push({ status: 'DELIVERED', label: 'Concluído' });
+  if (modality === 'DELIVERY') base.push({ status: 'OUT_FOR_DELIVERY', label: 'A caminho' });
+  base.push({
+    status: 'DELIVERED',
+    label: modality === 'DELIVERY' ? 'Entregue' : modality === 'PICKUP' ? 'Retirado' : 'Servido',
+  });
   return base;
 }
 
@@ -332,7 +337,7 @@ export function CustomerOrderTracking({
                 </span>
                 <span
                   className={cn(
-                    'text-text-secondary mt-1.5 w-full min-w-0 px-0.5 text-center text-[10px] leading-tight break-words sm:text-xs',
+                    'text-text-secondary mt-1.5 w-full min-w-0 px-0.5 text-center text-[10px] leading-tight [overflow-wrap:normal] [word-break:keep-all] sm:text-xs',
                     current && 'text-tinta font-bold',
                   )}
                   aria-current={current ? 'step' : undefined}
@@ -361,32 +366,35 @@ export function CustomerOrderTracking({
         status={state.status}
       />
 
-      <div className="border-tinta/10 mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-3.5">
-        <div className="text-text-secondary text-xs">
-          <span
-            className={cn('inline-flex items-center gap-1.5 font-semibold', connection.className)}
+      {/* Pedido concluído ou cancelado não muda mais: sem "ao vivo" nem "Atualizar". */}
+      {state.status === 'DELIVERED' || state.status === 'CANCELLED' ? null : (
+        <div className="border-tinta/10 mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-3.5">
+          <div className="text-text-secondary text-xs">
+            <span
+              className={cn('inline-flex items-center gap-1.5 font-semibold', connection.className)}
+            >
+              <ConnectionIcon className="h-3.5 w-3.5" aria-hidden="true" /> {connection.label}
+            </span>
+            <span className="text-text-muted mt-0.5 block text-[11px]">
+              Atualizado às {formatTime(tracking.lastSynchronizedAt, timeZone, true)}
+            </span>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void tracking.refresh()}
+            disabled={tracking.isRefreshing}
+            className="h-8 gap-1.5 px-3 text-xs font-semibold"
           >
-            <ConnectionIcon className="h-3.5 w-3.5" aria-hidden="true" /> {connection.label}
-          </span>
-          <span className="text-text-muted mt-0.5 block text-[11px]">
-            Atualizado às {formatTime(tracking.lastSynchronizedAt, timeZone, true)}
-          </span>
+            <RefreshCw
+              className={cn('h-3.5 w-3.5', tracking.isRefreshing && 'animate-spin')}
+              aria-hidden="true"
+            />
+            {tracking.isRefreshing ? 'Atualizando…' : 'Atualizar'}
+          </Button>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => void tracking.refresh()}
-          disabled={tracking.isRefreshing}
-          className="h-8 gap-1.5 px-3 text-xs font-semibold"
-        >
-          <RefreshCw
-            className={cn('h-3.5 w-3.5', tracking.isRefreshing && 'animate-spin')}
-            aria-hidden="true"
-          />
-          {tracking.isRefreshing ? 'Atualizando…' : 'Atualizar'}
-        </Button>
-      </div>
+      )}
       {tracking.error && (
         <p
           className="bg-warning-light text-warning mt-3 rounded-lg px-3 py-2 text-sm"

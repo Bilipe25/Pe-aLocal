@@ -185,3 +185,21 @@ describe('botão "+" do produto', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('selos do produto', () => {
+  it('"Mais pedido" tem prioridade sobre "Destaque", que tem prioridade sobre "Novo"', () => {
+    const { rerender } = render(<ProductCard {...baseProps} isFeatured highlight="BEST_SELLER" />);
+    expect(screen.getByText('Mais pedido')).toBeInTheDocument();
+    expect(screen.queryByText('Destaque')).not.toBeInTheDocument();
+
+    rerender(<ProductCard {...baseProps} isFeatured highlight="NEW" />);
+    expect(screen.getByText('Destaque')).toBeInTheDocument();
+    expect(screen.queryByText('Novo')).not.toBeInTheDocument();
+
+    rerender(<ProductCard {...baseProps} highlight="NEW" />);
+    expect(screen.getByText('Novo')).toBeInTheDocument();
+
+    rerender(<ProductCard {...baseProps} highlight="NEW" showBadges={false} />);
+    expect(screen.queryByText('Novo')).not.toBeInTheDocument();
+  });
+});
