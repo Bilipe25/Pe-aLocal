@@ -467,6 +467,7 @@ export async function getPosWorkspace() {
               isMultiple: true,
               minSelections: true,
               maxSelections: true,
+              pricingMode: true,
               options: {
                 where: { isAvailable: true, archivedAt: null },
                 orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
@@ -508,6 +509,7 @@ export async function getPosWorkspace() {
           acceptsCash: true,
           acceptsCardOnDelivery: true,
           acceptsCardInPerson: true,
+          deliveryFeeMode: true,
         },
       }),
       getEffectiveStoreAvailabilityForTenant(context.session.tenantId, context.store.id),

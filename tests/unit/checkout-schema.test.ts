@@ -72,11 +72,11 @@ describe('checkout v2 — contrato de pagamento e entrega', () => {
     ).toBe(false);
   });
 
-  it('permite prévia do carrinho sem antecipar a região, mas exige uma seleção no checkout', () => {
+  it('não exige a região no formato: quem decide é a cotação, conforme a forma de cobrança', () => {
     const deliveryPreview = { modality: 'DELIVERY' as const, items: [item()] };
 
     expect(cartQuoteSchema.safeParse(deliveryPreview).success).toBe(true);
-    expect(checkoutQuoteSchema.safeParse(deliveryPreview).success).toBe(false);
+    expect(checkoutQuoteSchema.safeParse(deliveryPreview).success).toBe(true);
   });
 
   it('aceita a zona legada da loja demo sem afrouxar o formato GUID', () => {

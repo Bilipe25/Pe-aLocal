@@ -1,5 +1,6 @@
 import { getDb } from '@/server/database/client';
 import type { Prisma } from '@prisma/client';
+import type { OptionGroupPricingMode } from '@/domain/catalog/option-pricing';
 
 // =============================================================================
 // ProductOptionGroup Repository
@@ -40,6 +41,7 @@ export async function createOptionGroup(
     isMultiple?: boolean;
     minSelections?: number;
     maxSelections?: number;
+    pricingMode?: OptionGroupPricingMode;
     isActive?: boolean;
   },
   tx?: Prisma.TransactionClient,
@@ -66,6 +68,7 @@ export async function updateOptionGroup(
     isMultiple?: boolean;
     minSelections?: number;
     maxSelections?: number;
+    pricingMode?: OptionGroupPricingMode;
     sortOrder?: number;
     isActive?: boolean;
   },

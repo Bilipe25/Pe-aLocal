@@ -6,6 +6,11 @@ import Link from 'next/link';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import {
+  isFlavorPricing,
+  pricingModeLabel,
+  type OptionGroupPricingMode,
+} from '@/domain/catalog/option-pricing';
 import { FormMessage } from '@/components/shared/form-message';
 import { FormSubmitButton } from '@/components/shared/form-submit-button';
 import { PreservingForm } from '@/components/shared/preserving-form';
@@ -44,6 +49,7 @@ interface ProductOptionGroup {
   isMultiple: boolean;
   minSelections: number;
   maxSelections: number;
+  pricingMode: OptionGroupPricingMode;
   sortOrder: number;
   isActive: boolean;
   options: ProductOption[];
@@ -59,6 +65,9 @@ interface GroupFormProps {
 function GroupForm({ productId, group, onCancel, onSaved }: GroupFormProps) {
   const [error, setError] = useState<string | null>(null);
   const [isMultiple, setIsMultiple] = useState(group?.isMultiple ?? false);
+  const [pricingMode, setPricingMode] = useState<OptionGroupPricingMode>(
+    group?.pricingMode ?? 'SUM',
+  );
   const prefix = group ? `group-${group.id}` : 'group-new';
 
   async function handleSubmit(formData: FormData) {
@@ -101,6 +110,33 @@ function GroupForm({ productId, group, onCancel, onSaved }: GroupFormProps) {
           />
         </div>
         <input type="hidden" name="sortOrder" value={group?.sortOrder ?? 0} />
+        <div className="space-y-2 sm:col-span-2">
+          <Label htmlFor={`${prefix}-pricingMode`}>Como cobrar</Label>
+          <select
+            id={`${prefix}-pricingMode`}
+            name="pricingMode"
+            value={pricingMode}
+            onChange={(event) => {
+              const next = event.target.value as OptionGroupPricingMode;
+              setPricingMode(next);
+              // Sabores pedem várias escolhas (meio a meio, 3 sabores).
+              if (isFlavorPricing(next)) setIsMultiple(true);
+            }}
+            aria-describedby={`${prefix}-pricingMode-help`}
+            className="border-border bg-surface text-text-primary focus-visible:ring-brand-500 flex h-11 w-full rounded-lg border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+          >
+            <option value="SUM">Somar o preço de cada opção (adicionais, bordas)</option>
+            <option value="AVERAGE">Sabores: cobrar a média dos sabores escolhidos</option>
+            <option value="HIGHEST">Sabores: cobrar o sabor mais caro</option>
+          </select>
+          <p id={`${prefix}-pricingMode-help`} className="text-text-secondary text-sm">
+            {isFlavorPricing(pricingMode)
+              ? 'Cadastre cada sabor com o preço da pizza inteira. Ex.: Calabresa R$ 48,90 e Margherita R$ 42,90 meio a meio = ' +
+                (pricingMode === 'AVERAGE' ? 'R$ 45,90.' : 'R$ 48,90.') +
+                ' Deixe o preço base do produto em R$ 0,00 ou use-o para a massa.'
+              : 'Cada opção escolhida soma o próprio preço ao produto.'}
+          </p>
+        </div>
         {isMultiple ? (
           <>
             <div className="space-y-2">
@@ -176,11 +212,13 @@ function GroupForm({ productId, group, onCancel, onSaved }: GroupFormProps) {
 interface OptionFormProps {
   groupId: string;
   option?: ProductOption;
+  /** Grupo de sabores: o preço é o da pizza inteira, não um acréscimo. */
+  isFlavor: boolean;
   onCancel: () => void;
   onSaved: () => void;
 }
 
-function OptionForm({ groupId, option, onCancel, onSaved }: OptionFormProps) {
+function OptionForm({ groupId, option, isFlavor, onCancel, onSaved }: OptionFormProps) {
   const [error, setError] = useState<string | null>(null);
   const prefix = option ? `option-${option.id}` : `option-new-${groupId}`;
 
@@ -208,17 +246,19 @@ function OptionForm({ groupId, option, onCancel, onSaved }: OptionFormProps) {
       <input type="hidden" name="sortOrder" value={option?.sortOrder ?? 0} />
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
         <div className="space-y-2">
-          <Label htmlFor={`${prefix}-name`}>Nome do adicional</Label>
+          <Label htmlFor={`${prefix}-name`}>
+            {isFlavor ? 'Nome do sabor' : 'Nome do adicional'}
+          </Label>
           <Input
             id={`${prefix}-name`}
             name="name"
             required
             defaultValue={option?.name ?? ''}
-            placeholder="Ex.: Bacon extra"
+            placeholder={isFlavor ? 'Ex.: Calabresa' : 'Ex.: Bacon extra'}
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor={`${prefix}-price`}>Acréscimo</Label>
+          <Label htmlFor={`${prefix}-price`}>{isFlavor ? 'Preço inteiro' : 'Acréscimo'}</Label>
           <PriceInput
             id={`${prefix}-price`}
             name="price"
@@ -341,6 +381,9 @@ export function ProductOptionGroupsEditor({
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-text-primary font-semibold">{group.title}</h3>
                     {group.isRequired && <Badge variant="warning">Obrigatório</Badge>}
+                    {isFlavorPricing(group.pricingMode) && (
+                      <Badge variant="secondary">{pricingModeLabel(group.pricingMode)}</Badge>
+                    )}
                     <Badge variant={group.isActive ? 'success' : 'secondary'}>
                       {group.isActive ? 'Ativo' : 'Inativo'}
                     </Badge>
@@ -415,6 +458,7 @@ export function ProductOptionGroupsEditor({
                   <div className="mt-3">
                     <OptionForm
                       groupId={group.id}
+                      isFlavor={isFlavorPricing(group.pricingMode)}
                       onCancel={() => setAddingOptionGroupId(null)}
                       onSaved={refreshAndClose}
                     />
@@ -432,7 +476,11 @@ export function ProductOptionGroupsEditor({
                           <div className="min-w-0 flex-1">
                             <p className="text-text-primary font-medium">{option.name}</p>
                             <p className="text-text-secondary text-sm">
-                              {option.price ? `+ ${formatCurrency(option.price)}` : 'Sem acréscimo'}{' '}
+                              {isFlavorPricing(group.pricingMode)
+                                ? formatCurrency(option.price)
+                                : option.price
+                                  ? `+ ${formatCurrency(option.price)}`
+                                  : 'Sem acréscimo'}{' '}
                               · {option.isAvailable ? 'Disponível' : 'Indisponível'}
                             </p>
                           </div>
@@ -473,6 +521,7 @@ export function ProductOptionGroupsEditor({
                           <div className="border-border border-t p-3">
                             <OptionForm
                               groupId={group.id}
+                              isFlavor={isFlavorPricing(group.pricingMode)}
                               option={option}
                               onCancel={() => setEditingOptionId(null)}
                               onSaved={refreshAndClose}

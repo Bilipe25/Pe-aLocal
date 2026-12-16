@@ -608,6 +608,7 @@ export function CatalogView({
       name={product.name}
       description={product.description}
       basePrice={product.basePrice}
+      startingPrice={product.startingPrice}
       promotionalPrice={promotionalPrices.get(product.id)}
       isFeatured={product.isFeatured}
       highlight={product.highlight}

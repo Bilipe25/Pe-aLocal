@@ -326,6 +326,7 @@ export async function findStoreReadinessById(
         select: {
           minOrderValue: true,
           deliveryEnabled: true,
+          deliveryFeeMode: true,
           pickupEnabled: true,
           acceptsPix: true,
           acceptsCash: true,

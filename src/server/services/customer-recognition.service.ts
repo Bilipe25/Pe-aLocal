@@ -57,7 +57,7 @@ interface RecognitionAddressRecord extends CustomerAddressValue {
   lastUsedAt: Date | null;
   updatedAt: Date;
   addressFingerprint: string;
-  storeUses: Array<{ deliveryZoneId: string }>;
+  storeUses: Array<{ deliveryZoneId: string | null }>;
 }
 
 export interface StartCustomerRecognitionParams extends RecognitionScope {

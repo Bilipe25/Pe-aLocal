@@ -187,7 +187,11 @@ export function evaluateStoreReadiness(
       ),
     );
   }
-  if (settings?.deliveryEnabled && snapshot.deliveryZones.length === 0) {
+  if (
+    settings?.deliveryEnabled &&
+    (settings.deliveryFeeMode ?? 'ZONES') === 'ZONES' &&
+    snapshot.deliveryZones.length === 0
+  ) {
     const target = settings.pickupEnabled ? warnings : blockers;
     const severity = settings.pickupEnabled ? 'WARNING' : 'BLOCKER';
     target.push(

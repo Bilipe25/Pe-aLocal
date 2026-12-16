@@ -5,6 +5,7 @@ import { Minus, Plus, X } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { priceGroupedSelections } from '@/domain/catalog/option-pricing';
 import { OptionGroupSelector } from '@/components/storefront/option-group-selector';
 import { ProductImage } from '@/components/storefront/product-image';
 import { Button } from '@/components/ui/button';
@@ -382,7 +383,10 @@ function IndividualComboConfigurator({ offer, storeOpen, onClose, cartItem }: Co
             productName: slot.choice.product.name,
             quantity: 1,
             notes: slot.choice.product.allowNotes ? (notes.get(slot.key) ?? '') : '',
-            selectedOptions: [...(selected.get(slot.key)?.values() ?? [])].flat(),
+            selectedOptions: priceGroupedSelections(
+              slot.choice.product.optionGroups,
+              selected.get(slot.key) ?? new Map<string, SelectedOption[]>(),
+            ),
           },
         ]
       : [],

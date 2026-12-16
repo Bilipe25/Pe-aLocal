@@ -3158,6 +3158,13 @@ body {
   font-weight: 700;
 }
 
+.storefront-price-from {
+  font-family: var(--font-sans, inherit);
+  font-size: 0.75rem;
+  font-weight: 500;
+  opacity: 0.8;
+}
+
 .storefront-featured-icon {
   fill: var(--store-accent);
   color: var(--store-accent);

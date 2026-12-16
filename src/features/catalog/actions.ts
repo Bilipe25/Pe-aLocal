@@ -677,6 +677,7 @@ export async function createOptionGroupAction(
           isMultiple: parsed.data.isMultiple,
           minSelections: parsed.data.minSelections,
           maxSelections: parsed.data.maxSelections,
+          pricingMode: parsed.data.pricingMode,
           isActive: parsed.data.isActive,
         },
         tx,

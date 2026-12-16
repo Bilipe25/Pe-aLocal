@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowRight, ExternalLink, Gift, ListChecks, UserRoundSearch } from 'lucide-react';
+import { ArrowRight, ExternalLink, Gift, ListChecks, Star, UserRoundSearch } from 'lucide-react';
 import { redirect } from 'next/navigation';
 
 import { StoreWelcome } from '@/features/stores/components/store-welcome';
@@ -17,6 +17,7 @@ import { getStoreLocalDate } from '@/lib/time/store-time';
 import { getActiveStoreContext } from '@/server/services/store-context.service';
 import { getStoreOverview } from '@/server/services/store-settings.service';
 import { getCustomerRelationshipHomeInsights } from '@/server/services/customer-relationship.service';
+import { getStoreReviewSummary } from '@/server/services/order-review.service';
 
 export const metadata = {
   title: 'Visão geral',
@@ -32,11 +33,12 @@ export default async function DashboardPage({
   if (!activeStore) redirect('/dashboard/stores');
 
   const localDate = getStoreLocalDate(new Date(), activeStore.store.timeZone);
-  const [overview, ordersResult, metricsResult, relationshipInsights] = await Promise.all([
+  const [overview, ordersResult, metricsResult, relationshipInsights, reviews] = await Promise.all([
     getStoreOverview(activeStore.store.id),
     getActiveOrderCountsAction(),
     getDailyOrderMetricsAction({ localDate }),
     getCustomerRelationshipHomeInsights(),
+    getStoreReviewSummary(activeStore.session.tenantId, activeStore.store.id),
   ]);
   const store = overview.store;
   const setup = buildSetupSteps({
@@ -146,6 +148,41 @@ export default async function DashboardPage({
                 <span className="text-text-secondary">Ver fidelidade</span>
               </span>
             </Link>
+          ) : null}
+        </section>
+      ) : null}
+      {reviews.count > 0 || reviews.recent.length > 0 ? (
+        <section
+          className="border-border bg-surface mt-5 rounded-xl border p-4 sm:mt-6"
+          aria-labelledby="reviews-title"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="reviews-title" className="flex items-center gap-2 font-bold">
+              <Star className="size-5 fill-amber-400 text-amber-400" aria-hidden="true" />
+              Avaliações dos clientes
+            </h2>
+            <p className="text-text-secondary text-sm">
+              {reviews.count > 0 && reviews.average !== null
+                ? `Média ${reviews.average.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} de 5 · ${reviews.count} ${reviews.count === 1 ? 'avaliação' : 'avaliações'} em 30 dias`
+                : 'Nenhuma avaliação nos últimos 30 dias'}
+            </p>
+          </div>
+          {reviews.recent.length > 0 ? (
+            <ul className="divide-border mt-3 divide-y">
+              {reviews.recent.map((review) => (
+                <li key={review.orderId} className="py-2.5 text-sm">
+                  <p className="font-semibold">
+                    <span className="text-amber-600" aria-label={`${review.rating} de 5 estrelas`}>
+                      {'★'.repeat(review.rating)}
+                      <span className="text-text-muted">{'★'.repeat(5 - review.rating)}</span>
+                    </span>{' '}
+                    · Pedido #{review.orderNumber}
+                    {review.customerName ? ` · ${review.customerName}` : ''}
+                  </p>
+                  <p className="text-text-secondary mt-0.5 break-words">“{review.comment}”</p>
+                </li>
+              ))}
+            </ul>
           ) : null}
         </section>
       ) : null}

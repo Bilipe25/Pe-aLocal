@@ -616,11 +616,23 @@ describe('queries públicas da loja', () => {
       archivedAt: null,
     });
     expect(query.select.products.select).not.toHaveProperty('allowNotes');
-    // Só a contagem de opções, para o "+" saber se adiciona direto; nada das opções em si.
+    // A contagem de opções diz se o "+" adiciona direto; preços só dos grupos de
+    // sabores obrigatórios, para o "a partir de". Nada dos adicionais comuns.
     expect(query.select.products.select.optionGroups).toEqual({
       where: { isActive: true, archivedAt: null },
       select: {
+        isRequired: true,
+        minSelections: true,
+        pricingMode: true,
         _count: { select: { options: { where: { isAvailable: true, archivedAt: null } } } },
+        options: {
+          where: {
+            isAvailable: true,
+            archivedAt: null,
+            group: { isRequired: true, pricingMode: { not: 'SUM' } },
+          },
+          select: { price: true },
+        },
       },
     });
     expect(result[0].products[0]).not.toHaveProperty('allowNotes');

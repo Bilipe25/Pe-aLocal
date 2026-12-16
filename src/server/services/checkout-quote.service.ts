@@ -1,3 +1,11 @@
+import { priceSelectedOptions } from '@/domain/catalog/option-pricing';
+import {
+  distanceDeliveryFee,
+  distanceInMeters,
+  formatKilometers,
+  isValidCoordinates,
+  type Coordinates,
+} from '@/domain/delivery/distance-fee';
 import 'server-only';
 
 import { createHash } from 'node:crypto';
@@ -26,6 +34,10 @@ import { getDb } from '@/server/database/client';
 import { CheckoutError, DomainError } from '@/server/errors';
 import { getEffectiveStoreAvailabilityForTenant } from '@/server/services/store-availability.service';
 import { getStoreSchedulingStateForTenant } from '@/server/services/store-scheduling.service';
+import {
+  getPostalCodeCoordinates,
+  type PostalCodeGeocodingClient,
+} from '@/server/services/postal-code-geocoding.service';
 import { validateScheduledOrderSlot, type ScheduledOrderSlot } from '@/features/stores/scheduling';
 import type {
   CheckoutLoyaltyBenefitDto,
@@ -84,6 +96,7 @@ type QuoteClient = Pick<
   | 'storeOfferUsage'
   | 'deliveryZone'
   | 'deliveryZonePostalRange'
+  | 'postalCodeGeocode'
   | 'coupon'
   | 'order'
 >;
@@ -600,6 +613,11 @@ export async function calculateCheckoutQuote(
      * Ligado na criação do pedido do cardápio; a cotação parcial não exige.
      */
     requireDeliveryPostalCode?: boolean;
+    /** Troca a consulta de coordenadas do CEP (testes). */
+    geocodePostalCode?: (
+      postalCode: string,
+      options: { client: PostalCodeGeocodingClient },
+    ) => Promise<Coordinates | null>;
   } = {},
 ): Promise<ResolvedCheckoutQuote | null> {
   const client = options.client ?? getDb();
@@ -611,7 +629,9 @@ export async function calculateCheckoutQuote(
       tenantId: true,
       slug: true,
       timeZone: true,
-      address: { select: { city: true, state: true } },
+      address: {
+        select: { city: true, state: true, zipCode: true, latitude: true, longitude: true },
+      },
       settings: {
         select: {
           minOrderValue: true,
@@ -619,6 +639,11 @@ export async function calculateCheckoutQuote(
           estimatedTimeMaxMinutes: true,
           deliveryEnabled: true,
           pickupEnabled: true,
+          deliveryFeeMode: true,
+          deliveryFixedFee: true,
+          deliveryBaseFee: true,
+          deliveryFeePerKm: true,
+          deliveryMaxDistanceMeters: true,
         },
       },
       entitlement: {
@@ -855,6 +880,7 @@ export async function calculateCheckoutQuote(
           isMultiple: true,
           minSelections: true,
           maxSelections: true,
+          pricingMode: true,
           isActive: true,
           archivedAt: true,
           options: {
@@ -1126,7 +1152,14 @@ export async function calculateCheckoutQuote(
           left.sortOrder - right.sortOrder ||
           left.id.localeCompare(right.id),
       );
-    const optionsTotal = resolvedOptions.reduce((sum, option) => safeAdd(sum, option.price), 0);
+    const pricingModes = new Map(
+      product.optionGroups.map((group) => [group.id, group.pricingMode] as const),
+    );
+    const effectiveOptionPrices = priceSelectedOptions(
+      resolvedOptions,
+      (groupId) => pricingModes.get(groupId) ?? 'SUM',
+    ).prices;
+    const optionsTotal = effectiveOptionPrices.reduce((sum, price) => safeAdd(sum, price), 0);
     const unitPrice = safeAdd(product.basePrice, optionsTotal);
     const itemTotal = safeMultiply(unitPrice, item.quantity);
     return {
@@ -1141,7 +1174,7 @@ export async function calculateCheckoutQuote(
       options: resolvedOptions.map((option, position) => ({
         id: option.id,
         name: option.name,
-        price: option.price,
+        price: effectiveOptionPrices[position],
         position,
         groupId: option.groupId,
         groupName: option.groupName,
@@ -1360,6 +1393,8 @@ export async function calculateCheckoutQuote(
   let deliveryFee = 0;
   let deliveryZoneId: string | null = null;
   let deliveryZoneName: string | null = null;
+  let deliveryDistanceMeters: number | null = null;
+  const deliveryFeeMode = store.settings?.deliveryFeeMode ?? 'ZONES';
   let zoneMinOrderValue = 0;
   let estimatedMinMinutes = store.settings?.estimatedTimeMinMinutes ?? 30;
   let estimatedMaxMinutes = store.settings?.estimatedTimeMaxMinutes ?? 50;
@@ -1410,131 +1445,156 @@ export async function calculateCheckoutQuote(
       });
     }
 
-    if (
-      savedAddress?.mappedDeliveryZoneId &&
-      input.deliveryZoneId &&
-      input.deliveryZoneId !== savedAddress.mappedDeliveryZoneId
-    ) {
-      issues.push({
-        code: 'SAVED_ADDRESS_UNAVAILABLE',
-        message: 'Este endereço não está mais disponível. Informe um novo endereço para continuar.',
+    if (deliveryFeeMode === 'FIXED') {
+      deliveryFee = store.settings?.deliveryFixedFee ?? 0;
+      deliveryZoneName = 'Taxa fixa';
+    } else if (deliveryFeeMode === 'DISTANCE') {
+      const distance = await resolveDistanceDelivery({
+        client,
+        storeAddress: store.address,
+        postalCode: effectivePostalCode,
+        maxDistanceMeters: store.settings?.deliveryMaxDistanceMeters ?? null,
+        geocode: options.geocodePostalCode ?? getPostalCodeCoordinates,
       });
-    }
-
-    const requestedZoneId = savedAddress?.mappedDeliveryZoneId ?? input.deliveryZoneId ?? null;
-    let zone:
-      | {
-          id: string;
-          name: string;
-          fee: number;
-          minOrderValue: number | null;
-          estimatedTime: string | null;
-        }
-      | undefined;
-
-    if (requestedZoneId) {
-      const selectedZone = await client.deliveryZone.findFirst({
-        where: {
-          id: requestedZoneId,
-          tenantId: store.tenantId,
-          storeId: store.id,
-          isActive: true,
-          postalRanges: { some: { isActive: true } },
-        },
-        select: {
-          id: true,
-          name: true,
-          fee: true,
-          minOrderValue: true,
-          estimatedTime: true,
-        },
-      });
-      if (!selectedZone) {
-        issues.push({
-          code: 'OUTSIDE_DELIVERY_AREA',
-          message: 'A região escolhida não está disponível para entrega.',
-        });
-      } else if (options.requireDeliveryPostalCode && !savedAddress && !effectivePostalCode) {
-        issues.push({
-          code: 'DELIVERY_ZONE_REQUIRED',
-          message: 'Informe o CEP do endereço de entrega.',
-        });
+      if ('issue' in distance) {
+        issues.push(distance.issue);
       } else {
-        const matchingPostalRange = effectivePostalCode
-          ? await client.deliveryZonePostalRange.count({
-              where: {
-                deliveryZoneId: selectedZone.id,
-                tenantId: store.tenantId,
-                storeId: store.id,
+        deliveryDistanceMeters = distance.meters;
+        deliveryFee = distanceDeliveryFee({
+          meters: distance.meters,
+          baseFee: store.settings?.deliveryBaseFee ?? 0,
+          feePerKm: store.settings?.deliveryFeePerKm ?? 0,
+        });
+        deliveryZoneName = formatKilometers(distance.meters);
+      }
+    } else {
+      if (
+        savedAddress?.mappedDeliveryZoneId &&
+        input.deliveryZoneId &&
+        input.deliveryZoneId !== savedAddress.mappedDeliveryZoneId
+      ) {
+        issues.push({
+          code: 'SAVED_ADDRESS_UNAVAILABLE',
+          message:
+            'Este endereço não está mais disponível. Informe um novo endereço para continuar.',
+        });
+      }
+
+      const requestedZoneId = savedAddress?.mappedDeliveryZoneId ?? input.deliveryZoneId ?? null;
+      let zone:
+        | {
+            id: string;
+            name: string;
+            fee: number;
+            minOrderValue: number | null;
+            estimatedTime: string | null;
+          }
+        | undefined;
+
+      if (requestedZoneId) {
+        const selectedZone = await client.deliveryZone.findFirst({
+          where: {
+            id: requestedZoneId,
+            tenantId: store.tenantId,
+            storeId: store.id,
+            isActive: true,
+            postalRanges: { some: { isActive: true } },
+          },
+          select: {
+            id: true,
+            name: true,
+            fee: true,
+            minOrderValue: true,
+            estimatedTime: true,
+          },
+        });
+        if (!selectedZone) {
+          issues.push({
+            code: 'OUTSIDE_DELIVERY_AREA',
+            message: 'A região escolhida não está disponível para entrega.',
+          });
+        } else if (options.requireDeliveryPostalCode && !savedAddress && !effectivePostalCode) {
+          issues.push({
+            code: 'DELIVERY_ZONE_REQUIRED',
+            message: 'Informe o CEP do endereço de entrega.',
+          });
+        } else {
+          const matchingPostalRange = effectivePostalCode
+            ? await client.deliveryZonePostalRange.count({
+                where: {
+                  deliveryZoneId: selectedZone.id,
+                  tenantId: store.tenantId,
+                  storeId: store.id,
+                  isActive: true,
+                  postalCodeStart: { lte: effectivePostalCode },
+                  postalCodeEnd: { gte: effectivePostalCode },
+                },
+              })
+            : 1;
+          if (matchingPostalRange === 0) {
+            issues.push({
+              code: 'OUTSIDE_DELIVERY_AREA',
+              message: 'O CEP informado não pertence à região escolhida.',
+            });
+          } else {
+            zone = selectedZone;
+          }
+        }
+      } else if (effectivePostalCode) {
+        const matchingZones = await client.deliveryZone.findMany({
+          where: {
+            tenantId: store.tenantId,
+            storeId: store.id,
+            isActive: true,
+            postalRanges: {
+              some: {
                 isActive: true,
                 postalCodeStart: { lte: effectivePostalCode },
                 postalCodeEnd: { gte: effectivePostalCode },
               },
-            })
-          : 1;
-        if (matchingPostalRange === 0) {
-          issues.push({
-            code: 'OUTSIDE_DELIVERY_AREA',
-            message: 'O CEP informado não pertence à região escolhida.',
-          });
-        } else {
-          zone = selectedZone;
-        }
-      }
-    } else if (effectivePostalCode) {
-      const matchingZones = await client.deliveryZone.findMany({
-        where: {
-          tenantId: store.tenantId,
-          storeId: store.id,
-          isActive: true,
-          postalRanges: {
-            some: {
-              isActive: true,
-              postalCodeStart: { lte: effectivePostalCode },
-              postalCodeEnd: { gte: effectivePostalCode },
             },
           },
-        },
-        select: {
-          id: true,
-          name: true,
-          fee: true,
-          minOrderValue: true,
-          estimatedTime: true,
-        },
-        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-        take: 2,
-      });
-      if (matchingZones.length === 1) {
-        zone = matchingZones[0];
+          select: {
+            id: true,
+            name: true,
+            fee: true,
+            minOrderValue: true,
+            estimatedTime: true,
+          },
+          orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+          take: 2,
+        });
+        if (matchingZones.length === 1) {
+          zone = matchingZones[0];
+        } else {
+          issues.push({
+            code: matchingZones.length === 0 ? 'OUTSIDE_DELIVERY_AREA' : 'CART_INVALID',
+            message:
+              matchingZones.length === 0
+                ? 'Este CEP ainda não está na área de entrega da loja.'
+                : 'A cobertura de entrega está em atualização. Escolha retirada ou tente mais tarde.',
+          });
+        }
       } else {
         issues.push({
-          code: matchingZones.length === 0 ? 'OUTSIDE_DELIVERY_AREA' : 'CART_INVALID',
-          message:
-            matchingZones.length === 0
-              ? 'Este CEP ainda não está na área de entrega da loja.'
-              : 'A cobertura de entrega está em atualização. Escolha retirada ou tente mais tarde.',
+          code: 'DELIVERY_ZONE_REQUIRED',
+          message: 'Escolha uma região atendida para calcular a entrega.',
         });
       }
-    } else {
-      issues.push({
-        code: 'DELIVERY_ZONE_REQUIRED',
-        message: 'Escolha uma região atendida para calcular a entrega.',
-      });
-    }
 
-    if (zone) {
-      deliveryZoneId = zone.id;
-      deliveryZoneName = zone.name;
-      deliveryFee = zone.fee;
-      zoneMinOrderValue = zone.minOrderValue ?? 0;
-      const estimated = parseEstimatedRange(
-        zone.estimatedTime,
-        estimatedMinMinutes,
-        estimatedMaxMinutes,
-      );
-      estimatedMinMinutes = estimated.min;
-      estimatedMaxMinutes = estimated.max;
+      if (zone) {
+        deliveryZoneId = zone.id;
+        deliveryZoneName = zone.name;
+        deliveryFee = zone.fee;
+        zoneMinOrderValue = zone.minOrderValue ?? 0;
+        const estimated = parseEstimatedRange(
+          zone.estimatedTime,
+          estimatedMinMinutes,
+          estimatedMaxMinutes,
+        );
+        estimatedMinMinutes = estimated.min;
+        estimatedMaxMinutes = estimated.max;
+      }
     }
   }
 
@@ -1716,6 +1776,8 @@ export async function calculateCheckoutQuote(
     missingForMinimum,
     deliveryZoneId,
     deliveryZoneName,
+    deliveryFeeMode: input.modality === 'DELIVERY' ? deliveryFeeMode : null,
+    deliveryDistanceMeters,
     promisedFulfillmentMinAt: scheduledSlot
       ? scheduledSlot.startsAt.toISOString()
       : addMinutes(now, estimatedMinMinutes).toISOString(),
@@ -1742,4 +1804,62 @@ export function toPublicCheckoutQuote(quote: ResolvedCheckoutQuote): CheckoutQuo
   void _tenantId;
   void _couponId;
   return publicQuote;
+}
+
+async function resolveDistanceDelivery(input: {
+  client: PostalCodeGeocodingClient;
+  storeAddress: {
+    zipCode: string;
+    latitude: number | null;
+    longitude: number | null;
+  } | null;
+  postalCode: string | null;
+  maxDistanceMeters: number | null;
+  geocode: (
+    postalCode: string,
+    options: { client: PostalCodeGeocodingClient },
+  ) => Promise<Coordinates | null>;
+}): Promise<{ meters: number } | { issue: CheckoutQuoteIssueDto }> {
+  if (!input.postalCode) {
+    return {
+      issue: { code: 'DELIVERY_ZONE_REQUIRED', message: 'Informe o CEP para calcular a entrega.' },
+    };
+  }
+  const storeCoordinates = {
+    latitude: input.storeAddress?.latitude,
+    longitude: input.storeAddress?.longitude,
+  };
+  const origin = isValidCoordinates(storeCoordinates)
+    ? storeCoordinates
+    : input.storeAddress?.zipCode
+      ? await input.geocode(input.storeAddress.zipCode, { client: input.client })
+      : null;
+  if (!origin) {
+    return {
+      issue: {
+        code: 'STORE_UNAVAILABLE',
+        message: 'A loja ainda não configurou o ponto de saída das entregas. Escolha retirada.',
+      },
+    };
+  }
+  const destination = await input.geocode(input.postalCode, { client: input.client });
+  if (!destination) {
+    return {
+      issue: {
+        code: 'OUTSIDE_DELIVERY_AREA',
+        message:
+          'Não conseguimos localizar este CEP para calcular a entrega. Confira o CEP ou escolha retirada.',
+      },
+    };
+  }
+  const meters = distanceInMeters(origin, destination);
+  if (input.maxDistanceMeters !== null && meters > input.maxDistanceMeters) {
+    return {
+      issue: {
+        code: 'OUTSIDE_DELIVERY_AREA',
+        message: `Este endereço fica a ${formatKilometers(meters)} da loja, fora do raio de entrega (até ${formatKilometers(input.maxDistanceMeters)}).`,
+      },
+    };
+  }
+  return { meters };
 }

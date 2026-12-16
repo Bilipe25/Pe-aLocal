@@ -1,3 +1,5 @@
+import type { OptionGroupPricingMode } from '@/domain/catalog/option-pricing';
+
 /**
  * Cardápios de exemplo criados junto com a loja no cadastro pelo site.
  *
@@ -39,6 +41,8 @@ export interface StarterOptionGroup {
   isMultiple: boolean;
   minSelections: number;
   maxSelections: number;
+  /** Ausente = SUM. AVERAGE/HIGHEST para pizza de sabores. */
+  pricingMode?: OptionGroupPricingMode;
   options: StarterOption[];
 }
 
@@ -149,6 +153,26 @@ export const STARTER_MENUS: Record<Exclude<StarterSegment, 'outro'>, StarterCate
           name: 'Pizza portuguesa',
           description: 'Presunto, ovo, cebola, ervilha e muçarela. 8 fatias.',
           price: 5690,
+        },
+        {
+          name: 'Pizza meio a meio',
+          description: 'Escolha 2 sabores. O preço é a média dos dois. 8 fatias.',
+          price: 0,
+          optionGroups: [
+            {
+              title: 'Sabores',
+              isRequired: true,
+              isMultiple: true,
+              minSelections: 2,
+              maxSelections: 2,
+              pricingMode: 'AVERAGE',
+              options: [
+                { name: 'Muçarela', price: 4990 },
+                { name: 'Calabresa', price: 5290 },
+                { name: 'Portuguesa', price: 5690 },
+              ],
+            },
+          ],
         },
       ],
     },

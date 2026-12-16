@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { minimumFlavorGroupCharge } from '@/domain/catalog/option-pricing';
 import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
 
@@ -80,6 +81,9 @@ const publicStoreSelect = {
       estimatedTimeMinMinutes: true,
       estimatedTimeMaxMinutes: true,
       deliveryEnabled: true,
+      deliveryFeeMode: true,
+      deliveryFixedFee: true,
+      deliveryBaseFee: true,
       pickupEnabled: true,
       acceptsPix: true,
       acceptsCash: true,
@@ -139,6 +143,7 @@ const publicPurchaseStoreSelect = {
       minOrderValue: true,
       deliveryEnabled: true,
       pickupEnabled: true,
+      deliveryFeeMode: true,
       acceptsPix: true,
       acceptsCash: true,
       acceptsCardOnDelivery: true,
@@ -672,6 +677,7 @@ async function getPurchaseStoreFromDb(slug: string) {
         fontFamily: store.settings.fontFamily,
         minOrderValue: store.settings.minOrderValue,
         deliveryEnabled: store.settings.deliveryEnabled,
+        deliveryFeeMode: store.settings.deliveryFeeMode,
         pickupEnabled: store.settings.pickupEnabled,
         acceptsPix: store.settings.acceptsPix,
         acceptsCash: store.settings.acceptsCash,
@@ -885,7 +891,19 @@ async function getCatalogFromDb(
           optionGroups: {
             where: { isActive: true, archivedAt: null },
             select: {
+              isRequired: true,
+              minSelections: true,
+              pricingMode: true,
               _count: { select: { options: { where: { isAvailable: true, archivedAt: null } } } },
+              // Preços só dos grupos de sabores obrigatórios, para o "a partir de".
+              options: {
+                where: {
+                  isAvailable: true,
+                  archivedAt: null,
+                  group: { isRequired: true, pricingMode: { not: 'SUM' } },
+                },
+                select: { price: true },
+              },
             },
           },
         },
@@ -912,6 +930,20 @@ async function getCatalogFromDb(
         requiresConfiguration: optionGroups
           ? optionGroups.some((group) => group._count.options > 0)
           : true,
+        startingPrice: optionGroups
+          ? product.basePrice +
+            optionGroups.reduce(
+              (total, group) =>
+                total +
+                minimumFlavorGroupCharge({
+                  pricingMode: group.pricingMode,
+                  isRequired: group.isRequired,
+                  minSelections: group.minSelections,
+                  prices: group.options.map((option) => option.price),
+                }),
+              0,
+            )
+          : product.basePrice,
         imageUrl: product.imageAssetId
           ? storeAssetUrl(product.imageAssetId, 384)
           : product.imageUrl,
@@ -959,6 +991,7 @@ async function getPublicProductDetailFromDb(
           isMultiple: true,
           minSelections: true,
           maxSelections: true,
+          pricingMode: true,
           options: {
             where: { isAvailable: true, archivedAt: null },
             orderBy: { sortOrder: 'asc' },

@@ -2,6 +2,7 @@
 
 import { useId, type KeyboardEvent } from 'react';
 
+import { isFlavorPricing } from '@/domain/catalog/option-pricing';
 import { formatCurrency } from '@/lib/utils';
 import type { SelectedOption } from '@/stores/cart-store';
 import type { PublicStorefrontOptionGroupDto } from '@/types/storefront';
@@ -17,6 +18,14 @@ export function OptionGroupSelector({ group, selected, onChange }: OptionGroupSe
   const instanceId = useId();
   const titleId = `option-group-${instanceId}-title`;
   const helpId = `option-group-${instanceId}-help`;
+  const flavorPricing = isFlavorPricing(group.pricingMode);
+  const pricingHelp =
+    group.pricingMode === 'AVERAGE'
+      ? 'O preço é a média dos sabores escolhidos.'
+      : group.pricingMode === 'HIGHEST'
+        ? 'O preço é o do sabor mais caro escolhido.'
+        : null;
+  const hasHelp = group.isMultiple || pricingHelp !== null;
 
   function handleToggle(option: { id: string; name: string; price: number }) {
     if (group.isMultiple) {
@@ -74,10 +83,19 @@ export function OptionGroupSelector({ group, selected, onChange }: OptionGroupSe
         )}
       </div>
 
-      {group.isMultiple && (
+      {hasHelp && (
         <p id={helpId} className="text-text-muted mb-1.5 text-sm">
-          Escolha até {group.maxSelections}
-          {group.minSelections > 0 && ` (mín. ${group.minSelections})`}
+          {group.isMultiple &&
+            (flavorPricing
+              ? `${
+                  group.minSelections === group.maxSelections
+                    ? `Escolha ${group.maxSelections}`
+                    : `Escolha até ${group.maxSelections}`
+                } ${group.maxSelections === 1 ? 'sabor' : 'sabores'}. `
+              : `Escolha até ${group.maxSelections}${
+                  group.minSelections > 0 ? ` (mín. ${group.minSelections})` : ''
+                } `)}
+          {pricingHelp}
         </p>
       )}
 
@@ -85,7 +103,7 @@ export function OptionGroupSelector({ group, selected, onChange }: OptionGroupSe
         className="space-y-1"
         role={group.isMultiple ? 'group' : 'radiogroup'}
         aria-labelledby={titleId}
-        aria-describedby={group.isMultiple ? helpId : undefined}
+        aria-describedby={hasHelp ? helpId : undefined}
         aria-required={!group.isMultiple && group.isRequired ? 'true' : undefined}
       >
         {group.options.map((option, optionIndex) => {
@@ -132,7 +150,8 @@ export function OptionGroupSelector({ group, selected, onChange }: OptionGroupSe
               </span>
               {option.price > 0 && (
                 <span className="text-text-muted shrink-0 pl-2 font-mono text-sm font-bold">
-                  +{formatCurrency(option.price)}
+                  {flavorPricing ? '' : '+'}
+                  {formatCurrency(option.price)}
                 </span>
               )}
             </button>

@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
+import { storefrontDeliveryOffer } from '@/domain/delivery/storefront-offer';
 import { formatPhone } from '@/lib/brazil';
 
 import { CheckoutFormLoader } from '@/components/storefront/checkout-form-loader';
@@ -90,7 +91,7 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
   const deliveryZones = store.settings.deliveryEnabled
     ? await getPublicDeliveryZones(store.id)
     : [];
-  const deliveryEnabled = store.settings.deliveryEnabled && deliveryZones.length > 0;
+  const deliveryEnabled = storefrontDeliveryOffer(store.settings, deliveryZones).deliveryEnabled;
   const consumerScope = await getConsumerStoreScope(store.slug);
   const consumer = consumerScope?.entitlement?.consumerIdentityEnabled
     ? await getCurrentConsumer({
@@ -144,6 +145,7 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
               pickupEnabled={store.settings.pickupEnabled}
               paymentConfig={store.paymentConfig}
               deliveryZones={deliveryZones}
+              deliveryFeeMode={store.settings.deliveryFeeMode}
               storeName={store.name}
               storeCity={store.address?.city ?? ''}
               storeState={store.address?.state ?? ''}

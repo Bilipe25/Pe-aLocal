@@ -1,3 +1,4 @@
+import { optionGroupCharge } from '@/domain/catalog/option-pricing';
 import type {
   PublicStorefrontOfferDto,
   PublicStorefrontProductDetailDto,
@@ -7,13 +8,11 @@ import type {
 export function minimumRequiredOptionsPrice(product: PublicStorefrontProductDetailDto) {
   return product.optionGroups.reduce((total, group) => {
     const minimum = group.isRequired ? Math.max(1, group.minSelections) : 0;
-    return (
-      total +
-      [...group.options]
-        .sort((left, right) => left.price - right.price)
-        .slice(0, minimum)
-        .reduce((sum, option) => sum + option.price, 0)
-    );
+    const cheapest = [...group.options]
+      .sort((left, right) => left.price - right.price)
+      .slice(0, minimum)
+      .map((option) => option.price);
+    return total + optionGroupCharge(group.pricingMode ?? 'SUM', cheapest);
   }, 0);
 }
 

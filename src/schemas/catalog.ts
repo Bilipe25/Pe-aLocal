@@ -97,6 +97,8 @@ const optionGroupSchema = z.object({
   isMultiple: formBooleanWithDefault(false),
   minSelections: z.coerce.number().int().min(0, 'Mínimo deve ser >= 0.').default(0),
   maxSelections: z.coerce.number().int().min(1, 'Máximo deve ser >= 1.').default(1),
+  /** SUM soma cada opção; AVERAGE e HIGHEST são para pizza de sabores. */
+  pricingMode: z.enum(['SUM', 'AVERAGE', 'HIGHEST']).default('SUM'),
   sortOrder: z.coerce.number().int().min(0).default(0),
   isActive: formBooleanWithDefault(true),
 });

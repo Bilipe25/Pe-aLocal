@@ -414,6 +414,7 @@ describe('componentes do painel do tenant', () => {
             id: 'group-1',
             title: 'Adicionais',
             description: 'Escolha seus complementos',
+            pricingMode: 'SUM',
             isRequired: false,
             isMultiple: true,
             minSelections: 0,

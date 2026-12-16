@@ -1243,6 +1243,8 @@ export async function getOrderDetails(
         },
         deliveryAddress: true,
         deliveryZoneName: true,
+        deliveryDistanceMeters: true,
+        review: { select: { rating: true, comment: true, createdAt: true } },
         deliveryStreet: true,
         deliveryNumber: true,
         deliveryNeighborhood: true,
@@ -1404,7 +1406,15 @@ export async function getOrderDetails(
         city: capabilities.canViewCustomerContact ? order.deliveryCity : null,
         state: capabilities.canViewCustomerContact ? order.deliveryState : null,
         postalCode: capabilities.canViewCustomerContact ? order.deliveryPostalCode : null,
+        distanceMeters: order.deliveryDistanceMeters,
       },
+      review: order.review
+        ? {
+            rating: order.review.rating,
+            comment: order.review.comment,
+            createdAt: order.review.createdAt.toISOString(),
+          }
+        : null,
       items: order.items.map((item) => ({
         id: item.id,
         productName: item.productName,

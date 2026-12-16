@@ -19,6 +19,10 @@ import {
   ExpiredOrderAccess,
   useExpireCustomerOrderAccess,
 } from '@/components/storefront/customer-order-access-boundary';
+import {
+  OrderReviewCard,
+  type OrderReviewSnapshot,
+} from '@/components/storefront/order-review-card';
 import { Button } from '@/components/ui/button';
 import {
   useCustomerOrderTracking,
@@ -143,6 +147,7 @@ export function CustomerOrderTracking({
   storeWhatsapp = null,
   storeName,
   storeId,
+  initialReview = null,
 }: {
   publicToken: string;
   storeSlug: string;
@@ -155,6 +160,8 @@ export function CustomerOrderTracking({
   storeName?: string;
   /** Com a loja informada, o pedido concluído oferece "Pedir de novo". */
   storeId?: string;
+  /** Avaliação já feita; ausente mostra as estrelas quando o pedido é concluído. */
+  initialReview?: OrderReviewSnapshot | null;
 }) {
   const expireCustomerOrderAccess = useExpireCustomerOrderAccess();
   const tracking = useCustomerOrderTracking({
@@ -349,6 +356,15 @@ export function CustomerOrderTracking({
           })}
         </ol>
       )}
+
+      {state.status === 'DELIVERED' ? (
+        <OrderReviewCard
+          publicToken={publicToken}
+          storeSlug={storeSlug}
+          storeName={storeName}
+          initialReview={initialReview}
+        />
+      ) : null}
 
       {state.status === 'DELIVERED' && storeId ? (
         <OrderFinishedActions

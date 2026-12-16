@@ -188,6 +188,7 @@ export async function createStarterSetup(
           isMultiple: group.isMultiple,
           minSelections: group.minSelections,
           maxSelections: group.maxSelections,
+          pricingMode: group.pricingMode ?? 'SUM',
           sortOrder: groupIndex + 1,
         });
         for (const [optionIndex, option] of group.options.entries()) {

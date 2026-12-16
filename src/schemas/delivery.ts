@@ -112,3 +112,45 @@ export const deliveryZoneVersionSchema = z.iso.datetime({ offset: true });
 
 export type DeliveryPostalRangeInput = z.infer<typeof deliveryPostalRangeSchema>;
 export type CreateDeliveryZoneInput = z.infer<typeof createDeliveryZoneSchema>;
+
+const moneyInReais = z.coerce
+  .number({ error: 'Informe um valor.' })
+  .min(0, 'O valor não pode ser negativo.')
+  .max(1000, 'Use um valor de até R$ 1.000,00.');
+
+const optionalCoordinate = (limit: number) =>
+  z.preprocess(
+    (value) => (value === '' || value === null || value === undefined ? undefined : value),
+    z.coerce.number().min(-limit).max(limit).optional(),
+  );
+
+/** Como a loja cobra a entrega: por região de CEP, taxa fixa ou por km. */
+export const deliveryFeeSettingsSchema = z
+  .object({
+    deliveryFeeMode: z.enum(['ZONES', 'FIXED', 'DISTANCE']),
+    deliveryFixedFee: moneyInReais.default(0),
+    deliveryBaseFee: moneyInReais.default(0),
+    deliveryFeePerKm: moneyInReais.default(0),
+    /** Em km; vazio = sem limite. */
+    deliveryMaxDistanceKm: z.preprocess(
+      (value) => (value === '' || value === null || value === undefined ? undefined : value),
+      z.coerce
+        .number()
+        .min(0.1, 'O raio mínimo é 0,1 km.')
+        .max(200, 'O raio máximo é 200 km.')
+        .optional(),
+    ),
+    latitude: optionalCoordinate(90),
+    longitude: optionalCoordinate(180),
+  })
+  .superRefine((value, context) => {
+    if ((value.latitude === undefined) !== (value.longitude === undefined)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['latitude'],
+        message: 'Informe latitude e longitude juntas.',
+      });
+    }
+  });
+
+export type DeliveryFeeSettingsInput = z.output<typeof deliveryFeeSettingsSchema>;

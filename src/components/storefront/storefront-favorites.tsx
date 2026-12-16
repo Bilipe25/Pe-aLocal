@@ -99,6 +99,7 @@ export function StorefrontFavorites({
           name={product.name}
           description={product.description}
           basePrice={product.basePrice}
+          startingPrice={product.startingPrice}
           isFeatured={product.isFeatured}
           highlight={product.highlight}
           isSoldOut={product.isSoldOut}

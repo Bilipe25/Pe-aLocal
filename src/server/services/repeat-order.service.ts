@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { priceSelectedOptions } from '@/domain/catalog/option-pricing';
 import { storeAssetUrl } from '@/features/assets/urls';
 import { getDb } from '@/server/database/client';
 import {
@@ -73,6 +74,7 @@ async function rebuildHistoricItems(
           isRequired: true,
           minSelections: true,
           maxSelections: true,
+          pricingMode: true,
           options: {
             where: { archivedAt: null, isAvailable: true },
             orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
@@ -138,11 +140,25 @@ async function rebuildHistoricItems(
     const selectedOptions = [...selectedIds]
       .map((optionId) => optionMap.get(optionId))
       .filter((option): option is NonNullable<typeof option> => Boolean(option))
-      .map((option) => ({ id: option.id, name: option.name, price: option.price }));
-    const unitPrice = selectedOptions.reduce(
-      (sum, option) => sum + option.price,
-      product.basePrice,
+      .map((option) => ({
+        id: option.id,
+        name: option.name,
+        price: option.price,
+        groupId: option.groupId,
+      }));
+    const pricingModes = new Map(
+      product.optionGroups.map((group) => [group.id, group.pricingMode] as const),
     );
+    const effectivePrices = priceSelectedOptions(
+      selectedOptions,
+      (groupId) => pricingModes.get(groupId) ?? 'SUM',
+    ).prices;
+    const pricedOptions = selectedOptions.map((option, index) => ({
+      id: option.id,
+      name: option.name,
+      price: effectivePrices[index],
+    }));
+    const unitPrice = pricedOptions.reduce((sum, option) => sum + option.price, product.basePrice);
     readyItems.push({
       productId: product.id,
       productName: product.name,
@@ -152,7 +168,7 @@ async function rebuildHistoricItems(
       notes: product.allowNotes ? (historicItem.notes ?? '') : '',
       imageUrl: product.imageAssetId ? storeAssetUrl(product.imageAssetId, 384) : product.imageUrl,
       imageAssetId: product.imageAssetId,
-      selectedOptions,
+      selectedOptions: pricedOptions,
       priceChanged: unitPrice !== historicItem.unitPrice,
     });
   }

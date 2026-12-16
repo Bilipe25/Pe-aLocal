@@ -47,7 +47,11 @@ export const posManualDiscountSchema = z
 export const posDeliveryAddressSchema = z
   .object({
     customerAddressId: z.guid().optional(),
-    deliveryZoneId: z.guid(),
+    /** Exigida só quando a loja cobra entrega por região (validado na cotação). */
+    deliveryZoneId: z.preprocess(
+      (value) => (value === '' || value === null ? undefined : value),
+      z.guid().optional(),
+    ),
     postalCode: postalCodeSchema.optional(),
     street: trimmed(160).min(2, 'Informe a rua.'),
     number: trimmed(30).min(1, 'Informe o número.'),

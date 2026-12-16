@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { ProductImage } from '@/components/storefront/product-image';
+import { minimumFlavorGroupCharge, priceGroupedSelections } from '@/domain/catalog/option-pricing';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { useFavoriteFeedback } from '@/hooks/use-favorite-feedback';
@@ -91,7 +92,8 @@ export function ProductModal({
     });
   }, []);
 
-  const allSelectedOptions = Array.from(selectedOptions.values()).flat();
+  // Preço efetivo de cada opção: sabores entram pela média ou pelo maior preço.
+  const allSelectedOptions = priceGroupedSelections(optionGroups, selectedOptions);
   const optionsPrice = allSelectedOptions.reduce((sum, option) => sum + option.price, 0);
   const effectiveBasePrice = promotionalPrice ?? resolvedProduct.basePrice;
   const unitPrice = effectiveBasePrice + optionsPrice;
@@ -100,6 +102,18 @@ export function ProductModal({
   // "A partir de" só quando alguma opção pode aumentar o preço.
   const priceCanIncrease = optionGroups.some((group) =>
     group.options.some((option) => option.price > 0),
+  );
+  // Na pizza de sabores o preço está nas opções: o topo parte da combinação mais barata.
+  const startingPrice = optionGroups.reduce(
+    (total, group) =>
+      total +
+      minimumFlavorGroupCharge({
+        pricingMode: group.pricingMode ?? 'SUM',
+        isRequired: group.isRequired,
+        minSelections: group.minSelections,
+        prices: group.options.map((option) => option.price),
+      }),
+    resolvedProduct.basePrice,
   );
   const favoriteFeedback = useFavoriteFeedback(isFavorite);
 
@@ -265,7 +279,7 @@ export function ProductModal({
                       {formatCurrency(promotionalPrice)}
                     </>
                   ) : (
-                    formatCurrency(resolvedProduct.basePrice)
+                    formatCurrency(startingPrice)
                   )}
                 </p>
               </div>
