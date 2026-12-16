@@ -138,11 +138,14 @@ export function buildSetupSteps(input: {
         ? input.storeOpen && input.isReady
         : !step.issueCodes.some((code) => pending.has(code)),
   }));
-  const completed = steps.filter((step) => step.done).length;
+  // Um só número em todo o painel: só as etapas essenciais contam. As opcionais
+  // aparecem na lista, mas não deixam o lojista "devendo" no primeiro dia.
+  const essential = steps.filter((step) => !step.optional);
+  const completed = essential.filter((step) => step.done).length;
   return {
     steps,
     completed,
-    total: steps.length,
+    total: essential.length,
     next:
       steps.find((step) => !step.done && !step.optional) ??
       steps.find((step) => !step.done) ??

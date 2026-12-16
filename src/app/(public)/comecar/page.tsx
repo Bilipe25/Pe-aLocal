@@ -12,6 +12,7 @@ import {
   findMarketingPlan,
   whatsappLink,
 } from '@/content/marketing';
+import { STARTER_SEGMENTS, type StarterSegment } from '@/content/starter-menus';
 import { getSiteUrl } from '@/lib/storefront/urls';
 
 export const metadata: Metadata = {
@@ -29,13 +30,17 @@ function firstValue(value: string | string[] | undefined) {
 export default async function StartPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const plan = findMarketingPlan(firstValue(params.plano)) ?? DEFAULT_PLAN;
+  const segmentParam = firstValue(params.segmento);
+  const segment = STARTER_SEGMENTS.includes(segmentParam as StarterSegment)
+    ? (segmentParam as StarterSegment)
+    : undefined;
 
   return (
     <div className="mk-touch text-text-primary min-h-screen bg-[#fffaf2]">
       <SiteHeader signup />
       <main id="conteudo">
         <Container className="max-w-xl py-6 sm:py-10">
-          <SignupForm defaultPlan={plan.slug} key={plan.slug} />
+          <SignupForm defaultPlan={plan.slug} defaultSegment={segment} key={plan.slug} />
           <a
             className="mt-3 flex min-h-11 items-center justify-center text-sm font-semibold underline underline-offset-4"
             href={whatsappLink(WHATSAPP_DEFAULT_MESSAGE)}

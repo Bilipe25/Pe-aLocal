@@ -80,7 +80,7 @@ export default async function SegmentPage({ params }: { params: Params }) {
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <ArrowCta
-                  href={`/comecar?plano=${plan.slug}`}
+                  href={`/comecar?plano=${plan.slug}&segmento=${segment.slug}`}
                   trackLocation={`segmento_${segment.slug}`}
                 >
                   Começar meu mês grátis

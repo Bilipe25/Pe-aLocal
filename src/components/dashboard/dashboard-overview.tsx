@@ -314,9 +314,6 @@ export function DashboardOverview({
                   <h2 id="setup-heading" className="text-text-primary font-bold">
                     Pronta para vender
                   </h2>
-                  <span className="text-text-secondary font-mono text-xs font-bold">
-                    {setupComplete}/3
-                  </span>
                 </div>
                 <p className="text-text-secondary mt-1 text-sm">
                   {readiness.isReady

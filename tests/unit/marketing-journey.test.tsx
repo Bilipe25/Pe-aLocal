@@ -22,6 +22,7 @@ describe('primeiros passos do lojista', () => {
     type('Nome da loja', 'Padaria da Ana');
     type('WhatsApp da loja', '85988881111');
     type('Plano e preço após o teste', 'completo');
+    type('Qual é o seu tipo de negócio?', 'lanchonete-e-padaria');
     click(/Continuar/);
     type('Seu nome', 'Ana Alves');
     click(/Voltar/);
@@ -37,6 +38,7 @@ describe('primeiros passos do lojista', () => {
     expect(JSON.parse(send.mock.calls[0][1].body)).toMatchObject({
       storeName: 'Padaria da Ana',
       plan: 'COMPLETE',
+      segment: 'lanchonete-e-padaria',
     });
   });
 

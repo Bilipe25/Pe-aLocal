@@ -8,6 +8,11 @@ import { useId, useRef, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { MARKETING_PLANS, formatBRL, type MarketingPlan } from '@/content/marketing';
+import {
+  STARTER_SEGMENTS,
+  STARTER_SEGMENT_LABELS,
+  type StarterSegment,
+} from '@/content/starter-menus';
 import { trackMarketingEvent } from '@/lib/marketing/analytics';
 import { getTurnstileToken } from '@/lib/turnstile-client';
 import {
@@ -16,7 +21,7 @@ import {
   selfSignupSchema,
 } from '@/schemas/self-signup';
 
-type FieldName = 'name' | 'email' | 'password' | 'storeName' | 'phone' | 'plan';
+type FieldName = 'name' | 'email' | 'password' | 'storeName' | 'phone' | 'plan' | 'segment';
 type FieldErrors = Partial<Record<FieldName, string>>;
 
 const selectClass =
@@ -36,7 +41,13 @@ function readApiError(body: ApiErrorBody | null) {
   return { message, fields };
 }
 
-export function SignupForm({ defaultPlan }: { defaultPlan: MarketingPlan['slug'] }) {
+export function SignupForm({
+  defaultPlan,
+  defaultSegment,
+}: {
+  defaultPlan: MarketingPlan['slug'];
+  defaultSegment?: StarterSegment;
+}) {
   const interactive = useInteractive();
   const ids = {
     name: useId(),
@@ -45,6 +56,7 @@ export function SignupForm({ defaultPlan }: { defaultPlan: MarketingPlan['slug']
     storeName: useId(),
     phone: useId(),
     plan: useId(),
+    segment: useId(),
     error: useId(),
   };
   const [account, setAccount] = useState(false);
@@ -83,6 +95,7 @@ export function SignupForm({ defaultPlan }: { defaultPlan: MarketingPlan['slug']
       storeName: String(form.get('storeName') ?? ''),
       phone: String(form.get('phone') ?? ''),
       plan: planKeyFromMarketingSlug(plan),
+      segment: (String(form.get('segment') ?? '') || undefined) as StarterSegment | undefined,
     };
     setFormError(null);
     // Erros de preenchimento aparecem na hora, sem esperar a verificação anti-robô.
@@ -98,7 +111,7 @@ export function SignupForm({ defaultPlan }: { defaultPlan: MarketingPlan['slug']
       setFieldErrors(fields);
       setFormError('Revise os campos destacados.');
       const first = Object.keys(fields)[0] as FieldName;
-      move(!['storeName', 'phone', 'plan'].includes(first), first);
+      move(!['storeName', 'phone', 'plan', 'segment'].includes(first), first);
       return;
     }
     setFieldErrors({});
@@ -121,7 +134,7 @@ export function SignupForm({ defaultPlan }: { defaultPlan: MarketingPlan['slug']
         const { message, fields } = readApiError(body);
         setFieldErrors(fields);
         const first = Object.keys(fields)[0] as FieldName | undefined;
-        if (first) move(!['storeName', 'phone', 'plan'].includes(first), first);
+        if (first) move(!['storeName', 'phone', 'plan', 'segment'].includes(first), first);
         setFormError(message);
         return;
       }
@@ -279,6 +292,26 @@ export function SignupForm({ defaultPlan }: { defaultPlan: MarketingPlan['slug']
               aria-describedby={describe('storeName')}
             />
             {fieldError('storeName')}
+          </div>
+          <div>
+            <Label htmlFor={ids.segment}>Qual é o seu tipo de negócio?</Label>
+            <select
+              id={ids.segment}
+              name="segment"
+              defaultValue={defaultSegment ?? ''}
+              className={`${selectClass} mt-1.5`}
+              aria-describedby={`${ids.segment}-ajuda`}
+            >
+              <option value="">Escolha uma opção</option>
+              {STARTER_SEGMENTS.map((segment) => (
+                <option key={segment} value={segment}>
+                  {STARTER_SEGMENT_LABELS[segment]}
+                </option>
+              ))}
+            </select>
+            <p id={`${ids.segment}-ajuda`} className="text-text-secondary mt-1.5 text-sm">
+              Sua loja já nasce com um cardápio de exemplo. Você só troca nomes e preços.
+            </p>
           </div>
           <div>
             <Label htmlFor={ids.phone}>WhatsApp da loja</Label>

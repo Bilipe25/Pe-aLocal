@@ -773,7 +773,16 @@ export function DashboardShell({
             </div>
           )}
           <div className="flex shrink-0 items-center gap-1">
-            {storeStatus ? <MobileStoreStatus storeStatus={storeStatus} /> : null}
+            {storeStatus ? (
+              <MobileStoreStatus
+                storeStatus={storeStatus}
+                share={
+                  activeStore && activeStoreUrl
+                    ? { storeName: activeStore.name, storeUrl: activeStoreUrl }
+                    : undefined
+                }
+              />
+            ) : null}
             {isOrdersWorkspace ? (
               <Dialog.Root open={mobileSearchOpen} onOpenChange={setMobileSearchOpen}>
                 <Dialog.Trigger asChild>
