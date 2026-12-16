@@ -53,7 +53,7 @@ export async function updateStoreEntitlement(
   const availability = getEntitlementEnvironmentAvailability();
   if (parsed.data.consumerIdentityEnabled && !availability.consumerIdentity.available) {
     throw new ValidationError(
-      'Configure e valide o provedor de confirmação antes de ativar Conta do cliente e Clientes.',
+      'Configure e valide o provedor de confirmação antes de ativar Conta do cliente.',
     );
   }
 

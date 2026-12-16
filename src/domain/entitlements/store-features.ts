@@ -15,28 +15,30 @@ export const STORE_FEATURE_DEFINITIONS = {
   },
   customerRelationship: {
     key: 'customerRelationship',
-    label: 'Clientes — Relacionamento e recompra',
+    label: 'Clientes que voltam',
     description: 'Mostra quem está sumindo e libera ações simples para trazer clientes de volta.',
     entitlementField: 'customerRelationshipEnabled',
     implementationStatus: 'AVAILABLE',
   },
   consumerConvenienceV2: {
     key: 'consumerConvenienceV2',
-    label: 'Recompra e conveniência V2',
-    description: 'Sincroniza favoritos, mostra o de sempre e permite gerenciar aparelhos.',
+    label: 'Pedir de novo com 1 toque',
+    description:
+      'O cliente vê o pedido de sempre, guarda favoritos e repete a compra em qualquer aparelho.',
     entitlementField: 'consumerConvenienceV2Enabled',
     implementationStatus: 'AVAILABLE',
   },
   consumerIdentity: {
     key: 'consumerIdentity',
-    label: 'Conta do cliente e Clientes',
-    description: 'Ativa acesso verificado, histórico em outros aparelhos e Clientes V1.',
+    label: 'Conta do cliente',
+    description:
+      'O cliente entra com o celular, vê os pedidos em qualquer aparelho e a loja ganha a lista de clientes.',
     entitlementField: 'consumerIdentityEnabled',
     implementationStatus: 'AVAILABLE',
   },
   pos: {
     key: 'pos',
-    label: 'PDV / Balcão',
+    label: 'Balcão (PDV)',
     description:
       'Permite que a equipe registre pedidos de entrega, retirada e salão diretamente pelo PedidoLocal.',
     entitlementField: 'posEnabled',
@@ -59,14 +61,14 @@ export const STORE_FEATURE_DEFINITIONS = {
   },
   operationalSla: {
     key: 'operationalSla',
-    label: 'Pedido não atendido / SLA operacional',
-    description: 'Destaca e reforça pedidos que estão demorando para ser aceitos.',
+    label: 'Alerta de pedido esquecido',
+    description: 'Avisa de novo, com destaque, quando um pedido está demorando para ser aceito.',
     entitlementField: 'operationalSlaEnabled',
     implementationStatus: 'AVAILABLE',
   },
   kds: {
     key: 'kds',
-    label: 'KDS / Tela da cozinha',
+    label: 'Tela da cozinha',
     description: 'Organiza o preparo da cozinha em tempo real, do aceite ao pedido pronto.',
     entitlementField: 'kdsEnabled',
     implementationStatus: 'AVAILABLE',

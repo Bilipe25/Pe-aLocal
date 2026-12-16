@@ -17,6 +17,12 @@ import {
   getActiveStoreContext,
   listAccessibleStores,
 } from '@/server/services/store-context.service';
+import type { LockableNavKey } from '@/components/dashboard/dashboard-shell';
+import { minimumPlanForFeature } from '@/domain/entitlements/plan-upgrade';
+import {
+  isStoreFeatureAvailable,
+  type StoreFeatureKey,
+} from '@/domain/entitlements/store-features';
 
 export const metadata: Metadata = {
   title: 'Painel',
@@ -26,6 +32,32 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: PANEL_APPS.painel.themeColor,
 };
+
+const LOCKABLE_NAV_FEATURES: Record<LockableNavKey, StoreFeatureKey> = {
+  pos: 'pos',
+  kds: 'kds',
+  diningRoom: 'dineInQr',
+  customers: 'consumerIdentity',
+  loyalty: 'loyalty',
+  offers: 'combosPromotions',
+  reports: 'advancedReports',
+};
+
+/** Recursos fora do plano, com o plano que os libera, para o menu mostrar com cadeado. */
+function lockedNavFor(
+  entitlement: Partial<Record<string, unknown>> | null | undefined,
+): Partial<Record<LockableNavKey, string>> {
+  const locked: Partial<Record<LockableNavKey, string>> = {};
+  for (const [navKey, feature] of Object.entries(LOCKABLE_NAV_FEATURES) as [
+    LockableNavKey,
+    StoreFeatureKey,
+  ][]) {
+    if (isStoreFeatureAvailable(entitlement ?? {}, feature)) continue;
+    const plan = minimumPlanForFeature(feature);
+    if (plan) locked[navKey] = plan.label;
+  }
+  return locked;
+}
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   await connection();
@@ -92,6 +124,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
                 canChange: hasTenantPermission(session.tenantRole, Permission.CHANGE_STORE_STATUS),
               }
             : null
+        }
+        lockedNav={
+          activeContext && session.tenantRole === 'OWNER'
+            ? lockedNavFor(activeContext.store.entitlement)
+            : undefined
         }
         canViewOrders={Boolean(
           activeStore && hasTenantPermission(session.tenantRole, Permission.VIEW_ORDERS),

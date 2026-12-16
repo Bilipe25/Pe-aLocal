@@ -40,6 +40,7 @@ import {
   VolumeX,
   Wifi,
   X,
+  LockKeyhole,
 } from 'lucide-react';
 
 import { StoreSwitcher, type StoreSwitcherItem } from '@/components/dashboard/store-switcher';
@@ -82,7 +83,16 @@ interface DashboardShellProps {
   storeStatus?: DashboardStoreStatus | null;
   /** Permite o contador de pedidos novos na barra inferior. */
   canViewOrders?: boolean;
+  /**
+   * Recursos fora do plano que aparecem com cadeado e o nome do plano que os
+   * libera (só para quem pode mudar o plano), para o lojista saber que existem.
+   */
+  lockedNav?: Partial<Record<LockableNavKey, string>>;
 }
+
+/** Itens do menu que podem aparecer com cadeado quando o recurso é de outro plano. */
+export type LockableNavKey =
+  'pos' | 'kds' | 'diningRoom' | 'customers' | 'loyalty' | 'offers' | 'reports';
 
 const TENANT_ROLE_LABELS: Record<TenantRole, string> = {
   OWNER: 'Proprietário',
@@ -128,6 +138,7 @@ function Navigation({
   canViewReports = false,
   canViewCustomers = false,
   canViewLoyalty = false,
+  lockedNav = {},
   appearance = 'light',
   onNavigate,
 }: {
@@ -141,6 +152,7 @@ function Navigation({
   canViewReports: boolean;
   canViewCustomers: boolean;
   canViewLoyalty: boolean;
+  lockedNav?: Partial<Record<LockableNavKey, string>>;
   appearance?: 'light' | 'dark';
   onNavigate?: () => void;
 }) {
@@ -162,6 +174,7 @@ function Navigation({
     {
       href: activeStoreId ? '/dashboard/pos' : fallbackHref,
       label: 'PDV',
+      lockKey: 'pos' as LockableNavKey,
       group: 'Operação',
       icon: CirclePlus,
       hidden: !canOperatePos,
@@ -169,6 +182,7 @@ function Navigation({
     {
       href: activeStoreId ? '/dashboard/kds' : fallbackHref,
       label: 'Cozinha',
+      lockKey: 'kds' as LockableNavKey,
       group: 'Operação',
       icon: ChefHat,
       hidden: !canViewKds,
@@ -176,6 +190,7 @@ function Navigation({
     {
       href: activeStoreId ? '/dashboard/dining-room' : fallbackHref,
       label: 'Salão',
+      lockKey: 'diningRoom' as LockableNavKey,
       group: 'Operação',
       icon: LayoutGrid,
       hidden: !canViewDiningRoom,
@@ -189,6 +204,7 @@ function Navigation({
     {
       href: activeStoreId ? '/dashboard/customers' : fallbackHref,
       label: 'Clientes',
+      lockKey: 'customers' as LockableNavKey,
       group: 'Vendas',
       icon: UsersRound,
       hidden: !canViewCustomers,
@@ -196,6 +212,7 @@ function Navigation({
     {
       href: activeStoreId ? '/dashboard/loyalty' : fallbackHref,
       label: 'Fidelidade',
+      lockKey: 'loyalty' as LockableNavKey,
       group: 'Vendas',
       icon: Gift,
       hidden: !canViewLoyalty,
@@ -203,6 +220,7 @@ function Navigation({
     {
       href: activeStoreId ? '/dashboard/offers' : fallbackHref,
       label: 'Ofertas',
+      lockKey: 'offers' as LockableNavKey,
       group: 'Vendas',
       icon: BadgePercent,
       hidden: !canViewOffers,
@@ -217,6 +235,7 @@ function Navigation({
     {
       href: activeStoreId ? '/dashboard/reports' : fallbackHref,
       label: 'Relatórios',
+      lockKey: 'reports' as LockableNavKey,
       group: 'Vendas',
       icon: ChartNoAxesCombined,
       hidden: !canViewReports,
@@ -228,7 +247,16 @@ function Navigation({
       icon: Settings,
       group: 'Loja',
     },
-  ].filter((item) => !item.hidden);
+  ]
+    .map((item) => {
+      const lockKey = 'lockKey' in item ? item.lockKey : undefined;
+      const lockedPlan = item.hidden && lockKey ? lockedNav[lockKey] : undefined;
+      // O Salão não tem tela própria de "fora do plano": leva à página de planos.
+      const href =
+        lockedPlan && lockKey === 'diningRoom' && activeStoreId ? '/dashboard/plan' : item.href;
+      return { ...item, href, lockedPlan, hidden: item.hidden && !lockedPlan };
+    })
+    .filter((item) => !item.hidden);
 
   return (
     <nav aria-label="Navegação do estabelecimento" className="space-y-1.5">
@@ -259,6 +287,20 @@ function Navigation({
               aria-hidden="true"
             />
             <span>{item.label}</span>
+            {item.lockedPlan ? (
+              <span
+                className={cn(
+                  'ml-auto inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[0.6875rem] font-semibold',
+                  appearance === 'dark'
+                    ? 'bg-white/10 text-white/60'
+                    : 'bg-surface-secondary text-text-secondary',
+                )}
+              >
+                <LockKeyhole className="h-3 w-3" aria-hidden="true" />
+                <span className="sr-only">Disponível no plano</span>
+                {item.lockedPlan}
+              </span>
+            ) : null}
           </Link>
         );
         return (
@@ -640,6 +682,7 @@ export function DashboardShell({
   merchantPush,
   storeStatus = null,
   canViewOrders = false,
+  lockedNav,
 }: DashboardShellProps) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -702,6 +745,7 @@ export function DashboardShell({
             canViewReports={canViewReports}
             canViewCustomers={canViewCustomers}
             canViewLoyalty={canViewLoyalty}
+            lockedNav={lockedNav}
             appearance="dark"
           />
         </div>
@@ -994,6 +1038,7 @@ export function DashboardShell({
                       canViewReports={canViewReports}
                       canViewCustomers={canViewCustomers}
                       canViewLoyalty={canViewLoyalty}
+                      lockedNav={lockedNav}
                       onNavigate={() => setMenuOpen(false)}
                     />
                     <InstallAppButton appName="Painel" className="mt-5 w-full" />

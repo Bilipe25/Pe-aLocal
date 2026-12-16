@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { unavailableEntitlementFields } from '@/domain/entitlements/availability';
-import { storePlanLabel } from '@/domain/entitlements/plans';
+import { detectStorePlan, storePlanLabel } from '@/domain/entitlements/plans';
 import {
   STORE_FEATURE_DEFINITIONS,
   isStoreFeatureAvailable,
@@ -71,7 +71,13 @@ export async function getActiveStorePlanOverview() {
     tenantId: context.session.tenantId,
     storeId: context.store.id,
     storeName: context.store.name,
+    /** Só o proprietário pode pedir a troca de plano. */
+    canChangePlan: context.session.tenantRole === 'OWNER',
     planLabel: storePlanLabel(entitlement, unavailableEntitlementFields(availability)),
+    /** Plano reconhecido pelos recursos, ou `null` se personalizado. */
+    planKey: entitlement
+      ? detectStorePlan(entitlement, unavailableEntitlementFields(availability))
+      : null,
     alwaysIncluded: ALWAYS_INCLUDED,
     features: Object.values(STORE_FEATURE_DEFINITIONS)
       .filter((definition) => definition.implementationStatus === 'AVAILABLE')

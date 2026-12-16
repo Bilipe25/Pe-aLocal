@@ -3,8 +3,11 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { config as loadEnv } from 'dotenv';
 
-// Aplica só a vitrine da loja demo (ponto da carne, adicionais e combo), sem
-// mexer em usuários. Mesmos IDs fixos do prisma/seed.ts: rodar de novo, ou rodar
+import { ENVIRONMENT_DEPENDENT_FIELDS } from '../src/domain/entitlements/availability';
+import { ENTITLEMENT_DEPENDENTS, STORE_PLANS } from '../src/domain/entitlements/plans';
+
+// Aplica só a vitrine da loja demo (ponto da carne, adicionais e combo, e o
+// plano Completo para a demonstração mostrar tudo), sem mexer em usuários. Mesmos IDs fixos do prisma/seed.ts: rodar de novo, ou rodar
 // o seed completo depois, não duplica nada. Sem --apply, só mostra o plano.
 
 loadEnv({ path: path.join(process.cwd(), '.env.local'), quiet: true });
@@ -125,7 +128,9 @@ async function main() {
         continue;
       }
       const exists = await prisma.productOptionGroup.findUnique({ where: { id: groupId } });
-      console.log(`    "${group.title}": ${exists ? 'já criado' : apply ? 'criando' : 'seria criado'}`);
+      console.log(
+        `    "${group.title}": ${exists ? 'já criado' : apply ? 'criando' : 'seria criado'}`,
+      );
       if (!apply || exists) continue;
       await prisma.$transaction(async (tx) => {
         await tx.productOptionGroup.create({
@@ -158,7 +163,75 @@ async function main() {
       });
     }
   }
+  await applyCompletePlan(store);
   if (!apply) console.log('\nSimulação: nada foi gravado. Use --apply para gravar.');
+}
+
+/**
+ * Deixa a demo exatamente no plano Completo (e não "Personalizado"). Os recursos
+ * que dependem do ambiente (Pix automático e conta do cliente) ficam como estão:
+ * este script não sabe se o ambiente remoto os entrega. Se um deles já está
+ * ligado, o ambiente o entrega, então o que depende dele (fidelidade, clientes
+ * que voltam, pedir de novo) segue o Completo. Desligado, fica tudo como está,
+ * e o painel ignora esses campos ao reconhecer o plano.
+ */
+async function applyCompletePlan(store: { id: string; tenantId: string }) {
+  const current = await prisma.storeEntitlement.findFirst({
+    where: { storeId: store.id, tenantId: store.tenantId },
+    select: {
+      id: true,
+      operationalSlaEnabledAt: true,
+      onlinePaymentsEnabled: true,
+      consumerIdentityEnabled: true,
+    },
+  });
+
+  const keep = new Set<string>();
+  const visit = (field: string, includeDependents: boolean) => {
+    keep.add(field);
+    if (!includeDependents) return;
+    for (const dependent of ENTITLEMENT_DEPENDENTS[field as keyof typeof ENTITLEMENT_DEPENDENTS] ??
+      []) {
+      visit(dependent, true);
+    }
+  };
+  for (const field of Object.values(ENVIRONMENT_DEPENDENT_FIELDS)) {
+    const enabled = current?.[field as 'onlinePaymentsEnabled' | 'consumerIdentityEnabled'];
+    visit(field, enabled !== true);
+  }
+
+  const complete = STORE_PLANS.COMPLETE.entitlement;
+  const data = Object.fromEntries(
+    Object.entries(complete).filter(([field]) => !keep.has(field)),
+  ) as Partial<typeof complete>;
+
+  console.log(
+    `\nPlano: ${current ? 'atualizar' : 'criar'} recursos para Completo` +
+      ` (sem mexer em ${[...keep].join(', ')})`,
+  );
+  if (!apply) return;
+  const slaEnabledAt = current?.operationalSlaEnabledAt ?? new Date();
+  if (current) {
+    await prisma.storeEntitlement.update({
+      where: { id: current.id },
+      data: { ...data, operationalSlaEnabledAt: slaEnabledAt },
+    });
+  } else {
+    await prisma.storeEntitlement.create({
+      data: {
+        tenantId: store.tenantId,
+        storeId: store.id,
+        ...complete,
+        onlinePaymentsEnabled: false,
+        consumerIdentityEnabled: false,
+        consumerConvenienceV2Enabled: false,
+        loyaltyEnabled: false,
+        loyaltyAdvancedRewardsEnabled: false,
+        customerRelationshipEnabled: false,
+        operationalSlaEnabledAt: slaEnabledAt,
+      },
+    });
+  }
 }
 
 main()

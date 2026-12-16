@@ -45,14 +45,14 @@ export const storeEntitlementInputSchema = z
       context.addIssue({
         code: 'custom',
         path: ['consumerConvenienceV2Enabled'],
-        message: 'requer Conta do cliente e Clientes',
+        message: 'requer Conta do cliente',
       });
     }
     if (value.loyaltyEnabled && !value.consumerIdentityEnabled) {
       context.addIssue({
         code: 'custom',
         path: ['loyaltyEnabled'],
-        message: 'requer Conta do cliente e Clientes',
+        message: 'requer Conta do cliente',
       });
     }
     if (value.loyaltyAdvancedRewardsEnabled && !value.loyaltyEnabled) {
@@ -66,7 +66,7 @@ export const storeEntitlementInputSchema = z
       context.addIssue({
         code: 'custom',
         path: ['customerRelationshipEnabled'],
-        message: 'requer Conta do cliente e Clientes',
+        message: 'requer Conta do cliente',
       });
     }
   });
