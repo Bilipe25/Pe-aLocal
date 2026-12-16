@@ -49,10 +49,13 @@ describe('formatação de tempo operacional', () => {
 });
 
 describe('cronômetro de espera do aceite', () => {
-  it('usa minutos:segundos só até uma hora', () => {
-    expect(formatWaitClock(0)).toBe('00:00');
-    expect(formatWaitClock(462)).toBe('07:42');
-    expect(formatWaitClock(3_599)).toBe('59:59');
+  it('usa unidades em vez de minutos:segundos, que parecia hora do dia', () => {
+    expect(formatWaitClock(0)).toBe('0 s');
+    expect(formatWaitClock(45)).toBe('45 s');
+    expect(formatWaitClock(89)).toBe('1 min 29 s');
+    expect(formatWaitClock(120)).toBe('2 min');
+    expect(formatWaitClock(462)).toBe('7 min 42 s');
+    expect(formatWaitClock(3_599)).toBe('59 min');
   });
 
   it('acima de uma hora usa o mesmo formato do resto do card', () => {

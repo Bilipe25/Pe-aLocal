@@ -324,6 +324,8 @@ describe('OrderQueryService', () => {
     expect(mocks.transaction).toHaveBeenCalledTimes(1);
     expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), {
       isolationLevel: 'RepeatableRead',
+      maxWait: 5_000,
+      timeout: 15_000,
     });
     expect(mocks.orderGroupBy).toHaveBeenCalledTimes(2);
     expect(mocks.queryRaw).toHaveBeenCalledTimes(1);
@@ -395,6 +397,8 @@ describe('OrderQueryService', () => {
     });
     expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), {
       isolationLevel: 'RepeatableRead',
+      maxWait: 5_000,
+      timeout: 15_000,
     });
   });
 

@@ -29,6 +29,7 @@ import {
 } from '@/domain/orders/order-workflow';
 import type { OrderQueueItemDTO } from '@/types/order-query';
 import type { ActionResult } from '@/server/errors';
+import { NETWORK_ERROR, paymentConfirmationCopy, showOrderActionError } from './order-action-error';
 import { ORDER_ACTION_PRESENTATION } from './order-action-presentation';
 
 type OrderMutation = (input: {
@@ -58,11 +59,14 @@ export function OrderCardPrimaryAction({
   storeId,
   onChanged,
   onOrderChanged,
+  onStatusChanged,
 }: {
   order: OrderQueueItemDTO;
   storeId: string;
   authorizationScope: string;
   onChanged?: () => void;
+  /** Avisado com a nova etapa, para o quadro no celular seguir o pedido. */
+  onStatusChanged?: (orderId: string, status: OrderQueueItemDTO['status']) => void;
   onOrderChanged?: (orderId: string) => void;
 }) {
   const [loading, setLoading] = useState(false);
@@ -100,7 +104,11 @@ export function OrderCardPrimaryAction({
     try {
       const result = await undoLastOrderTransitionAction({ orderId: order.id, expectedVersion });
       if (!result.success) {
-        toast.error(result.error.message);
+        showOrderActionError({
+          orderNumber: order.orderNumber,
+          actionLabel: 'desfazer a alteração do pedido',
+          error: result.error,
+        });
         await refresh();
         return;
       }
@@ -108,9 +116,11 @@ export function OrderCardPrimaryAction({
       onOrderChanged?.(order.id);
       toast.success('Alteração desfeita.');
     } catch {
-      toast.error(
-        'Não foi possível desfazer a alteração. Verifique sua conexão e tente novamente.',
-      );
+      showOrderActionError({
+        orderNumber: order.orderNumber,
+        actionLabel: 'desfazer a alteração do pedido',
+        error: NETWORK_ERROR,
+      });
     }
   }
 
@@ -120,7 +130,12 @@ export function OrderCardPrimaryAction({
     try {
       const result = await mutation({ orderId: order.id, expectedVersion: order.version });
       if (!result.success) {
-        toast.error(result.error.message);
+        showOrderActionError({
+          orderNumber: order.orderNumber,
+          actionLabel: ORDER_ACTION_PRESENTATION[action].errorVerb,
+          error: result.error,
+          retry: () => void execute(),
+        });
         if (result.error.code === 'CONFLICT') void refresh().catch(() => undefined);
         return false;
       }
@@ -141,10 +156,16 @@ export function OrderCardPrimaryAction({
             },
       );
       onOrderChanged?.(order.id);
+      onStatusChanged?.(order.id, result.data.status);
       onChanged?.();
       return true;
     } catch {
-      toast.error('Não foi possível atualizar o pedido. Verifique sua conexão e tente novamente.');
+      showOrderActionError({
+        orderNumber: order.orderNumber,
+        actionLabel: ORDER_ACTION_PRESENTATION[action].errorVerb,
+        error: NETWORK_ERROR,
+        retry: () => void execute(),
+      });
       return false;
     } finally {
       setLoading(false);
@@ -171,18 +192,19 @@ export function OrderCardPrimaryAction({
   if (!needsConfirmation(action)) return button;
 
   const collection = action === 'CONFIRM_PAYMENT' ? null : getPaymentCollection(order);
+  const paymentCopy = action === 'CONFIRM_PAYMENT' ? paymentConfirmationCopy(order) : null;
 
   return (
     <ConfirmDialog
-      title={action === 'CONFIRM_PAYMENT' ? 'Confirmar o pagamento?' : 'Concluir este pedido?'}
+      title={paymentCopy ? paymentCopy.title : 'Concluir este pedido?'}
       description={
-        action === 'CONFIRM_PAYMENT'
-          ? 'Confirme somente depois de verificar o recebimento do valor.'
+        paymentCopy
+          ? paymentCopy.description
           : collection
             ? describePaymentCollectionOnCompletion(collection)
             : 'Confirme somente depois da entrega ou retirada pelo cliente.'
       }
-      confirmLabel={action === 'CONFIRM_PAYMENT' ? 'Confirmar pagamento' : 'Concluir pedido'}
+      confirmLabel={paymentCopy ? paymentCopy.confirmLabel : 'Concluir pedido'}
       onConfirm={execute}
       trigger={button}
     />

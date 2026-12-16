@@ -333,7 +333,10 @@ function OrderDetails({
           <Button
             variant="ghost"
             size="icon"
-            aria-label={`Imprimir pedido ${order.orderNumber}`}
+            // Impressão comum do navegador (folha ou impressora do aparelho), não a
+            // impressão automática de comandas dos planos.
+            aria-label={`Imprimir pedido ${order.orderNumber} pelo navegador`}
+            title="Imprimir pelo navegador (impressora do aparelho)"
             onClick={() => window.print()}
           >
             <Printer aria-hidden="true" />

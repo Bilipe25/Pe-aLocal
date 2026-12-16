@@ -69,7 +69,7 @@ describe('OrderCard operacional', () => {
     expect(screen.queryByText('Sobremesa')).not.toBeInTheDocument();
     expect(screen.getByText('+ mais itens no pedido')).toBeInTheDocument();
     expect(screen.getByText('Sem cebola')).toBeInTheDocument();
-    expect(screen.getByText('17:00')).toBeInTheDocument();
+    expect(screen.getByText('17 min')).toBeInTheDocument();
     expect(screen.getByText(/^Previsão \d/)).toBeInTheDocument();
 
     const detailTrigger = screen.getByRole('button', { name: 'Abrir pedido 1042' });
@@ -77,6 +77,10 @@ describe('OrderCard operacional', () => {
     expect(detailTrigger).toHaveAttribute('aria-controls', 'order-details-panel');
     fireEvent.click(detailTrigger);
     expect(onClick).toHaveBeenCalledOnce();
+
+    // No celular, tocar em qualquer parte do card também abre o pedido.
+    fireEvent.click(screen.getByText('Sem cebola'));
+    expect(onClick).toHaveBeenCalledTimes(2);
   });
 
   it('oferece uma hierarquia mobile compacta sem remover os detalhes do desktop', () => {
@@ -134,7 +138,7 @@ describe('OrderCard operacional', () => {
     expect(screen.queryByText(/Precisa de atenção/)).not.toBeInTheDocument();
     act(() => vi.advanceTimersByTime(1_000));
 
-    expect(screen.getByText('Precisa de atenção · 02:00 sem aceite')).toBeInTheDocument();
+    expect(screen.getByText('Precisa de atenção · 2 min sem aceite')).toBeInTheDocument();
     expect(screen.getByRole('article')).toHaveClass('order-card-operational');
   });
 

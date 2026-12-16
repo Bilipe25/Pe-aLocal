@@ -12085,3 +12085,43 @@ button.storefront-more-row:active {
     scale: 0.98;
   }
 }
+
+/* Primeiro pedido da loja: entrada com "pulo" e ícone balançando. */
+.first-order-content {
+  animation: first-order-in 360ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.first-order-icon {
+  animation: first-order-wiggle 900ms ease-in-out 300ms 2;
+}
+
+@keyframes first-order-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -46%) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes first-order-wiggle {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  25% {
+    transform: rotate(-12deg) scale(1.08);
+  }
+  75% {
+    transform: rotate(12deg) scale(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .first-order-content,
+  .first-order-icon {
+    animation: none;
+  }
+}

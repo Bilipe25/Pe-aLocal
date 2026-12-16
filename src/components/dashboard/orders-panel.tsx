@@ -45,6 +45,12 @@ import type {
 } from '@/types/order-query';
 import { OrderCard } from './order-card';
 import { OrderCardPrimaryAction } from './order-card-primary-action';
+import {
+  FirstOrderCelebration,
+  isFirstStoreOrder,
+  markFirstOrderCelebrated,
+  wasFirstOrderCelebrated,
+} from './first-order-celebration';
 import { OrderLaneLoadMoreButton } from './order-lane-load-more-button';
 import { StaleOrdersSection } from './stale-orders-section';
 import {
@@ -291,6 +297,7 @@ export function OrdersPanel({
   const [lanePagination, setLanePagination] = useState<LanePaginationState>(() =>
     emptyLanePagination(0),
   );
+  const [firstOrderId, setFirstOrderId] = useState<string | null>(null);
   const notifiedOrderIds = useRef(new Set<string>());
   const pendingRefreshIds = useRef(new Set<string>());
   const refreshTimeout = useRef<number | null>(null);
@@ -350,6 +357,29 @@ export function OrdersPanel({
     [resetChangedPagination],
   );
 
+  /**
+   * No celular só uma coluna aparece. Quando o lojista avança o último pedido da
+   * coluna, a tela segue o pedido para a próxima etapa em vez de ficar em
+   * "Tudo em dia".
+   */
+  const handleOrderStatusChanged = useCallback(
+    (orderId: string, status: OrderStatus) => {
+      if (historyMode || typeof window === 'undefined') return;
+      if (!window.matchMedia?.('(max-width: 767px)').matches) return;
+      const target = laneFromStatuses(
+        status === 'CONFIRMED' || status === 'PREPARING' ? ['CONFIRMED', 'PREPARING'] : [status],
+      );
+      if (!target || target === mobileLane) return;
+      const remaining = (boardQuery.data?.lanes[mobileLane]?.items ?? []).filter(
+        (item) => item.id !== orderId,
+      );
+      if (remaining.length > 0) return;
+      setMobileLane(target);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [boardQuery.data, historyMode, mobileLane],
+  );
+
   const scheduleRefresh = useCallback(
     (orderIds: string[] = [], resetAllPages = false) => {
       orderIds.forEach((orderId) => pendingRefreshIds.current.add(orderId));
@@ -377,9 +407,19 @@ export function OrdersPanel({
           ].slice(0, 5);
         });
         void soundRef.current.play();
+        const first = unseenNewOrders.find((order) => isFirstStoreOrder(order.orderNumber));
+        if (first && !wasFirstOrderCelebrated(storeId)) {
+          markFirstOrderCelebrated(storeId);
+          setFirstOrderId(first.orderId);
+          try {
+            navigator.vibrate?.([80, 60, 80]);
+          } catch {
+            // Vibração é opcional.
+          }
+        }
       }
     },
-    [scheduleRefresh],
+    [scheduleRefresh, storeId],
   );
 
   const connectionState = useOrderRealtime(storeId, {
@@ -872,6 +912,7 @@ export function OrdersPanel({
                                     storeId={storeId}
                                     authorizationScope={authorizationScope}
                                     onOrderChanged={handleOrderChanged}
+                                    onStatusChanged={handleOrderStatusChanged}
                                   />
                                 }
                               />
@@ -908,6 +949,15 @@ export function OrdersPanel({
           ) : null}
         </div>
       </div>
+
+      <FirstOrderCelebration
+        open={firstOrderId !== null}
+        onClose={() => setFirstOrderId(null)}
+        onOpenOrder={() => {
+          if (firstOrderId) setSelectedOrderId(firstOrderId);
+          setFirstOrderId(null);
+        }}
+      />
 
       {selectedOrderId && (
         <OrderDetailModal

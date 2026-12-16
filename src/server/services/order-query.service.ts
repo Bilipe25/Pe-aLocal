@@ -74,6 +74,11 @@ const NOTIFICATION_OVERLAP_MS = 5 * 60 * 1_000;
 const MAX_NOTIFICATION_CURSOR_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
 const ORDER_READ_TRANSACTION_OPTIONS = {
   isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+  // Só leitura, mas o quadro inteiro (colunas, contagens e base de avisos) roda
+  // numa transação só. Os padrões de 2 s para conectar e 5 s no total estouravam
+  // com o banco longe ou ocupado e derrubavam a Central de pedidos.
+  maxWait: 5_000,
+  timeout: 15_000,
 } as const;
 const ORDER_BOARD_LANES: OrderBoardLaneKey[] = [
   'NEW',
