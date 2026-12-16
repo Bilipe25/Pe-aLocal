@@ -20,7 +20,12 @@ describe('assistente de configuração', () => {
   });
 
   it('só conclui quando não há bloqueios e o recebimento está ligado', () => {
-    const closed = buildSetupSteps({ storeId: 'l', issueCodes: [], isReady: true, storeOpen: false });
+    const closed = buildSetupSteps({
+      storeId: 'l',
+      issueCodes: [],
+      isReady: true,
+      storeOpen: false,
+    });
     expect(closed.next?.key).toBe('open');
 
     const open = buildSetupSteps({ storeId: 'l', issueCodes: [], isReady: true, storeOpen: true });
@@ -28,6 +33,20 @@ describe('assistente de configuração', () => {
     expect(open.completed).toBe(open.total);
   });
 
+  it('sugere abrir antes de revisar a identidade visual e distingue entrega obrigatória', () => {
+    const input = {
+      storeId: 'a',
+      storeOpen: false,
+      isReady: true,
+      issueCodes: ['DELIVERY_ZONE_REQUIRED', 'BRAND_IMAGE_MISSING'],
+    };
+    expect(buildSetupSteps(input).next?.key).toBe('open');
+    expect(
+      buildSetupSteps({ ...input, isReady: false, blockerCodes: ['DELIVERY_ZONE_REQUIRED'] }).next
+        ?.key,
+    ).toBe('delivery');
+    expect(buildSetupSteps(input).steps.find((s) => s.key === 'payments')?.optional).toBe(true);
+  });
   it('reconhece a tela atual, inclusive as que ficam fora de /stores', () => {
     expect(findSetupStepIndex('/dashboard/stores/loja-1/payments', 'loja-1')).toBe(
       SETUP_STEPS.findIndex((step) => step.key === 'payments'),

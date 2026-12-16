@@ -64,9 +64,28 @@ export async function listAuditLogsForAdmin(params: AdminAuditListParams) {
   };
 }
 
+/** Contagens independentes. Um pagamento não depende de ter um pedido entregue. */
+export async function countTrialOutcomes(now = new Date()) {
+  const db = getDb();
+  const since = new Date(now.getTime() - 90 * 86400000);
+  const trials = { createdAt: { gte: since, lte: now }, trialEndsAt: { not: null } };
+  const ended = { ...trials, trialEndsAt: { lte: now } };
+  const paid = { lastPaymentAt: { not: null } };
+  const [started, delivered, paying, finished, converted] = await Promise.all([
+    db.storeSubscription.count({ where: trials }),
+    db.storeSubscription.count({
+      where: { ...trials, store: { orders: { some: { status: 'DELIVERED' } } } },
+    }),
+    db.storeSubscription.count({ where: { ...trials, ...paid } }),
+    db.storeSubscription.count({ where: ended }),
+    db.storeSubscription.count({ where: { ...ended, ...paid } }),
+  ]);
+  return { started, delivered, paying, finished, converted };
+}
+
 export async function getPlatformOverview(auditParams: AdminAuditListParams) {
   const db = getDb();
-  const [totalTenants, activeTenants, suspendedTenants, totalUsers, tenants, audit] =
+  const [totalTenants, activeTenants, suspendedTenants, totalUsers, tenants, audit, trials] =
     await Promise.all([
       db.tenant.count(),
       db.tenant.count({ where: { status: 'ACTIVE' } }),
@@ -80,12 +99,20 @@ export async function getPlatformOverview(auditParams: AdminAuditListParams) {
         },
       }),
       listAuditLogsForAdmin(auditParams),
+      countTrialOutcomes().catch((error) => {
+        console.error(
+          '[ADMIN_TRIAL_METRICS_FAILED]',
+          error instanceof Error ? error.name : 'unknown',
+        );
+        return null;
+      }),
     ]);
 
   return {
     metrics: { totalTenants, activeTenants, suspendedTenants, totalUsers },
     tenants,
     audit,
+    trials,
   };
 }
 

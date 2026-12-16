@@ -171,6 +171,23 @@ async function writeStoreAudit(
   );
 }
 
+/** Somente a primeira opção disponível e o preço base para o ensaio local. */
+export async function getSetupSample(storeId: string) {
+  const { session } = await requireTenantStoreAccess(storeId, Permission.VIEW_STORE_OVERVIEW);
+  if (!hasTenantPermission(session.tenantRole, Permission.VIEW_CATALOG)) return null;
+  return getDb().product.findFirst({
+    where: {
+      tenantId: session.tenantId,
+      storeId,
+      isAvailable: true,
+      isSoldOut: false,
+      archivedAt: null,
+      category: { isActive: true, archivedAt: null },
+    },
+    select: { name: true, basePrice: true },
+    orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+  });
+}
 export async function getStoreOverview(storeId: string) {
   const { session } = await requireTenantStoreAccess(storeId, Permission.VIEW_STORE_OVERVIEW);
   const [storeRecord, state] = await Promise.all([

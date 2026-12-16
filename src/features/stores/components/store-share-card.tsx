@@ -58,7 +58,7 @@ export function StoreShareCard({
   }
 
   const actions = (
-    <div className="grid grid-cols-3 gap-2">
+    <div className="grid grid-cols-3 gap-1 [&_a]:min-h-11 [&_a]:px-1 max-sm:[&_a]:h-16 max-sm:[&_a]:flex-col [&_button]:min-h-11 [&_button]:px-1 max-sm:[&_button]:h-16 max-sm:[&_button]:flex-col">
       <Button type="button" variant="outline" onClick={() => void handleCopy()}>
         {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
         {copied ? 'Copiado' : 'Copiar'}
@@ -154,6 +154,17 @@ export function StoreShareCard({
         {displayUrl}
       </p>
       <div className="mt-3">{actions}</div>
+      <a
+        className="mt-3 flex min-h-11 items-center justify-center text-sm font-semibold underline underline-offset-4"
+        href={
+          'https://wa.me/?text=' +
+          encodeURIComponent('Conheça o cardápio de ' + storeName + ' ' + storeUrl)
+        }
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Compartilhar no WhatsApp
+      </a>
     </section>
   );
 }

@@ -1,5 +1,7 @@
 'use client';
+import { useInteractive } from '@/components/shared/use-interactive';
 
+import { MessageCircle } from 'lucide-react';
 import { useSelection } from './plan-selection';
 import { DEFAULT_PLAN, MARKETING_PLANS, formatBRL, findMarketingPlan } from '@/content/marketing';
 import { useId, useRef, useState } from 'react';
@@ -62,6 +64,7 @@ function RangeField({
 }
 
 export function SavingsCalculator() {
+  const interactive = useInteractive();
   const { plan, select } = useSelection();
   const [orders, setOrders] = useState(60),
     [ticket, setTicket] = useState(50),
@@ -69,9 +72,29 @@ export function SavingsCalculator() {
     [extra, setExtra] = useState(0);
   const used = useRef(false);
   const result = calculateSavings(orders, ticket, rate, plan.monthlyPrice, extra);
+  const kind = result.monthlySavings < 0 ? 'Custo adicional estimado' : 'Economia estimada';
+  const period = (amount: number) => formatBRL(Math.abs(amount));
+  const share = [
+    'Simulação do PedidoLocal · ' + plan.name,
+    orders + ' pedidos/mês × ' + formatBRL(ticket),
+    'Taxas evitadas (' +
+      rate.toLocaleString('pt-BR') +
+      '%): ' +
+      formatBRL(result.monthlyCommission),
+    'Mensalidade: ' + formatBRL(plan.monthlyPrice),
+    'Custos extras por mês: ' + formatBRL(extra),
+    kind +
+      ': ' +
+      period(result.monthlySavings) +
+      '/mês · ' +
+      period(result.yearlySavings) +
+      ' em 12 meses.',
+    'Projeção com os mesmos valores todos os meses. Só inclui os custos informados.',
+  ].join('\n');
   return (
     <div className="grid overflow-hidden rounded-2xl lg:grid-cols-2">
-      <div
+      <fieldset
+        disabled={!interactive}
         className="bg-kraft p-5 sm:p-8"
         onChange={() => {
           if (!used.current) {
@@ -134,8 +157,12 @@ export function SavingsCalculator() {
             ))}
           </select>
         </label>
-      </div>
-      <div className="bg-tinta text-papel flex flex-col justify-center p-5 sm:p-8">
+      </fieldset>
+      <div className="bg-tinta text-papel flex min-w-0 flex-col justify-center p-5 sm:p-8">
+        <h3 className="font-display mb-5 text-2xl font-bold">Sua conta no {plan.name}</h3>
+        <p className="text-papel/80 mb-4 text-sm">
+          {orders} pedidos × {formatBRL(ticket)} · Taxa de {rate.toLocaleString('pt-BR')}%
+        </p>
         <dl className="space-y-4 border-b border-dashed border-white/40 pb-6">
           {[
             ['Taxas evitadas', result.monthlyCommission],
@@ -149,16 +176,17 @@ export function SavingsCalculator() {
           ))}
         </dl>
         <div className="mt-6" aria-live="polite">
-          <p>
-            {result.monthlySavings < 0 ? 'Custo adicional estimado' : 'Economia estimada'} por mês
-          </p>
-          <p className="mt-1 font-mono text-2xl sm:text-4xl">
+          <p>{kind} por mês</p>
+          <p key={result.monthlySavings} className="mk-value mt-1 font-mono text-2xl sm:text-4xl">
             {formatBRL(Math.abs(result.monthlySavings))}
+          </p>
+          <p className="mt-2 text-sm">
+            Em 12 meses, <strong className="font-mono">{period(result.yearlySavings)}</strong>
           </p>
         </div>
         <p className="text-papel/80 mt-4 text-sm">
-          Estimativa com os valores informados. Só entram na conta os custos extras que você
-          incluir.
+          Projeção com os mesmos valores todos os meses. Só entram na conta os custos extras que
+          você incluir.
         </p>
         <a
           href={'/comecar?plano=' + plan.slug}
@@ -167,6 +195,16 @@ export function SavingsCalculator() {
           className="bg-brand-600 hover:bg-brand-700 mt-6 rounded-xl p-4 text-center font-semibold text-white"
         >
           Testar o {plan.name} grátis →
+        </a>
+        <a
+          href={'https://wa.me/?text=' + encodeURIComponent(share)}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => trackMarketingEvent('calculator_share', { plan: plan.slug })}
+          className="mt-3 flex min-h-11 items-center justify-center gap-2 text-center text-sm font-semibold underline underline-offset-4"
+        >
+          <MessageCircle size={18} aria-hidden />
+          Compartilhar no WhatsApp<span className="sr-only"> (abre em nova aba)</span>
         </a>
       </div>
     </div>

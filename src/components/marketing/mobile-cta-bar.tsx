@@ -31,9 +31,7 @@ export function MobileCtaBar({
 
     const footer = document.querySelector('footer');
     const offers = document.getElementById('precos');
-    const otherActions = document.querySelectorAll(
-      '[data-track-location=demonstracao][data-track=cta_click],[data-track-location=calculadora]',
-    );
+    const otherActions = document.querySelectorAll('#como-funciona,#economia');
     const shown = new Set<Element>();
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {

@@ -27,6 +27,7 @@ interface DashboardOverviewSummary {
 }
 
 interface DashboardOverviewProps {
+  hideSetup?: boolean;
   store: { id: string; name: string; slug: string };
   summary: DashboardOverviewSummary;
   readiness: StoreReadiness;
@@ -91,6 +92,7 @@ function MetricValue({ children }: { children: React.ReactNode }) {
 }
 
 export function DashboardOverview({
+  hideSetup = false,
   store,
   summary,
   readiness,
@@ -145,7 +147,8 @@ export function DashboardOverview({
   const setupComplete = setupItems.filter((item) => item.complete).length;
   // Com tudo configurado e sem recomendações, o cartão só ocuparia espaço.
   const showSetup =
-    setupComplete < setupItems.length || !readiness.isReady || readiness.warnings.length > 0;
+    !hideSetup &&
+    (setupComplete < setupItems.length || !readiness.isReady || readiness.warnings.length > 0);
 
   const todayValues = dailyMetrics
     ? [

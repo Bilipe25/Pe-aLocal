@@ -31,10 +31,10 @@ export default async function StartPage({ searchParams }: { searchParams: Search
   const plan = findMarketingPlan(firstValue(params.plano)) ?? DEFAULT_PLAN;
 
   return (
-    <div className="text-text-primary min-h-screen bg-[#fffaf2]">
+    <div className="mk-touch text-text-primary min-h-screen bg-[#fffaf2]">
       <SiteHeader signup />
       <main id="conteudo">
-        <Container className="max-w-xl py-7 sm:py-12">
+        <Container className="max-w-xl py-6 sm:py-10">
           <SignupForm defaultPlan={plan.slug} key={plan.slug} />
           <a
             className="mt-3 flex min-h-11 items-center justify-center text-sm font-semibold underline underline-offset-4"

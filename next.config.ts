@@ -177,7 +177,11 @@ const nextConfig: NextConfig = {
 
 export default function configureNext(phase: string): NextConfig {
   if (phase === PHASE_DEVELOPMENT_SERVER) {
-    void initOpenNextCloudflareForDev();
+    void initOpenNextCloudflareForDev({
+      // No Windows, não disputar os arquivos SQLite do Wrangler com o next dev.
+      persist: process.platform === 'win32' ? { path: '.wrangler/state/next-dev' } : true,
+      remoteBindings: process.env.NEXT_DEV_REMOTE_BINDINGS !== 'false',
+    });
   }
 
   return nextConfig;

@@ -94,7 +94,7 @@ function buildJsonLd() {
 
 export default function HomePage() {
   return (
-    <div className="text-text-primary flex min-h-screen flex-col bg-[#fffaf2]">
+    <div className="text-text-primary mk-touch flex min-h-screen flex-col bg-[#fffaf2]">
       <a
         href="#conteudo"
         className="bg-tinta text-papel sr-only z-50 rounded-lg px-4 py-3 font-semibold focus:not-sr-only focus:fixed focus:top-3 focus:left-3"

@@ -25,8 +25,7 @@ export function SiteFooter() {
         <div>
           <BrandMark tone="dark" />
           <p className="text-papel/70 mt-4 max-w-xs text-sm leading-6">
-            Cardápio digital e pedidos sem comissão para restaurantes, lanchonetes e deliveries do
-            bairro.
+            Feito para quem movimenta o bairro.
           </p>
         </div>
 

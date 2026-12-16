@@ -1,4 +1,5 @@
 'use client';
+import { useInteractive } from '@/components/shared/use-interactive';
 import { Check, Plus } from 'lucide-react';
 import Link from 'next/link';
 import {
@@ -13,6 +14,7 @@ import { trackMarketingEvent } from '@/lib/marketing/analytics';
 import { SavingsCalculator } from './savings-calculator';
 
 export function Pricing() {
+  const interactive = useInteractive();
   const { plan, select } = useSelection();
   return (
     <section id="precos" className="scroll-mt-20 py-10 lg:py-16" aria-labelledby="precos-title">
@@ -22,7 +24,7 @@ export function Pricing() {
           title="Qual plano combina com a sua loja?"
           description="Teste o plano escolhido por 30 dias. Você só paga se decidir continuar."
         />
-        <fieldset className="mt-6 grid gap-2 lg:grid-cols-3 lg:gap-5">
+        <fieldset disabled={!interactive} className="mt-6 grid gap-2 lg:grid-cols-3 lg:gap-5">
           <legend className="sr-only">Escolha seu plano</legend>
           {MARKETING_PLANS.map((p) => (
             <label

@@ -40,11 +40,21 @@ function loadTurnstile(): Promise<TurnstileApi> {
     const script = document.createElement('script');
     script.src = SCRIPT_URL;
     script.async = true;
-    script.onload = () =>
-      window.turnstile ? resolve(window.turnstile) : reject(new Error('turnstile'));
-    script.onerror = () => {
+    // Uma conexão interrompida pode não disparar onerror. A próxima tentativa
+    // precisa de um novo script em vez de reutilizar uma promessa pendente.
+    const timer = setTimeout(fail, 15_000);
+    function fail() {
+      clearTimeout(timer);
+      script.onload = script.onerror = null;
+      script.remove();
       scriptPromise = null;
       reject(new Error('turnstile'));
+    }
+    script.onerror = fail;
+    script.onload = () => {
+      if (!window.turnstile) return fail();
+      clearTimeout(timer);
+      resolve(window.turnstile);
     };
     document.head.appendChild(script);
   });
@@ -69,34 +79,44 @@ export async function getTurnstileToken(
     let widgetId = '';
     // Remover o widget dentro do próprio callback faz o Turnstile acusar
     // "Nothing to reset"; a remoção fica para depois do callback terminar.
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error('A verificação anti-robô demorou demais. Tente de novo.'));
+    }, 30_000);
     const cleanup = () => {
+      clearTimeout(timer);
       const id = widgetId;
       widgetId = '';
       if (id) setTimeout(() => api.remove(id), 0);
     };
-    widgetId = api.render(container, {
-      sitekey: siteKey,
-      action,
-      appearance: 'interaction-only',
-      retry: 'never',
-      callback: (token) => {
-        cleanup();
-        resolve(token);
-      },
-      'error-callback': (errorCode) => {
-        console.warn('[TURNSTILE_ERROR]', errorCode);
-        cleanup();
-        reject(
-          new Error(
-            `Não foi possível confirmar que você não é um robô${errorCode ? ` (código ${errorCode})` : ''}. Tente de novo.`,
-          ),
-        );
-        return true;
-      },
-      'expired-callback': () => {
-        cleanup();
-        reject(new Error('A verificação expirou. Tente de novo.'));
-      },
-    });
+    try {
+      widgetId = api.render(container, {
+        sitekey: siteKey,
+        action,
+        appearance: 'interaction-only',
+        retry: 'never',
+        callback: (token) => {
+          cleanup();
+          resolve(token);
+        },
+        'error-callback': (errorCode) => {
+          console.warn('[TURNSTILE_ERROR]', errorCode);
+          cleanup();
+          reject(
+            new Error(
+              `Não foi possível confirmar que você não é um robô${errorCode ? ` (código ${errorCode})` : ''}. Tente de novo.`,
+            ),
+          );
+          return true;
+        },
+        'expired-callback': () => {
+          cleanup();
+          reject(new Error('A verificação expirou. Tente de novo.'));
+        },
+      });
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
   });
 }

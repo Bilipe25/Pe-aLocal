@@ -57,6 +57,7 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
   const setup = buildSetupSteps({
     storeId: store.id,
     issueCodes: readiness.issues.map((issue) => issue.code),
+    blockerCodes: readiness.blockers.map((issue) => issue.code),
     isReady: readiness.isReady,
     storeOpen: store.status === 'OPEN',
   });

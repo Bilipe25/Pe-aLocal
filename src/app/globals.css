@@ -12007,3 +12007,44 @@ button.storefront-more-row:active {
     transition: none;
   }
 }
+
+/* A comanda sai do balcão. O conteúdo permanece legível sem animação. */
+@keyframes mk-print {
+  from {
+    clip-path: inset(0 0 90% 0);
+    transform: translateY(-6px);
+  }
+  to {
+    clip-path: inset(0 0 -12px 0);
+    transform: translateY(0);
+  }
+}
+@keyframes mk-value {
+  from {
+    transform: translateY(3px);
+    opacity: 0.8;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.mk-touch :is(button:not(:disabled), summary) {
+  cursor: pointer;
+}
+.mk-touch :is(button, a, select, input, summary):focus-visible {
+  outline: 3px solid #ae380a;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px #fffaf2;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mk-print {
+    animation: mk-print 0.36s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .mk-value {
+    animation: mk-value 0.18s ease-out;
+  }
+  .mk-touch :is(button:not(:disabled), a):active {
+    scale: 0.98;
+  }
+}

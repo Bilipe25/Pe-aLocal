@@ -8,16 +8,20 @@ import { loadStorePageData } from '@/features/stores/page-access';
 import { buildSetupSteps } from '@/features/stores/setup-steps';
 import { getStorefrontUrl } from '@/lib/storefront/urls';
 import { cn } from '@/lib/utils';
-import { getStoreOverview } from '@/server/services/store-settings.service';
+import { OrderSimulation } from '@/components/shared/order-simulation';
+import { getSetupSample, getStoreOverview } from '@/server/services/store-settings.service';
 
 export const metadata = { title: 'Configurar a loja' };
 
 export default async function StoreSetupPage({ params }: { params: Promise<{ storeId: string }> }) {
   const { storeId } = await params;
-  const { store, readiness } = await loadStorePageData(() => getStoreOverview(storeId));
+  const [{ store, readiness }, sample] = await loadStorePageData(() =>
+    Promise.all([getStoreOverview(storeId), getSetupSample(storeId)]),
+  );
   const { steps, completed, total, next } = buildSetupSteps({
     storeId: store.id,
     issueCodes: readiness.issues.map((issue) => issue.code),
+    blockerCodes: readiness.blockers.map((issue) => issue.code),
     isReady: readiness.isReady,
     storeOpen: store.status === 'OPEN',
   });
@@ -27,7 +31,7 @@ export default async function StoreSetupPage({ params }: { params: Promise<{ sto
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title="Configurar a loja"
-        description="Siga os passos na ordem. Você pode parar e continuar depois: o progresso fica salvo."
+        description="Salve cada etapa e volte quando quiser. As sugestões opcionais podem esperar."
         backHref={`/dashboard/stores/${store.id}`}
       />
 
@@ -49,14 +53,18 @@ export default async function StoreSetupPage({ params }: { params: Promise<{ sto
           <div className="bg-brand-600 h-full rounded-full" style={{ width: `${percent}%` }} />
         </div>
         {next ? (
-          <Button asChild className="mt-4 w-full sm:w-auto">
+          <Button
+            asChild
+            className="mt-4 h-auto min-h-12 w-full text-center whitespace-normal sm:w-auto"
+          >
             <Link href={next.href}>
-              Continuar: {next.title} <ArrowRight aria-hidden="true" />
+              {next.optional ? 'Sugestão' : 'Continuar'} · {next.title}{' '}
+              <ArrowRight aria-hidden="true" />
             </Link>
           </Button>
         ) : (
           <p className="text-text-secondary mt-3 text-sm">
-            Sua loja está recebendo pedidos. Agora é divulgar o link.
+            Configuração concluída. Confira os horários e compartilhe o cardápio.
           </p>
         )}
       </section>
@@ -110,6 +118,21 @@ export default async function StoreSetupPage({ params }: { params: Promise<{ sto
         })}
       </ol>
 
+      {sample && (
+        <section id="simulacao" className="mt-5 scroll-mt-24 rounded-2xl bg-[#f4e9d8] p-4 sm:p-7">
+          <h2 className="font-display text-center text-2xl font-bold">
+            Ensaie seu primeiro pedido
+          </h2>
+          <p className="text-text-secondary mx-auto mt-2 mb-5 max-w-md text-center text-sm">
+            Veja como um item do seu cardápio chega ao balcão. Usamos o preço base, sem adicionais
+            ou descontos. O estoque e as vendas ficam intactos.
+          </p>
+          <OrderSimulation
+            shop={store.name}
+            dish={{ name: sample.name, cents: sample.basePrice }}
+          />
+        </section>
+      )}
       <StoreShareCard
         className="mt-6"
         storeName={store.name}

@@ -1,101 +1,141 @@
 'use client';
-import { useSelection } from './plan-selection';
-import { Smartphone, Store, CircleCheck } from 'lucide-react';
-import { useState } from 'react';
-import { Container, ArrowCta } from './primitives';
-import { DemoLink } from './hero';
-import { trackMarketingEvent } from '@/lib/marketing/analytics';
+import { useInteractive } from '@/components/shared/use-interactive';
 
+import { useState } from 'react';
+import { ArrowUpRight, Sandwich, Pizza, IceCreamBowl, Utensils, Croissant } from 'lucide-react';
+import Link from 'next/link';
+import { OrderSimulation } from '@/components/shared/order-simulation';
+import { trackMarketingEvent } from '@/lib/marketing/analytics';
+import { useSelection } from './plan-selection';
+import { Container, ArrowCta } from './primitives';
+
+const examples = [
+  {
+    slug: 'hamburgueria',
+    label: 'Hamburgueria',
+    shop: 'Burger do Zé',
+    icon: Sandwich,
+    photo: 'burger',
+    name: 'X-Burguer Clássico',
+    cents: 2490,
+    extra: { name: 'Batata frita', cents: 990 },
+    detail: 'Ofereça acompanhamentos e receba cada escolha junto com o pedido.',
+  },
+  {
+    slug: 'pizzaria',
+    label: 'Pizzaria',
+    shop: 'Forno da Vila',
+    icon: Pizza,
+    photo: 'pizza',
+    name: 'Calabresa grande',
+    cents: 4990,
+    extra: { name: 'Borda de queijo', cents: 790 },
+    detail: 'Cadastre tamanhos e bordas para o cliente montar a pizza pelo celular.',
+  },
+  {
+    slug: 'acai-e-sorvete',
+    label: 'Açaí',
+    shop: 'Açaí da Praia',
+    icon: IceCreamBowl,
+    photo: 'acai',
+    name: 'Açaí de 400 ml',
+    cents: 1890,
+    extra: { name: 'Granola extra', cents: 250 },
+    detail: 'Organize os complementos e defina quantos o cliente pode escolher.',
+  },
+  {
+    slug: 'marmitaria-e-restaurante',
+    label: 'Marmitaria',
+    shop: 'Tempero da Ana',
+    icon: Utensils,
+    photo: 'marmita',
+    name: 'Frango grelhado',
+    cents: 2200,
+    extra: { name: 'Suco de caju', cents: 500 },
+    detail: 'Atualize o prato do dia e receba pedidos agendados para o almoço.',
+  },
+  {
+    slug: 'lanchonete-e-padaria',
+    label: 'Padaria',
+    shop: 'Pão da Esquina',
+    icon: Croissant,
+    photo: 'padaria',
+    name: 'Pão de queijo',
+    cents: 450,
+    extra: { name: 'Café coado', cents: 400 },
+    detail: 'Receba encomendas com horário marcado e organize a retirada no balcão.',
+  },
+];
 export function Features() {
+  const interactive = useInteractive();
   const { plan } = useSelection();
-  const [merchant, setMerchant] = useState(false);
+  const [item, setItem] = useState(examples[0]!);
   return (
-    <section id="como-funciona" aria-labelledby="demo-title" className="scroll-mt-20 bg-[#f4e9d8]">
-      <Container className="grid max-w-7xl items-center py-9 lg:grid-cols-2 lg:gap-16 lg:py-16">
+    <section
+      id="como-funciona"
+      aria-labelledby="demo-title"
+      className="scroll-mt-16 bg-[#f4e9d8] lg:scroll-mt-20"
+    >
+      <Container className="grid max-w-7xl items-center gap-x-12 py-7 max-[360px]:px-3 lg:grid-cols-[1fr_0.95fr] lg:py-14">
         <div>
           <h2
             id="demo-title"
-            className="font-display text-[2.125rem] leading-tight font-bold tracking-tight sm:text-5xl"
+            className="font-display text-[2rem] leading-[1.06] font-bold tracking-tight sm:text-5xl"
           >
             Do link ao balcão.
           </h2>
-          <p className="text-text-secondary mt-3 max-w-md lg:text-xl" aria-live="polite">
-            {merchant
-              ? 'O pedido chega no painel com os itens, o valor e a forma de entrega.'
-              : 'Seu cliente escolhe os itens e pede pelo link, sem baixar aplicativo.'}
+          <p className="text-text-secondary mt-3 max-w-md lg:text-xl">
+            Escolha seu tipo de negócio, monte um pedido e veja como ele chega na loja.
           </p>
           <div
             role="group"
-            aria-label="Escolha a visão do pedido"
-            className="mt-4 flex gap-6 border-b border-[#cbbca7] text-[15px] font-semibold"
+            aria-label="Tipo de negócio"
+            className="my-4 flex flex-wrap gap-1.5 lg:my-6 lg:gap-2"
           >
-            {[Smartphone, Store].map((Icon, i) => (
+            {examples.map((ex) => (
               <button
-                key={i}
+                disabled={!interactive}
+                key={ex.slug}
                 type="button"
-                aria-pressed={merchant === Boolean(i)}
+                aria-pressed={ex.slug === item.slug}
                 onClick={() => {
-                  setMerchant(Boolean(i));
-                  trackMarketingEvent('demo_view', { view: i ? 'loja' : 'cliente' });
+                  setItem(ex);
+                  trackMarketingEvent('demo_segment', { segment: ex.slug });
                 }}
-                className="aria-pressed:border-brand-600 aria-pressed:text-brand-700 flex min-h-13 cursor-pointer items-center gap-1.5 border-b-[3px] border-transparent"
+                className="aria-pressed:border-tinta aria-pressed:bg-tinta aria-pressed:text-papel flex min-h-11 items-center gap-1.5 rounded-full border border-[#cbbba5] px-3 text-sm font-medium max-[370px]:px-2 sm:px-4 sm:text-base"
               >
-                <Icon size={18} aria-hidden />
-                {i ? 'Sua loja' : 'Seu cliente'}
+                <ex.icon className="max-[370px]:hidden" size={17} aria-hidden />
+                {ex.label}
               </button>
             ))}
           </div>
-          <p className="text-text-secondary mt-8 hidden max-w-md text-lg lg:block">
-            Cadastre seus produtos, escolha as cores da loja e compartilhe o link no Instagram ou
-            WhatsApp. Você controla as entregas por bairro e as retiradas no balcão.
-          </p>
         </div>
-        <div className="mt-5 flex h-[400px] items-start justify-center overflow-hidden rounded-2xl bg-[#e9d6b9] px-3 pt-6 lg:row-span-2 lg:mt-0 lg:h-[475px]">
-          {merchant ? (
-            <div className="w-full max-w-sm">
-              <div className="bg-papel rounded-xl px-4 py-6 sm:px-6">
-                <div className="flex items-center justify-between font-semibold">
-                  <span className="flex items-center gap-1 text-[#296044]">
-                    <CircleCheck size={17} />
-                    Novo pedido
-                  </span>
-                  <span className="font-mono">#0042</span>
-                </div>
-                <p className="text-text-secondary mt-2 text-sm">Burger do Zé · Retirada</p>
-                <div className="border-border my-5 border-y border-dashed py-5">
-                  <b>2 × X-Burguer Clássico</b>
-                  <p className="text-text-secondary mt-2 text-sm">
-                    Sem cebola nos dois, por favor.
-                  </p>
-                </div>
-                <p className="flex justify-between font-bold">
-                  Total <span className="font-mono">R$ 49,80</span>
-                </p>
-                <p className="mt-4 text-sm">Pagamento na retirada</p>
-              </div>
-              <p className="mt-4 text-center text-sm">Simulação de um pedido</p>
-            </div>
-          ) : (
-            // eslint-disable-next-line @next/next/no-img-element -- prévia estática do cardápio
-            <img
-              width="390"
-              height="844"
-              src="/marketing/loja-demo-celular@2x.webp"
-              loading="lazy"
-              alt="Cardápio do Burger do Zé com busca, categorias e destaques"
-              className="border-tinta w-full max-w-[294px] rounded-[2rem] border-[6px] lg:max-w-[340px]"
-            />
-          )}
-        </div>
-        <div className="mt-3 lg:flex lg:flex-wrap lg:gap-6">
-          <DemoLink location="demonstracao" />
-          <ArrowCta
-            href={'/comecar?plano=' + plan.slug}
-            className="w-full shadow-none lg:order-first lg:w-auto"
-            trackLocation="demonstracao"
+        <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          <OrderSimulation
+            key={item.slug}
+            shop={item.shop}
+            segment={item.slug}
+            dish={{ ...item, photo: '/marketing/' + item.photo + '.webp' }}
           >
-            Testar grátis por 30 dias
-          </ArrowCta>
+            <ArrowCta
+              href={'/comecar?plano=' + plan.slug}
+              className="w-full px-2 shadow-none"
+              trackLocation="demonstracao"
+            >
+              Criar meu cardápio grátis
+            </ArrowCta>
+          </OrderSimulation>
+        </div>
+        <div className="mt-5 max-w-md lg:mt-0 lg:self-start">
+          <p className="text-text-secondary" aria-live="polite">
+            {item.detail}
+          </p>
+          <Link
+            href={'/para/' + item.slug}
+            className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold underline underline-offset-4"
+          >
+            Recursos para {item.label.toLowerCase()} <ArrowUpRight size={16} />
+          </Link>
         </div>
       </Container>
     </section>

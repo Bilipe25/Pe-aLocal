@@ -8,12 +8,13 @@ import { ArrowCta, Container } from './primitives';
 export function DemoLink({ location }: { location: string }) {
   return (
     <Link
-      href={DEMO_STORE_PATH}
+      href={location === 'hero' ? '#como-funciona' : DEMO_STORE_PATH}
       data-track="demo_click"
       data-track-location={location}
       className="flex min-h-13 items-center justify-center gap-2 text-[15px] font-semibold underline-offset-4 hover:underline"
     >
-      Ver cardápio de exemplo <ArrowUpRight size={18} aria-hidden />
+      {location === 'hero' ? 'Simular um pedido' : 'Ver cardápio de exemplo'}{' '}
+      <ArrowUpRight size={18} aria-hidden />
     </Link>
   );
 }
@@ -70,7 +71,7 @@ export function Hero() {
               alt="Comerciante embalando um pedido no balcão de uma hamburgueria."
               className="aspect-[1.15] w-full rounded-2xl object-cover object-[50%_42%] sm:max-lg:aspect-[1.6] lg:aspect-square"
             />
-            <figcaption className="bg-papel absolute bottom-5 left-3.5 rounded-t-lg p-3.5 text-sm shadow-md after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-[radial-gradient(circle_at_top,var(--color-papel)_68%,transparent_70%)] after:bg-size-[12px_9px] lg:bottom-8 lg:left-6 lg:p-5 lg:text-base">
+            <figcaption className="mk-print bg-papel absolute bottom-5 left-3.5 rounded-t-lg p-3.5 text-sm shadow-md after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-[radial-gradient(circle_at_top,var(--color-papel)_68%,transparent_70%)] after:bg-size-[12px_9px] lg:bottom-8 lg:left-6 lg:p-5 lg:text-base">
               <span className="sr-only">Exemplo de pedido.</span>
               <strong className="flex items-center gap-1.5 text-[#296044]">
                 <CircleCheck size={18} aria-hidden /> Pedido recebido
