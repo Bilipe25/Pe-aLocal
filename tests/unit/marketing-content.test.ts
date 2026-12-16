@@ -16,7 +16,7 @@ describe('conteúdo da página de vendas', () => {
     ]);
     for (const plan of MARKETING_PLANS) expect(plan.name).toBe(STORE_PLANS[plan.key].label);
     expect(MARKETING_PLANS.filter((plan) => plan.highlight).map((plan) => plan.slug)).toEqual([
-      'profissional',
+      'essencial',
     ]);
   });
 
@@ -47,14 +47,15 @@ describe('conteúdo da página de vendas', () => {
 
 describe('calculadora de economia', () => {
   it('compara a comissão mensal com a mensalidade do Profissional', () => {
-    const result = calculateSavings(300, 50, 15);
+    const result = calculateSavings(300, 50, 15, 40);
     expect(result.monthlyCommission).toBe(2250);
     expect(result.monthlySavings).toBe(2210);
     expect(result.yearlySavings).toBe(26520);
   });
 
-  it('nunca mostra economia negativa', () => {
-    expect(calculateSavings(1, 10, 15).monthlySavings).toBe(0);
+  it('mostra custos maiores que a comissão sem truncar a diferença', () => {
+    expect(calculateSavings(1, 10, 15).monthlySavings).toBe(-28.5);
+    expect(calculateSavings(60, 50, 15, 30, 100).monthlySavings).toBe(320);
   });
 });
 

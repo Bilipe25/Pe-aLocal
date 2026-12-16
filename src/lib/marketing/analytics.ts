@@ -11,10 +11,14 @@
 export type MarketingEventName =
   | 'cta_click'
   | 'demo_click'
+  | 'demo_view'
+  | 'plan_selected'
+  | 'signup_started'
   | 'whatsapp_click'
   | 'plan_click'
   | 'calculator_used'
-  | 'lead_whatsapp';
+  | 'lead_whatsapp'
+  | 'signup_submitted';
 
 export type MarketingEventProps = Record<string, string | number | undefined>;
 

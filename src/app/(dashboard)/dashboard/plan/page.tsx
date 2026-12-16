@@ -2,7 +2,10 @@ import { redirect } from 'next/navigation';
 import { CircleCheck, CircleMinus, Clock } from 'lucide-react';
 
 import { PageHeader } from '@/components/shared/page-header';
+import type { SubscriptionState } from '@/domain/billing/subscription';
+import { formatCurrency } from '@/lib/utils';
 import { getActiveStorePlanOverview } from '@/server/services/store-feature-gate';
+import { getStoreSubscriptionOverview } from '@/server/services/store-subscription.service';
 
 export const metadata = { title: 'Plano e recursos' };
 
@@ -25,9 +28,27 @@ function IncludedMark({ included, comingSoon }: { included: boolean; comingSoon?
   );
 }
 
+function formatDay(date: Date) {
+  return date.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+}
+
+function describeSubscription(state: SubscriptionState) {
+  switch (state.kind) {
+    case 'TRIAL':
+      return `Mês grátis até ${formatDay(state.endsAt)}. Depois disso, a loja precisa da mensalidade em dia para receber pedidos.`;
+    case 'ACTIVE':
+      return `Paga até ${formatDay(state.endsAt)}.`;
+    case 'EXPIRED':
+      return `Vencida${state.endedAt ? ` em ${formatDay(state.endedAt)}` : ''}. A loja não recebe pedidos novos até o pagamento.`;
+    default:
+      return '';
+  }
+}
+
 export default async function StorePlanPage() {
   const overview = await getActiveStorePlanOverview();
   if (!overview) redirect('/dashboard/stores');
+  const subscription = await getStoreSubscriptionOverview(overview.tenantId, overview.storeId);
 
   const included = overview.features.filter((feature) => feature.included);
   const notIncluded = overview.features.filter((feature) => !feature.included);
@@ -38,6 +59,18 @@ export default async function StorePlanPage() {
         title="Plano e recursos"
         description={`O que está liberado para ${overview.storeName}. Para mudar de plano, fale com o suporte PedidoLocal.`}
       />
+
+      {subscription ? (
+        <section className="border-border bg-surface mb-4 rounded-xl border p-5">
+          <p className="text-text-secondary text-sm">Mensalidade</p>
+          <p className="text-text-primary mt-1 text-lg font-semibold">
+            {subscription.planLabel}: {formatCurrency(subscription.monthlyPriceCents)}/mês
+          </p>
+          <p className="text-text-secondary mt-1 text-sm">
+            {describeSubscription(subscription.state)}
+          </p>
+        </section>
+      ) : null}
 
       <section className="border-border bg-surface rounded-xl border p-5">
         <p className="text-text-secondary text-sm">Plano atual</p>

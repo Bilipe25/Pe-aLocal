@@ -739,6 +739,7 @@ model Store {
   banners                        StoreBanner[]
   domains                        StoreDomain[]
   entitlement                    StoreEntitlement?
+  subscription                   StoreSubscription?
   slugRedirects                  StoreSlugRedirect[]
   orderPushSubscriptions         OrderPushSubscription[]
   webPushDispatches              WebPushDispatch[]
@@ -1022,6 +1023,29 @@ model StoreEntitlement {
   @@unique([storeId, tenantId])
   @@index([tenantId, storeId])
   @@map("store_entitlements")
+}
+
+/// Mensalidade da loja no PedidoLocal. Sem linha = loja gerida manualmente
+/// (cadastrada antes da cobrança existir): nunca é bloqueada por pagamento.
+/// O acesso vai até o maior entre `trialEndsAt` e `paidThrough`; depois disso
+/// a loja para de receber pedidos novos (bloqueio suave), mas o painel segue.
+model StoreSubscription {
+  id                String    @id @default(uuid())
+  tenantId          String
+  storeId           String    @unique
+  planKey           String
+  monthlyPriceCents Int
+  trialEndsAt       DateTime?
+  paidThrough       DateTime?
+  lastPaymentAt     DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  store Store @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([storeId, tenantId])
+  @@index([tenantId])
+  @@map("store_subscriptions")
 }
 
 model StoreDiningTable {

@@ -128,7 +128,7 @@ async function assertDocumentAvailable(
   }
 }
 
-async function assertSlugAvailable(tx: SlugLookupClient, slug: string) {
+export async function assertSlugAvailable(tx: SlugLookupClient, slug: string) {
   const [store, redirect] = await Promise.all([
     tx.store.findUnique({ where: { slug }, select: { id: true } }),
     tx.storeSlugRedirect.findUnique({ where: { oldSlug: slug }, select: { id: true } }),
@@ -136,9 +136,18 @@ async function assertSlugAvailable(tx: SlugLookupClient, slug: string) {
   if (store || redirect) throw new ConflictError(SLUG_IN_USE_MESSAGE);
 }
 
-async function createStoreRecords(
+type ProvisioningOrigin = 'PLATFORM_ADMIN' | 'SELF_SIGNUP';
+
+export async function createStoreRecords(
   tx: Tx,
-  data: { tenantId: string; name: string; slug: string; actorUserId: string; plan: StorePlanKey },
+  data: {
+    tenantId: string;
+    name: string;
+    slug: string;
+    actorUserId: string;
+    plan: StorePlanKey;
+    origin?: ProvisioningOrigin;
+  },
 ) {
   await assertSlugAvailable(tx, data.slug);
 
@@ -177,14 +186,19 @@ async function createStoreRecords(
       action: 'CREATE',
       entity: 'Store',
       entityId: store.id,
-      metadata: { name: store.name, slug: store.slug, origin: 'PLATFORM_ADMIN', plan: data.plan },
+      metadata: {
+        name: store.name,
+        slug: store.slug,
+        origin: data.origin ?? 'PLATFORM_ADMIN',
+        plan: data.plan,
+      },
     },
   });
 
   return store;
 }
 
-async function createMembershipRecords(
+export async function createMembershipRecords(
   tx: Tx,
   data: {
     tenantId: string;
@@ -192,6 +206,7 @@ async function createMembershipRecords(
     role: TenantRole;
     actorUserId: string;
     createdAccount: boolean;
+    origin?: ProvisioningOrigin;
   },
 ) {
   const membership = await tx.tenantMember.create({
@@ -209,7 +224,7 @@ async function createMembershipRecords(
         memberUserId: data.userId,
         role: data.role,
         createdAccount: data.createdAccount,
-        origin: 'PLATFORM_ADMIN',
+        origin: data.origin ?? 'PLATFORM_ADMIN',
       },
     },
   });

@@ -68,6 +68,8 @@ export async function getActiveStorePlanOverview() {
   };
 
   return {
+    tenantId: context.session.tenantId,
+    storeId: context.store.id,
     storeName: context.store.name,
     planLabel: storePlanLabel(entitlement, unavailableEntitlementFields(availability)),
     alwaysIncluded: ALWAYS_INCLUDED,

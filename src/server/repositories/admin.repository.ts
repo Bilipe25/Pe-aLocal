@@ -143,6 +143,15 @@ export async function getTenantSupportDetails(tenantId: string) {
           isActive: true,
           createdAt: true,
           entitlement: true,
+          subscription: {
+            select: {
+              planKey: true,
+              monthlyPriceCents: true,
+              trialEndsAt: true,
+              paidThrough: true,
+              lastPaymentAt: true,
+            },
+          },
         },
       },
       members: {

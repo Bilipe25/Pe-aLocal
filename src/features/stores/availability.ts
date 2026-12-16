@@ -6,6 +6,7 @@ export type EffectiveStoreAvailabilityState =
   | 'MANUALLY_CLOSED'
   | 'PAUSED'
   | 'TENANT_SUSPENDED'
+  | 'BILLING_LOCKED'
   | 'STORE_INACTIVE'
   | 'NOT_READY';
 
@@ -18,6 +19,11 @@ export interface EffectiveStoreAvailability {
 
 export interface StoreAvailabilityInput {
   tenantStatus: 'ACTIVE' | 'SUSPENDED' | 'PENDING';
+  /**
+   * Instante (ISO) em que acaba o teste ou o período pago da loja. A partir
+   * dele, a loja para de receber pedidos novos. Ausente = sem cobrança gerida.
+   */
+  billingLockedAt?: string | null;
   storeStatus: 'OPEN' | 'CLOSED' | 'PAUSED';
   isActive: boolean;
   isReady: boolean;
@@ -202,6 +208,9 @@ export function evaluateEffectiveStoreAvailability(
       'Este estabelecimento está temporariamente indisponível.',
     );
   }
+  if (input.billingLockedAt && now.getTime() >= Date.parse(input.billingLockedAt)) {
+    return unavailable('BILLING_LOCKED', 'Esta loja está temporariamente indisponível.');
+  }
   if (!input.isActive) {
     return unavailable('STORE_INACTIVE', 'Este estabelecimento está temporariamente indisponível.');
   }
@@ -309,6 +318,7 @@ export function toPublicStoreAvailabilityInput(
   const until = addDays(today, PUBLIC_EXCEPTION_WINDOW_FUTURE_DAYS);
   return {
     tenantStatus: input.tenantStatus,
+    ...(input.billingLockedAt ? { billingLockedAt: input.billingLockedAt } : {}),
     storeStatus: input.storeStatus,
     isActive: input.isActive,
     isReady: input.isReady,

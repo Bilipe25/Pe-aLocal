@@ -1,30 +1,23 @@
 'use client';
 
+import { useSelection } from './plan-selection';
+import { DEFAULT_PLAN, MARKETING_PLANS, formatBRL, findMarketingPlan } from '@/content/marketing';
 import { useId, useRef, useState } from 'react';
 
-import { MARKETING_PLANS, formatBRL } from '@/content/marketing';
 import { trackMarketingEvent } from '@/lib/marketing/analytics';
 
-const RATE_OPTIONS = [
-  { value: 15, label: 'Você entrega', hint: '~12% de comissão + pagamento online' },
-  { value: 27, label: 'O aplicativo entrega', hint: '~23% de comissão + pagamento online' },
-] as const;
-
-const REFERENCE_PLAN =
-  MARKETING_PLANS.find((plan) => plan.slug === 'profissional') ?? MARKETING_PLANS[0]!;
-
-export function calculateSavings(orders: number, ticket: number, ratePercent: number) {
+export function calculateSavings(
+  orders: number,
+  ticket: number,
+  ratePercent: number,
+  monthlyPrice = DEFAULT_PLAN.monthlyPrice,
+  extraCosts = 0,
+) {
   const monthlyRevenue = orders * ticket;
-  const monthlyCommission = monthlyRevenue * (ratePercent / 100);
-  const monthlySavings = Math.max(0, monthlyCommission - REFERENCE_PLAN.monthlyPrice);
-  return {
-    monthlyRevenue,
-    monthlyCommission,
-    monthlySavings,
-    yearlySavings: monthlySavings * 12,
-  };
+  const monthlyCommission = (monthlyRevenue * ratePercent) / 100;
+  const monthlySavings = Math.round((monthlyCommission - monthlyPrice - extraCosts) * 100) / 100;
+  return { monthlyRevenue, monthlyCommission, monthlySavings, yearlySavings: monthlySavings * 12 };
 }
-
 function RangeField({
   label,
   value,
@@ -45,7 +38,7 @@ function RangeField({
   const id = useId();
   return (
     <div>
-      <div className="flex items-baseline justify-between gap-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
         <label htmlFor={id} className="text-tinta/80 text-sm font-semibold">
           {label}
         </label>
@@ -69,125 +62,111 @@ function RangeField({
 }
 
 export function SavingsCalculator() {
-  const [orders, setOrders] = useState(300);
-  const [ticket, setTicket] = useState(50);
-  const [rate, setRate] = useState<number>(RATE_OPTIONS[0].value);
-  const rateGroupId = useId();
-  const usedRef = useRef(false);
-
-  function markUsed() {
-    if (usedRef.current) return;
-    usedRef.current = true;
-    trackMarketingEvent('calculator_used');
-  }
-
-  function handleOrdersChange(value: number) {
-    markUsed();
-    setOrders(value);
-  }
-
-  function handleTicketChange(value: number) {
-    markUsed();
-    setTicket(value);
-  }
-
-  function handleRateChange(value: number) {
-    markUsed();
-    setRate(value);
-  }
-
-  const result = calculateSavings(orders, ticket, rate);
-  const ctaHref = `/comecar?plano=${REFERENCE_PLAN.slug}&economia=${Math.round(result.monthlySavings)}`;
-
+  const { plan, select } = useSelection();
+  const [orders, setOrders] = useState(60),
+    [ticket, setTicket] = useState(50),
+    [rate, setRate] = useState(15),
+    [extra, setExtra] = useState(0);
+  const used = useRef(false);
+  const result = calculateSavings(orders, ticket, rate, plan.monthlyPrice, extra);
   return (
-    <div className="grid overflow-hidden rounded-3xl shadow-lg lg:grid-cols-[1fr_1.05fr]">
-      <div className="bg-kraft text-tinta space-y-7 p-6 sm:p-8">
+    <div className="grid overflow-hidden rounded-2xl lg:grid-cols-2">
+      <div
+        className="bg-kraft p-5 sm:p-8"
+        onChange={() => {
+          if (!used.current) {
+            used.current = true;
+            trackMarketingEvent('calculator_used', { plan: plan.slug });
+          }
+        }}
+      >
         <RangeField
-          label="Pedidos por mês no aplicativo"
-          value={orders}
-          min={30}
+          label="Pedidos pelo link por mês"
+          min={0}
           max={2000}
-          step={10}
-          onChange={handleOrdersChange}
-          display={orders.toLocaleString('pt-BR')}
+          step={5}
+          value={orders}
+          display={String(orders)}
+          onChange={setOrders}
         />
         <RangeField
           label="Valor médio do pedido"
-          value={ticket}
-          min={15}
-          max={200}
+          min={5}
+          max={250}
           step={1}
-          onChange={handleTicketChange}
+          value={ticket}
           display={formatBRL(ticket, { cents: false })}
+          onChange={setTicket}
         />
-
-        <fieldset>
-          <legend id={rateGroupId} className="text-tinta/80 text-sm font-semibold">
-            Quem faz a entrega hoje?
-          </legend>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {RATE_OPTIONS.map((option) => {
-              const checked = rate === option.value;
-              return (
-                <label
-                  key={option.value}
-                  className={`flex min-h-11 cursor-pointer flex-col rounded-xl border-2 px-4 py-3 transition-colors ${
-                    checked
-                      ? 'border-brand-600 bg-papel'
-                      : 'border-tinta/15 bg-papel/50 hover:border-tinta/30'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name={rateGroupId}
-                    value={option.value}
-                    checked={checked}
-                    onChange={() => handleRateChange(option.value)}
-                    className="sr-only"
-                  />
-                  <span className="font-semibold">
-                    {option.label}{' '}
-                    <span className="text-tinta/60 font-mono text-sm">≈{option.value}%</span>
-                  </span>
-                  <span className="text-tinta/70 mt-0.5 text-xs">{option.hint}</span>
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
+        <RangeField
+          label="Taxa atual do aplicativo"
+          min={0}
+          max={40}
+          step={0.5}
+          value={rate}
+          display={rate.toLocaleString('pt-BR') + '%'}
+          onChange={setRate}
+        />
+        <RangeField
+          label="Custos extras por mês"
+          min={0}
+          max={5000}
+          step={10}
+          value={extra}
+          display={formatBRL(extra, { cents: false })}
+          onChange={setExtra}
+        />
+        <p className="text-sm">Inclua gastos adicionais com entregas, pagamentos e divulgação.</p>
+        <label className="mt-5 block text-sm font-semibold">
+          Plano escolhido
+          <select
+            className="bg-papel mt-2 block min-h-11 w-full rounded-lg p-2 text-base"
+            value={plan.slug}
+            onChange={(e) => {
+              const next = findMarketingPlan(e.target.value);
+              if (next) select(next);
+            }}
+          >
+            {MARKETING_PLANS.map((p) => (
+              <option key={p.slug} value={p.slug}>
+                {p.name} · R$ {p.monthlyPrice}/mês
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
-
-      <div className="bg-tinta text-papel flex flex-col p-6 sm:p-8" aria-live="polite">
-        <p className="text-papel/70 text-sm">Você paga por mês em comissões e taxas</p>
-        <p className="text-brand-300 mt-1 font-mono text-3xl font-bold sm:text-4xl">
-          {formatBRL(result.monthlyCommission, { cents: false })}
+      <div className="bg-tinta text-papel flex flex-col justify-center p-5 sm:p-8">
+        <dl className="space-y-4 border-b border-dashed border-white/40 pb-6">
+          {[
+            ['Taxas evitadas', result.monthlyCommission],
+            ['Mensalidade', plan.monthlyPrice],
+            ['Custos extras', extra],
+          ].map(([label, value]) => (
+            <div key={label} className="flex flex-wrap justify-between gap-1">
+              <dt>{label}</dt>
+              <dd className="font-mono">{formatBRL(Number(value))}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="mt-6" aria-live="polite">
+          <p>
+            {result.monthlySavings < 0 ? 'Custo adicional estimado' : 'Economia estimada'} por mês
+          </p>
+          <p className="mt-1 font-mono text-2xl sm:text-4xl">
+            {formatBRL(Math.abs(result.monthlySavings))}
+          </p>
+        </div>
+        <p className="text-papel/80 mt-4 text-sm">
+          Estimativa com os valores informados. Só entram na conta os custos extras que você
+          incluir.
         </p>
-
-        <p className="text-papel/70 mt-6 text-sm">
-          No PedidoLocal {REFERENCE_PLAN.name}, mensalidade fixa de
-        </p>
-        <p className="mt-1 font-mono text-2xl font-bold">
-          {formatBRL(REFERENCE_PLAN.monthlyPrice)}
-        </p>
-
-        <div className="mk-dashed text-papel my-6" />
-
-        <p className="text-papel/80 text-sm font-semibold">Fica com você por ano</p>
-        <p className="mt-1 font-mono text-4xl font-bold text-[#8fd3a8] sm:text-5xl">
-          {formatBRL(result.yearlySavings, { cents: false })}
-        </p>
-        <p className="text-papel/60 mt-2 text-xs leading-5">
-          Estimativa considerando os pedidos que hoje passam pelo aplicativo vindo pelo seu canal.
-          Taxas de marketplace divulgadas em 2026; variam por plano e região.
-        </p>
-
         <a
-          href={ctaHref}
+          href={'/comecar?plano=' + plan.slug}
           data-track="cta_click"
           data-track-location="calculadora"
-          className="bg-brand-600 hover:bg-brand-700 mt-8 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-6 text-base font-semibold text-white transition-colors"
+          className="bg-brand-600 hover:bg-brand-700 mt-6 rounded-xl p-4 text-center font-semibold text-white"
         >
-          Quero economizar isso <span aria-hidden="true">→</span>
+          Testar o {plan.name} grátis →
         </a>
       </div>
     </div>

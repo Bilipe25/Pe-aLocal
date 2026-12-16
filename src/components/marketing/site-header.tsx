@@ -3,11 +3,11 @@ import Link from 'next/link';
 import { Container } from './primitives';
 
 const NAV_ITEMS = [
-  { href: '#recursos', label: 'Recursos' },
-  { href: '#como-funciona', label: 'Como funciona' },
-  { href: '#economia', label: 'Calculadora' },
-  { href: '#precos', label: 'Preços' },
-  { href: '#duvidas', label: 'Dúvidas' },
+  { href: '/#como-funciona', label: 'Como funciona' },
+  { href: '/#precos', label: 'Planos' },
+  { href: '/#economia', label: 'Calculadora' },
+
+  { href: '/#duvidas', label: 'Dúvidas' },
 ] as const;
 
 export function BrandMark({ tone = 'light' }: { tone?: 'light' | 'dark' }) {
@@ -30,48 +30,38 @@ export function BrandMark({ tone = 'light' }: { tone?: 'light' | 'dark' }) {
   );
 }
 
-export function SiteHeader() {
+export function SiteHeader({ signup = false }: { signup?: boolean }) {
   return (
-    <header className="border-border/70 bg-papel/85 supports-[backdrop-filter]:bg-papel/75 sticky top-0 z-30 border-b backdrop-blur-md">
-      <Container className="flex min-h-16 items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
+    <header className="border-border sticky top-0 z-30 border-b bg-[#fffaf2]">
+      <Container className="flex min-h-16 max-w-7xl items-center justify-between gap-2 max-[360px]:px-3 lg:min-h-20">
         <Link
           href="/"
-          className="flex min-h-11 shrink-0 items-center rounded-lg focus-visible:outline-offset-4"
           aria-label="PedidoLocal, página inicial"
+          className="flex min-h-11 items-center"
         >
           <BrandMark />
         </Link>
-
-        <nav aria-label="Seções da página" className="hidden lg:block">
-          <ul className="flex items-center gap-1">
+        {!signup && (
+          <nav aria-label="Seções da página" className="hidden gap-7 lg:flex">
             {NAV_ITEMS.map((item) => (
-              <li key={item.href}>
-                <a
-                  href={item.href}
-                  className="text-text-secondary hover:text-text-primary hover:bg-surface-secondary inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium transition-colors"
-                >
-                  {item.label}
-                </a>
-              </li>
+              <Link
+                key={item.href}
+                href={item.href}
+                className="hover:text-brand-700 flex min-h-11 items-center font-medium"
+              >
+                {item.label}
+              </Link>
             ))}
-          </ul>
-        </nav>
-
-        <div className="flex items-center gap-1 sm:gap-2">
-          <Link
-            href="/login"
-            className="text-text-secondary hover:text-text-primary inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-medium transition-colors sm:px-3"
-          >
+          </nav>
+        )}
+        <div className="flex gap-4 text-sm font-semibold lg:text-base">
+          {!signup && (
+            <Link href="/#precos" className="flex min-h-11 items-center lg:hidden">
+              Planos
+            </Link>
+          )}
+          <Link href="/login" className="hover:text-brand-700 flex min-h-11 items-center">
             Entrar
-          </Link>
-          <Link
-            href="/comecar"
-            data-track="cta_click"
-            data-track-location="header"
-            className="bg-brand-600 hover:bg-brand-700 inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold whitespace-nowrap text-white transition-colors sm:px-4"
-          >
-            <span className="sm:hidden">Começar grátis</span>
-            <span className="hidden sm:inline">Quero minha loja</span>
           </Link>
         </div>
       </Container>

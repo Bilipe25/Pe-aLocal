@@ -39,8 +39,8 @@ export const MARKETING_PLANS: readonly MarketingPlan[] = [
     slug: 'essencial',
     name: STORE_PLANS.ESSENTIAL.label,
     monthlyPrice: 30,
-    audience: 'Para começar a vender pelo seu próprio link.',
-    highlight: false,
+    audience: 'Entrega, retirada e Pix direto na sua chave.',
+    highlight: true,
     features: [
       'Cardápio digital com fotos, adicionais e categorias',
       'Pedidos de entrega e retirada',
@@ -57,8 +57,8 @@ export const MARKETING_PLANS: readonly MarketingPlan[] = [
     slug: 'profissional',
     name: STORE_PLANS.PROFESSIONAL.label,
     monthlyPrice: 40,
-    audience: 'Para quem tem delivery, balcão e salão.',
-    highlight: true,
+    audience: 'Tudo do Essencial, mais mesas com QR Code, tela da cozinha e Pix automático.',
+    highlight: false,
     includesLabel: 'Tudo do Essencial, mais:',
     features: [
       'Pix automático com Mercado Pago',
@@ -75,7 +75,7 @@ export const MARKETING_PLANS: readonly MarketingPlan[] = [
     slug: 'completo',
     name: STORE_PLANS.COMPLETE.label,
     monthlyPrice: 50,
-    audience: 'Para ter marca própria e fazer o cliente voltar.',
+    audience: 'Tudo do Profissional, mais domínio próprio e programa de fidelidade.',
     highlight: false,
     includesLabel: 'Tudo do Profissional, mais:',
     features: [
@@ -88,6 +88,7 @@ export const MARKETING_PLANS: readonly MarketingPlan[] = [
   },
 ] as const;
 
+export const DEFAULT_PLAN = MARKETING_PLANS.find((plan) => plan.highlight)!;
 export const LOWEST_MONTHLY_PRICE = Math.min(...MARKETING_PLANS.map((plan) => plan.monthlyPrice));
 
 export function findMarketingPlan(slug: string | undefined | null) {
@@ -112,7 +113,7 @@ export const FAQ_ITEMS: readonly { question: string; answer: string }[] = [
   },
   {
     question: 'Como funciona o mês grátis?',
-    answer: `Você usa o PedidoLocal por ${TRIAL_DAYS} dias sem pagar nada e sem cadastrar cartão. Se gostar, escolhe o plano e continua. Se não gostar, é só não seguir.`,
+    answer: `Você usa o PedidoLocal por ${TRIAL_DAYS} dias sem pagar nada e sem cadastrar cartão. Se gostar, paga a primeira mensalidade e continua. Se não pagar, a loja só para de receber pedidos novos: o cardápio e os dados ficam guardados para quando você voltar.`,
   },
   {
     question: 'Meu cliente precisa baixar algum aplicativo?',

@@ -1,3 +1,5 @@
+'use client';
+import { useSelection } from './plan-selection';
 import { MessageCircle } from 'lucide-react';
 import Link from 'next/link';
 
@@ -7,6 +9,7 @@ import {
   WHATSAPP_DEFAULT_MESSAGE,
   whatsappLink,
 } from '@/content/marketing';
+import { MARKETING_SEGMENTS } from '@/content/segments';
 
 import { Container } from './primitives';
 import { BrandMark } from './site-header';
@@ -15,9 +18,10 @@ const linkClass =
   'text-papel/70 hover:text-papel inline-flex min-h-11 items-center underline-offset-4 hover:underline sm:min-h-9';
 
 export function SiteFooter() {
+  const { plan } = useSelection();
   return (
     <footer className="bg-tinta text-papel">
-      <Container className="grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
+      <Container className="grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_1fr]">
         <div>
           <BrandMark tone="dark" />
           <p className="text-papel/70 mt-4 max-w-xs text-sm leading-6">
@@ -32,7 +36,7 @@ export function SiteFooter() {
           </h2>
           <ul className="mt-3 text-sm">
             <li>
-              <Link href="/#recursos" className={linkClass}>
+              <Link href="/#precos" className={linkClass}>
                 Recursos
               </Link>
             </li>
@@ -66,12 +70,12 @@ export function SiteFooter() {
           <ul className="mt-3 text-sm">
             <li>
               <Link
-                href="/comecar"
+                href={'/comecar?plano=' + plan.slug}
                 className={linkClass}
                 data-track="cta_click"
                 data-track-location="rodape"
               >
-                Quero minha loja
+                Criar minha loja grátis
               </Link>
             </li>
             <li>
@@ -89,6 +93,21 @@ export function SiteFooter() {
                 Perguntas frequentes
               </Link>
             </li>
+          </ul>
+        </nav>
+
+        <nav aria-labelledby="footer-segmentos">
+          <h2 id="footer-segmentos" className="text-sm font-semibold">
+            Para o seu negócio
+          </h2>
+          <ul className="mt-3 text-sm">
+            {MARKETING_SEGMENTS.map((segment) => (
+              <li key={segment.slug}>
+                <Link href={`/para/${segment.slug}`} className={linkClass}>
+                  {segment.name}
+                </Link>
+              </li>
+            ))}
           </ul>
         </nav>
 

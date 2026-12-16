@@ -2,6 +2,8 @@ import 'server-only';
 
 import type { Prisma } from '@prisma/client';
 
+import { subscriptionAccessEndsAt } from '@/domain/billing/subscription';
+
 import {
   evaluateEffectiveStoreAvailability,
   toPublicStoreAvailabilityInput,
@@ -36,6 +38,7 @@ export async function getStoreAvailabilityStateForTenant(
 
   const input: StoreAvailabilityInput = {
     tenantStatus: snapshot.tenant.status,
+    billingLockedAt: subscriptionAccessEndsAt(snapshot.subscription ?? null)?.toISOString() ?? null,
     storeStatus: snapshot.status,
     isActive: snapshot.isActive,
     isReady: readiness.isReady,

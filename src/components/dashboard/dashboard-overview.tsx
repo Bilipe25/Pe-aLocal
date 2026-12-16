@@ -61,6 +61,11 @@ const AVAILABILITY = {
     badge: 'destructive' as const,
     iconClass: 'bg-error-light text-error',
   },
+  BILLING_LOCKED: {
+    label: 'Mensalidade vencida',
+    badge: 'destructive' as const,
+    iconClass: 'bg-error-light text-error',
+  },
   STORE_INACTIVE: {
     label: 'Unidade inativa',
     badge: 'destructive' as const,

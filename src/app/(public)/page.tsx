@@ -5,15 +5,8 @@ import { Hero } from '@/components/marketing/hero';
 import { MarketingAnalytics } from '@/components/marketing/marketing-analytics';
 import { MobileCtaBar } from '@/components/marketing/mobile-cta-bar';
 import { Faq, Pricing, Savings } from '@/components/marketing/pricing';
-import {
-  Comparison,
-  FinalCta,
-  HowItWorks,
-  Problem,
-  Segments,
-  Support,
-  TrustStrip,
-} from '@/components/marketing/sections';
+import { FinalCta } from '@/components/marketing/sections';
+import { PlanSelection } from '@/components/marketing/plan-selection';
 import { SiteFooter, WhatsAppFloatingButton } from '@/components/marketing/site-footer';
 import { SiteHeader } from '@/components/marketing/site-header';
 import { FAQ_ITEMS, MARKETING_PLANS, MARKETING_WHATSAPP_NUMBER } from '@/content/marketing';
@@ -101,33 +94,29 @@ function buildJsonLd() {
 
 export default function HomePage() {
   return (
-    <div className="bg-papel text-text-primary flex min-h-screen flex-col">
+    <div className="text-text-primary flex min-h-screen flex-col bg-[#fffaf2]">
       <a
         href="#conteudo"
         className="bg-tinta text-papel sr-only z-50 rounded-lg px-4 py-3 font-semibold focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
       >
         Pular para o conteúdo
       </a>
-      <SiteHeader />
+      <PlanSelection>
+        <SiteHeader />
 
-      <main id="conteudo" className="flex-1">
-        <Hero />
-        <TrustStrip />
-        <Problem />
-        <HowItWorks />
-        <Features />
-        <Savings />
-        <Comparison />
-        <Segments />
-        <Pricing />
-        <Support />
-        <Faq />
-        <FinalCta />
-      </main>
+        <main id="conteudo" className="flex-1">
+          <Hero />
+          <Features />
+          <Pricing />
+          <Savings />
+          <Faq />
+          <FinalCta />
+        </main>
 
-      <SiteFooter />
-      <WhatsAppFloatingButton hideOnMobile />
-      <MobileCtaBar />
+        <SiteFooter />
+        <WhatsAppFloatingButton hideOnMobile />
+        <MobileCtaBar />
+      </PlanSelection>
       <MarketingAnalytics />
 
       <script

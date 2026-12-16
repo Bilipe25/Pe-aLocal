@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next';
 
+import { MARKETING_SEGMENTS } from '@/content/segments';
 import { getPublicStorefrontSitemapEntries } from '@/server/queries/public-store';
 import { getSiteUrl, getStorefrontUrl } from '@/lib/storefront/urls';
 
@@ -19,6 +20,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: 'monthly' as const,
       priority: 0.9,
     },
+    ...MARKETING_SEGMENTS.map((segment) => ({
+      url: new URL(`/para/${segment.slug}`, getSiteUrl()).toString(),
+      changeFrequency: 'monthly' as const,
+      priority: 0.7,
+    })),
     ...stores.map((store) => ({
       url: getStorefrontUrl(store.slug),
       lastModified: store.lastModified,

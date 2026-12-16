@@ -5,6 +5,7 @@ import { revalidatePath, updateTag } from 'next/cache';
 import { headers } from 'next/headers';
 
 import { CACHE_TAGS } from '@/server/cache';
+import { getDb } from '@/server/database/client';
 import { listStoreAssetIds } from '@/server/repositories/store-asset.repository';
 import { actionError, actionSuccess, type ActionResult } from '@/server/errors';
 import { changeTenantStatus } from '@/server/services/admin.service';
@@ -17,6 +18,7 @@ import {
   updateTenantMemberAccess,
   updateTenantProfile,
 } from '@/server/services/tenant.service';
+import { recordStoreSubscriptionPayment } from '@/server/services/store-subscription.service';
 
 /**
  * O cardápio, a disponibilidade e as imagens públicas são cacheados; a mudança
@@ -30,6 +32,13 @@ async function invalidateStorefront(store: { id: string; slug: string }) {
   updateTag(CACHE_TAGS.capabilities(store.id));
   const assetIds = await listStoreAssetIds(store.id);
   assetIds.forEach((assetId) => updateTag(CACHE_TAGS.asset(assetId)));
+}
+
+async function getDbStoreRef(tenantId: string, storeId: string) {
+  return getDb().store.findFirst({
+    where: { id: storeId, tenantId },
+    select: { id: true, slug: true },
+  });
 }
 
 function revalidateTenantPages(tenantId: string) {
@@ -124,6 +133,26 @@ export async function setStoreActiveAction(
     revalidateTenantPages(tenantId);
     revalidatePath(`/dashboard/stores/${storeId}`);
     return actionSuccess(undefined);
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function recordStorePaymentAction(
+  tenantId: string,
+  storeId: string,
+  formData: FormData,
+): Promise<ActionResult<{ paidThrough: string }>> {
+  try {
+    const result = await recordStoreSubscriptionPayment(tenantId, storeId, {
+      months: formData.get('months'),
+      planKey: formData.get('planKey') || undefined,
+    });
+    const store = await getDbStoreRef(tenantId, storeId);
+    if (store) await invalidateStorefront(store);
+    revalidateTenantPages(tenantId);
+    revalidatePath('/dashboard', 'layout');
+    return actionSuccess({ paidThrough: result.paidThrough.toISOString() });
   } catch (error) {
     return actionError(error);
   }
