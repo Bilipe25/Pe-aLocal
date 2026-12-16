@@ -34,6 +34,23 @@ describe('rotas SEO públicas', () => {
         priority: 1,
       },
       {
+        url: 'http://localhost:3000/comecar',
+        changeFrequency: 'monthly',
+        priority: 0.9,
+      },
+      ...[
+        'hamburgueria',
+        'pizzaria',
+        'acai-e-sorvete',
+        'marmitaria-e-restaurante',
+        'lanchonete-e-padaria',
+        'bar-e-petiscaria',
+      ].map((segment) => ({
+        url: `http://localhost:3000/para/${segment}`,
+        changeFrequency: 'monthly',
+        priority: 0.7,
+      })),
+      {
         url: 'http://localhost:3000/loja-1',
         lastModified: new Date('2026-07-23T10:00:00Z'),
         changeFrequency: 'daily',
