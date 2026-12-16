@@ -40,6 +40,7 @@ const EFFECTIVE_STATUS_MAP = {
   MANUALLY_CLOSED: { label: 'Fechada manualmente', variant: 'destructive' as const },
   PAUSED: { label: 'Pedidos pausados', variant: 'warning' as const },
   TENANT_SUSPENDED: { label: 'Indisponível', variant: 'destructive' as const },
+  BILLING_LOCKED: { label: 'Mensalidade vencida', variant: 'destructive' as const },
   STORE_INACTIVE: { label: 'Unidade inativa', variant: 'destructive' as const },
   NOT_READY: { label: 'Configuração incompleta', variant: 'warning' as const },
 };
@@ -56,6 +57,7 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
   const setup = buildSetupSteps({
     storeId: store.id,
     issueCodes: readiness.issues.map((issue) => issue.code),
+    blockerCodes: readiness.blockers.map((issue) => issue.code),
     isReady: readiness.isReady,
     storeOpen: store.status === 'OPEN',
   });

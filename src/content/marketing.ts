@@ -1,0 +1,161 @@
+import { STORE_PLANS, type StorePlanKey } from '@/domain/entitlements/plans';
+
+// =============================================================================
+// Conteúdo da página de vendas (home) do PedidoLocal
+// =============================================================================
+//
+// Fonte única de textos, preços e contatos da landing. A página, o JSON-LD e a
+// rota /comecar leem daqui, então preço e FAQ nunca divergem entre si.
+
+export const MARKETING_WHATSAPP_NUMBER = '5579998601651';
+export const MARKETING_WHATSAPP_DISPLAY = '(79) 99860-1651';
+export const TRIAL_DAYS = 30;
+export const TRIAL_LABEL = '1 mês grátis';
+
+export const DEMO_STORE_SLUG = process.env.NEXT_PUBLIC_DEMO_STORE_SLUG ?? 'burger-do-ze';
+export const DEMO_STORE_PATH = `/${encodeURIComponent(DEMO_STORE_SLUG)}`;
+
+export function whatsappLink(message: string) {
+  return `https://wa.me/${MARKETING_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+}
+
+export const WHATSAPP_DEFAULT_MESSAGE =
+  'Olá! Vim pelo site do PedidoLocal e quero saber mais sobre o cardápio digital.';
+
+export interface MarketingPlan {
+  key: StorePlanKey;
+  slug: 'essencial' | 'profissional' | 'completo';
+  name: string;
+  monthlyPrice: number;
+  audience: string;
+  highlight: boolean;
+  includesLabel?: string;
+  features: readonly string[];
+}
+
+export const MARKETING_PLANS: readonly MarketingPlan[] = [
+  {
+    key: 'ESSENTIAL',
+    slug: 'essencial',
+    name: STORE_PLANS.ESSENTIAL.label,
+    monthlyPrice: 30,
+    audience: 'Entrega, retirada e Pix direto na sua chave.',
+    highlight: true,
+    features: [
+      'Cardápio digital com fotos, adicionais e categorias',
+      'Pedidos de entrega e retirada',
+      'Pix direto na sua chave',
+      'Entrega por bairro ou região, com taxa',
+      'Pedidos agendados',
+      'Cupons de desconto',
+      'Painel de pedidos com alerta e notificações',
+      'Visual da loja com a sua cara',
+    ],
+  },
+  {
+    key: 'PROFESSIONAL',
+    slug: 'profissional',
+    name: STORE_PLANS.PROFESSIONAL.label,
+    monthlyPrice: 40,
+    audience: 'Tudo do Essencial, mais mesas com QR Code, tela da cozinha e Pix automático.',
+    highlight: false,
+    includesLabel: 'Tudo do Essencial, mais:',
+    features: [
+      'Pix automático com Mercado Pago',
+      'Tela da cozinha (KDS) em tempo real',
+      'PDV de balcão',
+      'Mesas com pedido por QR Code',
+      'Combos e promoções',
+      'Alerta de pedido esperando',
+      'Relatórios de vendas',
+    ],
+  },
+  {
+    key: 'COMPLETE',
+    slug: 'completo',
+    name: STORE_PLANS.COMPLETE.label,
+    monthlyPrice: 50,
+    audience: 'Tudo do Profissional, mais domínio próprio e programa de fidelidade.',
+    highlight: false,
+    includesLabel: 'Tudo do Profissional, mais:',
+    features: [
+      'Seu próprio domínio (www.sualoja.com.br)',
+      'Loja sem a marca PedidoLocal',
+      'Conta do cliente e histórico de pedidos',
+      'Programa de fidelidade',
+      'Clientes sumidos e ações de recompra',
+    ],
+  },
+] as const;
+
+export const DEFAULT_PLAN = MARKETING_PLANS.find((plan) => plan.highlight)!;
+export const LOWEST_MONTHLY_PRICE = Math.min(...MARKETING_PLANS.map((plan) => plan.monthlyPrice));
+
+export function findMarketingPlan(slug: string | undefined | null) {
+  return MARKETING_PLANS.find((plan) => plan.slug === slug) ?? null;
+}
+
+export function formatBRL(value: number, options: { cents?: boolean } = {}) {
+  const cents = options.cents ?? true;
+  return value.toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+    minimumFractionDigits: cents ? 2 : 0,
+    maximumFractionDigits: cents ? 2 : 0,
+  });
+}
+
+export const FAQ_ITEMS: readonly { question: string; answer: string }[] = [
+  {
+    question: 'Vocês cobram comissão ou taxa por pedido?',
+    answer:
+      'Não. Você paga só a mensalidade do plano, venda 10 ou 1.000 pedidos. Se usar o Pix automático, o Mercado Pago cobra a taxa dele, sem nenhum acréscimo nosso. No Pix direto na sua chave, não há taxa nenhuma.',
+  },
+  {
+    question: 'Como funciona o mês grátis?',
+    answer: `Você usa o PedidoLocal por ${TRIAL_DAYS} dias sem pagar nada e sem cadastrar cartão. Se gostar, paga a primeira mensalidade e continua. Se não pagar, a loja só para de receber pedidos novos: o cardápio e os dados ficam guardados para quando você voltar.`,
+  },
+  {
+    question: 'Meu cliente precisa baixar algum aplicativo?',
+    answer:
+      'Não. Sua loja é um link que abre direto no celular. Quem quiser pode adicionar o cardápio à tela inicial, como um aplicativo, sem passar por loja de apps.',
+  },
+  {
+    question: 'Como eu recebo os pagamentos?',
+    answer:
+      'Você escolhe: Pix na sua própria chave (você confere e confirma o pedido) ou Pix automático pela sua conta do Mercado Pago, que confirma o pagamento sozinho. Dinheiro e cartão na entrega também podem ser aceitos.',
+  },
+  {
+    question: 'Posso continuar no iFood e em outros aplicativos?',
+    answer:
+      'Pode, e recomendamos. Use o aplicativo para ser encontrado por clientes novos e o PedidoLocal para quem já conhece você pedir de novo, direto e sem comissão.',
+  },
+  {
+    question: 'Quem faz a entrega?',
+    answer:
+      'Você ou seus entregadores. Você define os bairros ou regiões atendidos e a taxa de cada um, e também pode oferecer retirada no balcão.',
+  },
+  {
+    question: 'Quanto tempo leva para minha loja ficar no ar?',
+    answer:
+      'Depois do cadastro, o que mais leva tempo é montar o cardápio. Com as fotos e os preços em mãos, dá para publicar no mesmo dia, e a gente ajuda pelo WhatsApp.',
+  },
+  {
+    question: 'Funciona para atendimento na mesa?',
+    answer:
+      'Sim. No plano Profissional, cada mesa ganha um QR Code: o cliente pede pelo celular e o pedido vai direto para o painel e para a tela da cozinha.',
+  },
+  {
+    question: 'Posso usar meu próprio domínio e tirar a marca PedidoLocal?',
+    answer:
+      'Sim, no plano Completo. Sua loja pode ficar em um endereço como www.sualoja.com.br e sem a nossa marca.',
+  },
+  {
+    question: 'Posso trocar de plano depois?',
+    answer: 'Pode. Comece pelo plano que faz sentido hoje e mude quando a operação crescer.',
+  },
+  {
+    question: 'Como funciona o suporte?',
+    answer: `Por WhatsApp, com gente de verdade: ${MARKETING_WHATSAPP_DISPLAY}. A gente ajuda a configurar o cardápio, a entrega e o pagamento.`,
+  },
+];

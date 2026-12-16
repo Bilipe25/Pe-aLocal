@@ -8,6 +8,7 @@ import { hasTenantPermission, Permission, PlatformRole } from '@/server/permissi
 import { QueryProvider } from '@/providers/query-provider';
 import { DashboardShell } from '@/components/dashboard/dashboard-shell';
 import { DashboardOperationsProvider } from '@/components/dashboard/dashboard-operations-context';
+import { SubscriptionNotice } from '@/features/billing/components/subscription-notice';
 import { SetupStepBar } from '@/features/stores/components/setup-step-bar';
 import { getStorefrontUrl } from '@/lib/storefront/urls';
 import { getStoreAvailabilityStateForTenant } from '@/server/services/store-availability.service';
@@ -145,6 +146,15 @@ export default async function DashboardLayout({ children }: { children: React.Re
         }
       >
         <QueryProvider>
+          {activeStore ? (
+            <Suspense fallback={null}>
+              <SubscriptionNotice
+                tenantId={session.tenantId}
+                storeId={activeStore.id}
+                storeName={activeStore.name}
+              />
+            </Suspense>
+          ) : null}
           <Suspense fallback={null}>
             <SetupStepBar storeId={activeStore?.id ?? null} />
           </Suspense>

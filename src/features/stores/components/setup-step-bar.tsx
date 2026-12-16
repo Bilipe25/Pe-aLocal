@@ -39,16 +39,16 @@ export function SetupStepBar({ storeId }: { storeId: string | null }) {
       <div className="flex flex-wrap gap-2">
         <Link
           href={setupAssistantHref(storeId)}
-          className="text-brand-800 hover:bg-brand-100 inline-flex min-h-10 items-center gap-1 rounded-md px-3 text-sm font-medium"
+          className="text-brand-800 hover:bg-brand-100 inline-flex min-h-11 items-center gap-1 rounded-md px-3 text-sm font-medium"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Todos os passos
         </Link>
         {nextStep ? (
           <Link
             href={setupStepHref(nextStep, storeId)}
-            className="bg-brand-600 hover:bg-brand-700 inline-flex min-h-10 items-center gap-1 rounded-md px-3 text-sm font-semibold text-white"
+            className="bg-brand-600 hover:bg-brand-700 inline-flex min-h-11 items-center gap-1 rounded-md px-3 text-sm font-semibold text-white"
           >
-            Próximo: {nextStep.title} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            Próximo · {nextStep.title} <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         ) : null}
       </div>

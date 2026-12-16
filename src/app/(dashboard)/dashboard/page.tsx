@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowRight, ExternalLink, Gift, ListChecks, UserRoundSearch } from 'lucide-react';
 import { redirect } from 'next/navigation';
 
+import { StoreWelcome } from '@/features/stores/components/store-welcome';
 import { DashboardOverview } from '@/components/dashboard/dashboard-overview';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
@@ -22,7 +23,11 @@ export const metadata = {
   description: 'Painel administrativo do seu estabelecimento.',
 };
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const activeStore = await getActiveStoreContext();
   if (!activeStore) redirect('/dashboard/stores');
 
@@ -37,24 +42,41 @@ export default async function DashboardPage() {
   const setup = buildSetupSteps({
     storeId: store.id,
     issueCodes: overview.readiness.issues.map((issue) => issue.code),
+    blockerCodes: overview.readiness.blockers.map((issue) => issue.code),
     isReady: overview.readiness.isReady,
     storeOpen: store.status === 'OPEN',
   });
 
+  const firstVisit = (await searchParams)['boas-vindas'] === '1';
+  const guide =
+    overview.capabilities.changeStatus &&
+    (firstVisit || (!overview.readiness.isReady && store.status !== 'OPEN'));
   return (
     <div>
-      <PageHeader
-        title="Visão geral"
-        description="Acompanhe a operação e mantenha o estabelecimento pronto para receber pedidos."
-        actions={
-          <Button asChild variant="outline" className="hidden sm:inline-flex">
-            <Link href={`/${store.slug}`} target="_blank" rel="noreferrer">
-              <ExternalLink aria-hidden="true" /> Ver cardápio
-            </Link>
-          </Button>
-        }
-      />
-      {setup.next && overview.capabilities.changeStatus ? (
+      {guide ? (
+        <StoreWelcome
+          name={store.name}
+          storeId={store.id}
+          setup={setup}
+          firstVisit={firstVisit}
+          firstName={activeStore.session.name?.trim().split(/\s+/)[0]}
+          categories={overview.summary.categoryCount}
+          products={overview.summary.productCount}
+        />
+      ) : (
+        <PageHeader
+          title="Visão geral"
+          description="Acompanhe a operação e mantenha o estabelecimento pronto para receber pedidos."
+          actions={
+            <Button asChild variant="outline" className="hidden sm:inline-flex">
+              <Link href={`/${store.slug}`} target="_blank" rel="noreferrer">
+                <ExternalLink aria-hidden="true" /> Ver cardápio
+              </Link>
+            </Button>
+          }
+        />
+      )}
+      {!guide && setup.next && overview.capabilities.changeStatus ? (
         <Link
           href={setupAssistantHref(store.id)}
           className="border-brand-200 bg-brand-50 hover:bg-brand-100 mb-6 flex min-h-20 items-center gap-3 rounded-xl border p-4 transition-colors sm:p-5"
@@ -76,6 +98,7 @@ export default async function DashboardPage() {
         </Link>
       ) : null}
       <DashboardOverview
+        hideSetup={guide}
         store={{ id: store.id, name: store.name, slug: store.slug }}
         summary={overview.summary}
         readiness={overview.readiness}
@@ -126,11 +149,13 @@ export default async function DashboardPage() {
           ) : null}
         </section>
       ) : null}
-      <StoreShareCard
-        className="mt-6"
-        storeName={store.name}
-        storeUrl={getStorefrontUrl(store.slug)}
-      />
+      {!guide && (
+        <StoreShareCard
+          className="mt-6"
+          storeName={store.name}
+          storeUrl={getStorefrontUrl(store.slug)}
+        />
+      )}
     </div>
   );
 }

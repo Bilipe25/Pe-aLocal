@@ -20,13 +20,38 @@ import { TenantStatusAction } from '@/components/admin/tenant-status-action';
 import { AddTenantMemberForm, CreateStoreForm } from '@/components/admin/tenant-provisioning-forms';
 import { TenantStatusBadge } from '@/components/admin/tenant-status-badge';
 import { buttonVariants } from '@/components/ui/button';
-import { storePlanLabel } from '@/domain/entitlements/plans';
+import { RecordStorePaymentAction } from '@/components/admin/store-subscription-panel';
+import { resolveSubscriptionState, type SubscriptionState } from '@/domain/billing/subscription';
+import { detectStorePlan, storePlanLabel } from '@/domain/entitlements/plans';
 import type { EffectiveStoreAvailabilityState } from '@/features/stores/availability';
 import { cn } from '@/lib/utils';
 import { formatDocument } from '@/schemas/admin-provisioning';
 import { getAdminTenantDetails } from '@/server/services/admin.service';
 
 export const metadata = { title: 'Estabelecimento' };
+
+function formatShortDate(date: Date) {
+  return date.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+}
+
+function describeSubscription(state: SubscriptionState) {
+  switch (state.kind) {
+    case 'UNMANAGED':
+      return { text: 'Sem cobrança registrada', className: 'text-text-primary' };
+    case 'TRIAL':
+      return {
+        text: `Teste até ${formatShortDate(state.endsAt)} (${state.daysLeft} ${state.daysLeft === 1 ? 'dia' : 'dias'})`,
+        className: state.daysLeft <= 7 ? 'text-warning font-medium' : 'text-text-primary',
+      };
+    case 'ACTIVE':
+      return { text: `Paga até ${formatShortDate(state.endsAt)}`, className: 'text-success' };
+    case 'EXPIRED':
+      return {
+        text: state.endedAt ? `Vencida em ${formatShortDate(state.endedAt)}` : 'Vencida',
+        className: 'text-error font-medium',
+      };
+  }
+}
 
 const AVAILABILITY_LABELS: Record<
   EffectiveStoreAvailabilityState,
@@ -43,6 +68,7 @@ const AVAILABILITY_LABELS: Record<
   },
   PAUSED: { label: 'Pausada', className: 'bg-warning-light text-warning' },
   TENANT_SUSPENDED: { label: 'Estabelecimento suspenso', className: 'bg-error-light text-error' },
+  BILLING_LOCKED: { label: 'Mensalidade vencida', className: 'bg-error-light text-error' },
   STORE_INACTIVE: { label: 'Loja desativada', className: 'bg-error-light text-error' },
   NOT_READY: { label: 'Configuração incompleta', className: 'bg-warning-light text-warning' },
 };
@@ -184,10 +210,19 @@ export default async function AdminTenantPage({ params }: { params: Promise<{ id
                     </span>
                   )}
                 </div>
-                <dl className="text-text-secondary grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
+                <dl className="text-text-secondary grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
                   <div>
                     <dt className="text-text-muted text-xs">Plano</dt>
                     <dd className="text-text-primary">{storePlanLabel(store.entitlement)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-text-muted text-xs">Mensalidade</dt>
+                    {(() => {
+                      const info = describeSubscription(
+                        resolveSubscriptionState(store.subscription ?? null),
+                      );
+                      return <dd className={info.className}>{info.text}</dd>;
+                    })()}
                   </div>
                   <div>
                     <dt className="text-text-muted text-xs">
@@ -237,6 +272,15 @@ export default async function AdminTenantPage({ params }: { params: Promise<{ id
                   >
                     <ExternalLink aria-hidden="true" /> Abrir cardápio
                   </Link>
+                  <RecordStorePaymentAction
+                    tenantId={tenant.id}
+                    storeId={store.id}
+                    storeName={store.name}
+                    currentPlanKey={
+                      store.subscription?.planKey ??
+                      (store.entitlement ? detectStorePlan(store.entitlement) : null)
+                    }
+                  />
                   <StoreActiveAction
                     tenantId={tenant.id}
                     storeId={store.id}

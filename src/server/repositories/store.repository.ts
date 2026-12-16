@@ -321,6 +321,7 @@ export async function findStoreReadinessById(
       timeZone: true,
       configurationVersion: true,
       tenant: { select: { status: true } },
+      subscription: { select: { trialEndsAt: true, paidThrough: true } },
       settings: {
         select: {
           minOrderValue: true,

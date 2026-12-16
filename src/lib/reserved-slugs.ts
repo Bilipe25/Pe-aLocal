@@ -34,6 +34,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   'static',
   'assets',
   'images',
+  'marketing',
   'uploads',
   // Reservados para páginas institucionais e futuras rotas
   'about',
@@ -42,6 +43,8 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   'blog',
   'cadastro',
   'cart',
+  'comecar',
+  'para',
   'checkout',
   'configuracoes',
   'conta',

@@ -53,6 +53,7 @@ const STATUS_CONFIG = {
   MANUALLY_CLOSED: { label: 'Fechada', classes: 'storefront-status-closed' },
   PAUSED: { label: 'Pedidos pausados', classes: 'storefront-status-paused' },
   TENANT_SUSPENDED: { label: 'Temporariamente indisponível', classes: 'storefront-status-closed' },
+  BILLING_LOCKED: { label: 'Temporariamente indisponível', classes: 'storefront-status-closed' },
   STORE_INACTIVE: { label: 'Temporariamente indisponível', classes: 'storefront-status-closed' },
   NOT_READY: { label: 'Temporariamente indisponível', classes: 'storefront-status-closed' },
 } as const;

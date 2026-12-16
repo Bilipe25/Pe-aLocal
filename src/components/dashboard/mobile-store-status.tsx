@@ -48,6 +48,11 @@ const STATE_PRESENTATION: Record<
     pill: 'border-error/30 bg-error-light text-error',
     dot: 'bg-error',
   },
+  BILLING_LOCKED: {
+    label: 'Mensalidade vencida',
+    pill: 'border-error/30 bg-error-light text-error',
+    dot: 'bg-error',
+  },
   STORE_INACTIVE: {
     label: 'Inativa',
     pill: 'border-error/30 bg-error-light text-error',

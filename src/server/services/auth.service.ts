@@ -5,6 +5,7 @@ import * as memberRepo from '@/server/repositories/tenant-member.repository';
 import * as auditRepo from '@/server/repositories/audit-log.repository';
 import { getRateLimiter, RATE_LIMITS } from '@/server/rate-limit';
 import { AuthenticationError, RateLimitError, ValidationError } from '@/server/errors';
+import { hasPendingSignupData } from '@/schemas/self-signup';
 import type { SessionContext } from '@/server/auth';
 import { PlatformRole, type TenantRole } from '@/server/permissions';
 
@@ -136,7 +137,15 @@ export async function login(
     throw new AuthenticationError(LOGIN_ERROR_MESSAGE);
   }
 
-  const profile = await resolveProfile(data.user);
+  let profile = await resolveProfile(data.user);
+  // Cadastro pelo site cujo link de confirmação foi aberto em outro aparelho:
+  // o primeiro login conclui a criação da loja.
+  if (!profile && hasPendingSignupData(data.user)) {
+    // Import tardio: o serviço de cadastro depende de módulos que importam este.
+    const { completeSelfSignup } = await import('@/server/services/self-signup.service');
+    const result = await completeSelfSignup(data.user);
+    if (result.status === 'CREATED') profile = await resolveProfile(data.user);
+  }
   if (!profile?.isActive) {
     await supabase.auth.signOut({ scope: 'local' });
     throw new AuthenticationError(LOGIN_ERROR_MESSAGE);

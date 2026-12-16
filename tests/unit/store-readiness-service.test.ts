@@ -35,6 +35,7 @@ function readySnapshot(overrides: Partial<StoreReadinessSnapshot> = {}): StoreRe
     timeZone: 'America/Fortaleza',
     configurationVersion: 3,
     tenant: { status: 'ACTIVE' },
+    subscription: null,
     settings: {
       minOrderValue: 2_000,
       deliveryEnabled: true,

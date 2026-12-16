@@ -42,6 +42,8 @@ export default defineConfig({
       ...process.env,
       NODE_ENV: e2eUseProductionBuild ? 'production' : 'development',
       XDG_CONFIG_HOME: path.join(process.cwd(), '.tmp-xdg'),
+      // O perfil isolado do Playwright não possui a sessão OAuth do desenvolvedor.
+      NEXT_DEV_REMOTE_BINDINGS: 'false',
       CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE:
         process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE ??
         process.env.DATABASE_URL ??

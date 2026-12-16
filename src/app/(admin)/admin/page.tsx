@@ -47,7 +47,7 @@ export default async function AdminPage({
     action: params.auditAction,
     page: params.auditPage,
   };
-  const { metrics, tenants, audit } = await getAdminDashboardData(filters);
+  const { metrics, tenants, audit, trials } = await getAdminDashboardData(filters);
   const cards = [
     {
       label: 'Estabelecimentos',
@@ -86,6 +86,50 @@ export default async function AdminPage({
             <p className="text-text-primary mt-3 text-3xl font-bold">{card.value}</p>
           </article>
         ))}
+      </section>
+      <section aria-labelledby="trial-outcomes" className="space-y-3">
+        <h2 id="trial-outcomes" className="font-display text-2xl font-bold">
+          Do teste à assinatura
+        </h2>
+        {trials ? (
+          <>
+            <p className="text-text-secondary text-sm">
+              Lojas que iniciaram o teste nos últimos 90 dias. Cada loja conta uma vez por
+              indicador.
+            </p>
+            <dl className="border-border grid gap-4 border-y py-4 sm:grid-cols-3">
+              {[
+                ['Testes iniciados', trials.started],
+                ['Com pedido entregue', trials.delivered],
+                ['Com pagamento registrado', trials.paying],
+              ].map(([label, count]) => (
+                <div className="flex justify-between gap-2 sm:block" key={label}>
+                  <dt className="text-text-secondary text-sm">{label}</dt>
+                  <dd className="font-mono text-lg">{count}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="text-sm">
+              {trials.finished ? (
+                <>
+                  <strong>
+                    {(trials.converted / trials.finished).toLocaleString('pt-BR', {
+                      style: 'percent',
+                      maximumFractionDigits: 1,
+                    })}{' '}
+                    de conversão.
+                  </strong>{' '}
+                  Das {trials.finished} lojas com o período de teste encerrado, {trials.converted}{' '}
+                  já registraram pagamento.
+                </>
+              ) : (
+                'A taxa de conversão aparecerá quando houver testes encerrados nesse período.'
+              )}
+            </p>
+          </>
+        ) : (
+          <p className="text-sm">Indicadores de assinatura indisponíveis no momento.</p>
+        )}
       </section>
 
       <section className="border-border bg-surface overflow-hidden rounded-xl border shadow-sm">

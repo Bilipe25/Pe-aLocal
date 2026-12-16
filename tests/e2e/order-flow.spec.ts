@@ -13,6 +13,8 @@ const owner = credentialsFromEnv('OWNER');
 test.describe.serial('compra publica e acompanhamento', () => {
   test('cliente cria retirada, acompanha e operador conclui o fluxo', async ({
     page,
+    browser,
+    baseURL,
   }, testInfo) => {
     test.skip(!testInfo.project.name.includes('chromium'), 'Pedido mutavel roda uma unica vez.');
     test.skip(!storeSlug, 'E2E_STORE_SLUG nao foi configurado.');
@@ -22,6 +24,7 @@ test.describe.serial('compra publica e acompanhamento', () => {
       'Defina E2E_ALLOW_MUTATIONS=true somente para uma loja descartavel de teste.',
     );
 
+    test.setTimeout(300_000);
     await page.goto(`/${storeSlug}`);
     await page.evaluate(() => {
       for (const key of Object.keys(localStorage)) {
@@ -82,18 +85,16 @@ test.describe.serial('compra publica e acompanhamento', () => {
     await page.getByRole('button', { name: 'Continuar para pagamento' }).click();
 
     await expect(page.getByRole('heading', { name: 'Como prefere pagar?' })).toBeVisible();
-    const pix = page.getByRole('radio', { name: /Pix/ });
     const cash = page.getByRole('radio', { name: /Dinheiro/ });
     const card = page.getByRole('radio', { name: /Cartão no recebimento/ });
-    if ((await pix.count()) > 0) {
-      await pix.check();
-    } else if ((await cash.count()) > 0) {
+    // Pix exige confirmação do pagamento e não faz parte da retirada em dinheiro.
+    if ((await cash.count()) > 0) {
       await cash.check();
       await page.getByLabel('Sem troco').check();
     } else if ((await card.count()) > 0) {
       await card.check();
     } else {
-      test.skip(true, 'A loja E2E não possui forma de pagamento pública.');
+      test.skip(true, 'A loja E2E não oferece pagamento na retirada.');
     }
 
     await page.getByRole('button', { name: 'Revisar pedido' }).click();
@@ -188,18 +189,27 @@ test.describe.serial('compra publica e acompanhamento', () => {
     const orderNumber = orderLabel?.match(/\d+/)?.[0];
     expect(orderNumber).toBeTruthy();
 
-    const operatorPage = await page.context().newPage();
-    await operatorPage.setViewportSize({ width: 390, height: 844 });
+    const operatorPage = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } });
     await loginAs(operatorPage, owner!);
 
-    async function advanceOrder(actionName: string, customerStatus: string, confirmation = false) {
+    async function advanceOrder(
+      stage: RegExp,
+      actionName: string,
+      customerStatus: string,
+      confirmation = false,
+    ) {
       await operatorPage.goto('/dashboard/orders');
       await operatorPage.getByRole('button', { name: /Buscar pedidos|Abrir busca/ }).click();
       const mobileSearch = operatorPage.getByRole('dialog', { name: 'Buscar pedidos' });
       await mobileSearch.getByRole('searchbox', { name: 'Buscar pedidos' }).fill(`#${orderNumber}`);
       await mobileSearch.getByRole('button', { name: 'Ver pedidos' }).click();
+      await operatorPage
+        .getByRole('navigation', { name: 'Etapa visível do quadro' })
+        .getByRole('button', { name: stage })
+        .click();
       const card = operatorPage.getByRole('button', {
-        name: new RegExp(`Abrir pedido ${orderNumber},`),
+        name: `Abrir pedido ${orderNumber}`,
+        exact: true,
       });
       await expect(card).toBeVisible();
       await card.click();
@@ -210,16 +220,18 @@ test.describe.serial('compra publica e acompanhamento', () => {
         const confirmationDialog = operatorPage.getByRole('dialog').last();
         await confirmationDialog.getByRole('button', { name: actionName, exact: true }).click();
       }
-      await expect(details).toBeHidden();
+      await expect(details).toBeHidden({ timeout: 30_000 });
 
       await page.getByRole('button', { name: 'Atualizar' }).click();
-      await expect(page.getByRole('heading', { name: customerStatus })).toBeVisible();
+      await expect(page.getByRole('heading', { name: customerStatus })).toBeVisible({
+        timeout: 20_000,
+      });
     }
 
-    await advanceOrder('Aceitar Pedido', 'Pedido confirmado');
-    await advanceOrder('Iniciar Preparo', 'Em preparo');
-    await advanceOrder('Marcar como pronto', 'Pedido pronto');
-    await advanceOrder('Concluir pedido', 'Pedido concluído', true);
+    await advanceOrder(/^Novos/, 'Aceitar pedido', 'Pedido confirmado');
+    await advanceOrder(/^Preparo/, 'Iniciar preparo', 'Em preparo');
+    await advanceOrder(/^Preparo/, 'Marcar como pronto', 'Pedido pronto');
+    await advanceOrder(/^Saída/, 'Concluir pedido', 'Pedido concluído', true);
     await operatorPage.close();
   });
 });

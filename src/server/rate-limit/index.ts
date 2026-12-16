@@ -44,6 +44,7 @@ function selectBinding(env: CloudflareEnv, identifier: string): RateLimit {
   }
   return identifier.startsWith('login:') ||
     identifier.startsWith('password-recovery:') ||
+    identifier.startsWith('signup:') ||
     identifier.startsWith('recognition-phone:') ||
     identifier.startsWith('consumer-verification-phone:') ||
     identifier.startsWith('consumer-verification-email:')
@@ -108,6 +109,7 @@ export const RATE_LIMITS = {
   resumeProviderPayment: { maxAttempts: 5, windowInSeconds: 60 },
   diningSessionPublic: { maxAttempts: 8, windowInSeconds: 60 },
   passwordRecovery: { maxAttempts: 5, windowInSeconds: 60 },
+  selfSignup: { maxAttempts: 5, windowInSeconds: 60 },
   // Estes valores refletem exatamente os bindings nativos configurados no
   // Wrangler. Cooldown e tentativas por challenge continuam autoritativos no banco.
   // Cada envio custa um SMS/e-mail: poucos por número e por endereço de internet.

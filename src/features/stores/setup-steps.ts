@@ -34,7 +34,7 @@ export const SETUP_STEPS: readonly SetupStepDefinition[] = [
     title: 'Dados da loja',
     description: 'Nome, endereço do cardápio, descrição e WhatsApp.',
     path: '/dashboard/stores/:storeId/general',
-    issueCodes: ['ESSENTIAL_DATA_MISSING'],
+    issueCodes: ['ESSENTIAL_DATA_MISSING', 'TENANT_NOT_ACTIVE', 'STORE_INACTIVE'],
   },
   {
     key: 'address',
@@ -116,6 +116,7 @@ export function buildSetupSteps(input: {
   storeId: string;
   /** Códigos de todos os avisos e bloqueios da prontidão. */
   issueCodes: readonly string[];
+  blockerCodes?: readonly string[];
   /** Sem bloqueios: a loja pode receber pedidos. */
   isReady: boolean;
   /** Status configurado pelo lojista (OPEN = recebimento ligado). */
@@ -125,6 +126,13 @@ export function buildSetupSteps(input: {
   const steps = SETUP_STEPS.map((step) => ({
     ...step,
     href: setupStepHref(step, input.storeId),
+    optional:
+      step.optional &&
+      !step.issueCodes.some(
+        (code) =>
+          input.blockerCodes?.includes(code) ||
+          (code === 'PIX_CONFIGURATION_INVALID' && pending.has(code)),
+      ),
     done:
       step.key === 'open'
         ? input.storeOpen && input.isReady
@@ -135,7 +143,10 @@ export function buildSetupSteps(input: {
     steps,
     completed,
     total: steps.length,
-    next: steps.find((step) => !step.done) ?? null,
+    next:
+      steps.find((step) => !step.done && !step.optional) ??
+      steps.find((step) => !step.done) ??
+      null,
   };
 }
 
