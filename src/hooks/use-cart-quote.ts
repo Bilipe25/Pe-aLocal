@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { cartItemToCheckoutLine } from '@/lib/checkout/cart-intent';
 import type { CartItem } from '@/stores/cart-store';
 import type { CheckoutQuoteDto } from '@/types/storefront';
+import { fetchQuote } from '@/lib/checkout/fetch-quote';
 
 export type CartFulfillmentModality = 'DELIVERY' | 'PICKUP' | 'DINE_IN';
 export type CartQuoteStatus = 'idle' | 'waiting' | 'loading' | 'success' | 'error';
@@ -87,7 +88,7 @@ export function useCartQuote({
         setError(null);
       }
       try {
-        const response = await fetch(
+        const response = await fetchQuote(
           quoteEndpoint ??
             `/api/storefront/${encodeURIComponent(storeSlug)}/checkout/quote?context=cart`,
           {

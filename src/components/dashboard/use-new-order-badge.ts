@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-import { getNewOrderBadgeCountAction } from '@/features/orders/query-actions';
+import { runOrderQuery } from '@/features/orders/query-client';
 
 const POLL_INTERVAL_MS = 60_000;
 
@@ -21,7 +21,7 @@ export function useNewOrderBadge(enabled: boolean, pathname: string) {
     async function refresh() {
       if (document.visibilityState === 'hidden') return;
       try {
-        const result = await getNewOrderBadgeCountAction();
+        const result = await runOrderQuery('newOrderBadgeCount');
         if (!cancelled && result.success) setCount(result.data);
       } catch {
         // Contador é auxiliar: a Central de pedidos continua sendo a fonte da fila.

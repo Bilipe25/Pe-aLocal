@@ -13,6 +13,7 @@ import {
 
 import { Button } from '@/components/ui/button';
 import { reportPixPaymentAction } from '@/features/orders/actions';
+import { pixKeyKindLabel } from '@/lib/brazil';
 import { storeWhatsappUrl } from '@/lib/storefront/whatsapp';
 import {
   clearPaymentReportToken,
@@ -66,6 +67,7 @@ export function PixPaymentInfo({
   publicToken,
   paymentStatus,
 }: PixPaymentInfoProps) {
+  const pixKeyTypeLabel = pixKeyKindLabel(pixKeyType);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [reportedStatus, setReportedStatus] = useState<PaymentStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -189,10 +191,10 @@ export function PixPaymentInfo({
       <h3 className="font-display text-tinta text-base font-bold">Pagamento via Pix</h3>
 
       <div className="mt-3 space-y-2 text-sm">
-        {pixKeyType && (
+        {pixKeyTypeLabel && (
           <div className="flex justify-between gap-3">
             <span className="text-text-muted">Tipo de chave</span>
-            <span className="text-tinta text-right break-words">{pixKeyType}</span>
+            <span className="text-tinta text-right break-words">{pixKeyTypeLabel}</span>
           </div>
         )}
         <div className="flex items-center justify-between gap-2">

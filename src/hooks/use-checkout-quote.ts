@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { CheckoutQuoteInput } from '@/schemas/checkout';
 import type { CheckoutQuoteDto } from '@/types/storefront';
+import { fetchQuote } from '@/lib/checkout/fetch-quote';
 
 interface QuoteError {
   code: string;
@@ -45,7 +46,7 @@ export function useCheckoutQuote({
       setError(null);
 
       try {
-        const response = await fetch(
+        const response = await fetchQuote(
           quoteEndpoint ?? `/api/storefront/${encodeURIComponent(storeSlug)}/checkout/quote`,
           {
             method: 'POST',

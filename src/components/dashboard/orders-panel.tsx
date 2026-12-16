@@ -30,7 +30,7 @@ import { invalidateOperationalOrderData } from '@/lib/query/invalidation';
 import { isOrderVersionOnBoard } from '@/lib/query/order-cache';
 import { getNextStoreMidnight, getStoreLocalDate } from '@/lib/time/store-time';
 import { cn } from '@/lib/utils';
-import { getOrderBoardLaneAction } from '@/features/orders/query-actions';
+import { runOrderQuery } from '@/features/orders/query-client';
 import {
   ORDER_ACTIVE_STATUSES,
   ORDER_BOARD_LANE_PAGE_SIZE,
@@ -533,7 +533,7 @@ export function OrdersPanel({
       };
     });
     try {
-      const result = await getOrderBoardLaneAction({
+      const result = await runOrderQuery('orderBoardLane', {
         ...filters,
         lane: laneKey,
         cursor,

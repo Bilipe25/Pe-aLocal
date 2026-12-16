@@ -34,7 +34,7 @@ const PIX_KEY_TYPES = [
   { value: 'CPF', label: 'CPF' },
   { value: 'CNPJ', label: 'CNPJ' },
   { value: 'EMAIL', label: 'E-mail' },
-  { value: 'PHONE', label: 'Telefone' },
+  { value: 'PHONE', label: 'Celular' },
   { value: 'RANDOM', label: 'Chave aleatória' },
 ] as const;
 

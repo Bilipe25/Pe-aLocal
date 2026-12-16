@@ -151,11 +151,18 @@ const checkoutFormSchema = object({
       }
     }
     if (data.modality === 'DELIVERY') {
-      if (data.deliveryPostalCode && !/^\d{5}-?\d{3}$/.test(data.deliveryPostalCode)) {
+      // Sem CEP, o cliente poderia escolher a região de taxa mais barata: o CEP
+      // confirma que o endereço pertence à região escolhida.
+      if (
+        (data.deliveryPostalCode || !data.savedAddressReference) &&
+        !/^\d{5}-?\d{3}$/.test(data.deliveryPostalCode ?? '')
+      ) {
         ctx.addIssue({
           code: 'custom',
           path: ['deliveryPostalCode'],
-          message: 'Se informar o CEP, use 8 números.',
+          message: data.deliveryPostalCode
+            ? 'Use os 8 números do CEP.'
+            : 'Informe o CEP do endereço de entrega.',
           input: data.deliveryPostalCode,
         });
       }
@@ -1449,7 +1456,8 @@ export function CheckoutForm({
         ? ([
             'modality',
             'deliveryZoneId',
-            'deliveryPostalCode',
+            // CEP vazio é cobrado junto com o endereço, logo abaixo; aqui só o formato.
+            ...(getValues('deliveryPostalCode') ? ['deliveryPostalCode'] : []),
             'savedAddressReference',
           ] as FieldPath<CheckoutFormValues>[])
         : fieldsByStep[step];
@@ -1522,6 +1530,7 @@ export function CheckoutForm({
           'address.neighborhood',
           'address.complement',
           'address.reference',
+          'deliveryPostalCode',
           'addressLabel',
           'setAddressAsDefault',
         ],
@@ -2299,7 +2308,7 @@ export function CheckoutForm({
                           htmlFor="deliveryPostalCode"
                           className="text-tinta text-sm font-semibold"
                         >
-                          CEP <span className="text-text-muted font-normal">(opcional)</span>
+                          CEP
                         </label>
                         <Input
                           id="deliveryPostalCode"

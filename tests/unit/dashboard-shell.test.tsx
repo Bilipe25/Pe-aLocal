@@ -23,8 +23,8 @@ vi.mock('@/features/stores/actions', () => ({
   toggleStoreStatusAction: vi.fn(),
 }));
 
-vi.mock('@/features/orders/query-actions', () => ({
-  getNewOrderBadgeCountAction: async () => ({ success: true, data: mocks.newOrders }),
+vi.mock('@/features/orders/query-client', () => ({
+  runOrderQuery: async () => ({ success: true, data: mocks.newOrders }),
 }));
 
 const store = {

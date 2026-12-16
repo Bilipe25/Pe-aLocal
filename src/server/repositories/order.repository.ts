@@ -632,7 +632,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
                 }
               : null,
           ...(dineIn || (pos && posInput!.modality === 'DINE_IN') ? { diningTable } : {}),
-          ...(pos ? { channel: 'POS' as const } : {}),
+          ...(pos ? { channel: 'POS' as const } : { requireDeliveryPostalCode: true }),
         },
       );
       if (!baseQuote) throw new NotFoundError('Loja');
