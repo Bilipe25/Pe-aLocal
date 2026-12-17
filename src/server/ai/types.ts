@@ -1,0 +1,42 @@
+export interface AiChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface AiTextRequest {
+  messages: AiChatMessage[];
+  maxTokens: number;
+  temperature: number;
+  /** Tempo máximo de espera; o padrão do provedor serve para textos curtos. */
+  timeoutMs?: number;
+}
+
+export interface AiTextResult {
+  text: string;
+  provider: string;
+  model: string;
+  /** Tokens informados pelo provedor; se ele não informar, estimados. */
+  inputTokens: number;
+  outputTokens: number;
+  /** Neurons informados pelo Workers AI (mais preciso que a estimativa). */
+  neurons?: number;
+}
+
+export interface AiProvider {
+  readonly name: string;
+  readonly model: string;
+  generateText(request: AiTextRequest): Promise<AiTextResult>;
+}
+
+export type AiProviderErrorCode = 'UNAVAILABLE' | 'TIMEOUT' | 'BAD_RESPONSE' | 'PROVIDER_LIMIT';
+
+/** Falha do provedor. A mensagem fica no servidor; o lojista vê um aviso genérico. */
+export class AiProviderError extends Error {
+  constructor(
+    readonly code: AiProviderErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'AiProviderError';
+  }
+}

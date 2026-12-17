@@ -12,12 +12,15 @@ import {
   Percent,
   Plus,
   Search,
+  Sparkles,
+  ClipboardCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { AiMenuImportTool } from '@/features/ai/components/ai-menu-import';
 import { ToolDialog } from '@/features/catalog/components/tool-dialog';
 import {
   applyCatalogTemplateAction,
@@ -583,18 +586,21 @@ export function TemplateTool({
 // Barra de ferramentas e início do catálogo vazio
 // =============================================================================
 
-type ToolKey = 'prices' | 'pause' | 'import' | 'template';
+type ToolKey = 'prices' | 'pause' | 'import' | 'ai-import' | 'template';
 
 export function CatalogToolsBar({
   categories,
   products,
   canManageCatalog,
   canManageAvailability,
+  aiAvailable = false,
 }: {
   categories: ToolCategory[];
   products: ToolProduct[];
   canManageCatalog: boolean;
   canManageAvailability: boolean;
+  /** Assistente de IA configurado (importar de texto). */
+  aiAvailable?: boolean;
 }) {
   const [openTool, setOpenTool] = useState<ToolKey | null>(null);
   const setOpen = (key: ToolKey) => (open: boolean) => setOpenTool(open ? key : null);
@@ -617,8 +623,23 @@ export function CatalogToolsBar({
           <Button type="button" variant="ghost" size="sm" onClick={() => setOpenTool('import')}>
             <FileSpreadsheet aria-hidden="true" /> Importar planilha
           </Button>
+          {aiAvailable ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setOpenTool('ai-import')}
+            >
+              <Sparkles aria-hidden="true" /> Importar de texto
+            </Button>
+          ) : null}
           <Button type="button" variant="ghost" size="sm" onClick={() => setOpenTool('template')}>
             <LayoutTemplate aria-hidden="true" /> Usar modelo
+          </Button>
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/dashboard/catalog/review">
+              <ClipboardCheck aria-hidden="true" /> Revisar cardápio
+            </Link>
           </Button>
         </>
       ) : null}
@@ -631,21 +652,26 @@ export function CatalogToolsBar({
       />
       <PauseOptionTool open={openTool === 'pause'} onOpenChange={setOpen('pause')} />
       <ImportTool open={openTool === 'import'} onOpenChange={setOpen('import')} />
+      {aiAvailable ? (
+        <AiMenuImportTool open={openTool === 'ai-import'} onOpenChange={setOpen('ai-import')} />
+      ) : null}
       <TemplateTool open={openTool === 'template'} onOpenChange={setOpen('template')} />
     </div>
   );
 }
 
 /** Catálogo vazio: três jeitos de começar. */
-export function CatalogStartOptions() {
-  const [openTool, setOpenTool] = useState<'import' | 'template' | null>(null);
+export function CatalogStartOptions({ aiAvailable = false }: { aiAvailable?: boolean }) {
+  const [openTool, setOpenTool] = useState<'import' | 'ai-import' | 'template' | null>(null);
   return (
     <section className="border-border bg-surface rounded-xl border p-5 sm:p-6">
       <h2 className="text-text-primary text-lg font-semibold">Como você quer montar o cardápio?</h2>
       <p className="text-text-secondary mt-1 text-sm">
         Escolha um ponto de partida. Dá para mudar tudo depois.
       </p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+      <div
+        className={`mt-4 grid gap-3 ${aiAvailable ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`}
+      >
         <button
           type="button"
           onClick={() => setOpenTool('template')}
@@ -668,6 +694,19 @@ export function CatalogStartOptions() {
             Cole do Excel ou do Google Planilhas: categoria, produto e preço.
           </span>
         </button>
+        {aiAvailable ? (
+          <button
+            type="button"
+            onClick={() => setOpenTool('ai-import')}
+            className="border-border hover:border-brand-400 hover:bg-surface-secondary flex flex-col items-start gap-2 rounded-xl border p-4 text-left transition-colors"
+          >
+            <Sparkles className="text-brand-600 h-6 w-6" aria-hidden="true" />
+            <span className="text-text-primary font-semibold">Colar o cardápio</span>
+            <span className="text-text-secondary text-sm">
+              Cole o texto do WhatsApp ou do PDF e a IA organiza produtos e preços.
+            </span>
+          </button>
+        ) : null}
         <Link
           href="/dashboard/catalog/categories/new"
           className="border-border hover:border-brand-400 hover:bg-surface-secondary flex flex-col items-start gap-2 rounded-xl border p-4 text-left transition-colors"
@@ -681,6 +720,12 @@ export function CatalogStartOptions() {
         open={openTool === 'import'}
         onOpenChange={(open) => setOpenTool(open ? 'import' : null)}
       />
+      {aiAvailable ? (
+        <AiMenuImportTool
+          open={openTool === 'ai-import'}
+          onOpenChange={(open) => setOpenTool(open ? 'ai-import' : null)}
+        />
+      ) : null}
       <TemplateTool
         open={openTool === 'template'}
         onOpenChange={(open) => setOpenTool(open ? 'template' : null)}

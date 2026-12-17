@@ -20,6 +20,7 @@ export interface RateLimiter {
 }
 
 function selectBinding(env: CloudflareEnv, identifier: string): RateLimit {
+  if (identifier.startsWith('ai:')) return env.AI_RATE_LIMITER;
   if (identifier.startsWith('report-payment:')) return env.PAYMENT_REPORT_RATE_LIMITER;
   if (
     identifier.startsWith('checkout-quote:') ||
@@ -107,6 +108,7 @@ export const RATE_LIMITS = {
   merchantPushRead: { maxAttempts: 60, windowInSeconds: 60 },
   merchantPush: { maxAttempts: 10, windowInSeconds: 60 },
   merchantPushTest: { maxAttempts: 5, windowInSeconds: 60 },
+  aiAssistant: { maxAttempts: 10, windowInSeconds: 60 },
   reportPayment: { maxAttempts: 5, windowInSeconds: 60 },
   resumeProviderPayment: { maxAttempts: 5, windowInSeconds: 60 },
   diningSessionPublic: { maxAttempts: 8, windowInSeconds: 60 },

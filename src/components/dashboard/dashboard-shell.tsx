@@ -32,6 +32,7 @@ import {
   Search,
   Settings,
   ShoppingBag,
+  Sparkles,
   SlidersHorizontal,
   TicketPercent,
   UtensilsCrossed,
@@ -76,6 +77,7 @@ interface DashboardShellProps {
   canViewKds?: boolean;
   canViewDiningRoom?: boolean;
   canViewReports?: boolean;
+  canUseAssistant?: boolean;
   canViewCustomers?: boolean;
   canViewLoyalty?: boolean;
   merchantPush?: { publicVapidKey: string; storeId: string; storeName: string };
@@ -136,6 +138,7 @@ function Navigation({
   canViewKds = false,
   canViewDiningRoom = false,
   canViewReports = false,
+  canUseAssistant = false,
   canViewCustomers = false,
   canViewLoyalty = false,
   lockedNav = {},
@@ -150,6 +153,7 @@ function Navigation({
   canViewKds: boolean;
   canViewDiningRoom: boolean;
   canViewReports: boolean;
+  canUseAssistant: boolean;
   canViewCustomers: boolean;
   canViewLoyalty: boolean;
   lockedNav?: Partial<Record<LockableNavKey, string>>;
@@ -239,6 +243,13 @@ function Navigation({
       group: 'Vendas',
       icon: ChartNoAxesCombined,
       hidden: !canViewReports,
+    },
+    {
+      href: activeStoreId ? '/dashboard/assistant' : fallbackHref,
+      label: 'Assistente',
+      group: 'Vendas',
+      icon: Sparkles,
+      hidden: !canUseAssistant,
     },
     {
       // Entrega, aparência, horários e pagamentos ficam todos dentro de "Minha loja".
@@ -677,6 +688,7 @@ export function DashboardShell({
   canViewKds = false,
   canViewDiningRoom = false,
   canViewReports = false,
+  canUseAssistant = false,
   canViewCustomers = false,
   canViewLoyalty = false,
   merchantPush,
@@ -743,6 +755,7 @@ export function DashboardShell({
             canViewKds={canViewKds}
             canViewDiningRoom={canViewDiningRoom}
             canViewReports={canViewReports}
+            canUseAssistant={canUseAssistant}
             canViewCustomers={canViewCustomers}
             canViewLoyalty={canViewLoyalty}
             lockedNav={lockedNav}
@@ -1036,6 +1049,7 @@ export function DashboardShell({
                       canViewKds={canViewKds}
                       canViewDiningRoom={canViewDiningRoom}
                       canViewReports={canViewReports}
+                      canUseAssistant={canUseAssistant}
                       canViewCustomers={canViewCustomers}
                       canViewLoyalty={canViewLoyalty}
                       lockedNav={lockedNav}
