@@ -479,21 +479,6 @@ async function main() {
         { name: 'Ovo', price: 250 },
       ],
     },
-    {
-      key: 'c',
-      title: 'Complete seu lanche',
-      description: 'Batata e refri saem mais em conta junto com o lanche.',
-      isRequired: false,
-      isMultiple: false,
-      minSelections: 0,
-      maxSelections: 1,
-      sortOrder: 3,
-      options: [
-        { name: 'Batata frita + Coca-Cola 350ml', price: 1690 },
-        { name: 'Batata frita', price: 1190 },
-        { name: 'Coca-Cola 350ml', price: 590 },
-      ],
-    },
   ] as const;
 
   for (const [burgerIndex, productId] of burgerIds.entries()) {
@@ -532,7 +517,7 @@ async function main() {
       }
     }
   }
-  console.log('✅ Ponto da carne, adicionais e combos da vitrine criados');
+  console.log('✅ Ponto da carne e adicionais da vitrine criados');
 
   // 11. Delivery Zones (field: fee, estimatedTime)
   const centroZone = await prisma.deliveryZone.upsert({
