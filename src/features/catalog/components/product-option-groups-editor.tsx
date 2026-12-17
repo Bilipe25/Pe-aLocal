@@ -18,6 +18,11 @@ import { PriceInput } from '@/components/shared/price-input';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import {
+  CopyOptionGroupsButton,
+  type CopyableProductGroups,
+} from '@/features/catalog/components/copy-option-groups';
+import { OptionAvailabilityToggle } from '@/features/catalog/components/option-availability-toggle';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -446,9 +451,11 @@ function optionPriceSummary(
 export function ProductOptionGroupsEditor({
   productId,
   groups,
+  copySources = [],
 }: {
   productId: string;
   groups: ProductOptionGroup[];
+  copySources?: CopyableProductGroups[];
 }) {
   const router = useRouter();
   const [creatingGroup, setCreatingGroup] = useState(false);
@@ -504,9 +511,12 @@ export function ProductOptionGroupsEditor({
           </p>
         </div>
         {!creatingGroup && (
-          <Button type="button" onClick={() => setCreatingGroup(true)}>
-            <Plus aria-hidden="true" /> Novo grupo
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <CopyOptionGroupsButton productId={productId} sources={copySources} />
+            <Button type="button" onClick={() => setCreatingGroup(true)}>
+              <Plus aria-hidden="true" /> Novo grupo
+            </Button>
+          </div>
         )}
       </div>
 
@@ -653,8 +663,7 @@ export function ProductOptionGroupsEditor({
                               {optionPriceSummary(group, option, sizes)}
                               {group.kind === 'SIZE' && sizeFlavorLimitLabel(option.maxFlavors)
                                 ? ` · ${sizeFlavorLimitLabel(option.maxFlavors)}`
-                                : ''}{' '}
-                              · {option.isAvailable ? 'Disponível' : 'Indisponível'}
+                                : ''}
                             </p>
                             {option.description && (
                               <p className="text-text-secondary mt-0.5 line-clamp-2 text-sm">
@@ -663,6 +672,11 @@ export function ProductOptionGroupsEditor({
                             )}
                           </div>
                           <div className="flex flex-wrap gap-2">
+                            <OptionAvailabilityToggle
+                              optionId={option.id}
+                              optionName={option.name}
+                              isAvailable={option.isAvailable}
+                            />
                             <CatalogOrderControls
                               id={option.id}
                               kind="option"

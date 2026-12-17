@@ -1,6 +1,8 @@
 import { Ban, Flame, Heart, Plus, Sparkles, Star } from 'lucide-react';
 
 import { ProductImage } from '@/components/storefront/product-image';
+import { ProductTags } from '@/components/storefront/product-tags';
+import type { ProductTag } from '@/domain/catalog/product-tags';
 import { useFavoriteFeedback } from '@/hooks/use-favorite-feedback';
 import { formatCurrency } from '@/lib/utils';
 
@@ -31,6 +33,8 @@ interface ProductCardProps {
   presentation?: 'LIST' | 'GRID';
   isFavorite?: boolean;
   onFavoriteToggle?: () => void;
+  tags?: readonly ProductTag[];
+  servesPeople?: number | null;
 }
 
 export function ProductCard({
@@ -56,6 +60,8 @@ export function ProductCard({
   presentation,
   isFavorite = false,
   onFavoriteToggle,
+  tags,
+  servesPeople,
 }: ProductCardProps) {
   const isDisabled = disabled || isSoldOut;
   const hasPromotion = promotionalPrice !== undefined && promotionalPrice < basePrice;
@@ -125,6 +131,7 @@ export function ProductCard({
             </span>
           )}
           {description && <span className="storefront-product-description">{description}</span>}
+          {showBadges ? <ProductTags tags={tags} servesPeople={servesPeople} /> : null}
           <span className="storefront-product-prices">
             {hasPromotion && (
               <span className="storefront-price-previous">

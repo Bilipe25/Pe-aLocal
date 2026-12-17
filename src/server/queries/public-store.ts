@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { minimumRequiredOptionsCharge } from '@/domain/catalog/pizza-sizes';
+import { isCategoryAvailableAt, type CategorySchedule } from '@/domain/catalog/category-schedule';
 import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
 
@@ -859,10 +860,13 @@ async function getProductHighlights(
   return highlights;
 }
 
+type CachedCatalogCategory = Omit<PublicStorefrontCategoryDto, 'image'> &
+  CategorySchedule & { ownImage: PublicStorefrontCategoryImageDto | null };
+
 async function getCatalogFromDb(
   storeId: string,
   tenantId: string,
-): Promise<Omit<PublicStorefrontCategoryDto, 'image'>[]> {
+): Promise<CachedCatalogCategory[]> {
   const categories = await getDb().category.findMany({
     where: { storeId, tenantId, isActive: true, archivedAt: null },
     orderBy: { sortOrder: 'asc' },
@@ -870,6 +874,19 @@ async function getCatalogFromDb(
       id: true,
       name: true,
       description: true,
+      availableWeekdays: true,
+      availableStartMinute: true,
+      availableEndMinuteExclusive: true,
+      imageAsset: {
+        select: {
+          id: true,
+          altText: true,
+          width: true,
+          height: true,
+          status: true,
+          storeId: true,
+        },
+      },
       products: {
         where: {
           tenantId,
@@ -887,6 +904,8 @@ async function getCatalogFromDb(
           basePrice: true,
           isFeatured: true,
           isSoldOut: true,
+          tags: true,
+          servesPeople: true,
           createdAt: true,
           optionGroups: {
             where: { isActive: true, archivedAt: null },
@@ -931,8 +950,18 @@ async function getCatalogFromDb(
 
   return categories
     .filter((category) => category.products.length > 0)
-    .map((category) => ({
+    .map(({ imageAsset, ...category }) => ({
       ...category,
+      ownImage:
+        imageAsset && imageAsset.status === 'ACTIVE' && imageAsset.storeId === storeId
+          ? {
+              id: imageAsset.id,
+              url: storeAssetUrl(imageAsset.id, 384),
+              altText: imageAsset.altText,
+              width: imageAsset.width,
+              height: imageAsset.height,
+            }
+          : null,
       // createdAt só serve para o selo "Novo"; não vai para o cliente.
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       products: category.products.map(({ optionGroups, createdAt, ...product }) => ({
@@ -981,6 +1010,8 @@ async function getPublicProductDetailFromDb(
       isFeatured: true,
       isSoldOut: true,
       allowNotes: true,
+      tags: true,
+      servesPeople: true,
       optionGroups: {
         where: { isActive: true, archivedAt: null },
         orderBy: { sortOrder: 'asc' },
@@ -1033,7 +1064,8 @@ export async function getPublicProductDetail(
 ): Promise<PublicStorefrontProductDetailDto | null> {
   return unstable_cache(
     () => getPublicProductDetailFromDb(storeId, tenantId, productId),
-    ['public-product-detail', storeId, tenantId, productId],
+    // v2: produto traz etiquetas e "serve N pessoas".
+    ['public-product-detail-v2', storeId, tenantId, productId],
     {
       revalidate: PUBLIC_CACHE_SECONDS,
       tags: [CACHE_TAGS.catalog(storeId)],
@@ -1143,11 +1175,12 @@ async function getPublicCatalogForRequest(
     categoryId: string;
     image: PublicStorefrontCategoryImageDto;
   }[] = [],
+  timeZone?: string,
 ): Promise<PublicStorefrontCategoryDto[]> {
   const catalog = await unstable_cache(
     () => getCatalogFromDb(storeId, tenantId),
-    // v3: produtos trazem o selo highlight ("Mais pedido"/"Novo").
-    ['public-catalog-v3', storeId, tenantId],
+    // v4: categorias com horário e foto própria; produtos com etiquetas.
+    ['public-catalog-v4', storeId, tenantId],
     {
       revalidate: PUBLIC_CACHE_SECONDS,
       tags: [CACHE_TAGS.catalog(storeId)],
@@ -1156,10 +1189,27 @@ async function getPublicCatalogForRequest(
   const imageByCategoryId = new Map(
     categoryImages.map((association) => [association.categoryId, association.image]),
   );
-  return catalog.map((category) => ({
-    ...category,
-    image: imageByCategoryId.get(category.id) ?? null,
-  }));
+  const now = new Date();
+  return (
+    catalog
+      // Fora do horário da categoria (ex.: café da manhã), ela some do cardápio.
+      .filter((category) => !timeZone || isCategoryAvailableAt(category, timeZone, now))
+      .map(
+        ({
+          ownImage,
+          // eslint-disable-next-line @typescript-eslint/no-unused-vars
+          availableWeekdays,
+          // eslint-disable-next-line @typescript-eslint/no-unused-vars
+          availableStartMinute,
+          // eslint-disable-next-line @typescript-eslint/no-unused-vars
+          availableEndMinuteExclusive,
+          ...category
+        }) => ({
+          ...category,
+          image: ownImage ?? imageByCategoryId.get(category.id) ?? null,
+        }),
+      )
+  );
 }
 
 /**

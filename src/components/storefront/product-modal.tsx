@@ -1,6 +1,7 @@
 'use client';
 
 import * as Dialog from '@radix-ui/react-dialog';
+import { ProductTags } from '@/components/storefront/product-tags';
 import { Heart, Minus, Plus, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -314,6 +315,11 @@ export function ProductModal({
                       : 'Configure as opções e a quantidade antes de adicionar o produto à sacola.'}
                   </Dialog.Description>
                 )}
+                <ProductTags
+                  tags={resolvedProduct.tags}
+                  servesPeople={resolvedProduct.servesPeople}
+                  className="mt-2"
+                />
                 <p className="storefront-product-modal-price">
                   {promotionalPrice != null ? (
                     <span>Preço promocional</span>

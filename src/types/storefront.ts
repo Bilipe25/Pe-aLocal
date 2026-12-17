@@ -86,6 +86,10 @@ export interface PublicStorefrontProductSummaryDto {
    * o card mostra "a partir de". Ausente = basePrice.
    */
   startingPrice?: number;
+  /** Etiquetas do lojista (vegano, picante...). */
+  tags?: ('VEGAN' | 'VEGETARIAN' | 'GLUTEN_FREE' | 'LACTOSE_FREE' | 'SPICY')[];
+  /** Quantas pessoas o item serve. */
+  servesPeople?: number | null;
 }
 
 export interface PublicStorefrontProductDetailDto extends PublicStorefrontProductSummaryDto {

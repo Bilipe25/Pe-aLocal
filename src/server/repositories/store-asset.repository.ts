@@ -121,6 +121,12 @@ export async function isStoreAssetReferenced(
         AND product."imageAssetId" = ${assetId}
       UNION ALL
       SELECT 1
+      FROM "categories" category
+      WHERE category."tenantId" = ${tenantId}
+        AND category."storeId" = ${storeId}
+        AND category."imageAssetId" = ${assetId}
+      UNION ALL
+      SELECT 1
       FROM "order_items" item
       INNER JOIN "orders" purchase_order
         ON purchase_order."id" = item."orderId"

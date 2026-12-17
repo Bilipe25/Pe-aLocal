@@ -39,7 +39,7 @@ export default async function DineInMenuPage({
   }
   const { store, table, cartScopeId } = context;
   const [categories, offers] = await Promise.all([
-    getPublicCatalog(store.id, store.tenantId, store.customization.categoryImages),
+    getPublicCatalog(store.id, store.tenantId, store.customization.categoryImages, store.timeZone),
     getPublicOffers(store.id, store.tenantId, store.timeZone),
   ]);
   const config = store.customization.config;

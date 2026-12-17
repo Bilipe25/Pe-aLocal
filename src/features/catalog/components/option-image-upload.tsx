@@ -8,9 +8,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { removeOptionImageAction } from '@/features/catalog/actions';
 import { tenantStoreAssetUrl } from '@/features/assets/urls';
-
-const MAX_MB = 3;
-const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp', 'image/avif'];
+import { IMAGE_ACCEPT, uploadTenantImage } from '@/features/assets/prepare-image';
 
 /** Foto pequena de um sabor, enviada assim que o lojista escolhe o arquivo. */
 export function OptionImageUpload({
@@ -33,29 +31,10 @@ export function OptionImageUpload({
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file || busy) return;
-    if (file.size > MAX_MB * 1024 * 1024) {
-      toast.error(`A foto deve ter no máximo ${MAX_MB} MB.`);
-      return;
-    }
-    if (!ACCEPTED.includes(file.type)) {
-      toast.error('Use PNG, JPEG, WebP ou AVIF.');
-      return;
-    }
     setBusy(true);
     try {
-      const payload = new FormData();
-      payload.set('file', file);
-      payload.set('optionId', optionId);
-      payload.set('altText', `Foto de ${optionName}`);
-      const response = await fetch('/api/tenant/assets', { method: 'POST', body: payload });
-      const body = (await response.json().catch(() => ({}))) as {
-        asset?: { id: string };
-        message?: string;
-      };
-      if (!response.ok || !body.asset) {
-        throw new Error(body.message ?? 'Não foi possível enviar a foto.');
-      }
-      setPreview(tenantStoreAssetUrl(body.asset.id, 192));
+      const asset = await uploadTenantImage(file, { optionId }, `Foto de ${optionName}`);
+      setPreview(tenantStoreAssetUrl(asset.id, 192));
       toast.success('Foto do sabor atualizada.');
       router.refresh();
     } catch (error) {
@@ -110,7 +89,7 @@ export function OptionImageUpload({
       <input
         ref={inputRef}
         type="file"
-        accept={ACCEPTED.join(',')}
+        accept={IMAGE_ACCEPT}
         className="hidden"
         aria-label={`Selecionar foto de ${optionName}`}
         onChange={handleFile}

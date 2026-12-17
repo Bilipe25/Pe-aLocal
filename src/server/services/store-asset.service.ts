@@ -354,6 +354,59 @@ export async function uploadOptionImageAsTenantMember(input: {
   return { asset, replacedAssetId };
 }
 
+/** Foto da categoria enviada pelo lojista no cadastro da categoria. */
+export async function uploadCategoryImageAsTenantMember(input: {
+  tenantId: string;
+  storeId: string;
+  categoryId: string;
+  userId: string;
+  file: File;
+  altText: string;
+}) {
+  const category = await getDb().category.findFirst({
+    where: {
+      id: input.categoryId,
+      tenantId: input.tenantId,
+      storeId: input.storeId,
+      archivedAt: null,
+    },
+    select: { id: true, imageAssetId: true },
+  });
+  if (!category) throw new NotFoundError('Categoria');
+
+  const replacedAssetId = category.imageAssetId;
+  const asset = await _runUpload(
+    input.tenantId,
+    input.storeId,
+    input.userId,
+    input.file,
+    { assetType: 'CATEGORY_IMAGE', altText: input.altText },
+    {
+      afterCreate: async (tx, created) => {
+        const updated = await tx.category.updateMany({
+          where: { id: input.categoryId, imageAssetId: replacedAssetId },
+          data: { imageAssetId: created.id, version: { increment: 1 } },
+        });
+        if (updated.count !== 1) {
+          throw new ConflictError('A foto foi alterada por outro usuário. Tente novamente.');
+        }
+        await tx.auditLog.create({
+          data: {
+            tenantId: input.tenantId,
+            storeId: input.storeId,
+            userId: input.userId,
+            action: 'CATEGORY_UPDATED',
+            entity: 'Category',
+            entityId: input.categoryId,
+            metadata: { changedFields: ['imageAssetId'], assetId: created.id, replacedAssetId },
+          },
+        });
+      },
+    },
+  );
+  return { asset, replacedAssetId };
+}
+
 /** Marca a foto como apagada se nenhum produto, opção, oferta ou pedido a usa. */
 export async function releaseOptionImageIfUnused(
   tx: Prisma.TransactionClient,

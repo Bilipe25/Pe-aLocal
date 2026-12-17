@@ -8,15 +8,13 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { removeProductImageAction } from '@/features/catalog/actions';
 import { tenantStoreAssetUrl } from '@/features/assets/urls';
+import { IMAGE_ACCEPT, uploadTenantImage } from '@/features/assets/prepare-image';
 
 interface ProductImageUploadProps {
   productId: string;
   productName: string;
   currentImageUrl?: string | null;
 }
-
-const MAX_MB = 3;
-const ACCEPT = 'image/png,image/jpeg,image/webp,image/avif';
 
 export function ProductImageUpload({
   productId,
@@ -46,18 +44,6 @@ export function ProductImageUpload({
       return;
     }
 
-    // Validação client-side rápida antes de enviar
-    if (file.size > MAX_MB * 1024 * 1024) {
-      toast.error(`A imagem deve ter no máximo ${MAX_MB} MB.`);
-      e.target.value = '';
-      return;
-    }
-    if (!['image/png', 'image/jpeg', 'image/webp', 'image/avif'].includes(file.type)) {
-      toast.error('Use PNG, JPEG, WebP ou AVIF.');
-      e.target.value = '';
-      return;
-    }
-
     // Preview local imediato
     const previousPreview = preview;
     const localUrl = URL.createObjectURL(file);
@@ -69,27 +55,8 @@ export function ProductImageUpload({
     setUploading(true);
 
     try {
-      // 1. Upload para R2 via rota de tenant (aceita OWNER/MANAGER)
-      const formPayload = new FormData();
-      formPayload.set('file', file);
-      formPayload.set('productId', productId);
-      formPayload.set('altText', `Imagem de ${productName}`);
-
-      const uploadRes = await fetch('/api/tenant/assets', {
-        method: 'POST',
-        body: formPayload,
-      });
-      const responseText = await uploadRes.text();
-      let uploadBody: { asset?: { id: string; url?: string }; message?: string } = {};
-      try {
-        uploadBody = responseText ? JSON.parse(responseText) : {};
-      } catch {
-        throw new Error(`O servidor não concluiu o upload (HTTP ${uploadRes.status}).`);
-      }
-      if (!uploadRes.ok || !uploadBody.asset) {
-        throw new Error(uploadBody.message ?? 'Não foi possível enviar a imagem.');
-      }
-      const uploaded = uploadBody.asset;
+      // A foto é reduzida e comprimida no navegador antes de subir.
+      const uploaded = await uploadTenantImage(file, { productId }, `Imagem de ${productName}`);
 
       setPreview(uploaded.url ?? tenantStoreAssetUrl(uploaded.id, 768));
       toast.success('Imagem do produto atualizada!');
@@ -186,7 +153,9 @@ export function ProductImageUpload({
                     ? 'Imagem indisponível — enviar novamente'
                     : 'Adicionar foto do produto'}
                 </span>
-                <span className="text-xs">PNG, JPEG, WebP ou AVIF — até {MAX_MB} MB</span>
+                <span className="text-xs">
+                  PNG, JPEG, WebP ou AVIF. Fotos do celular são reduzidas sozinhas.
+                </span>
               </>
             )}
           </button>
@@ -197,7 +166,7 @@ export function ProductImageUpload({
       <input
         ref={inputRef}
         type="file"
-        accept={ACCEPT}
+        accept={IMAGE_ACCEPT}
         disabled={uploading}
         className="hidden"
         aria-label="Selecionar imagem do produto"

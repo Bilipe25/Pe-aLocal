@@ -613,6 +613,8 @@ export function CatalogView({
       isFeatured={product.isFeatured}
       highlight={product.highlight}
       isSoldOut={product.isSoldOut}
+      tags={product.tags}
+      servesPeople={product.servesPeople}
       imageUrl={product.imageUrl}
       imageAssetId={product.imageAssetId}
       prefetchId={product.id}

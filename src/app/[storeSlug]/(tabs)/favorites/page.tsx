@@ -34,6 +34,7 @@ export default async function FavoritesPage({ params }: FavoritesPageProps) {
     store.id,
     store.tenantId,
     store.customization.categoryImages,
+    store.timeZone,
   );
 
   return (

@@ -8,6 +8,7 @@ import { requireActiveStoreContext } from '@/server/services/store-context.servi
 import { errorToResponse, ValidationError } from '@/server/errors';
 import { Permission } from '@/server/permissions';
 import {
+  uploadCategoryImageAsTenantMember,
   uploadOptionImageAsTenantMember,
   uploadProductImageAsTenantMember,
 } from '@/server/services/store-asset.service';
@@ -52,14 +53,18 @@ export async function POST(request: Request) {
     // necessariamente os bits de versão exigidos por z.uuid().
     // Com optionId, a foto vai para um sabor; sem, para o produto.
     const rawOptionId = formData.get('optionId');
+    const rawCategoryId = formData.get('categoryId');
     const optionId = rawOptionId ? z.guid().safeParse(rawOptionId) : null;
     if (optionId && !optionId.success) throw new ValidationError('A opção informada é inválida.');
-    const productId = optionId ? null : z.guid().safeParse(formData.get('productId'));
+    const categoryId = !optionId && rawCategoryId ? z.guid().safeParse(rawCategoryId) : null;
+    if (categoryId && !categoryId.success)
+      throw new ValidationError('A categoria informada é inválida.');
+    const productId = optionId || categoryId ? null : z.guid().safeParse(formData.get('productId'));
     if (productId && !productId.success)
       throw new ValidationError('O produto informado é inválido.');
 
     const metadata = storeAssetUploadMetadataSchema.safeParse({
-      assetType: 'PRODUCT_IMAGE',
+      assetType: categoryId ? 'CATEGORY_IMAGE' : 'PRODUCT_IMAGE',
       altText: formData.get('altText'),
     });
     if (!metadata.success) {
@@ -81,7 +86,9 @@ export async function POST(request: Request) {
     };
     const { asset, replacedAssetId } = optionId?.success
       ? await uploadOptionImageAsTenantMember({ ...uploadInput, optionId: optionId.data })
-      : await uploadProductImageAsTenantMember({ ...uploadInput, productId: productId!.data! });
+      : categoryId?.success
+        ? await uploadCategoryImageAsTenantMember({ ...uploadInput, categoryId: categoryId.data })
+        : await uploadProductImageAsTenantMember({ ...uploadInput, productId: productId!.data! });
 
     revalidateProductAssetCaches(store.id, asset.id, replacedAssetId);
 

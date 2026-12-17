@@ -18,7 +18,11 @@ import { FormSubmitButton } from '@/components/shared/form-submit-button';
 import { PreservingForm } from '@/components/shared/preserving-form';
 import { PriceInput } from '@/components/shared/price-input';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Copy, ImagePlus, Loader2, X } from 'lucide-react';
+import { duplicateProductAction } from '@/features/catalog/catalog-tools-actions';
+import { IMAGE_ACCEPT, uploadTenantImage } from '@/features/assets/prepare-image';
+import { PRODUCT_TAGS, PRODUCT_TAG_LABELS, type ProductTag } from '@/domain/catalog/product-tags';
 
 interface Category {
   id: string;
@@ -37,6 +41,8 @@ interface ProductFormProps {
     isFeatured: boolean;
     isSoldOut: boolean;
     allowNotes: boolean;
+    tags?: ProductTag[];
+    servesPeople?: number | null;
     sortOrder: number;
     version: number;
     archivedAt: Date | null;
@@ -51,6 +57,51 @@ export function ProductForm({ categories, product }: ProductFormProps) {
   const [isAvailableOptimistic, setIsAvailableOptimistic] = useState(product?.isAvailable ?? true);
   const [categoryId, setCategoryId] = useState(product?.categoryId ?? '');
   const isConcurrencyError = error?.includes('foi alterado por outro usuário');
+  const [tags, setTags] = useState<ProductTag[]>(product?.tags ?? []);
+  const [pendingImage, setPendingImage] = useState<File | null>(null);
+  const [pendingPreview, setPendingPreview] = useState<string | null>(null);
+  const [duplicating, setDuplicating] = useState(false);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(
+    () => () => {
+      if (pendingPreview) URL.revokeObjectURL(pendingPreview);
+    },
+    [pendingPreview],
+  );
+
+  function handlePickImage(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setPendingImage(file);
+    setPendingPreview(URL.createObjectURL(file));
+  }
+
+  function clearPendingImage() {
+    setPendingImage(null);
+    setPendingPreview(null);
+  }
+
+  function toggleTag(tag: ProductTag) {
+    setTags((current) =>
+      current.includes(tag) ? current.filter((item) => item !== tag) : [...current, tag],
+    );
+  }
+
+  async function handleDuplicate() {
+    if (!product) return;
+    setDuplicating(true);
+    const result = await duplicateProductAction(product.id);
+    setDuplicating(false);
+    if (!result.success) {
+      toast.error(result.error.message);
+      return;
+    }
+    toast.success('Cópia criada. Ela fica oculta até você revisar e mostrar no cardápio.');
+    router.push(`/dashboard/catalog/products/${result.data.id}/edit`);
+    router.refresh();
+  }
 
   async function handleSubmit(formData: FormData) {
     setError(null);
@@ -64,6 +115,21 @@ export function ProductForm({ categories, product }: ProductFormProps) {
         typeof result.data === 'object' && result.data !== null && 'id' in result.data
           ? result.data
           : null;
+      if (createdProduct && pendingImage) {
+        try {
+          await uploadTenantImage(
+            pendingImage,
+            { productId: createdProduct.id },
+            `Imagem de ${String(formData.get('name') ?? '')}`,
+          );
+        } catch (uploadError) {
+          toast.error(
+            uploadError instanceof Error
+              ? `Produto criado, mas a foto não subiu: ${uploadError.message}`
+              : 'Produto criado, mas a foto não subiu. Tente de novo na edição.',
+          );
+        }
+      }
       router.push(
         createdProduct
           ? `/dashboard/catalog/products/${createdProduct.id}/edit`
@@ -176,6 +242,50 @@ export function ProductForm({ categories, product }: ProductFormProps) {
         </div>
       )}
 
+      {!isEditing && (
+        <div className="space-y-2">
+          <p className="text-text-primary text-sm font-medium">Foto do produto (opcional)</p>
+          {pendingPreview ? (
+            <div className="border-border relative h-40 w-full overflow-hidden rounded-xl border">
+              {/* Prévia local do arquivo escolhido. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={pendingPreview}
+                alt="Prévia da foto"
+                className="h-full w-full object-cover"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="absolute top-2 right-2"
+                onClick={clearPendingImage}
+              >
+                <X className="h-4 w-4" /> Tirar foto
+              </Button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => imageInputRef.current?.click()}
+              className="border-border text-text-secondary hover:border-brand-400 hover:text-brand-600 flex h-28 w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed text-sm transition-colors"
+            >
+              <ImagePlus className="h-6 w-6" aria-hidden="true" />
+              <span className="font-medium">Adicionar foto</span>
+              <span className="text-xs">Fotos do celular são reduzidas sozinhas.</span>
+            </button>
+          )}
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept={IMAGE_ACCEPT}
+            className="hidden"
+            aria-label="Selecionar foto do produto"
+            onChange={handlePickImage}
+          />
+        </div>
+      )}
+
       <div className="space-y-2">
         <Label htmlFor="categoryId">Categoria</Label>
         <select
@@ -225,6 +335,45 @@ export function ProductForm({ categories, product }: ProductFormProps) {
           name="basePrice"
           defaultPrice={(product?.basePrice ?? 0) / 100}
           required
+        />
+      </div>
+
+      <fieldset className="space-y-2">
+        <legend className="text-text-primary text-sm font-medium">Etiquetas (opcional)</legend>
+        <input type="hidden" name="tags" value={tags.join(',')} />
+        <div className="flex flex-wrap gap-2">
+          {PRODUCT_TAGS.map((tag) => {
+            const active = tags.includes(tag);
+            return (
+              <button
+                key={tag}
+                type="button"
+                aria-pressed={active}
+                onClick={() => toggleTag(tag)}
+                className={`min-h-11 rounded-full border px-3 text-sm font-medium transition-colors ${
+                  active
+                    ? 'border-brand-600 bg-brand-600 text-white'
+                    : 'border-border text-text-secondary hover:bg-surface-secondary'
+                }`}
+              >
+                {PRODUCT_TAG_LABELS[tag]}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+
+      <div className="max-w-xs space-y-2">
+        <Label htmlFor="servesPeople">Serve quantas pessoas? (opcional)</Label>
+        <Input
+          id="servesPeople"
+          name="servesPeople"
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={50}
+          defaultValue={product?.servesPeople ?? ''}
+          placeholder="Ex: 2"
         />
       </div>
 
@@ -279,22 +428,32 @@ export function ProductForm({ categories, product }: ProductFormProps) {
 
       <div className="flex items-center justify-between pt-4">
         {isEditing ? (
-          <ConfirmDialog
-            title={`Arquivar "${product.name}"?`}
-            description="O produto ficará oculto do cardápio. Os adicionais não serão excluídos e você poderá restaurar depois."
-            confirmLabel="Arquivar produto"
-            destructive
-            onConfirm={handleArchive}
-            trigger={
-              <Button
-                type="button"
-                variant="ghost"
-                className="text-error hover:bg-error-light hover:text-error"
-              >
-                Arquivar
-              </Button>
-            }
-          />
+          <div className="flex items-center gap-1">
+            <ConfirmDialog
+              title={`Arquivar "${product.name}"?`}
+              description="O produto ficará oculto do cardápio. Os adicionais não serão excluídos e você poderá restaurar depois."
+              confirmLabel="Arquivar produto"
+              destructive
+              onConfirm={handleArchive}
+              trigger={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="text-error hover:bg-error-light hover:text-error"
+                >
+                  Arquivar
+                </Button>
+              }
+            />
+            <Button type="button" variant="ghost" onClick={handleDuplicate} disabled={duplicating}>
+              {duplicating ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Copy className="h-4 w-4" />
+              )}
+              Duplicar
+            </Button>
+          </div>
         ) : (
           <div />
         )}

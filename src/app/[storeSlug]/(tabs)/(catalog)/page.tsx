@@ -52,7 +52,7 @@ export default async function StorePage({ params }: StorePageProps) {
   }
 
   const [categories, deliveryZones, offers, availability] = await Promise.all([
-    getPublicCatalog(store.id, store.tenantId, store.customization.categoryImages),
+    getPublicCatalog(store.id, store.tenantId, store.customization.categoryImages, store.timeZone),
     store.settings?.deliveryEnabled ? getPublicDeliveryZones(store.id) : Promise.resolve([]),
     getPublicOffers(store.id, store.tenantId, store.timeZone),
     getPublicStoreAvailabilityInput(store),

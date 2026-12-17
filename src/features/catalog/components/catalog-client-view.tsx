@@ -17,6 +17,10 @@ import { CatalogOrderControls } from '@/features/catalog/components/catalog-orde
 import { CatalogProductThumbnail } from '@/features/catalog/components/catalog-product-thumbnail';
 import { CatalogSearchBar } from '@/features/catalog/components/catalog-search-bar';
 import { ProductAvailabilityToggle } from '@/features/catalog/components/product-availability-toggle';
+import { CatalogToolsBar } from '@/features/catalog/components/catalog-tools';
+import { CategoryVisibilityButton } from '@/features/catalog/components/category-visibility-button';
+import { InlinePriceEditor } from '@/features/catalog/components/inline-price-editor';
+import { describeCategorySchedule, type CategoryWeekday } from '@/domain/catalog/category-schedule';
 import { formatCurrency } from '@/lib/utils';
 
 interface ReadinessIssue {
@@ -30,6 +34,9 @@ interface Category {
   id: string;
   name: string;
   isActive: boolean;
+  availableWeekdays?: CategoryWeekday[];
+  availableStartMinute?: number | null;
+  availableEndMinuteExclusive?: number | null;
   _count: { products: number };
 }
 
@@ -178,6 +185,14 @@ export function CatalogClientView({
           ) : null}
         </div>
 
+        {!reorderMode ? (
+          <CatalogToolsBar
+            categories={categories}
+            products={products}
+            canManageCatalog={canManageCatalog}
+            canManageAvailability={canManageAvailability}
+          />
+        ) : null}
         {reorderMode ? (
           <p className="bg-info-light text-info mt-3 rounded-lg px-3 py-2 text-xs" role="status">
             Modo de organização ativo. Use as setas para alterar a ordem exibida no cardápio.
@@ -280,6 +295,9 @@ export function CatalogClientView({
         {visibleCatalog.categories.map((category, categoryIndex) => {
           const categoryProducts = visibleCatalog.productsByCategory.get(category.id) ?? [];
           const categoryIssues = issuesByEntity.get(category.id) ?? [];
+          const hiddenCount = (catalogIndex.productsByCategory.get(category.id) ?? []).filter(
+            (product) => !product.isAvailable,
+          ).length;
 
           return (
             <section
@@ -306,8 +324,18 @@ export function CatalogClientView({
                   <span className="text-text-secondary text-xs sm:text-sm">
                     {plural(category._count.products, 'produto', 'produtos')}
                   </span>
+                  {describeCategorySchedule(category) ? (
+                    <Badge variant="outline">{describeCategorySchedule(category)}</Badge>
+                  ) : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
+                  {canManageAvailability && !reorderMode && hiddenCount > 0 ? (
+                    <CategoryVisibilityButton
+                      categoryId={category.id}
+                      categoryName={category.name}
+                      hiddenCount={hiddenCount}
+                    />
+                  ) : null}
                   {reorderMode && canShowReorderMode ? (
                     <CatalogOrderControls
                       id={category.id}
@@ -379,9 +407,18 @@ export function CatalogClientView({
                               ) : null}
                             </div>
                             <p className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs">
-                              <span className="text-text-primary font-mono text-sm font-bold whitespace-nowrap sm:hidden">
-                                {formatCurrency(product.basePrice)}
-                              </span>
+                              {canManageCatalog ? (
+                                <InlinePriceEditor
+                                  productId={product.id}
+                                  productName={product.name}
+                                  price={product.basePrice}
+                                  className="-ml-2 text-sm sm:hidden"
+                                />
+                              ) : (
+                                <span className="text-text-primary font-mono text-sm font-bold whitespace-nowrap sm:hidden">
+                                  {formatCurrency(product.basePrice)}
+                                </span>
+                              )}
                               {productIssues.length > 0 ? (
                                 <span className="text-warning line-clamp-2">
                                   {productIssues[0]?.message}
@@ -404,9 +441,20 @@ export function CatalogClientView({
                           </div>
                         </div>
 
-                        <span className="text-text-primary hidden font-mono text-base font-bold whitespace-nowrap sm:inline">
-                          {formatCurrency(product.basePrice)}
-                        </span>
+                        {canManageCatalog ? (
+                          <span className="hidden sm:inline">
+                            <InlinePriceEditor
+                              productId={product.id}
+                              productName={product.name}
+                              price={product.basePrice}
+                              className="text-base"
+                            />
+                          </span>
+                        ) : (
+                          <span className="text-text-primary hidden font-mono text-base font-bold whitespace-nowrap sm:inline">
+                            {formatCurrency(product.basePrice)}
+                          </span>
+                        )}
 
                         {hasProductActions ? (
                           <div className="relative z-10 flex items-center justify-end gap-1">

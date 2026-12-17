@@ -14,6 +14,10 @@ import type { Prisma } from '@prisma/client';
 
 import { storeAssetUrl } from '@/features/assets/urls';
 import { isOfferScheduleActive } from '@/domain/offers/schedule';
+import {
+  describeCategorySchedule,
+  isCategoryAvailableAt,
+} from '@/domain/catalog/category-schedule';
 import { allocateOfferDiscount, calculateItemOfferDiscount } from '@/domain/offers/item-discount';
 import { resolveComboSelection } from '@/domain/offers/combo-selection';
 import { getOfferUsageEligibility } from '@/server/services/offer-usage.service';
@@ -869,7 +873,15 @@ export async function calculateCheckoutQuote(
       isAvailable: true,
       isSoldOut: true,
       archivedAt: true,
-      category: { select: { isActive: true, archivedAt: true } },
+      category: {
+        select: {
+          isActive: true,
+          archivedAt: true,
+          availableWeekdays: true,
+          availableStartMinute: true,
+          availableEndMinuteExclusive: true,
+        },
+      },
       optionGroups: {
         where: { archivedAt: null },
         orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
@@ -1088,6 +1100,8 @@ export async function calculateCheckoutQuote(
   let subtotal = 0;
   let automaticDiscount = 0;
 
+  // Funções internas não herdam o estreitamento de `store`.
+  const storeTimeZone = store.timeZone;
   function resolveProductLine(
     storedProduct: (typeof products)[number] | undefined,
     item: {
@@ -1120,6 +1134,22 @@ export async function calculateCheckoutQuote(
         message: product
           ? `${product.name} não está disponível no momento.`
           : 'Um produto da sacola não está mais disponível.',
+        lineId: reportedLineId,
+      });
+      return null;
+    }
+    // Categoria com horário (ex.: café da manhã): vale a hora do pedido, ou a
+    // do agendamento. O balcão vende livremente.
+    if (
+      options.channel !== 'POS' &&
+      !isCategoryAvailableAt(product.category, storeTimeZone, scheduledSlot?.startsAt ?? now)
+    ) {
+      const window = describeCategorySchedule(product.category);
+      issues.push({
+        code: 'PRODUCT_UNAVAILABLE',
+        message: window
+          ? `${product.name} só é vendido em: ${window}.`
+          : `${product.name} não está disponível neste horário.`,
         lineId: reportedLineId,
       });
       return null;

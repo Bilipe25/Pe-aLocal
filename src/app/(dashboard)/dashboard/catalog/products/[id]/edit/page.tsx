@@ -9,15 +9,42 @@ import { Permission } from '@/server/permissions';
 import * as categoryRepo from '@/server/repositories/category.repository';
 import * as productRepo from '@/server/repositories/product.repository';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
+import { getDb } from '@/server/database/client';
 
 export const metadata = { title: 'Editar produto' };
 
 export default async function EditProductPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { session, store } = await requireActiveStoreContext(Permission.MANAGE_CATALOG);
-  const [product, categories] = await Promise.all([
+  const [product, categories, otherProducts] = await Promise.all([
     productRepo.findProductById(id, session.tenantId),
     categoryRepo.listCategories(session.tenantId, store.id),
+    // Grupos de outros produtos, para "copiar de outro produto".
+    getDb().product.findMany({
+      where: {
+        tenantId: session.tenantId,
+        storeId: store.id,
+        archivedAt: null,
+        id: { not: id },
+        optionGroups: { some: { archivedAt: null } },
+      },
+      orderBy: [{ category: { sortOrder: 'asc' } }, { sortOrder: 'asc' }],
+      take: 200,
+      select: {
+        id: true,
+        name: true,
+        optionGroups: {
+          where: { archivedAt: null },
+          orderBy: { sortOrder: 'asc' },
+          select: {
+            id: true,
+            title: true,
+            kind: true,
+            _count: { select: { options: { where: { archivedAt: null } } } },
+          },
+        },
+      },
+    }),
   ]);
 
   if (!product || product.storeId !== store.id) {
@@ -55,7 +82,20 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
 
         <ProductForm categories={categories} product={product} />
       </section>
-      <ProductOptionGroupsEditor productId={product.id} groups={product.optionGroups} />
+      <ProductOptionGroupsEditor
+        productId={product.id}
+        groups={product.optionGroups}
+        copySources={otherProducts.map((other) => ({
+          productId: other.id,
+          productName: other.name,
+          groups: other.optionGroups.map((group) => ({
+            id: group.id,
+            title: group.title,
+            kind: group.kind,
+            optionCount: group._count.options,
+          })),
+        }))}
+      />
     </div>
   );
 }

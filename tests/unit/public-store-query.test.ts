@@ -820,7 +820,7 @@ describe('queries públicas da loja', () => {
     );
     expect(mocks.unstableCache).toHaveBeenCalledWith(
       expect.any(Function),
-      ['public-product-detail', 'store-1', 'tenant-1', productId],
+      ['public-product-detail-v2', 'store-1', 'tenant-1', productId],
       {
         revalidate: 60,
         tags: ['catalog:store-1'],
