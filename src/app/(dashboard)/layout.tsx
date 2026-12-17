@@ -18,6 +18,7 @@ import {
   listAccessibleStores,
 } from '@/server/services/store-context.service';
 import type { LockableNavKey } from '@/components/dashboard/dashboard-shell';
+import { isAiAvailable } from '@/server/services/ai-assistant.service';
 import { minimumPlanForFeature } from '@/domain/entitlements/plan-upgrade';
 import {
   isStoreFeatureAvailable,
@@ -153,6 +154,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
         canViewReports={Boolean(
           activeContext?.store.entitlement?.advancedReportsEnabled &&
           hasTenantPermission(session.tenantRole, Permission.VIEW_REPORTS),
+        )}
+        canUseAssistant={Boolean(
+          activeStore &&
+          hasTenantPermission(session.tenantRole, Permission.VIEW_BASIC_REPORTS) &&
+          isAiAvailable(),
         )}
         canViewCustomers={Boolean(
           activeContext?.store.entitlement?.consumerIdentityEnabled &&

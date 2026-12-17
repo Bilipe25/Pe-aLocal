@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowRight, ExternalLink, Gift, ListChecks, Star, UserRoundSearch } from 'lucide-react';
 import { redirect } from 'next/navigation';
 
+import { AiDailySummary } from '@/features/ai/components/ai-daily-summary';
 import { StoreWelcome } from '@/features/stores/components/store-welcome';
 import { DashboardOverview } from '@/components/dashboard/dashboard-overview';
 import { PageHeader } from '@/components/shared/page-header';
@@ -14,6 +15,8 @@ import { StoreShareCard } from '@/features/stores/components/store-share-card';
 import { buildSetupSteps, setupAssistantHref } from '@/features/stores/setup-steps';
 import { getStorefrontUrl } from '@/lib/storefront/urls';
 import { getStoreLocalDate } from '@/lib/time/store-time';
+import { hasTenantPermission, Permission } from '@/server/permissions';
+import { isAiAvailable } from '@/server/services/ai-assistant.service';
 import { getActiveStoreContext } from '@/server/services/store-context.service';
 import { getStoreOverview } from '@/server/services/store-settings.service';
 import { getCustomerRelationshipHomeInsights } from '@/server/services/customer-relationship.service';
@@ -53,6 +56,10 @@ export default async function DashboardPage({
   const guide =
     overview.capabilities.changeStatus &&
     (firstVisit || (!overview.readiness.isReady && store.status !== 'OPEN'));
+  const showAiSummary =
+    !guide &&
+    hasTenantPermission(activeStore.session.tenantRole, Permission.VIEW_BASIC_REPORTS) &&
+    isAiAvailable();
   return (
     <div>
       {guide ? (
@@ -108,6 +115,7 @@ export default async function DashboardPage({
         orderCounts={ordersResult.success ? ordersResult.data : undefined}
         dailyMetrics={metricsResult.success ? metricsResult.data : undefined}
       />
+      {showAiSummary ? <AiDailySummary className="mt-5 sm:mt-6" /> : null}
       {relationshipInsights &&
       (relationshipInsights.attention > 0 || relationshipInsights.nearReward > 0) ? (
         <section

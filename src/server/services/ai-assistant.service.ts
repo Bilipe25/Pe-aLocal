@@ -62,6 +62,11 @@ function budgetResetLabel(timeZone: string, now: Date) {
   }).format(next);
 }
 
+/** Há um provedor de IA configurado neste ambiente? */
+export function isAiAvailable() {
+  return getAiProvider(readAiConfig()) !== null;
+}
+
 export async function getAiQuotaStatus(
   context: AiTaskContext,
   now: Date = new Date(),
