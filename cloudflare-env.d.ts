@@ -13,6 +13,8 @@ declare namespace Cloudflare {
     PAYMENT_REPORT_RATE_LIMITER: RateLimit;
     CHECKOUT_QUOTE_RATE_LIMITER: RateLimit;
     ORDER_IP_RATE_LIMITER: RateLimit;
+    AI_RATE_LIMITER: RateLimit;
+    AI: Ai;
     IMAGES: ImagesBinding;
     ASSETS: Fetcher;
     APP_URL: 'https://pedidolocal-staging.gabriellion97.workers.dev';
@@ -21,6 +23,9 @@ declare namespace Cloudflare {
     WEB_PUSH_ENABLED: 'true';
     MERCHANT_WEB_PUSH_ENABLED: 'true';
     MERCADO_PAGO_ENABLED: 'true';
+    AI_PROVIDER: 'workers-ai';
+    AI_TEXT_MODEL: '@cf/google/gemma-4-26b-a4b-it';
+    AI_DAILY_NEURON_BUDGET: '9000';
     MERCADO_PAGO_CLIENT_ID: '32620436153512';
     MERCADO_PAGO_TEST_APPLICATION_ID: '1828304174612090';
     MERCADO_PAGO_REDIRECT_URI: 'https://pedidolocal-staging.gabriellion97.workers.dev/api/integrations/mercado-pago/oauth/callback';
@@ -40,6 +45,8 @@ declare namespace Cloudflare {
     PAYMENT_REPORT_RATE_LIMITER: RateLimit;
     CHECKOUT_QUOTE_RATE_LIMITER: RateLimit;
     ORDER_IP_RATE_LIMITER: RateLimit;
+    AI_RATE_LIMITER: RateLimit;
+    AI: Ai;
     IMAGES: ImagesBinding;
     ASSETS: Fetcher;
     APP_URL: 'https://pedidolocal-production.gabriellion97.workers.dev';
@@ -48,6 +55,9 @@ declare namespace Cloudflare {
     WEB_PUSH_ENABLED: 'false';
     MERCHANT_WEB_PUSH_ENABLED: 'false';
     MERCADO_PAGO_ENABLED: 'false';
+    AI_PROVIDER: 'workers-ai';
+    AI_TEXT_MODEL: '@cf/google/gemma-4-26b-a4b-it';
+    AI_DAILY_NEURON_BUDGET: '9000';
     NEXT_CACHE_DO_QUEUE: DurableObjectNamespace /* DOQueueHandler */;
     NEXT_TAG_CACHE_DO_SHARDED: DurableObjectNamespace /* DOShardedTagCache */;
     WORKER_SELF_REFERENCE: Fetcher /* pedidolocal-production */;
@@ -64,6 +74,8 @@ declare namespace Cloudflare {
     PAYMENT_REPORT_RATE_LIMITER: RateLimit;
     CHECKOUT_QUOTE_RATE_LIMITER: RateLimit;
     ORDER_IP_RATE_LIMITER: RateLimit;
+    AI_RATE_LIMITER: RateLimit;
+    AI: Ai;
     IMAGES: ImagesBinding;
     ASSETS: Fetcher;
     APP_URL:
@@ -74,6 +86,9 @@ declare namespace Cloudflare {
     WEB_PUSH_ENABLED: 'true' | 'false';
     MERCHANT_WEB_PUSH_ENABLED: 'true' | 'false';
     MERCADO_PAGO_ENABLED: 'true' | 'false';
+    AI_PROVIDER: 'workers-ai';
+    AI_TEXT_MODEL: '@cf/google/gemma-4-26b-a4b-it';
+    AI_DAILY_NEURON_BUDGET: '9000';
     MERCADO_PAGO_CLIENT_ID?: '32620436153512';
     MERCADO_PAGO_TEST_APPLICATION_ID?: '1828304174612090';
     MERCADO_PAGO_REDIRECT_URI?: 'https://pedidolocal-staging.gabriellion97.workers.dev/api/integrations/mercado-pago/oauth/callback';
@@ -99,6 +114,9 @@ declare namespace NodeJS {
       | 'WEB_PUSH_ENABLED'
       | 'MERCHANT_WEB_PUSH_ENABLED'
       | 'MERCADO_PAGO_ENABLED'
+      | 'AI_PROVIDER'
+      | 'AI_TEXT_MODEL'
+      | 'AI_DAILY_NEURON_BUDGET'
       | 'MERCADO_PAGO_CLIENT_ID'
       | 'MERCADO_PAGO_TEST_APPLICATION_ID'
       | 'MERCADO_PAGO_REDIRECT_URI'
@@ -10596,7 +10614,7 @@ interface AiModels {
   '@cf/mistralai/mistral-small-3.1-24b-instruct': Base_Ai_Cf_Mistralai_Mistral_Small_3_1_24B_Instruct;
   '@cf/google/gemma-3-12b-it': Base_Ai_Cf_Google_Gemma_3_12B_It;
   '@cf/meta/llama-4-scout-17b-16e-instruct': Base_Ai_Cf_Meta_Llama_4_Scout_17B_16E_Instruct;
-  '@cf/qwen/qwen3-30b-a3b-fp8': Base_Ai_Cf_Qwen_Qwen3_30B_A3B_Fp8;
+  '@cf/google/gemma-4-26b-a4b-it': Base_Ai_Cf_Qwen_Qwen3_30B_A3B_Fp8;
   '@cf/deepgram/nova-3': Base_Ai_Cf_Deepgram_Nova_3;
   '@cf/qwen/qwen3-embedding-0.6b': Base_Ai_Cf_Qwen_Qwen3_Embedding_0_6B;
   '@cf/pipecat-ai/smart-turn-v2': Base_Ai_Cf_Pipecat_Ai_Smart_Turn_V2;

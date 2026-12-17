@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { AiWritingAssist } from '@/features/ai/components/ai-writing-assist';
 import { createCanonicalOfferAction, updateCanonicalOfferAction } from '@/features/offers/actions';
 import type { CanonicalOfferEditorData } from '@/domain/offers/editor';
 import type { OfferEditorProduct } from '@/features/offers/components/combo-form';
@@ -249,6 +250,12 @@ export function CanonicalOfferForm({
             maxLength={500}
             rows={3}
             defaultValue={offer?.description ?? ''}
+          />
+          <AiWritingAssist
+            kind="OFFER_DESCRIPTION"
+            targetId="offer-description"
+            nameId="offer-name"
+            extraIds={['offer-kind', 'offer-product']}
           />
         </div>
 

@@ -744,6 +744,7 @@ model Store {
   operationalOutboxEvents        OperationalOutboxEvent[]
   paymentStatusHistory           PaymentStatusHistory[]
   assets                         StoreAsset[]
+  aiUsageEvents                  AiUsageEvent[]
   banners                        StoreBanner[]
   domains                        StoreDomain[]
   entitlement                    StoreEntitlement?
@@ -3486,4 +3487,39 @@ model OrderReview {
 
   @@index([storeId, createdAt])
   @@map("order_reviews")
+}
+
+// =============================================================================
+// Assistente de IA
+// =============================================================================
+
+enum AiUsageStatus {
+  SUCCESS
+  ERROR
+}
+
+/// Uma chamada ao provedor de IA. Serve para cota diária por loja, teto de
+/// gasto da conta e acompanhamento de custo. Não guarda o texto enviado.
+model AiUsageEvent {
+  id           String        @id @default(uuid())
+  tenantId     String
+  storeId      String
+  userId       String?
+  feature      String
+  provider     String
+  model        String
+  status       AiUsageStatus
+  inputTokens  Int           @default(0)
+  outputTokens Int           @default(0)
+  neurons      Int           @default(0)
+  costMicroUsd Int           @default(0)
+  latencyMs    Int           @default(0)
+  errorCode    String?
+  createdAt    DateTime      @default(now())
+
+  store Store @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@index([storeId, createdAt])
+  @@index([createdAt])
+  @@map("ai_usage_events")
 }

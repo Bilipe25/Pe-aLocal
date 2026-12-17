@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { AiWritingAssist } from '@/features/ai/components/ai-writing-assist';
 import { createComboAction, updateComboAction } from '@/features/offers/actions';
 import {
   OfferScheduleFields,
@@ -135,6 +136,11 @@ export function ComboForm({
             maxLength={500}
             defaultValue={combo?.description ?? ''}
             rows={3}
+          />
+          <AiWritingAssist
+            kind="COMBO_DESCRIPTION"
+            targetId="combo-description"
+            nameId="combo-name"
           />
         </div>
       </section>

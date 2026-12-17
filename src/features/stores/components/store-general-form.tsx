@@ -2,6 +2,7 @@
 
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { AiWritingAssist } from '@/features/ai/components/ai-writing-assist';
 import { Label } from '@/components/ui/label';
 import { updateStoreAction } from '@/features/stores/actions';
 import { FieldMessage, FormMessage } from '@/components/shared/form-message';
@@ -92,6 +93,7 @@ export function StoreGeneralForm({
             aria-invalid={Boolean(fieldErrors.description)}
             aria-describedby={fieldErrors.description ? 'description-error' : undefined}
           />
+          <AiWritingAssist kind="STORE_DESCRIPTION" targetId="description" />
           <FieldMessage id="description-error" errors={fieldErrors.description} />
         </div>
 

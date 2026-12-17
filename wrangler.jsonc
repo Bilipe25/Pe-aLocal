@@ -9,6 +9,10 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS",
   },
+  "ai": {
+    "binding": "AI",
+    "remote": true,
+  },
   "images": {
     "binding": "IMAGES",
     "remote": true,
@@ -35,6 +39,9 @@
     "MERCHANT_WEB_PUSH_ENABLED": "false",
     "MERCADO_PAGO_ENABLED": "false",
     "CONSUMER_VERIFICATION_PROVIDER": "disabled",
+    "AI_PROVIDER": "workers-ai",
+    "AI_TEXT_MODEL": "@cf/google/gemma-4-26b-a4b-it",
+    "AI_DAILY_NEURON_BUDGET": "9000",
   },
   "services": [
     {
@@ -119,6 +126,11 @@
       "namespace_id": "1005",
       "simple": { "limit": 30, "period": 60 },
     },
+    {
+      "name": "AI_RATE_LIMITER",
+      "namespace_id": "1006",
+      "simple": { "limit": 10, "period": 60 },
+    },
   ],
   "env": {
     "staging": {
@@ -134,6 +146,13 @@
         "MERCADO_PAGO_TEST_APPLICATION_ID": "1828304174612090",
         "MERCADO_PAGO_REDIRECT_URI": "https://pedidolocal-staging.gabriellion97.workers.dev/api/integrations/mercado-pago/oauth/callback",
         "CONSUMER_VERIFICATION_PROVIDER": "disabled",
+        "AI_PROVIDER": "workers-ai",
+        "AI_TEXT_MODEL": "@cf/google/gemma-4-26b-a4b-it",
+        "AI_DAILY_NEURON_BUDGET": "9000",
+      },
+      "ai": {
+        "binding": "AI",
+        "remote": true,
       },
       "images": {
         "binding": "IMAGES",
@@ -222,6 +241,11 @@
           "namespace_id": "1005",
           "simple": { "limit": 30, "period": 60 },
         },
+        {
+          "name": "AI_RATE_LIMITER",
+          "namespace_id": "1006",
+          "simple": { "limit": 10, "period": 60 },
+        },
       ],
     },
     "production": {
@@ -234,6 +258,13 @@
         "MERCHANT_WEB_PUSH_ENABLED": "false",
         "MERCADO_PAGO_ENABLED": "false",
         "CONSUMER_VERIFICATION_PROVIDER": "disabled",
+        "AI_PROVIDER": "workers-ai",
+        "AI_TEXT_MODEL": "@cf/google/gemma-4-26b-a4b-it",
+        "AI_DAILY_NEURON_BUDGET": "9000",
+      },
+      "ai": {
+        "binding": "AI",
+        "remote": true,
       },
       "images": {
         "binding": "IMAGES",
@@ -319,6 +350,11 @@
           "name": "ORDER_IP_RATE_LIMITER",
           "namespace_id": "2005",
           "simple": { "limit": 30, "period": 60 },
+        },
+        {
+          "name": "AI_RATE_LIMITER",
+          "namespace_id": "2006",
+          "simple": { "limit": 10, "period": 60 },
         },
       ],
     },

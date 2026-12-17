@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { AiWritingAssist } from '@/features/ai/components/ai-writing-assist';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import {
@@ -124,6 +125,7 @@ export function CategoryForm({ category }: CategoryFormProps) {
           rows={2}
           placeholder="Breve descrição desta categoria"
         />
+        <AiWritingAssist kind="CATEGORY_DESCRIPTION" targetId="description" nameId="name" />
       </div>
 
       <input type="hidden" name="sortOrder" value={category?.sortOrder ?? 0} />

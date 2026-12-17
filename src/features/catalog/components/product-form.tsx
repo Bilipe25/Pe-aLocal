@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { AiWritingAssist } from '@/features/ai/components/ai-writing-assist';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import {
@@ -324,6 +325,12 @@ export function ProductForm({ categories, product }: ProductFormProps) {
           defaultValue={product?.description ?? ''}
           rows={2}
           placeholder="Ingredientes, detalhes..."
+        />
+        <AiWritingAssist
+          kind="PRODUCT_DESCRIPTION"
+          targetId="description"
+          nameId="name"
+          extraIds={['categoryId']}
         />
       </div>
 
