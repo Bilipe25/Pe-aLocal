@@ -1,7 +1,7 @@
 'use server';
 
 import { updateTag } from 'next/cache';
-import type { Prisma } from '@prisma/client';
+import type { DayOfWeek, Prisma } from '@prisma/client';
 import { Permission } from '@/server/permissions';
 import { CACHE_TAGS } from '@/server/cache';
 import {
@@ -9,6 +9,7 @@ import {
   actionError,
   NotFoundError,
   ConcurrencyError,
+  ValidationError,
   type ActionResult,
 } from '@/server/errors';
 import { catalogValidationError } from '@/features/catalog/catalog-validation';
@@ -31,10 +32,17 @@ import * as auditRepo from '@/server/repositories/audit-log.repository';
 import * as archivedRepo from '@/server/repositories/archived-catalog.repository';
 import { getDb } from '@/server/database/client';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
+import { releaseOptionImageIfUnused } from '@/server/services/store-asset.service';
 
 type MoveDirection = 'up' | 'down';
 
 function normalizeOptionGroupFormData(raw: Record<string, FormDataEntryValue>) {
+  // Tamanho: o cliente sempre escolhe exatamente um.
+  if (raw.kind === 'SIZE') {
+    raw.isRequired = 'true';
+    raw.isMultiple = 'false';
+    raw.pricingMode = 'SUM';
+  }
   const isRequired = raw.isRequired === 'true';
   const isMultiple = raw.isMultiple === 'true';
   if (!isMultiple) {
@@ -46,6 +54,13 @@ function normalizeOptionGroupFormData(raw: Record<string, FormDataEntryValue>) {
     raw.minSelections = '0';
   }
   return raw;
+}
+
+function sizePricesInCents(prices: readonly { sizeOptionId: string; price: number }[]) {
+  return prices.map((entry) => ({
+    sizeOptionId: entry.sizeOptionId,
+    price: Math.round(entry.price * 100),
+  }));
 }
 
 // =============================================================================
@@ -72,7 +87,7 @@ export async function createCategoryAction(
     const raw = Object.fromEntries(formData);
     const parsed = createCategorySchema.safeParse(raw);
     if (!parsed.success) {
-      return actionError(new Error(parsed.error.issues.map((i) => i.message).join('; ')));
+      return actionError(new ValidationError(parsed.error.issues.map((i) => i.message).join('; ')));
     }
 
     const category = await getDb().$transaction(async (tx) => {
@@ -83,6 +98,9 @@ export async function createCategoryAction(
           name: parsed.data.name,
           description: parsed.data.description,
           isActive: parsed.data.isActive,
+          availableWeekdays: parsed.data.availableWeekdays as DayOfWeek[],
+          availableStartMinute: parsed.data.availableStartMinute,
+          availableEndMinuteExclusive: parsed.data.availableEndMinuteExclusive,
         },
         tx,
       );
@@ -117,7 +135,7 @@ export async function updateCategoryAction(id: string, formData: FormData): Prom
     const raw = Object.fromEntries(formData);
     const parsed = createCategorySchema.safeParse(raw);
     if (!parsed.success) {
-      return actionError(new Error(parsed.error.issues.map((i) => i.message).join('; ')));
+      return actionError(new ValidationError(parsed.error.issues.map((i) => i.message).join('; ')));
     }
 
     const category = await categoryRepo.findCategoryById(id, session.tenantId);
@@ -138,6 +156,9 @@ export async function updateCategoryAction(id: string, formData: FormData): Prom
             name: parsed.data.name,
             description: parsed.data.description,
             isActive: parsed.data.isActive,
+            availableWeekdays: parsed.data.availableWeekdays as DayOfWeek[],
+            availableStartMinute: parsed.data.availableStartMinute,
+            availableEndMinuteExclusive: parsed.data.availableEndMinuteExclusive,
           },
           tx,
         );
@@ -150,6 +171,9 @@ export async function updateCategoryAction(id: string, formData: FormData): Prom
             name: parsed.data.name,
             description: parsed.data.description,
             isActive: parsed.data.isActive,
+            availableWeekdays: parsed.data.availableWeekdays as DayOfWeek[],
+            availableStartMinute: parsed.data.availableStartMinute,
+            availableEndMinuteExclusive: parsed.data.availableEndMinuteExclusive,
           },
           tx,
         );
@@ -191,7 +215,7 @@ export async function archiveCategoryAction(
       return actionError(new NotFoundError('Categoria'));
 
     if (category.archivedAt) {
-      return actionError(new Error('Categoria já está arquivada.'));
+      return actionError(new ValidationError('Categoria já está arquivada.'));
     }
 
     await getDb().$transaction(async (tx) => {
@@ -259,7 +283,8 @@ export async function moveCategoryAction(
 ): Promise<ActionResult> {
   try {
     const parsedDirection = catalogMoveDirectionSchema.safeParse(direction);
-    if (!parsedDirection.success) return actionError(new Error('Direção de ordenação inválida.'));
+    if (!parsedDirection.success)
+      return actionError(new ValidationError('Direção de ordenação inválida.'));
     const { session, store } = await requireActiveStoreContext(Permission.REORDER_CATALOG);
     const category = await categoryRepo.findCategoryById(id, session.tenantId);
     if (!category || category.storeId !== store.id)
@@ -353,6 +378,8 @@ export async function createProductAction(
           isAvailable: parsed.data.isAvailable,
           isFeatured: parsed.data.isFeatured,
           allowNotes: parsed.data.allowNotes,
+          tags: parsed.data.tags,
+          servesPeople: parsed.data.servesPeople,
         },
         tx,
       );
@@ -422,6 +449,8 @@ export async function updateProductAction(id: string, formData: FormData): Promi
             isAvailable: parsed.data.isAvailable,
             isFeatured: parsed.data.isFeatured,
             allowNotes: parsed.data.allowNotes,
+            tags: parsed.data.tags,
+            servesPeople: parsed.data.servesPeople,
           },
           tx,
         );
@@ -438,6 +467,8 @@ export async function updateProductAction(id: string, formData: FormData): Promi
             isAvailable: parsed.data.isAvailable,
             isFeatured: parsed.data.isFeatured,
             allowNotes: parsed.data.allowNotes,
+            tags: parsed.data.tags,
+            servesPeople: parsed.data.servesPeople,
           },
           tx,
         );
@@ -484,7 +515,9 @@ export async function setProductAvailabilityAction(
     );
     const parsed = productAvailabilitySchema.safeParse(data);
     if (!parsed.success) {
-      return actionError(new Error(parsed.error.issues.map((issue) => issue.message).join('; ')));
+      return actionError(
+        new ValidationError(parsed.error.issues.map((issue) => issue.message).join('; ')),
+      );
     }
 
     const product = await productRepo.findProductById(id, session.tenantId);
@@ -529,7 +562,7 @@ export async function archiveProductAction(
     if (!product || product.storeId !== store.id) return actionError(new NotFoundError('Produto'));
 
     if (product.archivedAt) {
-      return actionError(new Error('Produto já está arquivado.'));
+      return actionError(new ValidationError('Produto já está arquivado.'));
     }
 
     await getDb().$transaction(async (tx) => {
@@ -596,7 +629,8 @@ export async function moveProductAction(
 ): Promise<ActionResult> {
   try {
     const parsedDirection = catalogMoveDirectionSchema.safeParse(direction);
-    if (!parsedDirection.success) return actionError(new Error('Direção de ordenação inválida.'));
+    if (!parsedDirection.success)
+      return actionError(new ValidationError('Direção de ordenação inválida.'));
     const { session, store } = await requireActiveStoreContext(Permission.REORDER_CATALOG);
     const product = await productRepo.findProductById(id, session.tenantId);
     if (!product || product.storeId !== store.id) return actionError(new NotFoundError('Produto'));
@@ -658,14 +692,19 @@ export async function createOptionGroupAction(
 
     const parsed = createOptionGroupSchema.safeParse(raw);
     if (!parsed.success) {
-      return actionError(new Error(parsed.error.issues.map((i) => i.message).join('; ')));
+      return actionError(new ValidationError(parsed.error.issues.map((i) => i.message).join('; ')));
     }
     if (parsed.data.minSelections > parsed.data.maxSelections) {
-      return actionError(new Error('O mínimo de escolhas não pode ser maior que o máximo.'));
+      return actionError(
+        new ValidationError('O mínimo de escolhas não pode ser maior que o máximo.'),
+      );
     }
 
     const product = await productRepo.findProductById(parsed.data.productId, session.tenantId);
     if (!product || product.storeId !== store.id) return actionError(new NotFoundError('Produto'));
+    if (parsed.data.kind === 'SIZE' && product.optionGroups.some((g) => g.kind === 'SIZE')) {
+      return actionError(new ValidationError('Este produto já tem um grupo de tamanhos.'));
+    }
 
     const group = await getDb().$transaction(async (tx) => {
       const g = await optionGroupRepo.createOptionGroup(
@@ -677,6 +716,8 @@ export async function createOptionGroupAction(
           isMultiple: parsed.data.isMultiple,
           minSelections: parsed.data.minSelections,
           maxSelections: parsed.data.maxSelections,
+          pricingMode: parsed.data.pricingMode,
+          kind: parsed.data.kind,
           isActive: parsed.data.isActive,
         },
         tx,
@@ -716,10 +757,12 @@ export async function updateOptionGroupAction(
 
     const parsed = updateOptionGroupSchema.safeParse(raw);
     if (!parsed.success) {
-      return actionError(new Error(parsed.error.issues.map((i) => i.message).join('; ')));
+      return actionError(new ValidationError(parsed.error.issues.map((i) => i.message).join('; ')));
     }
     if (parsed.data.minSelections > parsed.data.maxSelections) {
-      return actionError(new Error('O mínimo de escolhas não pode ser maior que o máximo.'));
+      return actionError(
+        new ValidationError('O mínimo de escolhas não pode ser maior que o máximo.'),
+      );
     }
 
     const group = await optionGroupRepo.findOptionGroupById(id);
@@ -730,9 +773,24 @@ export async function updateOptionGroupAction(
     ) {
       return actionError(new NotFoundError('Grupo de opções'));
     }
+    if (parsed.data.kind === 'SIZE' && group.kind !== 'SIZE') {
+      const otherSizeGroup = await getDb().productOptionGroup.count({
+        where: { productId: group.productId, kind: 'SIZE', archivedAt: null, NOT: { id } },
+      });
+      if (otherSizeGroup > 0) {
+        return actionError(new ValidationError('Este produto já tem um grupo de tamanhos.'));
+      }
+    }
 
     await getDb().$transaction(async (tx) => {
       await optionGroupRepo.updateOptionGroup(id, parsed.data, tx);
+      // Deixou de ser tamanho: os preços de sabores por este tamanho saem.
+      if (group.kind === 'SIZE' && parsed.data.kind !== 'SIZE') {
+        await tx.productOptionSizePrice.deleteMany({
+          where: { sizeOptionId: { in: group.options.map((option) => option.id) } },
+        });
+        await tx.productOption.updateMany({ where: { groupId: id }, data: { maxFlavors: null } });
+      }
 
       await auditRepo.createAuditLog(
         {
@@ -801,7 +859,8 @@ export async function moveOptionGroupAction(
 ): Promise<ActionResult> {
   try {
     const parsedDirection = catalogMoveDirectionSchema.safeParse(direction);
-    if (!parsedDirection.success) return actionError(new Error('Direção de ordenação inválida.'));
+    if (!parsedDirection.success)
+      return actionError(new ValidationError('Direção de ordenação inválida.'));
     const { session, store } = await requireActiveStoreContext(Permission.REORDER_CATALOG);
     const group = await optionGroupRepo.findOptionGroupById(id);
     if (!group || group.product.tenantId !== session.tenantId || group.product.storeId !== store.id)
@@ -859,7 +918,7 @@ export async function createOptionAction(
     const raw = Object.fromEntries(formData);
     const parsed = createOptionSchema.safeParse(raw);
     if (!parsed.success) {
-      return actionError(new Error(parsed.error.issues.map((i) => i.message).join('; ')));
+      return actionError(new ValidationError(parsed.error.issues.map((i) => i.message).join('; ')));
     }
 
     const group = await optionGroupRepo.findOptionGroupById(parsed.data.groupId);
@@ -871,16 +930,27 @@ export async function createOptionAction(
       return actionError(new NotFoundError('Grupo de opções'));
     }
 
+    const isSize = group.kind === 'SIZE';
     const option = await getDb().$transaction(async (tx) => {
       const opt = await optionGroupRepo.createOption(
         {
           groupId: parsed.data.groupId,
           name: parsed.data.name,
           price: Math.round(parsed.data.price * 100),
+          description: parsed.data.description,
+          maxFlavors: isSize ? parsed.data.maxFlavors : null,
           isAvailable: parsed.data.isAvailable,
         },
         tx,
       );
+      if (!isSize) {
+        await optionGroupRepo.replaceOptionSizePrices(
+          opt.id,
+          group.productId,
+          sizePricesInCents(parsed.data.sizePrices),
+          tx,
+        );
+      }
 
       await auditRepo.createAuditLog(
         {
@@ -912,7 +982,7 @@ export async function updateOptionAction(id: string, formData: FormData): Promis
     const raw = Object.fromEntries(formData);
     const parsed = updateOptionSchema.safeParse(raw);
     if (!parsed.success) {
-      return actionError(new Error(parsed.error.issues.map((i) => i.message).join('; ')));
+      return actionError(new ValidationError(parsed.error.issues.map((i) => i.message).join('; ')));
     }
 
     const option = await optionGroupRepo.findOptionById(id);
@@ -924,16 +994,27 @@ export async function updateOptionAction(id: string, formData: FormData): Promis
       return actionError(new NotFoundError('Opção'));
     }
 
+    const isSize = option.group.kind === 'SIZE';
     await getDb().$transaction(async (tx) => {
       await optionGroupRepo.updateOption(
         id,
         {
           name: parsed.data.name,
           price: Math.round(parsed.data.price * 100),
+          description: parsed.data.description,
+          maxFlavors: isSize ? parsed.data.maxFlavors : null,
           isAvailable: parsed.data.isAvailable,
         },
         tx,
       );
+      if (!isSize) {
+        await optionGroupRepo.replaceOptionSizePrices(
+          id,
+          option.group.productId,
+          sizePricesInCents(parsed.data.sizePrices),
+          tx,
+        );
+      }
 
       await auditRepo.createAuditLog(
         {
@@ -1002,7 +1083,8 @@ export async function moveOptionAction(
 ): Promise<ActionResult> {
   try {
     const parsedDirection = catalogMoveDirectionSchema.safeParse(direction);
-    if (!parsedDirection.success) return actionError(new Error('Direção de ordenação inválida.'));
+    if (!parsedDirection.success)
+      return actionError(new ValidationError('Direção de ordenação inválida.'));
     const { session, store } = await requireActiveStoreContext(Permission.REORDER_CATALOG);
     const option = await optionGroupRepo.findOptionById(id);
     if (
@@ -1083,7 +1165,8 @@ export async function reorderCategoriesAction(orderedIds: string[]): Promise<Act
 
     if (orderedIds.length === 0) return actionSuccess();
     const parsedIds = catalogOrderedIdsSchema.safeParse(orderedIds);
-    if (!parsedIds.success) return actionError(new Error(parsedIds.error.issues[0].message));
+    if (!parsedIds.success)
+      return actionError(new ValidationError(parsedIds.error.issues[0].message));
 
     // Verifica propriedade de todos os IDs
     const owned = await getDb().category.findMany({
@@ -1135,7 +1218,8 @@ export async function reorderProductsAction(orderedIds: string[]): Promise<Actio
 
     if (orderedIds.length === 0) return actionSuccess();
     const parsedIds = catalogOrderedIdsSchema.safeParse(orderedIds);
-    if (!parsedIds.success) return actionError(new Error(parsedIds.error.issues[0].message));
+    if (!parsedIds.success)
+      return actionError(new ValidationError(parsedIds.error.issues[0].message));
 
     const owned = await getDb().product.findMany({
       where: { id: { in: parsedIds.data }, tenantId: session.tenantId, storeId: store.id },
@@ -1191,7 +1275,8 @@ export async function reorderOptionGroupsAction(
 
     if (orderedIds.length === 0) return actionSuccess();
     const parsedIds = catalogOrderedIdsSchema.safeParse(orderedIds);
-    if (!parsedIds.success) return actionError(new Error(parsedIds.error.issues[0].message));
+    if (!parsedIds.success)
+      return actionError(new ValidationError(parsedIds.error.issues[0].message));
 
     const product = await productRepo.findProductById(productId, session.tenantId);
     if (!product || product.storeId !== store.id) return actionError(new NotFoundError('Produto'));
@@ -1296,6 +1381,55 @@ export async function removeProductImageAction(productId: string): Promise<Actio
     updateTag(CACHE_TAGS.catalog(product.storeId));
     updateTag(CACHE_TAGS.assets(product.storeId));
     if (product.imageAssetId) updateTag(CACHE_TAGS.asset(product.imageAssetId));
+    return actionSuccess();
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+/** Remove a foto de um sabor. */
+export async function removeOptionImageAction(optionId: string): Promise<ActionResult> {
+  try {
+    const { session, store } = await requireActiveStoreContext(Permission.MANAGE_PRODUCT_IMAGES);
+    const option = await optionGroupRepo.findOptionById(optionId);
+    if (
+      !option ||
+      option.group.product.tenantId !== session.tenantId ||
+      option.group.product.storeId !== store.id
+    ) {
+      return actionError(new NotFoundError('Opção'));
+    }
+    const assetId = option.imageAssetId;
+    if (!assetId) return actionSuccess();
+
+    await getDb().$transaction(async (tx) => {
+      const updated = await tx.productOption.updateMany({
+        where: { id: optionId, imageAssetId: assetId },
+        data: { imageAssetId: null, version: { increment: 1 } },
+      });
+      if (updated.count !== 1) throw new ConcurrencyError('Foto do sabor');
+      await auditRepo.createAuditLog(
+        {
+          tenantId: session.tenantId,
+          storeId: store.id,
+          userId: session.userId,
+          action: 'OPTION_UPDATED',
+          entity: 'ProductOption',
+          entityId: optionId,
+          metadata: { changedFields: ['imageAssetId'], removedAssetId: assetId },
+        },
+        tx,
+      );
+      await releaseOptionImageIfUnused(
+        tx,
+        { tenantId: session.tenantId, storeId: store.id },
+        assetId,
+      );
+    });
+
+    updateTag(CACHE_TAGS.catalog(store.id));
+    updateTag(CACHE_TAGS.assets(store.id));
+    updateTag(CACHE_TAGS.asset(assetId));
     return actionSuccess();
   } catch (error) {
     return actionError(error);

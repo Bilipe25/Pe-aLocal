@@ -616,11 +616,35 @@ describe('queries públicas da loja', () => {
       archivedAt: null,
     });
     expect(query.select.products.select).not.toHaveProperty('allowNotes');
-    // Só a contagem de opções, para o "+" saber se adiciona direto; nada das opções em si.
+    // A contagem de opções diz se o "+" adiciona direto; preços só dos sabores e
+    // tamanhos obrigatórios, para o "a partir de". Nada dos adicionais comuns.
     expect(query.select.products.select.optionGroups).toEqual({
       where: { isActive: true, archivedAt: null },
       select: {
+        id: true,
+        isRequired: true,
+        isMultiple: true,
+        minSelections: true,
+        maxSelections: true,
+        pricingMode: true,
+        kind: true,
         _count: { select: { options: { where: { isAvailable: true, archivedAt: null } } } },
+        options: {
+          where: {
+            isAvailable: true,
+            archivedAt: null,
+            group: {
+              isRequired: true,
+              OR: [{ pricingMode: { not: 'SUM' } }, { kind: 'SIZE' }],
+            },
+          },
+          select: {
+            id: true,
+            price: true,
+            maxFlavors: true,
+            sizePrices: { select: { sizeOptionId: true, price: true } },
+          },
+        },
       },
     });
     expect(result[0].products[0]).not.toHaveProperty('allowNotes');
@@ -789,14 +813,14 @@ describe('queries públicas da loja', () => {
         optionGroups: [
           expect.objectContaining({
             id: 'group-1',
-            options: [{ id: 'option-1', name: 'Bacon', price: 400 }],
+            options: [{ id: 'option-1', name: 'Bacon', price: 400, imageUrl: null }],
           }),
         ],
       }),
     );
     expect(mocks.unstableCache).toHaveBeenCalledWith(
       expect.any(Function),
-      ['public-product-detail', 'store-1', 'tenant-1', productId],
+      ['public-product-detail-v2', 'store-1', 'tenant-1', productId],
       {
         revalidate: 60,
         tags: ['catalog:store-1'],

@@ -124,10 +124,9 @@ const checkoutQuoteShape = {
   ...checkoutCartShape,
 };
 
-function addQuoteRefinements<T extends z.ZodTypeAny>(
-  schema: T,
-  { requireDeliverySelection = true }: { requireDeliverySelection?: boolean } = {},
-) {
+// A região (ou o CEP) da entrega depende de como a loja cobra: por região, taxa
+// fixa ou por km. Quem decide é a cotação, que conhece a loja e devolve o aviso.
+function addQuoteRefinements<T extends z.ZodTypeAny>(schema: T) {
   return schema.superRefine((data: z.infer<T>, ctx) => {
     const quote = data as {
       modality: 'DELIVERY' | 'PICKUP';
@@ -137,18 +136,6 @@ function addQuoteRefinements<T extends z.ZodTypeAny>(
       deliveryAddress?: unknown;
       items: Array<{ quantity: number }>;
     };
-    if (
-      requireDeliverySelection &&
-      quote.modality === 'DELIVERY' &&
-      !quote.deliveryZoneId &&
-      !quote.savedAddressReference
-    ) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'Escolha uma região atendida para calcular a entrega.',
-        path: ['deliveryZoneId'],
-      });
-    }
     if (
       quote.modality === 'PICKUP' &&
       (quote.deliveryZoneId ||
@@ -175,9 +162,7 @@ function addQuoteRefinements<T extends z.ZodTypeAny>(
 
 export const checkoutQuoteSchema = addQuoteRefinements(z.object(checkoutQuoteShape).strict());
 
-export const cartQuoteSchema = addQuoteRefinements(z.object(checkoutQuoteShape).strict(), {
-  requireDeliverySelection: false,
-});
+export const cartQuoteSchema = addQuoteRefinements(z.object(checkoutQuoteShape).strict());
 
 export const dineInCheckoutQuoteSchema = z
   .object(checkoutCartShape)
@@ -292,13 +277,6 @@ export const checkoutSchema = addQuoteRefinements(
           code: 'custom',
           message: 'Escolha apenas um endereço para entrega.',
           path: ['savedAddressReference'],
-        });
-      }
-      if (data.modality === 'DELIVERY' && data.deliveryAddress && !data.deliveryZoneId) {
-        ctx.addIssue({
-          code: 'custom',
-          message: 'Escolha uma região atendida.',
-          path: ['deliveryZoneId'],
         });
       }
       if (

@@ -1,3 +1,8 @@
+import type { OptionGroupPricingMode } from '@/domain/catalog/option-pricing';
+import type { OptionGroupKind } from '@/domain/catalog/pizza-sizes';
+
+export type PublicDeliveryFeeMode = 'ZONES' | 'FIXED' | 'DISTANCE';
+
 /**
  * Contratos serializáveis e intencionalmente públicos do storefront.
  *
@@ -8,6 +13,13 @@ export interface PublicStorefrontOptionDto {
   id: string;
   name: string;
   price: number;
+  /** Ingredientes do sabor ou detalhes do tamanho. */
+  description?: string | null;
+  imageUrl?: string | null;
+  /** Só em tamanhos: até quantos sabores. */
+  maxFlavors?: number | null;
+  /** Só em sabores: preço da pizza inteira em cada tamanho. */
+  sizePrices?: { sizeOptionId: string; price: number }[];
 }
 
 export type PublicCheckoutPaymentMethod =
@@ -46,6 +58,10 @@ export interface PublicStorefrontOptionGroupDto {
   isMultiple: boolean;
   minSelections: number;
   maxSelections: number;
+  /** Ausente (cache antigo) conta como SUM. */
+  pricingMode?: OptionGroupPricingMode;
+  /** SIZE: tamanhos da pizza. Ausente conta como STANDARD. */
+  kind?: OptionGroupKind;
   options: PublicStorefrontOptionDto[];
 }
 
@@ -65,6 +81,15 @@ export interface PublicStorefrontProductSummaryDto {
    * adiciona direto. Ausente (cache antigo) conta como "precisa abrir".
    */
   requiresConfiguration?: boolean;
+  /**
+   * Menor preço possível quando há sabores obrigatórios (pizza meio a meio):
+   * o card mostra "a partir de". Ausente = basePrice.
+   */
+  startingPrice?: number;
+  /** Etiquetas do lojista (vegano, picante...). */
+  tags?: ('VEGAN' | 'VEGETARIAN' | 'GLUTEN_FREE' | 'LACTOSE_FREE' | 'SPICY')[];
+  /** Quantas pessoas o item serve. */
+  servesPeople?: number | null;
 }
 
 export interface PublicStorefrontProductDetailDto extends PublicStorefrontProductSummaryDto {
@@ -362,7 +387,12 @@ export interface CheckoutQuoteDto {
   minOrderValue: number;
   missingForMinimum: number;
   deliveryZoneId: string | null;
+  /** Região, "Taxa fixa" ou a distância ("3,2 km"), conforme o modo da loja. */
   deliveryZoneName: string | null;
+  /** Como a loja cobra a entrega; null fora de delivery. Ausente = ZONES. */
+  deliveryFeeMode?: PublicDeliveryFeeMode | null;
+  /** Distância em linha reta quando a taxa é por km. */
+  deliveryDistanceMeters?: number | null;
   estimatedMinMinutes?: number;
   estimatedMaxMinutes?: number;
   promisedFulfillmentMinAt: string;

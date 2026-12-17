@@ -121,12 +121,26 @@ export async function isStoreAssetReferenced(
         AND product."imageAssetId" = ${assetId}
       UNION ALL
       SELECT 1
+      FROM "categories" category
+      WHERE category."tenantId" = ${tenantId}
+        AND category."storeId" = ${storeId}
+        AND category."imageAssetId" = ${assetId}
+      UNION ALL
+      SELECT 1
       FROM "order_items" item
       INNER JOIN "orders" purchase_order
         ON purchase_order."id" = item."orderId"
       WHERE purchase_order."tenantId" = ${tenantId}
         AND purchase_order."storeId" = ${storeId}
         AND item."imageAssetId" = ${assetId}
+      UNION ALL
+      SELECT 1
+      FROM "product_options" opt
+      INNER JOIN "product_option_groups" opt_group ON opt_group."id" = opt."groupId"
+      INNER JOIN "products" opt_product ON opt_product."id" = opt_group."productId"
+      WHERE opt_product."tenantId" = ${tenantId}
+        AND opt_product."storeId" = ${storeId}
+        AND opt."imageAssetId" = ${assetId}
       UNION ALL
       SELECT 1 FROM "store_offers" offer
       WHERE offer."tenantId" = ${tenantId} AND offer."storeId" = ${storeId} AND offer."imageAssetId" = ${assetId}

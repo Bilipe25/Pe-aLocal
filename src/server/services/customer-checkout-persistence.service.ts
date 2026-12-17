@@ -110,7 +110,8 @@ export async function persistCheckoutCustomerAfterOrder({
       });
 
   let addressId: string | null = null;
-  if (address && deliveryZoneId) {
+  // Sem região (taxa fixa ou por km) o endereço também fica salvo para o próximo pedido.
+  if (address) {
     const fingerprint = await createCustomerAddressFingerprint(address);
     let savedAddress = address.id
       ? await tx.customerAddress.findFirst({

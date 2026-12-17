@@ -172,6 +172,143 @@ describe('cotação autoritativa do checkout', () => {
     });
   });
 
+  it('cobra a pizza meio a meio pela média e reparte o valor entre os sabores', async () => {
+    const client = createClient();
+    const [product] = await client.product.findMany();
+    client.product.findMany.mockResolvedValue([
+      {
+        ...product,
+        basePrice: 0,
+        optionGroups: [
+          {
+            id: 'sabores',
+            title: 'Sabores',
+            sortOrder: 1,
+            isRequired: true,
+            isMultiple: true,
+            minSelections: 2,
+            maxSelections: 2,
+            pricingMode: 'AVERAGE',
+            isActive: true,
+            archivedAt: null,
+            options: [
+              {
+                id: '30000000-0000-4000-8000-000000000001',
+                name: 'Margherita',
+                price: 4290,
+                sortOrder: 1,
+                isAvailable: true,
+                archivedAt: null,
+              },
+              {
+                id: '30000000-0000-4000-8000-000000000002',
+                name: 'Calabresa',
+                price: 4890,
+                sortOrder: 2,
+                isAvailable: true,
+                archivedAt: null,
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    const quote = await calculateCheckoutQuote(
+      'loja-a',
+      input({
+        items: [
+          {
+            ...firstProductItem(),
+            quantity: 1,
+            optionIds: [
+              '30000000-0000-4000-8000-000000000001',
+              '30000000-0000-4000-8000-000000000002',
+            ],
+          },
+        ],
+      }),
+      { client: client as never, now },
+    );
+    expect(quote?.lines[0]?.unitPrice).toBe(4590);
+    expect(quote?.lines[0]?.options.map((option) => option.price)).toEqual([2295, 2295]);
+    expect(quote?.subtotal).toBe(4590);
+  });
+
+  it('bloqueia o fechamento sem região na loja que cobra por região', async () => {
+    const client = createClient();
+    const quote = await calculateCheckoutQuote('loja-a', input({ modality: 'DELIVERY' }), {
+      client: client as never,
+      now,
+    });
+    expect(quote?.issues.map((issue) => issue.code)).toContain('DELIVERY_ZONE_REQUIRED');
+    expect(quote?.canCheckout).toBe(false);
+  });
+
+  it('cobra a taxa fixa da loja sem exigir região', async () => {
+    const client = createClient();
+    const store = await client.store.findUnique();
+    client.store.findUnique.mockResolvedValue({
+      ...store,
+      settings: { ...store.settings, deliveryFeeMode: 'FIXED', deliveryFixedFee: 800 },
+    } as never);
+    const quote = await calculateCheckoutQuote(
+      'loja-a',
+      input({ modality: 'DELIVERY', deliveryPostalCode: '01310100' }),
+      { client: client as never, now },
+    );
+    expect(quote?.deliveryFee).toBe(800);
+    expect(quote?.deliveryFeeMode).toBe('FIXED');
+    expect(quote?.deliveryZoneId).toBeNull();
+    expect(quote?.issues).toEqual([]);
+    expect(client.deliveryZone.findMany).not.toHaveBeenCalled();
+  });
+
+  it('cobra por km a partir do ponto da loja e recusa CEP fora do raio', async () => {
+    const client = createClient();
+    const store = await client.store.findUnique();
+    client.store.findUnique.mockResolvedValue({
+      ...store,
+      address: {
+        ...store.address,
+        zipCode: '01001000',
+        latitude: -23.55052,
+        longitude: -46.633308,
+      },
+      settings: {
+        ...store.settings,
+        deliveryFeeMode: 'DISTANCE',
+        deliveryBaseFee: 300,
+        deliveryFeePerKm: 150,
+        deliveryMaxDistanceMeters: 5_000,
+      },
+    } as never);
+    const geocodePostalCode = vi.fn(async (postalCode: string) =>
+      postalCode === '01310100'
+        ? { latitude: -23.561414, longitude: -46.655881 }
+        : { latitude: -23.65, longitude: -46.7 },
+    );
+    const near = await calculateCheckoutQuote(
+      'loja-a',
+      input({ modality: 'DELIVERY', deliveryPostalCode: '01310100' }),
+      { client: client as never, now, geocodePostalCode },
+    );
+    expect(near?.issues).toEqual([]);
+    expect(near?.deliveryDistanceMeters).toBeGreaterThan(2_500);
+    expect(near?.deliveryZoneName).toMatch(/km$/);
+    // 2,6–2,9 km cobrados: 3,00 de saída + 1,50/km.
+    expect(near?.deliveryFee).toBeGreaterThanOrEqual(300 + 390);
+    expect(near?.deliveryFee).toBeLessThanOrEqual(300 + 435);
+    // A loja tem coordenadas: só o CEP do cliente é consultado.
+    expect(geocodePostalCode).toHaveBeenCalledTimes(1);
+
+    const far = await calculateCheckoutQuote(
+      'loja-a',
+      input({ modality: 'DELIVERY', deliveryPostalCode: '04800000' }),
+      { client: client as never, now, geocodePostalCode },
+    );
+    expect(far?.issues.map((issue) => issue.code)).toContain('OUTSIDE_DELIVERY_AREA');
+  });
+
   it('é determinística para o mesmo estado e muda quando o preço muda', async () => {
     const client = createClient();
 

@@ -931,7 +931,13 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
             street: standardInput.deliveryAddress.street,
             number: standardInput.deliveryAddress.number,
             complement: standardInput.deliveryAddress.complement || null,
-            neighborhood: standardInput.deliveryAddress.neighborhood || quote.deliveryZoneName,
+            // Com taxa por região, o nome da região serve de bairro; nos modos
+            // fixo e por km o rótulo é "Taxa fixa"/"3,2 km" e não pode virar bairro.
+            neighborhood:
+              standardInput.deliveryAddress.neighborhood ||
+              (quote.deliveryFeeMode === 'FIXED' || quote.deliveryFeeMode === 'DISTANCE'
+                ? ''
+                : quote.deliveryZoneName),
             city: store.address.city,
             state: store.address.state.toUpperCase(),
             zipCode:
@@ -1052,6 +1058,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
           diningTableLabelSnapshot: diningTable?.label ?? null,
           deliveryAddress: address ? formatAddressForStore(address) : null,
           deliveryZoneName: quote.deliveryZoneName,
+          deliveryDistanceMeters: quote.deliveryDistanceMeters ?? null,
           deliveryPostalCode: address?.zipCode ?? null,
           deliveryStreet: address?.street ?? null,
           deliveryNumber: address?.number ?? null,

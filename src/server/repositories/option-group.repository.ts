@@ -1,5 +1,7 @@
 import { getDb } from '@/server/database/client';
 import type { Prisma } from '@prisma/client';
+import type { OptionGroupPricingMode } from '@/domain/catalog/option-pricing';
+import type { OptionGroupKind } from '@/domain/catalog/pizza-sizes';
 
 // =============================================================================
 // ProductOptionGroup Repository
@@ -40,6 +42,8 @@ export async function createOptionGroup(
     isMultiple?: boolean;
     minSelections?: number;
     maxSelections?: number;
+    pricingMode?: OptionGroupPricingMode;
+    kind?: OptionGroupKind;
     isActive?: boolean;
   },
   tx?: Prisma.TransactionClient,
@@ -66,6 +70,8 @@ export async function updateOptionGroup(
     isMultiple?: boolean;
     minSelections?: number;
     maxSelections?: number;
+    pricingMode?: OptionGroupPricingMode;
+    kind?: OptionGroupKind;
     sortOrder?: number;
     isActive?: boolean;
   },
@@ -135,6 +141,8 @@ export async function createOption(
     groupId: string;
     name: string;
     price?: number;
+    description?: string | null;
+    maxFlavors?: number | null;
     isAvailable?: boolean;
   },
   tx?: Prisma.TransactionClient,
@@ -156,6 +164,8 @@ export async function updateOption(
   data: {
     name?: string;
     price?: number;
+    description?: string | null;
+    maxFlavors?: number | null;
     isAvailable?: boolean;
     sortOrder?: number;
   },
@@ -218,11 +228,41 @@ export async function findOptionById(id: string) {
     select: {
       id: true,
       groupId: true,
+      imageAssetId: true,
       group: {
         select: {
+          productId: true,
+          kind: true,
           product: { select: { tenantId: true, storeId: true } },
         },
       },
     },
   });
+}
+
+/**
+ * Troca os preços do sabor por tamanho. Só aceita tamanhos do mesmo produto;
+ * os demais ids são ignorados.
+ */
+export async function replaceOptionSizePrices(
+  optionId: string,
+  productId: string,
+  prices: readonly { sizeOptionId: string; price: number }[],
+  tx: Prisma.TransactionClient,
+) {
+  await tx.productOptionSizePrice.deleteMany({ where: { optionId } });
+  if (prices.length === 0) return;
+  const validSizes = await tx.productOption.findMany({
+    where: {
+      id: { in: prices.map((entry) => entry.sizeOptionId) },
+      archivedAt: null,
+      group: { productId, kind: 'SIZE', archivedAt: null },
+    },
+    select: { id: true },
+  });
+  const allowed = new Set(validSizes.map((size) => size.id));
+  const data = prices
+    .filter((entry) => allowed.has(entry.sizeOptionId))
+    .map((entry) => ({ optionId, sizeOptionId: entry.sizeOptionId, price: entry.price }));
+  if (data.length > 0) await tx.productOptionSizePrice.createMany({ data });
 }

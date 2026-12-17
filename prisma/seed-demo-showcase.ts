@@ -6,7 +6,7 @@ import { config as loadEnv } from 'dotenv';
 import { ENVIRONMENT_DEPENDENT_FIELDS } from '../src/domain/entitlements/availability';
 import { ENTITLEMENT_DEPENDENTS, STORE_PLANS } from '../src/domain/entitlements/plans';
 
-// Aplica só a vitrine da loja demo (ponto da carne, adicionais e combo, e o
+// Aplica só a vitrine da loja demo (ponto da carne e adicionais, e o
 // plano Completo para a demonstração mostrar tudo), sem mexer em usuários. Mesmos IDs fixos do prisma/seed.ts: rodar de novo, ou rodar
 // o seed completo depois, não duplica nada. Sem --apply, só mostra o plano.
 
@@ -53,21 +53,6 @@ const GROUPS = [
       { name: 'Ovo', price: 250 },
     ],
   },
-  {
-    key: 'c',
-    title: 'Complete seu lanche',
-    description: 'Batata e refri saem mais em conta junto com o lanche.',
-    isRequired: false,
-    isMultiple: false,
-    minSelections: 0,
-    maxSelections: 1,
-    sortOrder: 3,
-    options: [
-      { name: 'Batata frita + Coca-Cola 350ml', price: 1690 },
-      { name: 'Batata frita', price: 1190 },
-      { name: 'Coca-Cola 350ml', price: 590 },
-    ],
-  },
 ] as const;
 
 async function main() {
@@ -77,28 +62,6 @@ async function main() {
   });
   if (!store) throw new Error('Loja burger-do-ze não encontrada');
   console.log(`Loja: ${store.name} (${store.id})`);
-
-  // O combo precisa sair mais barato que comprar avulso, com os preços desta loja.
-  const sides = await prisma.product.findMany({
-    where: {
-      storeId: store.id,
-      tenantId: store.tenantId,
-      archivedAt: null,
-      name: { in: ['Batata Frita', 'Coca-Cola 350ml'] },
-    },
-    select: { name: true, basePrice: true },
-  });
-  const fries = sides.find((side) => side.name === 'Batata Frita')?.basePrice;
-  const soda = sides.find((side) => side.name === 'Coca-Cola 350ml')?.basePrice;
-  const comboPrices =
-    fries && soda
-      ? [Math.max(0, fries + soda - 210), Math.max(0, fries - 110), Math.max(0, soda - 100)]
-      : null;
-  console.log(
-    comboPrices
-      ? `Combo: ${comboPrices.join(' / ')} centavos (avulso: batata ${fries}, Coca ${soda})`
-      : 'Batata ou Coca não encontradas: combo usa os preços padrão do seed',
-  );
 
   for (const [index, burger] of BURGERS.entries()) {
     const product = await prisma.product.findFirst({
@@ -152,10 +115,7 @@ async function main() {
               id: `00000000-0000-0000-0004-00000001${group.key}${index}${optionIndex}0`,
               groupId,
               name: option.name,
-              price:
-                group.key === 'c' && comboPrices
-                  ? (comboPrices[optionIndex] ?? option.price)
-                  : option.price,
+              price: option.price,
               sortOrder: optionIndex + 1,
             },
           });

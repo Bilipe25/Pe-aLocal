@@ -1,5 +1,6 @@
 import { notFound, redirect } from 'next/navigation';
 
+import { storefrontDeliveryOffer } from '@/domain/delivery/storefront-offer';
 import { StorefrontCatalogIsland } from '@/components/storefront/storefront-catalog-island';
 import { buildMenuJsonLd, serializeJsonLd } from '@/lib/storefront/jsonld';
 import { getStorefrontCanonicalUrl } from '@/lib/storefront/urls';
@@ -51,13 +52,13 @@ export default async function StorePage({ params }: StorePageProps) {
   }
 
   const [categories, deliveryZones, offers, availability] = await Promise.all([
-    getPublicCatalog(store.id, store.tenantId, store.customization.categoryImages),
+    getPublicCatalog(store.id, store.tenantId, store.customization.categoryImages, store.timeZone),
     store.settings?.deliveryEnabled ? getPublicDeliveryZones(store.id) : Promise.resolve([]),
     getPublicOffers(store.id, store.tenantId, store.timeZone),
     getPublicStoreAvailabilityInput(store),
   ]);
-  const minDeliveryFee =
-    deliveryZones.length > 0 ? Math.min(...deliveryZones.map((zone) => zone.fee)) : null;
+  const deliveryOffer = storefrontDeliveryOffer(store.settings, deliveryZones);
+  const minDeliveryFee = deliveryOffer.minDeliveryFee;
   const fullAddress =
     store.address && 'street' in store.address
       ? {
@@ -100,7 +101,7 @@ export default async function StorePage({ params }: StorePageProps) {
               )
             : undefined,
           minOrderValue: store.settings?.minOrderValue,
-          deliveryEnabled: Boolean(store.settings?.deliveryEnabled && deliveryZones.length > 0),
+          deliveryEnabled: deliveryOffer.deliveryEnabled,
           pickupEnabled: store.settings?.pickupEnabled,
           minDeliveryFee,
           openingHours: store.openingHours,

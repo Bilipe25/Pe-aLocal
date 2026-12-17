@@ -1,11 +1,18 @@
 'use client';
 
 import * as Dialog from '@radix-ui/react-dialog';
+import { ProductTags } from '@/components/storefront/product-tags';
 import { Heart, Minus, Plus, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { ProductImage } from '@/components/storefront/product-image';
+import { isFlavorPricing, priceGroupedSelections } from '@/domain/catalog/option-pricing';
+import {
+  applySelectedPizzaSize,
+  isSizeGroup,
+  minimumRequiredOptionsCharge,
+} from '@/domain/catalog/pizza-sizes';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { useFavoriteFeedback } from '@/hooks/use-favorite-feedback';
@@ -62,7 +69,31 @@ export function ProductModal({
   const [selectedOptions, setSelectedOptions] = useState<Map<string, SelectedOption[]>>(new Map());
   const restoredCartOptionsRef = useRef(false);
   const resolvedProduct = detail ?? product;
-  const optionGroups = detail?.optionGroups ?? [];
+  const storedGroups = useMemo(() => detail?.optionGroups ?? [], [detail]);
+  const selectedIdList = [...selectedOptions.values()].flat().map((option) => option.id);
+  const selectedIdKey = selectedIdList.join(',');
+  // Pizza com tamanhos: o tamanho escolhido define o preço e o limite dos sabores.
+  // O tamanho aparece antes dos sabores, qualquer que seja a ordem do cadastro.
+  const optionGroups = useMemo(() => {
+    const sized = applySelectedPizzaSize(storedGroups, selectedIdKey.split(','));
+    return [...sized.filter(isSizeGroup), ...sized.filter((group) => !isSizeGroup(group))];
+  }, [storedGroups, selectedIdKey]);
+  const hasSizes = optionGroups.some(isSizeGroup);
+  const sizeChosen = optionGroups.some(
+    (group) => isSizeGroup(group) && (selectedOptions.get(group.id) ?? []).length > 0,
+  );
+  // Opções marcadas com o preço do tamanho atual (o cliente pode trocar de tamanho).
+  const pricedSelections = useMemo(() => {
+    const chosen = new Set(selectedIdKey.split(','));
+    return new Map(
+      optionGroups.map((group) => [
+        group.id,
+        group.options
+          .filter((option) => chosen.has(option.id))
+          .map((option) => ({ id: option.id, name: option.name, price: option.price })),
+      ]),
+    );
+  }, [optionGroups, selectedIdKey]);
   const detailsReady = detailStatus === 'success' && detail !== null;
   const productUnavailable = Boolean(detail?.isSoldOut);
   const canSchedule = useStorefrontCanSchedule();
@@ -83,24 +114,46 @@ export function ProductModal({
     setSelectedOptions(restored);
   }, [cartItem, detail]);
 
-  const handleOptionChange = useCallback((groupId: string, options: SelectedOption[]) => {
-    setSelectedOptions((previous) => {
-      const next = new Map(previous);
-      next.set(groupId, options);
-      return next;
-    });
-  }, []);
+  const handleOptionChange = useCallback(
+    (groupId: string, options: SelectedOption[]) => {
+      setSelectedOptions((previous) => {
+        const next = new Map(previous);
+        next.set(
+          groupId,
+          options.map((option) => ({ id: option.id, name: option.name, price: option.price })),
+        );
+        // Trocou para um tamanho menor: mantém só os sabores que cabem.
+        const changedGroup = storedGroups.find((group) => group.id === groupId);
+        if (changedGroup && isSizeGroup(changedGroup)) {
+          const ids = [...next.values()].flat().map((option) => option.id);
+          for (const group of applySelectedPizzaSize(storedGroups, ids)) {
+            const current = next.get(group.id) ?? [];
+            if (current.length > group.maxSelections) {
+              next.set(group.id, current.slice(0, group.maxSelections));
+            }
+          }
+        }
+        return next;
+      });
+    },
+    [storedGroups],
+  );
 
-  const allSelectedOptions = Array.from(selectedOptions.values()).flat();
+  // Preço efetivo de cada opção: sabores entram pela média ou pelo maior preço.
+  const allSelectedOptions = priceGroupedSelections(optionGroups, pricedSelections);
   const optionsPrice = allSelectedOptions.reduce((sum, option) => sum + option.price, 0);
   const effectiveBasePrice = promotionalPrice ?? resolvedProduct.basePrice;
   const unitPrice = effectiveBasePrice + optionsPrice;
   const totalPrice = unitPrice * quantity;
   const hasProductImage = Boolean(resolvedProduct.imageAssetId || resolvedProduct.imageUrl);
   // "A partir de" só quando alguma opção pode aumentar o preço.
-  const priceCanIncrease = optionGroups.some((group) =>
-    group.options.some((option) => option.price > 0),
+  const priceCanIncrease = storedGroups.some((group) =>
+    group.options.some(
+      (option) => option.price > 0 || option.sizePrices?.some((entry) => entry.price > 0),
+    ),
   );
+  // Na pizza o preço está nas opções: o topo parte do tamanho e sabores mais baratos.
+  const startingPrice = resolvedProduct.basePrice + minimumRequiredOptionsCharge(storedGroups);
   const favoriteFeedback = useFavoriteFeedback(isFavorite);
 
   const incompleteRequiredGroups = optionGroups.filter(
@@ -108,6 +161,18 @@ export function ProductModal({
       group.isRequired && (selectedOptions.get(group.id) ?? []).length < group.minSelections,
   );
   const missingRequired = incompleteRequiredGroups.length > 0;
+  // Na pizza, o botão diz quantos sabores faltam em vez de um preço zerado.
+  const flavorGroup = incompleteRequiredGroups.find((group) =>
+    isFlavorPricing(group.pricingMode ?? 'SUM'),
+  );
+  const chosenFlavors = flavorGroup ? (selectedOptions.get(flavorGroup.id) ?? []).length : 0;
+  const missingFlavors = flavorGroup ? Math.max(1, flavorGroup.minSelections) - chosenFlavors : 0;
+  const sizeMissing = incompleteRequiredGroups.some(isSizeGroup);
+  const missingFlavorsLabel = sizeMissing
+    ? 'Escolha o tamanho'
+    : flavorGroup
+      ? `Escolha ${chosenFlavors > 0 ? 'mais ' : ''}${missingFlavors} ${missingFlavors === 1 ? 'sabor' : 'sabores'}`
+      : null;
   const incompleteRequiredGroupNames = incompleteRequiredGroups
     .map((group) => group.title)
     .join(', ');
@@ -250,6 +315,11 @@ export function ProductModal({
                       : 'Configure as opções e a quantidade antes de adicionar o produto à sacola.'}
                   </Dialog.Description>
                 )}
+                <ProductTags
+                  tags={resolvedProduct.tags}
+                  servesPeople={resolvedProduct.servesPeople}
+                  className="mt-2"
+                />
                 <p className="storefront-product-modal-price">
                   {promotionalPrice != null ? (
                     <span>Preço promocional</span>
@@ -265,7 +335,7 @@ export function ProductModal({
                       {formatCurrency(promotionalPrice)}
                     </>
                   ) : (
-                    formatCurrency(resolvedProduct.basePrice)
+                    formatCurrency(startingPrice)
                   )}
                 </p>
               </div>
@@ -320,8 +390,9 @@ export function ProductModal({
                   <OptionGroupSelector
                     key={group.id}
                     group={group}
-                    selected={selectedOptions.get(group.id) ?? []}
+                    selected={pricedSelections.get(group.id) ?? []}
                     onChange={(options) => handleOptionChange(group.id, options)}
+                    pricesPending={hasSizes && !sizeChosen}
                   />
                 ))}
               </div>
@@ -444,11 +515,13 @@ export function ProductModal({
                         ? 'Detalhes indisponíveis'
                         : productUnavailable
                           ? 'Produto esgotado'
-                          : cartItem
-                            ? `Salvar alterações · ${formatCurrency(totalPrice)}`
-                            : schedulingOrder
-                              ? `Agendar pedido · ${formatCurrency(totalPrice)}`
-                              : `Adicionar · ${formatCurrency(totalPrice)}`}
+                          : missingFlavorsLabel
+                            ? missingFlavorsLabel
+                            : cartItem
+                              ? `Salvar alterações · ${formatCurrency(totalPrice)}`
+                              : schedulingOrder
+                                ? `Agendar pedido · ${formatCurrency(totalPrice)}`
+                                : `Adicionar · ${formatCurrency(totalPrice)}`}
               </Button>
             </div>
           </div>

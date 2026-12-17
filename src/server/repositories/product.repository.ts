@@ -1,5 +1,5 @@
 import { getDb } from '@/server/database/client';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, ProductTag } from '@prisma/client';
 
 // =============================================================================
 // Product Repository
@@ -63,6 +63,7 @@ export async function findProductById(id: string, tenantId: string) {
           options: {
             where: { archivedAt: null },
             orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+            include: { sizePrices: { select: { sizeOptionId: true, price: true } } },
           },
         },
       },
@@ -82,6 +83,8 @@ export async function createProduct(
     isAvailable?: boolean;
     isFeatured?: boolean;
     allowNotes?: boolean;
+    tags?: ProductTag[];
+    servesPeople?: number | null;
   },
   tx?: Prisma.TransactionClient,
 ) {
@@ -111,6 +114,8 @@ export async function updateProduct(
     isFeatured?: boolean;
     isSoldOut?: boolean;
     allowNotes?: boolean;
+    tags?: ProductTag[];
+    servesPeople?: number | null;
     sortOrder?: number;
   },
   tx?: Prisma.TransactionClient,
@@ -136,6 +141,8 @@ export async function updateProductWithVersion(
     isFeatured?: boolean;
     isSoldOut?: boolean;
     allowNotes?: boolean;
+    tags?: ProductTag[];
+    servesPeople?: number | null;
   },
   tx?: Prisma.TransactionClient,
 ) {

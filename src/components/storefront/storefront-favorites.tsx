@@ -99,9 +99,12 @@ export function StorefrontFavorites({
           name={product.name}
           description={product.description}
           basePrice={product.basePrice}
+          startingPrice={product.startingPrice}
           isFeatured={product.isFeatured}
           highlight={product.highlight}
           isSoldOut={product.isSoldOut}
+          tags={product.tags}
+          servesPeople={product.servesPeople}
           imageUrl={product.imageUrl}
           imageAssetId={product.imageAssetId}
           onClick={() => router.push(`/${storeSlug}#product-${product.id}`)}

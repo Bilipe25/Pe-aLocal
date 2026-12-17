@@ -42,6 +42,14 @@ enum StoreStatus {
   PAUSED
 }
 
+enum ProductTag {
+  VEGAN
+  VEGETARIAN
+  GLUTEN_FREE
+  LACTOSE_FREE
+  SPICY
+}
+
 enum DayOfWeek {
   MONDAY
   TUESDAY
@@ -777,6 +785,12 @@ model Store {
   @@map("stores")
 }
 
+enum DeliveryFeeMode {
+  ZONES
+  FIXED
+  DISTANCE
+}
+
 model StoreSettings {
   id      String @id @default(uuid())
   storeId String @unique
@@ -793,6 +807,15 @@ model StoreSettings {
   estimatedTimeMaxMinutes Int     @default(50)
   deliveryEnabled         Boolean @default(true)
   pickupEnabled           Boolean @default(true)
+
+  // Taxa de entrega: ZONES usa as regiões por CEP; FIXED cobra deliveryFixedFee;
+  // DISTANCE cobra deliveryBaseFee + deliveryFeePerKm por km em linha reta.
+  deliveryFeeMode           DeliveryFeeMode @default(ZONES)
+  deliveryFixedFee          Int             @default(0) // Em centavos
+  deliveryBaseFee           Int             @default(0) // Em centavos
+  deliveryFeePerKm          Int             @default(0) // Em centavos por km
+  /// Raio máximo de entrega em metros; null = sem limite.
+  deliveryMaxDistanceMeters Int?
 
   // Pedidos agendados
   schedulingEnabled          Boolean @default(false)
@@ -925,11 +948,13 @@ model StoreAsset {
   updatedAt   DateTime         @updatedAt
   deletedAt   DateTime?
 
-  store         Store         @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
-  createdBy     User?         @relation("StoreAssetCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  banners       StoreBanner[]
-  productImages Product[]     @relation("ProductImageAsset")
-  offerImages   StoreOffer[]  @relation("OfferImageAsset")
+  store          Store           @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  createdBy      User?           @relation("StoreAssetCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  banners        StoreBanner[]
+  productImages  Product[]       @relation("ProductImageAsset")
+  offerImages    StoreOffer[]    @relation("OfferImageAsset")
+  optionImages   ProductOption[] @relation("OptionImageAsset")
+  categoryImages Category[]      @relation("CategoryImageAsset")
 
   @@unique([id, tenantId, storeId])
   @@index([tenantId, storeId, status, createdAt])
@@ -1138,6 +1163,9 @@ model StoreAddress {
   city         String
   state        String
   zipCode      String
+  /// Ponto de saída das entregas por km.
+  latitude     Float?
+  longitude    Float?
 
   store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
 
@@ -1187,34 +1215,42 @@ model StoreScheduleException {
 // =============================================================================
 
 model Category {
-  id            String    @id @default(uuid())
-  tenantId      String
-  storeId       String
-  name          String
-  description   String?
-  sortOrder     Int       @default(0)
-  isActive      Boolean   @default(true)
-  version       Int       @default(0)
-  archivedAt    DateTime?
-  archivedById  String?
-  archiveReason String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id                          String      @id @default(uuid())
+  tenantId                    String
+  storeId                     String
+  name                        String
+  description                 String?
+  sortOrder                   Int         @default(0)
+  isActive                    Boolean     @default(true)
+  /// Foto da categoria enviada pelo lojista; vale mais que a da personalização.
+  imageAssetId                String?
+  /// Horário da categoria (ex.: café da manhã). Sem dias e sem horas, vale sempre.
+  availableWeekdays           DayOfWeek[] @default([])
+  availableStartMinute        Int?
+  availableEndMinuteExclusive Int?
+  version                     Int         @default(0)
+  archivedAt                  DateTime?
+  archivedById                String?
+  archiveReason               String?
+  createdAt                   DateTime    @default(now())
+  updatedAt                   DateTime    @updatedAt
 
-  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  store    Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  products Product[]
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store      Store       @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  imageAsset StoreAsset? @relation("CategoryImageAsset", fields: [imageAssetId], references: [id], onDelete: SetNull)
+  products   Product[]
 
   @@index([tenantId, storeId, archivedAt, sortOrder])
   @@index([storeId, isActive, archivedAt])
   @@index([tenantId])
   @@index([storeId])
   @@index([sortOrder])
+  @@index([imageAssetId])
   @@map("categories")
 }
 
 model Product {
-  id            String    @id @default(uuid())
+  id            String       @id @default(uuid())
   tenantId      String
   storeId       String
   categoryId    String
@@ -1223,17 +1259,21 @@ model Product {
   imageUrl      String? // Legado — preferir imageAssetId
   imageAssetId  String? // FK para StoreAsset (PRODUCT_IMAGE)
   basePrice     Int // Em centavos
-  isAvailable   Boolean   @default(true)
-  isFeatured    Boolean   @default(false)
-  isSoldOut     Boolean   @default(false)
-  allowNotes    Boolean   @default(true)
-  sortOrder     Int       @default(0)
-  version       Int       @default(0)
+  isAvailable   Boolean      @default(true)
+  isFeatured    Boolean      @default(false)
+  isSoldOut     Boolean      @default(false)
+  allowNotes    Boolean      @default(true)
+  /// Etiquetas para o cliente (vegano, picante...).
+  tags          ProductTag[] @default([])
+  /// Quantas pessoas o item serve (opcional).
+  servesPeople  Int?
+  sortOrder     Int          @default(0)
+  version       Int          @default(0)
   archivedAt    DateTime?
   archivedById  String?
   archiveReason String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
 
   tenant            Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   store             Store                   @relation(fields: [storeId], references: [id], onDelete: Cascade)
@@ -1260,22 +1300,39 @@ model Product {
   @@map("products")
 }
 
+enum OptionGroupPricingMode {
+  SUM
+  AVERAGE
+  HIGHEST
+}
+
+/// STANDARD: grupo comum (adicionais, sabores, bordas).
+/// SIZE: tamanho da pizza; muda o preço dos sabores e quantos cabem.
+enum OptionGroupKind {
+  STANDARD
+  SIZE
+}
+
 model ProductOptionGroup {
-  id            String    @id @default(uuid())
+  id            String                 @id @default(uuid())
   productId     String
   title         String
   description   String?
-  isRequired    Boolean   @default(false)
-  isMultiple    Boolean   @default(false)
-  minSelections Int       @default(0)
-  maxSelections Int       @default(1)
-  sortOrder     Int       @default(0)
-  isActive      Boolean   @default(true)
-  version       Int       @default(0)
+  isRequired    Boolean                @default(false)
+  isMultiple    Boolean                @default(false)
+  minSelections Int                    @default(0)
+  maxSelections Int                    @default(1)
+  /// Como o grupo entra no preço: SUM soma cada opção (adicionais);
+  /// AVERAGE cobra a média e HIGHEST o maior preço (pizza de sabores).
+  pricingMode   OptionGroupPricingMode @default(SUM)
+  kind          OptionGroupKind        @default(STANDARD)
+  sortOrder     Int                    @default(0)
+  isActive      Boolean                @default(true)
+  version       Int                    @default(0)
   archivedAt    DateTime?
   archivedById  String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
 
   product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
   options ProductOption[]
@@ -1291,6 +1348,11 @@ model ProductOption {
   groupId      String
   name         String
   price        Int       @default(0) // Preço adicional em centavos
+  /// Ingredientes do sabor ou detalhes do tamanho ("8 fatias, 35 cm").
+  description  String?
+  imageAssetId String?
+  /// Só em opções de tamanho: até quantos sabores a pizza aceita.
+  maxFlavors   Int?
   isAvailable  Boolean   @default(true)
   sortOrder    Int       @default(0)
   version      Int       @default(0)
@@ -1299,12 +1361,35 @@ model ProductOption {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  group ProductOptionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  group        ProductOptionGroup       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  imageAsset   StoreAsset?              @relation("OptionImageAsset", fields: [imageAssetId], references: [id], onDelete: SetNull)
+  /// Preço deste sabor em cada tamanho.
+  sizePrices   ProductOptionSizePrice[] @relation("FlavorSizePrices")
+  /// Preços dos sabores neste tamanho (quando esta opção é um tamanho).
+  flavorPrices ProductOptionSizePrice[] @relation("SizeFlavorPrices")
 
+  @@index([imageAssetId])
   @@index([groupId, archivedAt, sortOrder])
   @@index([groupId])
   @@index([sortOrder])
   @@map("product_options")
+}
+
+/// Preço de um sabor num tamanho. Sem linha, vale o preço do próprio sabor.
+model ProductOptionSizePrice {
+  id           String   @id @default(uuid())
+  optionId     String
+  sizeOptionId String
+  price        Int
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  option     ProductOption @relation("FlavorSizePrices", fields: [optionId], references: [id], onDelete: Cascade)
+  sizeOption ProductOption @relation("SizeFlavorPrices", fields: [sizeOptionId], references: [id], onDelete: Cascade)
+
+  @@unique([optionId, sizeOptionId])
+  @@index([sizeOptionId])
+  @@map("product_option_size_prices")
 }
 
 // =============================================================================
@@ -1837,14 +1922,15 @@ model CustomerAddressStoreUse {
   tenantId          String
   storeId           String
   customerAddressId String
-  deliveryZoneId    String
+  /// null quando a loja cobra entrega fixa ou por km.
+  deliveryZoneId    String?
   lastUsedAt        DateTime @default(now())
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
   store           Store           @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
   customerAddress CustomerAddress @relation(fields: [customerAddressId, tenantId], references: [id, tenantId], onDelete: Cascade)
-  deliveryZone    DeliveryZone    @relation(fields: [deliveryZoneId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Cascade)
+  deliveryZone    DeliveryZone?   @relation(fields: [deliveryZoneId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Cascade)
 
   @@unique([customerAddressId, storeId])
   @@index([tenantId, storeId, lastUsedAt])
@@ -2089,6 +2175,8 @@ model Order {
   diningTableLabelSnapshot String?       @db.VarChar(80)
   deliveryAddress          String?
   deliveryZoneName         String?
+  /// Distância em linha reta (metros) quando a taxa é por km.
+  deliveryDistanceMeters   Int?
   deliveryPostalCode       String?       @db.VarChar(8)
   deliveryStreet           String?       @db.VarChar(160)
   deliveryNumber           String?       @db.VarChar(30)
@@ -2155,6 +2243,7 @@ model Order {
   offerGroups                    OrderOfferGroup[]
   priceAdjustments               OrderPriceAdjustment[]
   statusHistory                  OrderStatusHistory[]
+  review                         OrderReview?
   internalNotes                  OrderInternalNote[]
   payment                        Payment?
   outboxEvents                   OrderOutboxEvent[]
@@ -3368,4 +3457,33 @@ model AuditLog {
   @@index([entity, entityId, createdAt, id])
   @@index([createdAt])
   @@map("audit_logs")
+}
+
+/// Coordenadas aproximadas de um CEP, para a taxa de entrega por km.
+/// latitude/longitude null = CEP não encontrado (tenta de novo depois de um tempo).
+model PostalCodeGeocode {
+  postalCode String   @id @db.Char(8)
+  latitude   Float?
+  longitude  Float?
+  source     String   @db.VarChar(40)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("postal_code_geocodes")
+}
+
+/// Avaliação do cliente depois que o pedido foi entregue ou retirado.
+model OrderReview {
+  id        String   @id @default(uuid())
+  tenantId  String
+  storeId   String
+  orderId   String   @unique
+  rating    Int // 1 a 5
+  comment   String?  @db.VarChar(500)
+  createdAt DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, createdAt])
+  @@map("order_reviews")
 }

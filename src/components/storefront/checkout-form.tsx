@@ -84,6 +84,7 @@ import type {
 import type {
   CheckoutQuoteDto,
   PublicCheckoutPaymentConfig,
+  PublicDeliveryFeeMode,
   PublicDeliveryZoneDto,
   PublicStoreSchedulingDto,
 } from '@/types/storefront';
@@ -109,6 +110,8 @@ const checkoutFormSchema = object({
   customerName: string().check(trim(), maxLength(100)),
   customerPhone: string().check(trim(), maxLength(20)),
   modality: enumSchema(['DELIVERY', 'PICKUP']),
+  /** Fixo por loja: decide se a região é exigida (ZONES) ou não (FIXED/DISTANCE). */
+  deliveryFeeMode: enumSchema(['ZONES', 'FIXED', 'DISTANCE']),
   deliveryZoneId: string().check(maxLength(100)),
   deliveryPostalCode: string().check(maxLength(9)),
   savedAddressReference: string().check(maxLength(128)),
@@ -166,7 +169,7 @@ const checkoutFormSchema = object({
           input: data.deliveryPostalCode,
         });
       }
-      if (!data.deliveryZoneId && !data.savedAddressReference) {
+      if (data.deliveryFeeMode === 'ZONES' && !data.deliveryZoneId && !data.savedAddressReference) {
         ctx.addIssue({
           code: 'custom',
           path: ['deliveryZoneId'],
@@ -178,6 +181,10 @@ const checkoutFormSchema = object({
         const requiredAddressFields = [
           ['street', 'Informe a rua.'],
           ['number', 'Informe o número.'],
+          // Sem região, o bairro não vem do nome dela: o cliente informa.
+          ...(data.deliveryFeeMode === 'ZONES'
+            ? []
+            : ([['neighborhood', 'Informe o bairro.']] as const)),
         ] as const;
         for (const [field, message] of requiredAddressFields) {
           if (data.address[field].trim().length < 2 && field !== 'number') {
@@ -258,6 +265,8 @@ export interface CheckoutFormProps {
   initialModality?: 'DELIVERY' | 'PICKUP';
   initialCouponCode?: string;
   deliveryZones?: PublicDeliveryZoneDto[];
+  /** Como a loja cobra a entrega. Ausente = por região. */
+  deliveryFeeMode?: PublicDeliveryFeeMode;
   storeName?: string;
   storeCity?: string;
   storeState?: string;
@@ -294,6 +303,25 @@ function getSessionStorage() {
   } catch {
     return null;
   }
+}
+
+/** Problemas da cotação que impedem a entrega no endereço informado. */
+const DELIVERY_BLOCKING_ISSUES = new Set<string>([
+  'OUTSIDE_DELIVERY_AREA',
+  'DELIVERY_ZONE_REQUIRED',
+  'STORE_UNAVAILABLE',
+]);
+
+/**
+ * A cotação confirmou a entrega: por região há uma região; nos modos fixo e
+ * por km basta não haver problema de cobertura.
+ */
+function quoteResolvesDelivery(quote: CheckoutQuoteDto | null | undefined): boolean {
+  if (!quote) return false;
+  if (!quote.deliveryFeeMode || quote.deliveryFeeMode === 'ZONES') {
+    return Boolean(quote.deliveryZoneId);
+  }
+  return !quote.issues.some((issue) => DELIVERY_BLOCKING_ISSUES.has(issue.code));
 }
 
 function formatPostalCode(value: string) {
@@ -829,6 +857,7 @@ export function CheckoutForm({
   pickupEnabled,
   paymentConfig,
   deliveryZones = [],
+  deliveryFeeMode = 'ZONES',
   storeName = '',
   storeCity = '',
   storeState = '',
@@ -940,6 +969,7 @@ export function CheckoutForm({
       customerName: initialAuthenticatedCustomer?.name ?? '',
       customerPhone: initialAuthenticatedCustomer?.phone ?? '',
       modality: defaultModality,
+      deliveryFeeMode,
       deliveryZoneId: '',
       deliveryPostalCode: formatPostalCode(initialAuthenticatedCustomer?.address?.zipCode ?? ''),
       savedAddressReference: '',
@@ -991,11 +1021,15 @@ export function CheckoutForm({
     ],
   });
   const normalizedPostalCode = deliveryPostalCode.replace(/\D/g, '');
+  // Sem seletor de região (taxa fixa ou por km), o erro de cobertura vai para o CEP.
+  const deliveryErrorField = deliveryFeeMode === 'ZONES' ? 'deliveryZoneId' : 'deliveryPostalCode';
   const onlinePixSelected = onlinePayment && paymentMethod === 'PIX';
   const quoteInput = useMemo<CheckoutQuoteInput | null>(() => {
     if (activeStoreId !== storeId || items.length === 0) return null;
-    if (modality === 'DELIVERY' && !deliveryZoneId && !savedAddressReference) {
-      return null;
+    if (modality === 'DELIVERY' && !savedAddressReference) {
+      if (deliveryFeeMode === 'ZONES' && !deliveryZoneId) return null;
+      // Por km, sem CEP completo não há distância para calcular.
+      if (deliveryFeeMode === 'DISTANCE' && normalizedPostalCode.length !== 8) return null;
     }
     if (
       modality === 'DELIVERY' &&
@@ -1024,6 +1058,7 @@ export function CheckoutForm({
     selectedLoyaltyRewardId,
     identityMode,
     deliveryZoneId,
+    deliveryFeeMode,
     items,
     modality,
     normalizedPostalCode,
@@ -1496,26 +1531,28 @@ export function CheckoutForm({
         (issue) => issue.code === 'OUTSIDE_DELIVERY_AREA',
       );
 
-      if (!isQuoteFresh || hasCoverageIssue || !quote?.deliveryZoneId) {
+      if (!isQuoteFresh || hasCoverageIssue || !quoteResolvesDelivery(quote)) {
         latestQuote = await refetchQuote();
       }
 
       if (!latestQuote) {
-        setError('deliveryZoneId', {
+        setError(deliveryErrorField, {
           message:
             quoteError?.message ??
             'Não foi possível atualizar os valores da entrega agora. Aguarde um instante e tente novamente.',
         });
         return;
       }
-      const coverageIssue = latestQuote.issues.find(
-        (issue) => issue.code === 'OUTSIDE_DELIVERY_AREA',
+      const coverageIssue = latestQuote.issues.find((issue) =>
+        DELIVERY_BLOCKING_ISSUES.has(issue.code),
       );
-      if (coverageIssue || !latestQuote.deliveryZoneId) {
-        setError('deliveryZoneId', {
+      if (coverageIssue || !quoteResolvesDelivery(latestQuote)) {
+        setError(deliveryErrorField, {
           message:
             coverageIssue?.message ??
-            'Não conseguimos confirmar a entrega para essa região. Escolha outra região ou fale com a loja.',
+            (deliveryFeeMode === 'ZONES'
+              ? 'Não conseguimos confirmar a entrega para essa região. Escolha outra região ou fale com a loja.'
+              : 'Não conseguimos confirmar a entrega para este CEP. Confira o CEP ou fale com a loja.'),
         });
         return;
       }
@@ -2034,7 +2071,9 @@ export function CheckoutForm({
                     Como quer receber?
                   </h1>
                   <p className="text-text-muted mt-1 text-sm">
-                    Para entrega, escolha uma das regiões atendidas pela loja.
+                    {deliveryFeeMode === 'ZONES'
+                      ? 'Para entrega, escolha uma das regiões atendidas pela loja.'
+                      : 'Para entrega, informe o endereço com o CEP.'}
                   </p>
                 </div>
               </header>
@@ -2135,66 +2174,83 @@ export function CheckoutForm({
                     </div>
                   ) : null}
 
-                  {(!confirmedSavedAddress ||
-                    confirmedSavedAddress.requiresDeliveryZoneSelection) && (
-                    <div>
-                      <label htmlFor="deliveryZoneId" className="text-tinta text-sm font-semibold">
-                        Bairro ou região atendida
-                      </label>
-                      <select
-                        id="deliveryZoneId"
-                        className="border-tinta/15 bg-papel text-tinta focus-visible:ring-pimenta mt-1 min-h-11 w-full rounded-xl border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
-                        aria-invalid={Boolean(errors.deliveryZoneId)}
-                        aria-describedby={
-                          errors.deliveryZoneId
-                            ? 'deliveryZoneId-help deliveryZoneId-error'
-                            : 'deliveryZoneId-help'
-                        }
-                        {...register('deliveryZoneId', {
-                          onChange: () => clearErrors('deliveryZoneId'),
-                        })}
-                      >
-                        <option value="">Selecione uma região</option>
-                        {deliveryZones.map((zone) => (
-                          <option key={zone.id} value={zone.id}>
-                            {zone.name} · {formatCurrency(zone.fee)}
-                          </option>
-                        ))}
-                      </select>
-                      <p id="deliveryZoneId-help" className="text-text-muted mt-1 text-sm">
-                        A taxa, o pedido mínimo e o prazo serão confirmados pelo servidor.
-                      </p>
-                      <FieldError
-                        id="deliveryZoneId-error"
-                        message={errors.deliveryZoneId?.message}
-                      />
-                    </div>
-                  )}
+                  {deliveryFeeMode === 'ZONES' &&
+                    (!confirmedSavedAddress ||
+                      confirmedSavedAddress.requiresDeliveryZoneSelection) && (
+                      <div>
+                        <label
+                          htmlFor="deliveryZoneId"
+                          className="text-tinta text-sm font-semibold"
+                        >
+                          Bairro ou região atendida
+                        </label>
+                        <select
+                          id="deliveryZoneId"
+                          className="border-tinta/15 bg-papel text-tinta focus-visible:ring-pimenta mt-1 min-h-11 w-full rounded-xl border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
+                          aria-invalid={Boolean(errors.deliveryZoneId)}
+                          aria-describedby={
+                            errors.deliveryZoneId
+                              ? 'deliveryZoneId-help deliveryZoneId-error'
+                              : 'deliveryZoneId-help'
+                          }
+                          {...register('deliveryZoneId', {
+                            onChange: () => clearErrors('deliveryZoneId'),
+                          })}
+                        >
+                          <option value="">Selecione uma região</option>
+                          {deliveryZones.map((zone) => (
+                            <option key={zone.id} value={zone.id}>
+                              {zone.name} · {formatCurrency(zone.fee)}
+                            </option>
+                          ))}
+                        </select>
+                        <p id="deliveryZoneId-help" className="text-text-muted mt-1 text-sm">
+                          A taxa, o pedido mínimo e o prazo serão confirmados pelo servidor.
+                        </p>
+                        <FieldError
+                          id="deliveryZoneId-error"
+                          message={errors.deliveryZoneId?.message}
+                        />
+                      </div>
+                    )}
 
                   {quoteLoading && quoteInput ? (
                     <p className="text-text-muted flex items-center gap-2 text-sm" role="status">
                       <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      Confirmando a região…
+                      {deliveryFeeMode === 'DISTANCE'
+                        ? 'Calculando a distância…'
+                        : 'Confirmando a região…'}
                     </p>
                   ) : null}
-                  {quote?.issues.some((issue) => issue.code === 'OUTSIDE_DELIVERY_AREA') ? (
+                  {quote?.issues.some((issue) => DELIVERY_BLOCKING_ISSUES.has(issue.code)) &&
+                  (deliveryFeeMode !== 'ZONES' ||
+                    quote.issues.some((issue) => issue.code === 'OUTSIDE_DELIVERY_AREA')) ? (
                     <div className="border-error/20 bg-error-light text-tinta rounded-xl border p-3 text-sm">
                       {
-                        quote.issues.find((issue) => issue.code === 'OUTSIDE_DELIVERY_AREA')
-                          ?.message
+                        (
+                          quote.issues.find((issue) => issue.code === 'OUTSIDE_DELIVERY_AREA') ??
+                          quote.issues.find((issue) => DELIVERY_BLOCKING_ISSUES.has(issue.code))
+                        )?.message
                       }
                     </div>
                   ) : null}
-                  {quote?.deliveryZoneId ? (
+                  {quote && quoteResolvesDelivery(quote) ? (
                     <div className="border-success/25 bg-success-light text-tinta rounded-xl border p-3 text-sm">
-                      <p className="font-semibold">Entrega disponível · {quote.deliveryZoneName}</p>
+                      <p className="font-semibold">
+                        Entrega disponível
+                        {quote.deliveryFeeMode === 'DISTANCE'
+                          ? ` · ${quote.deliveryZoneName} da loja`
+                          : quote.deliveryFeeMode === 'FIXED'
+                            ? ''
+                            : ` · ${quote.deliveryZoneName}`}
+                      </p>
                       <p className="mt-1">
                         Taxa {formatCurrency(quote.deliveryFee)} · prazo confirmado na revisão
                       </p>
                     </div>
                   ) : null}
 
-                  {!confirmedSavedAddress && deliveryZoneId ? (
+                  {!confirmedSavedAddress && (deliveryZoneId || deliveryFeeMode !== 'ZONES') ? (
                     <fieldset className="space-y-4 border-0 p-0">
                       <legend className="text-tinta text-base font-bold">
                         Endereço de entrega
@@ -2231,7 +2287,10 @@ export function CheckoutForm({
                       </div>
                       <div>
                         <label htmlFor="neighborhood" className="text-tinta text-sm font-semibold">
-                          Bairro <span className="text-text-muted font-normal">(opcional)</span>
+                          Bairro
+                          {deliveryFeeMode === 'ZONES' ? (
+                            <span className="text-text-muted font-normal"> (opcional)</span>
+                          ) : null}
                         </label>
                         <Input
                           id="neighborhood"
@@ -2726,7 +2785,7 @@ export function CheckoutForm({
                       <p className="text-text-muted mt-1 text-sm">
                         {confirmedSavedAddress
                           ? confirmedSavedAddress.maskedAddress
-                          : `${reviewValues?.address.street ?? ''}, ${reviewValues?.address.number ?? ''} · ${selectedDeliveryZone?.name ?? 'Região selecionada'}`}
+                          : `${reviewValues?.address.street ?? ''}, ${reviewValues?.address.number ?? ''} · ${selectedDeliveryZone?.name ?? effectiveQuote?.deliveryZoneName ?? 'Região selecionada'}`}
                       </p>
                     )}
                   </div>
@@ -2852,7 +2911,9 @@ export function CheckoutForm({
               )}
               <p className="text-text-muted mt-2 text-sm">
                 {modality === 'DELIVERY'
-                  ? 'Escolha uma região para calcular a entrega.'
+                  ? deliveryFeeMode === 'ZONES'
+                    ? 'Escolha uma região para calcular a entrega.'
+                    : 'Informe o CEP para calcular a entrega.'
                   : 'Atualizando valores…'}
               </p>
             </div>

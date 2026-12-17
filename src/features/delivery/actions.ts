@@ -2,8 +2,13 @@
 
 import { updateTag } from 'next/cache';
 
-import { createDeliveryZoneSchema, deliveryZoneVersionSchema } from '@/schemas/delivery';
+import {
+  createDeliveryZoneSchema,
+  deliveryFeeSettingsSchema,
+  deliveryZoneVersionSchema,
+} from '@/schemas/delivery';
 import { CACHE_TAGS } from '@/server/cache';
+import { getDb } from '@/server/database/client';
 import { actionError, actionSuccess, ValidationError, type ActionResult } from '@/server/errors';
 import { Permission } from '@/server/permissions';
 import * as deliveryZoneRepo from '@/server/repositories/delivery-zone.repository';
@@ -122,6 +127,49 @@ export async function deleteDeliveryZoneAction(
     );
     invalidateDelivery(store.id);
     return actionSuccess(undefined);
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function updateDeliveryFeeSettingsAction(formData: FormData): Promise<ActionResult> {
+  try {
+    const { store } = await requireActiveStoreContext(Permission.MANAGE_DELIVERY);
+    const parsed = deliveryFeeSettingsSchema.safeParse(Object.fromEntries(formData));
+    if (!parsed.success) {
+      throw new ValidationError(
+        parsed.error.issues[0]?.message ?? 'Revise a forma de cobrar a entrega.',
+        parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          field: issue.path.join('.'),
+          message: issue.message,
+        })),
+      );
+    }
+    const data = parsed.data;
+    const toCents = (value: number) => Math.round(value * 100);
+    await getDb().$transaction(async (tx) => {
+      await tx.storeSettings.update({
+        where: { storeId: store.id },
+        data: {
+          deliveryFeeMode: data.deliveryFeeMode,
+          deliveryFixedFee: toCents(data.deliveryFixedFee),
+          deliveryBaseFee: toCents(data.deliveryBaseFee),
+          deliveryFeePerKm: toCents(data.deliveryFeePerKm),
+          deliveryMaxDistanceMeters:
+            data.deliveryMaxDistanceKm === undefined
+              ? null
+              : Math.round(data.deliveryMaxDistanceKm * 1000),
+        },
+      });
+      // Sem coordenadas, a distância parte do CEP da loja.
+      await tx.storeAddress.updateMany({
+        where: { storeId: store.id },
+        data: { latitude: data.latitude ?? null, longitude: data.longitude ?? null },
+      });
+    });
+    invalidateDelivery(store.id);
+    return actionSuccess();
   } catch (error) {
     return actionError(error);
   }

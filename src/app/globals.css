@@ -3158,6 +3158,13 @@ body {
   font-weight: 700;
 }
 
+.storefront-price-from {
+  font-family: var(--font-sans, inherit);
+  font-size: 0.75rem;
+  font-weight: 500;
+  opacity: 0.8;
+}
+
 .storefront-featured-icon {
   fill: var(--store-accent);
   color: var(--store-accent);
@@ -3338,6 +3345,8 @@ body {
 .storefront-selection-indicator {
   border-color: var(--store-button-background);
   background: var(--store-button-background);
+  /* A fração do sabor (½, ⅓) aparece dentro do indicador. */
+  color: var(--store-button-text);
 }
 
 .storefront-selection-control {
@@ -3346,6 +3355,45 @@ body {
 
 .storefront-selection-mark {
   background: var(--store-button-text);
+}
+
+/* Etiquetas do produto (vegano, picante, serve N pessoas). */
+.storefront-product-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.storefront-product-tag {
+  border: 1px solid color-mix(in srgb, var(--store-text) 18%, transparent);
+  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--store-text);
+}
+
+/* Desenho da pizza dividida (escolha de sabores): fatias na cor da loja. */
+.pizza-split-crust {
+  fill: color-mix(in srgb, var(--store-button-background) 12%, transparent);
+}
+
+.pizza-split-slice {
+  fill: var(--store-button-background);
+  stroke: var(--color-papel, #fff);
+  stroke-width: 1.5;
+}
+
+.pizza-split-empty {
+  fill: transparent;
+  stroke: color-mix(in srgb, currentColor 30%, transparent);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+.pizza-split-dot {
+  background: var(--store-button-background);
 }
 
 .storefront-cart-count {

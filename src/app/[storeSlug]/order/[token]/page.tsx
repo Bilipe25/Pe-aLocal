@@ -29,6 +29,7 @@ import {
 } from '@/server/services/customer-order-tracking.service';
 import { getPublicVapidKey } from '@/lib/web-push/config';
 import { storeWhatsappUrl } from '@/lib/storefront/whatsapp';
+import { getOrderReviewByPublicToken } from '@/server/services/order-review.service';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -157,6 +158,11 @@ export default async function OrderPage({ params }: OrderPageProps) {
             storeWhatsapp={order.store.whatsapp}
             storeName={order.store.name}
             storeId={order.storeId}
+            initialReview={
+              order.status === 'DELIVERED'
+                ? await getOrderReviewByPublicToken(order.publicToken, order.store.slug)
+                : null
+            }
           />
 
           {order.payment?.provider === 'MERCADO_PAGO' &&

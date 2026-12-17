@@ -684,6 +684,29 @@ function OrderDetails({
             </details>
           </section>
 
+          {order.review ? (
+            <section
+              aria-label="Avaliação do cliente"
+              className="border-border rounded-lg border p-3"
+            >
+              <p className="text-text-primary text-sm font-semibold">
+                Avaliação do cliente ·{' '}
+                <span
+                  className="text-amber-600"
+                  aria-label={`${order.review.rating} de 5 estrelas`}
+                >
+                  {'★'.repeat(order.review.rating)}
+                  <span className="text-text-muted">{'★'.repeat(5 - order.review.rating)}</span>
+                </span>
+              </p>
+              {order.review.comment ? (
+                <p className="text-text-secondary mt-1 text-sm break-words">
+                  “{order.review.comment}”
+                </p>
+              ) : null}
+            </section>
+          ) : null}
+
           <InternalOrderNotes
             order={order}
             storeId={storeId}

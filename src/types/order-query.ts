@@ -231,7 +231,11 @@ export interface OrderDetailsDTO {
     city: string | null;
     state: string | null;
     postalCode: string | null;
+    /** Distância em linha reta quando a taxa foi por km. */
+    distanceMeters?: number | null;
   };
+  /** Avaliação deixada pelo cliente depois da entrega. */
+  review?: { rating: number; comment: string | null; createdAt: string } | null;
   items: Array<{
     id: string;
     productName: string;

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 
+import { storefrontDeliveryOffer } from '@/domain/delivery/storefront-offer';
 import { StorefrontMore } from '@/components/storefront/storefront-more';
 import { getStorefrontCanonicalUrl } from '@/lib/storefront/urls';
 import {
@@ -132,8 +133,8 @@ export default async function MorePage({ params }: MorePageProps) {
   const logoUrl = store.customization.assets.logo?.url ?? store.logoUrl;
   const logoAssetId = store.customization.assets.logo?.id ?? null;
   const storeInfoPromise = deliveryZonesPromise.then((deliveryZones) => {
-    const minDeliveryFee =
-      deliveryZones.length > 0 ? Math.min(...deliveryZones.map((zone) => zone.fee)) : null;
+    const deliveryOffer = storefrontDeliveryOffer(store.settings, deliveryZones);
+    const minDeliveryFee = deliveryOffer.minDeliveryFee;
 
     return {
       name: store.name,
@@ -150,7 +151,7 @@ export default async function MorePage({ params }: MorePageProps) {
           )
         : null,
       minOrderValue: store.settings?.minOrderValue ?? null,
-      deliveryEnabled: Boolean(store.settings?.deliveryEnabled && deliveryZones.length > 0),
+      deliveryEnabled: deliveryOffer.deliveryEnabled,
       pickupEnabled: Boolean(store.settings?.pickupEnabled),
       minDeliveryFee,
       openingHours: store.openingHours,

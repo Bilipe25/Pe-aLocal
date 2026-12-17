@@ -4,6 +4,7 @@ import { PageHeader } from '@/components/shared/page-header';
 import { EmptyState } from '@/components/shared/empty-state';
 import { Button } from '@/components/ui/button';
 import { CatalogClientView } from '@/features/catalog/components/catalog-client-view';
+import { CatalogStartOptions } from '@/features/catalog/components/catalog-tools';
 import { hasTenantPermission, Permission } from '@/server/permissions';
 import * as categoryRepo from '@/server/repositories/category.repository';
 import * as productRepo from '@/server/repositories/product.repository';
@@ -72,7 +73,9 @@ export default async function CatalogPage() {
         }
       />
 
-      {categories.length === 0 ? (
+      {categories.length === 0 && canManageCatalog ? (
+        <CatalogStartOptions />
+      ) : categories.length === 0 ? (
         <EmptyState
           icon={<UtensilsCrossed className="h-6 w-6" />}
           title="Nenhuma categoria"

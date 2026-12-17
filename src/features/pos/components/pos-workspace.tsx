@@ -28,6 +28,12 @@ import {
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { isFlavorPricing, selectedOptionIdsCharge } from '@/domain/catalog/option-pricing';
+import {
+  applySelectedPizzaSize,
+  isSizeGroup,
+  sizeFlavorLimitLabel,
+} from '@/domain/catalog/pizza-sizes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -171,26 +177,42 @@ function ProductDialog({
   const [notes, setNotes] = useState('');
 
   if (!product) return null;
-  const valid = product.optionGroups.every((group) => {
+  // Pizza com tamanhos: o tamanho vem primeiro e ajusta preço e limite dos sabores.
+  const sizedGroups = applySelectedPizzaSize(product.optionGroups, Object.values(selected).flat());
+  const optionGroups = [
+    ...sizedGroups.filter(isSizeGroup),
+    ...sizedGroups.filter((group) => !isSizeGroup(group)),
+  ];
+  const valid = optionGroups.every((group) => {
     const count = selected[group.id]?.length ?? 0;
     return count >= group.minSelections && count <= group.maxSelections;
   });
-  const optionIds = product.optionGroups.flatMap((group) => selected[group.id] ?? []);
-  const optionPrice = product.optionGroups
-    .flatMap((group) => group.options)
-    .filter((option) => optionIds.includes(option.id))
-    .reduce((sum, option) => sum + option.price, 0);
+  const optionIds = optionGroups.flatMap((group) => selected[group.id] ?? []);
+  const optionPrice = selectedOptionIdsCharge(optionGroups, optionIds);
 
   function toggleOption(group: Product['optionGroups'][number], optionId: string) {
+    const allGroups = product!.optionGroups;
     setSelected((current) => {
       const values = current[group.id] ?? [];
       if (values.includes(optionId)) {
         return { ...current, [group.id]: values.filter((id) => id !== optionId) };
       }
-      const next = group.isMultiple
-        ? [...values, optionId].slice(-group.maxSelections)
-        : [optionId];
-      return { ...current, [group.id]: next };
+      const next: Record<string, string[]> = {
+        ...current,
+        [group.id]: group.isMultiple
+          ? [...values, optionId].slice(-group.maxSelections)
+          : [optionId],
+      };
+      // Trocou para um tamanho menor: mantém só os sabores que cabem.
+      if (isSizeGroup(group)) {
+        for (const sized of applySelectedPizzaSize(allGroups, Object.values(next).flat())) {
+          const chosen = next[sized.id] ?? [];
+          if (chosen.length > sized.maxSelections) {
+            next[sized.id] = chosen.slice(0, sized.maxSelections);
+          }
+        }
+      }
+      return next;
     });
   }
 
@@ -216,7 +238,7 @@ function ProductDialog({
           </div>
 
           <div className="mt-5 space-y-5">
-            {product.optionGroups.map((group) => (
+            {optionGroups.map((group) => (
               <fieldset key={group.id}>
                 <legend className="text-text-primary font-semibold">
                   {group.title}
@@ -248,10 +270,20 @@ function ProductDialog({
                             onChange={() => toggleOption(group, option.id)}
                             className="accent-brand-600 h-4 w-4"
                           />
-                          {option.name}
+                          <span>
+                            {option.name}
+                            {isSizeGroup(group) && sizeFlavorLimitLabel(option.maxFlavors) ? (
+                              <span className="text-text-secondary block text-xs">
+                                {sizeFlavorLimitLabel(option.maxFlavors)}
+                              </span>
+                            ) : null}
+                          </span>
                         </span>
                         {option.price > 0 ? (
-                          <span className="font-mono text-xs">+{formatCurrency(option.price)}</span>
+                          <span className="font-mono text-xs">
+                            {isFlavorPricing(group.pricingMode) ? '' : '+'}
+                            {formatCurrency(option.price)}
+                          </span>
                         ) : null}
                       </label>
                     );
@@ -365,7 +397,11 @@ function OfferDialog({
       }),
     );
 
-  function toggle(componentId: string, group: Product['optionGroups'][number], optionId: string) {
+  function toggle(
+    componentId: string,
+    group: Pick<Product['optionGroups'][number], 'id' | 'isMultiple' | 'maxSelections'>,
+    optionId: string,
+  ) {
     const key = `${componentId}:${group.id}`;
     setOptions((current) => {
       const values = current[key] ?? [];
@@ -668,6 +704,7 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
     ],
   );
   const quoteIntentKey = useMemo(() => JSON.stringify(quoteIntent), [quoteIntent]);
+  const deliveryFeeMode = initialData.settings?.deliveryFeeMode ?? 'ZONES';
   const canRequestQuote =
     cart.length > 0 &&
     !initialData.availability.blocksPos &&
@@ -676,7 +713,8 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
       Boolean(
         customerName &&
         customerPhone &&
-        address.deliveryZoneId &&
+        (deliveryFeeMode !== 'ZONES' || address.deliveryZoneId) &&
+        (deliveryFeeMode !== 'DISTANCE' || address.postalCode.replace(/\D/g, '').length === 8) &&
         address.street &&
         address.number &&
         address.neighborhood &&
@@ -807,10 +845,10 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
       }
       const product = initialData.products.find((candidate) => candidate.id === line.productId);
       if (!product) return [];
-      const optionsPrice = product.optionGroups
-        .flatMap((group) => group.options)
-        .filter((option) => line.optionIds.includes(option.id))
-        .reduce((sum, option) => sum + option.price, 0);
+      const optionsPrice = selectedOptionIdsCharge(
+        applySelectedPizzaSize(product.optionGroups, line.optionIds),
+        line.optionIds,
+      );
       return [{ ...line, label: product.name, displayPrice: product.basePrice + optionsPrice }];
     });
     setCart(restored);
@@ -1458,30 +1496,38 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
                     onChange={(event) => setCustomerName(event.target.value)}
                   />
                 </label>
-                <label className="text-sm font-semibold">
-                  Região de entrega
-                  <select
-                    className="border-border bg-surface focus-visible:ring-brand-500 mt-1 h-11 w-full rounded-lg border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
-                    value={address.deliveryZoneId}
-                    onChange={(event) => {
-                      const zone = initialData.deliveryZones.find(
-                        (item) => item.id === event.target.value,
-                      );
-                      setAddress((current) => ({
-                        ...current,
-                        deliveryZoneId: event.target.value,
-                        neighborhood: current.neighborhood || zone?.name || '',
-                      }));
-                    }}
-                  >
-                    <option value="">Selecione</option>
-                    {initialData.deliveryZones.map((zone) => (
-                      <option key={zone.id} value={zone.id}>
-                        {zone.name} · {formatCurrency(zone.fee)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {deliveryFeeMode === 'ZONES' ? (
+                  <label className="text-sm font-semibold">
+                    Região de entrega
+                    <select
+                      className="border-border bg-surface focus-visible:ring-brand-500 mt-1 h-11 w-full rounded-lg border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
+                      value={address.deliveryZoneId}
+                      onChange={(event) => {
+                        const zone = initialData.deliveryZones.find(
+                          (item) => item.id === event.target.value,
+                        );
+                        setAddress((current) => ({
+                          ...current,
+                          deliveryZoneId: event.target.value,
+                          neighborhood: current.neighborhood || zone?.name || '',
+                        }));
+                      }}
+                    >
+                      <option value="">Selecione</option>
+                      {initialData.deliveryZones.map((zone) => (
+                        <option key={zone.id} value={zone.id}>
+                          {zone.name} · {formatCurrency(zone.fee)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <p className="text-text-secondary self-end text-sm">
+                    {deliveryFeeMode === 'FIXED'
+                      ? 'Taxa de entrega fixa da loja.'
+                      : 'Taxa calculada pela distância até o CEP.'}
+                  </p>
+                )}
                 <label className="text-sm font-semibold">
                   CEP
                   <Input

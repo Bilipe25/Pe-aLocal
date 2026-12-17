@@ -39,6 +39,7 @@ function readySnapshot(overrides: Partial<StoreReadinessSnapshot> = {}): StoreRe
     settings: {
       minOrderValue: 2_000,
       deliveryEnabled: true,
+      deliveryFeeMode: 'ZONES',
       pickupEnabled: true,
       acceptsPix: true,
       acceptsCash: true,
@@ -106,6 +107,7 @@ describe('StoreReadinessService', () => {
         settings: {
           minOrderValue: 2_000,
           deliveryEnabled: false,
+          deliveryFeeMode: 'ZONES',
           pickupEnabled: false,
           acceptsPix: false,
           acceptsCash: false,

@@ -1,5 +1,5 @@
 import { getDb } from '@/server/database/client';
-import type { Prisma } from '@prisma/client';
+import type { DayOfWeek, Prisma } from '@prisma/client';
 
 // =============================================================================
 // Category Repository
@@ -56,6 +56,9 @@ export async function createCategory(
     name: string;
     description?: string;
     isActive?: boolean;
+    availableWeekdays?: DayOfWeek[];
+    availableStartMinute?: number | null;
+    availableEndMinuteExclusive?: number | null;
   },
   tx?: Prisma.TransactionClient,
 ) {
@@ -80,6 +83,9 @@ export async function updateCategory(
     description?: string;
     sortOrder?: number;
     isActive?: boolean;
+    availableWeekdays?: DayOfWeek[];
+    availableStartMinute?: number | null;
+    availableEndMinuteExclusive?: number | null;
   },
   tx?: Prisma.TransactionClient,
 ) {
@@ -99,6 +105,9 @@ export async function updateCategoryWithVersion(
     name?: string;
     description?: string;
     isActive?: boolean;
+    availableWeekdays?: DayOfWeek[];
+    availableStartMinute?: number | null;
+    availableEndMinuteExclusive?: number | null;
   },
   tx?: Prisma.TransactionClient,
 ) {
