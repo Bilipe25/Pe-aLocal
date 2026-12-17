@@ -265,7 +265,9 @@ export function CanonicalOfferForm({
             <select
               id="offer-product"
               name="productId"
-              defaultValue={offer?.productId ?? ''}
+              defaultValue={
+                offer?.productId ?? (initialProductIds.length === 1 ? initialProductIds[0] : '')
+              }
               required
               className="border-border bg-surface text-text-primary focus-visible:ring-brand-500 h-11 w-full rounded-lg border px-3 text-base focus-visible:ring-2 focus-visible:outline-none"
             >

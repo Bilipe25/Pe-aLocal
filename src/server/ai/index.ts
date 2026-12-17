@@ -23,3 +23,18 @@ export function getAiProvider(config: AiConfig = readAiConfig()): AiProvider | n
   }
   return null;
 }
+
+/**
+ * Reserva paga: só existe quando o principal é o Workers AI e há chave e
+ * modelo de um provedor compatível com OpenAI (OpenAI, Gemini, Groq…).
+ */
+export function getAiFallbackProvider(config: AiConfig = readAiConfig()): AiProvider | null {
+  if (config.provider !== 'workers-ai' || !config.fallbackModel || !config.openAiCompatible) {
+    return null;
+  }
+  return new OpenAiCompatibleProvider(
+    config.openAiCompatible.baseUrl,
+    config.openAiCompatible.apiKey,
+    config.fallbackModel,
+  );
+}

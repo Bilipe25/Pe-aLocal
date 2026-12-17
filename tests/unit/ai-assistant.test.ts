@@ -191,5 +191,21 @@ describe('provedores de IA', () => {
     );
     expect(readAiConfig({}).textModel).toBe('@cf/google/gemma-4-26b-a4b-it');
     expect(readAiConfig({}).dailyNeuronBudget).toBe(9000);
+    // Reserva paga: desligada por padrão, teto de US$ 1/dia e preço conservador.
+    expect(readAiConfig({}).fallbackModel).toBeNull();
+    expect(readAiConfig({}).paidDailyBudgetUsd).toBe(1);
+    expect(readAiConfig({}).paidPricing).toEqual({ inputUsdPerMillion: 1, outputUsdPerMillion: 4 });
+    expect(
+      readAiConfig({
+        AI_FALLBACK_MODEL: ' gpt-4.1-mini ',
+        AI_PAID_DAILY_BUDGET_USD: '2.5',
+        AI_PAID_PRICE_INPUT_PER_M: '0.4',
+        AI_PAID_PRICE_OUTPUT_PER_M: 'abc',
+      }),
+    ).toMatchObject({
+      fallbackModel: 'gpt-4.1-mini',
+      paidDailyBudgetUsd: 2.5,
+      paidPricing: { inputUsdPerMillion: 0.4, outputUsdPerMillion: 4 },
+    });
   });
 });

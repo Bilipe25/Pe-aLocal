@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { ASSISTANT_ACTION_RULES } from '@/domain/ai/assistant-actions';
 import type { AdvancedReportsDTO, ReportMetricComparison } from '@/types/reports';
 
 // =============================================================================
@@ -212,7 +213,11 @@ export const aiAskInputSchema = z.object({
 
 export type AiAskInput = z.infer<typeof aiAskInputSchema>;
 
-export function buildAskPrompt(facts: string, input: AiAskInput): StoreInsightPrompt {
+export function buildAskPrompt(
+  facts: string,
+  input: AiAskInput,
+  options: { actions?: boolean } = {},
+): StoreInsightPrompt {
   // Só as últimas trocas, encurtadas: dá contexto para "e ontem?" sem gastar tokens.
   const history = input.history.slice(-AI_ASK_HISTORY_LIMIT).map((message) => ({
     role: message.role,
@@ -221,7 +226,9 @@ export function buildAskPrompt(facts: string, input: AiAskInput): StoreInsightPr
   return {
     system:
       `Você é o assistente do painel do PedidoLocal e responde perguntas do dono sobre a loja dele.\n` +
-      `${SHARED_RULES}\nResponda em no máximo 6 linhas. Quando fizer sentido, termine com uma sugestão prática.\n\n` +
+      `${SHARED_RULES}\nResponda em no máximo 6 linhas. Quando fizer sentido, termine com uma sugestão prática.\n` +
+      (options.actions ? `${ASSISTANT_ACTION_RULES}\n` : '') +
+      '\n' +
       `FICHA DA LOJA\n${facts}`,
     messages: [...history, { role: 'user', content: input.question }],
     maxTokens: 320,

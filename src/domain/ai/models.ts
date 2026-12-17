@@ -46,9 +46,22 @@ export function modelPricing(model: string): AiModelPricing {
   return WORKERS_AI_PRICING[model] ?? UNKNOWN_MODEL_PRICING;
 }
 
+/**
+ * Provedor pago sem preço informado: estima alto (US$ 1 / US$ 4 por milhão),
+ * para o teto diário em dólar segurar antes do gasto real.
+ */
+export const DEFAULT_PAID_PRICING: AiModelPricing = {
+  inputUsdPerMillion: 1,
+  outputUsdPerMillion: 4,
+};
+
 /** Custo estimado de uma chamada: neurons (Workers AI) e milionésimos de dólar. */
-export function estimateAiUsage(model: string, inputTokens: number, outputTokens: number) {
-  const pricing = modelPricing(model);
+export function estimateAiUsage(
+  model: string,
+  inputTokens: number,
+  outputTokens: number,
+  pricing: AiModelPricing = modelPricing(model),
+) {
   const usd =
     (Math.max(0, inputTokens) * pricing.inputUsdPerMillion +
       Math.max(0, outputTokens) * pricing.outputUsdPerMillion) /

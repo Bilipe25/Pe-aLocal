@@ -6,12 +6,16 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import type { AssistantActionProposal } from '@/domain/ai/assistant-actions';
+import { AiActionCard } from '@/features/ai/components/ai-action-card';
 import { askStoreAction } from '@/features/ai/insight-actions';
 import { cn } from '@/lib/utils';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  /** Ação sugerida pela IA e conferida pelo servidor (o dono confirma). */
+  action?: AssistantActionProposal | null;
 }
 
 const SUGGESTIONS = [
@@ -46,7 +50,10 @@ export function AiStoreChat({ initialRemaining }: { initialRemaining: number }) 
     setMessages([...history, { role: 'user', content: trimmed }]);
     setQuestion('');
     setLoading(true);
-    const result = await askStoreAction({ question: trimmed, history });
+    const result = await askStoreAction({
+      question: trimmed,
+      history: history.map(({ role, content }) => ({ role, content })),
+    });
     setLoading(false);
     if (!result.success) {
       // Devolve a pergunta ao campo para tentar de novo sem redigitar.
@@ -58,10 +65,7 @@ export function AiStoreChat({ initialRemaining }: { initialRemaining: number }) 
     setMessages([
       ...history,
       { role: 'user', content: trimmed },
-      {
-        role: 'assistant',
-        content: result.data.text,
-      },
+      { role: 'assistant', content: result.data.text, action: result.data.action },
     ]);
     setRemaining(result.data.quota.remaining);
   }
@@ -115,7 +119,10 @@ export function AiStoreChat({ initialRemaining }: { initialRemaining: number }) 
           messages.map((message, index) => (
             <div
               key={index}
-              className={cn('flex', message.role === 'user' ? 'justify-end' : 'justify-start')}
+              className={cn(
+                'flex flex-col gap-2',
+                message.role === 'user' ? 'items-end' : 'items-start',
+              )}
             >
               <p
                 className={cn(
@@ -130,6 +137,7 @@ export function AiStoreChat({ initialRemaining }: { initialRemaining: number }) 
                 </span>
                 {message.content}
               </p>
+              {message.action ? <AiActionCard action={message.action} /> : null}
             </div>
           ))
         )}

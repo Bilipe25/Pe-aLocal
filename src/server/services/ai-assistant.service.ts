@@ -5,7 +5,14 @@ import { unstable_cache } from 'next/cache';
 import { aiDailyLimit } from '@/domain/ai/limits';
 import { estimateAiUsage, estimateTokens } from '@/domain/ai/models';
 import { getStoreDayRangeUtc, getStoreLocalDate } from '@/lib/time/store-time';
-import { AiProviderError, getAiProvider, readAiConfig, type AiTextRequest } from '@/server/ai';
+import {
+  AiProviderError,
+  getAiFallbackProvider,
+  getAiProvider,
+  readAiConfig,
+  type AiProvider,
+  type AiTextRequest,
+} from '@/server/ai';
 import { getDb } from '@/server/database/client';
 import { BusinessRuleError, RateLimitError } from '@/server/errors';
 import { getRateLimiter, RATE_LIMITS } from '@/server/rate-limit';
@@ -19,7 +26,9 @@ import { getRateLimiter, RATE_LIMITS } from '@/server/rate-limit';
 //  2. cache: o mesmo pedido devolve o mesmo texto sem chamar a IA nem gastar cota;
 //  3. cota diária da loja (pelo plano, no fuso da loja);
 //  4. teto diário de neurons da conta (franquia do Workers AI);
-//  5. registro de uso (tokens, custo, modelo) para acompanhamento.
+//  5. se o Workers AI falhar ou a franquia acabar, a reserva paga opcional
+//     (com teto diário em dólar) responde no lugar;
+//  6. registro de uso (tokens, custo, modelo) para acompanhamento.
 
 export interface AiTaskContext {
   tenantId: string;
@@ -64,7 +73,8 @@ function budgetResetLabel(timeZone: string, now: Date) {
 
 /** Há um provedor de IA configurado neste ambiente? */
 export function isAiAvailable() {
-  return getAiProvider(readAiConfig()) !== null;
+  const config = readAiConfig();
+  return getAiProvider(config) !== null || getAiFallbackProvider(config) !== null;
 }
 
 export async function getAiQuotaStatus(
@@ -80,6 +90,15 @@ export async function getAiQuotaStatus(
     },
   });
   return { used, limit, remaining: Math.max(0, limit - used) };
+}
+
+/** Gasto do dia (UTC) com provedores pagos, em milionésimos de dólar. */
+async function paidMicroUsdToday(now: Date) {
+  const result = await getDb().aiUsageEvent.aggregate({
+    where: { provider: { not: 'workers-ai' }, createdAt: { gte: utcDayStart(now) } },
+    _sum: { costMicroUsd: true },
+  });
+  return result._sum.costMicroUsd ?? 0;
 }
 
 async function neuronsUsedToday(now: Date) {
@@ -106,8 +125,10 @@ export async function runAiTextTask(
   request: AiTextRequest,
 ): Promise<AiTextTaskResult> {
   const config = readAiConfig();
-  const provider = getAiProvider(config);
-  if (!provider) {
+  const primary = getAiProvider(config);
+  const fallback = getAiFallbackProvider(config);
+  const candidates = [primary, fallback].filter((item): item is AiProvider => item !== null);
+  if (candidates.length === 0) {
     throw new BusinessRuleError('O assistente de IA não está disponível neste ambiente.');
   }
 
@@ -119,8 +140,15 @@ export async function runAiTextTask(
     throw new RateLimitError('Muitos pedidos à IA em pouco tempo. Aguarde um minuto.');
   }
 
+  // A chave usa o provedor principal: a resposta da reserva também fica no
+  // cache e o mesmo pedido não paga duas vezes.
   const cacheKey = await sha256(
-    JSON.stringify({ feature, provider: provider.name, model: provider.model, request }),
+    JSON.stringify({
+      feature,
+      provider: candidates[0]!.name,
+      model: candidates[0]!.model,
+      request,
+    }),
   );
 
   let calledProvider = false;
@@ -137,58 +165,79 @@ export async function runAiTextTask(
       }
 
       const promptTokens = estimateTokens(request.messages.map((m) => m.content).join('\n'));
-      const estimate = estimateAiUsage(provider.model, promptTokens, request.maxTokens);
-      if (provider.name === 'workers-ai') {
-        const used = await neuronsUsedToday(now);
-        if (used + estimate.neurons > config.dailyNeuronBudget) {
-          throw new BusinessRuleError(
-            `O assistente de IA atingiu o limite de hoje da plataforma. Ele volta às ${budgetResetLabel(context.timeZone, now)}.`,
-          );
-        }
-      }
+      let blockedByBudget = false;
 
-      const started = Date.now();
-      try {
-        const result = await provider.generateText(request);
-        const usage = estimateAiUsage(result.model, result.inputTokens, result.outputTokens);
-        await getDb().aiUsageEvent.create({
-          data: {
-            tenantId: context.tenantId,
-            storeId: context.storeId,
-            userId: context.userId,
-            feature,
-            provider: result.provider,
-            model: result.model,
-            status: 'SUCCESS',
-            inputTokens: result.inputTokens,
-            outputTokens: result.outputTokens,
-            neurons:
-              result.provider === 'workers-ai' ? Math.ceil(result.neurons ?? usage.neurons) : 0,
-            costMicroUsd: usage.costMicroUsd,
-            latencyMs: Date.now() - started,
-          },
-        });
-        return { text: result.text };
-      } catch (error) {
-        const code = error instanceof AiProviderError ? error.code : 'UNEXPECTED';
-        await getDb()
-          .aiUsageEvent.create({
+      for (const provider of candidates) {
+        const paid = provider.name !== 'workers-ai';
+        const pricing = paid ? config.paidPricing : undefined;
+        const estimate = estimateAiUsage(provider.model, promptTokens, request.maxTokens, pricing);
+        if (paid) {
+          const spent = await paidMicroUsdToday(now);
+          if (spent + estimate.costMicroUsd > config.paidDailyBudgetUsd * 1_000_000) {
+            blockedByBudget = true;
+            continue;
+          }
+        } else {
+          const used = await neuronsUsedToday(now);
+          if (used + estimate.neurons > config.dailyNeuronBudget) {
+            blockedByBudget = true;
+            continue;
+          }
+        }
+
+        const started = Date.now();
+        try {
+          const result = await provider.generateText(request);
+          const usage = estimateAiUsage(
+            result.model,
+            result.inputTokens,
+            result.outputTokens,
+            pricing,
+          );
+          await getDb().aiUsageEvent.create({
             data: {
               tenantId: context.tenantId,
               storeId: context.storeId,
               userId: context.userId,
               feature,
-              provider: provider.name,
-              model: provider.model,
-              status: 'ERROR',
+              provider: result.provider,
+              model: result.model,
+              status: 'SUCCESS',
+              inputTokens: result.inputTokens,
+              outputTokens: result.outputTokens,
+              neurons: paid ? 0 : Math.ceil(result.neurons ?? usage.neurons),
+              costMicroUsd: usage.costMicroUsd,
               latencyMs: Date.now() - started,
-              errorCode: code,
             },
-          })
-          .catch(() => undefined);
-        console.error('[AI_PROVIDER_ERROR]', { feature, code, model: provider.model });
-        throw new BusinessRuleError(UNAVAILABLE_MESSAGE);
+          });
+          return { text: result.text };
+        } catch (error) {
+          const code = error instanceof AiProviderError ? error.code : 'UNEXPECTED';
+          await getDb()
+            .aiUsageEvent.create({
+              data: {
+                tenantId: context.tenantId,
+                storeId: context.storeId,
+                userId: context.userId,
+                feature,
+                provider: provider.name,
+                model: provider.model,
+                status: 'ERROR',
+                latencyMs: Date.now() - started,
+                errorCode: code,
+              },
+            })
+            .catch(() => undefined);
+          console.error('[AI_PROVIDER_ERROR]', { feature, code, model: provider.model });
+        }
       }
+
+      if (blockedByBudget) {
+        throw new BusinessRuleError(
+          `O assistente de IA atingiu o limite de hoje da plataforma. Ele volta às ${budgetResetLabel(context.timeZone, now)}.`,
+        );
+      }
+      throw new BusinessRuleError(UNAVAILABLE_MESSAGE);
     },
     ['ai-text-v1', context.storeId, cacheKey],
     { revalidate: 86_400 },

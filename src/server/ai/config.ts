@@ -2,7 +2,7 @@ import 'server-only';
 
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 
-import { DEFAULT_TEXT_MODEL } from '@/domain/ai/models';
+import { DEFAULT_PAID_PRICING, DEFAULT_TEXT_MODEL, type AiModelPricing } from '@/domain/ai/models';
 
 export type AiProviderName = 'workers-ai' | 'openai-compatible' | 'disabled';
 
@@ -14,6 +14,15 @@ export interface AiConfig {
   /** Teto diário de neurons do Workers AI para a conta (franquia: 10.000). */
   dailyNeuronBudget: number;
   openAiCompatible: { baseUrl: string; apiKey: string } | null;
+  /**
+   * Modelo pago de reserva (API compatível com OpenAI) usado quando o Workers
+   * AI falha ou a franquia do dia acaba. Sem ele, não há reserva.
+   */
+  fallbackModel: string | null;
+  /** Teto diário de gasto, em dólar, com provedores pagos (todas as lojas). */
+  paidDailyBudgetUsd: number;
+  /** Preço do provedor pago, para estimar o gasto. */
+  paidPricing: AiModelPricing;
 }
 
 type AiEnv = Partial<
@@ -23,7 +32,11 @@ type AiEnv = Partial<
     | 'AI_GATEWAY_ID'
     | 'AI_DAILY_NEURON_BUDGET'
     | 'AI_OPENAI_BASE_URL'
-    | 'AI_OPENAI_API_KEY',
+    | 'AI_OPENAI_API_KEY'
+    | 'AI_FALLBACK_MODEL'
+    | 'AI_PAID_DAILY_BUDGET_USD'
+    | 'AI_PAID_PRICE_INPUT_PER_M'
+    | 'AI_PAID_PRICE_OUTPUT_PER_M',
     string
   >
 >;
@@ -41,6 +54,13 @@ function readEnv(): AiEnv & { AI?: Ai } {
  * Configuração da IA vinda das variáveis de ambiente. Trocar de provedor ou
  * modelo é só mudar `AI_PROVIDER` / `AI_TEXT_MODEL` (sem mexer no código).
  */
+function positiveNumber(value: string | undefined, fallback: number) {
+  const parsed = Number(value);
+  return value !== undefined && value.trim() !== '' && Number.isFinite(parsed) && parsed >= 0
+    ? parsed
+    : fallback;
+}
+
 export function readAiConfig(source: AiEnv = readEnv()): AiConfig {
   const provider = (source.AI_PROVIDER ?? 'workers-ai').trim() as AiProviderName;
   const budget = Number(source.AI_DAILY_NEURON_BUDGET ?? 9000);
@@ -54,6 +74,18 @@ export function readAiConfig(source: AiEnv = readEnv()): AiConfig {
     gatewayId: source.AI_GATEWAY_ID?.trim() || null,
     dailyNeuronBudget: Number.isFinite(budget) && budget >= 0 ? budget : 9000,
     openAiCompatible: baseUrl && apiKey ? { baseUrl: baseUrl.replace(/\/+$/, ''), apiKey } : null,
+    fallbackModel: source.AI_FALLBACK_MODEL?.trim() || null,
+    paidDailyBudgetUsd: positiveNumber(source.AI_PAID_DAILY_BUDGET_USD, 1),
+    paidPricing: {
+      inputUsdPerMillion: positiveNumber(
+        source.AI_PAID_PRICE_INPUT_PER_M,
+        DEFAULT_PAID_PRICING.inputUsdPerMillion,
+      ),
+      outputUsdPerMillion: positiveNumber(
+        source.AI_PAID_PRICE_OUTPUT_PER_M,
+        DEFAULT_PAID_PRICING.outputUsdPerMillion,
+      ),
+    },
   };
 }
 
