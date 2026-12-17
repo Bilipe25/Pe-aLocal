@@ -1,33 +1,75 @@
 'use client';
 
-import { useId, type KeyboardEvent } from 'react';
+import { useId, useState, type KeyboardEvent } from 'react';
 
-import { isFlavorPricing } from '@/domain/catalog/option-pricing';
+import { isFlavorPricing, optionGroupCharge } from '@/domain/catalog/option-pricing';
+import { isSizeGroup, sizeFlavorLimitLabel } from '@/domain/catalog/pizza-sizes';
 import { formatCurrency } from '@/lib/utils';
 import type { SelectedOption } from '@/stores/cart-store';
 import type { PublicStorefrontOptionGroupDto } from '@/types/storefront';
+
+import { PIZZA_SLICE_OPACITIES, PizzaSplitPreview } from './pizza-split-preview';
+
+/** A partir de quantos sabores vale mostrar a busca. */
+const FLAVOR_SEARCH_THRESHOLD = 9;
+
+const FRACTIONS: Record<number, string> = { 2: '½', 3: '⅓', 4: '¼' };
+
+function searchable(text: string) {
+  return text
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLocaleLowerCase('pt-BR');
+}
 
 interface OptionGroupSelectorProps {
   group: PublicStorefrontOptionGroupDto;
   selected: SelectedOption[];
   onChange: (selected: SelectedOption[]) => void;
+  /** Pizza com tamanhos e nenhum escolhido: o preço dos sabores ainda não vale. */
+  pricesPending?: boolean;
 }
 
-export function OptionGroupSelector({ group, selected, onChange }: OptionGroupSelectorProps) {
+export function OptionGroupSelector({
+  group,
+  selected,
+  onChange,
+  pricesPending = false,
+}: OptionGroupSelectorProps) {
   const selectedIds = new Set(selected.map((option) => option.id));
   const instanceId = useId();
   const titleId = `option-group-${instanceId}-title`;
   const helpId = `option-group-${instanceId}-help`;
   const flavorPricing = isFlavorPricing(group.pricingMode);
+  const sizeGroup = isSizeGroup(group);
+  const hidePrices = flavorPricing && pricesPending;
   const pricingHelp =
     group.pricingMode === 'AVERAGE'
       ? 'O preço é a média dos sabores escolhidos.'
       : group.pricingMode === 'HIGHEST'
         ? 'O preço é o do sabor mais caro escolhido.'
         : null;
-  const hasHelp = group.isMultiple || pricingHelp !== null;
+  const hasHelp = group.isMultiple || pricingHelp !== null || hidePrices;
 
-  function handleToggle(option: { id: string; name: string; price: number }) {
+  // Grupo de sabores com mais de um sabor: mostra o progresso e como a pizza fica.
+  const splitsFlavors = flavorPricing && group.isMultiple && group.maxSelections > 1;
+  const required = group.isRequired ? Math.max(1, group.minSelections) : 0;
+  // Enquanto faltam sabores, a fração já considera o mínimo (1 de 2 = ½).
+  const parts = Math.max(selected.length, group.minSelections, 1);
+  const fraction = FRACTIONS[parts] ?? (parts > 1 ? `1/${parts}` : null);
+  const complete = selected.length > 0 && selected.length >= required;
+  const full = selected.length >= group.maxSelections;
+
+  const [search, setSearch] = useState('');
+  const searchEnabled = flavorPricing && group.options.length >= FLAVOR_SEARCH_THRESHOLD;
+  const term = searchEnabled ? searchable(search.trim()) : '';
+  const visibleOptions = term
+    ? group.options.filter((option) =>
+        searchable(`${option.name} ${option.description ?? ''}`).includes(term),
+      )
+    : group.options;
+
+  function handleToggle(option: SelectedOption) {
     if (group.isMultiple) {
       if (selectedIds.has(option.id)) {
         onChange(selected.filter((selectedOption) => selectedOption.id !== option.id));
@@ -74,7 +116,15 @@ export function OptionGroupSelector({ group, selected, onChange }: OptionGroupSe
             <p className="text-text-muted text-sm break-words">{group.description}</p>
           )}
         </div>
-        {group.isRequired ? (
+        {splitsFlavors ? (
+          <span
+            aria-live="polite"
+            className="storefront-selection-badge shrink-0 rounded-full px-2 py-0.5 text-sm font-semibold"
+          >
+            {complete ? '✓ ' : ''}
+            {selected.length} de {group.maxSelections}
+          </span>
+        ) : group.isRequired ? (
           <span className="storefront-selection-badge shrink-0 rounded-full px-2 py-0.5 text-sm font-semibold">
             Obrigatório
           </span>
@@ -96,6 +146,23 @@ export function OptionGroupSelector({ group, selected, onChange }: OptionGroupSe
                   group.minSelections > 0 ? ` (mín. ${group.minSelections})` : ''
                 } `)}
           {pricingHelp}
+          {hidePrices && ' Escolha o tamanho para ver o preço de cada sabor.'}
+        </p>
+      )}
+
+      {searchEnabled && (
+        <input
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Buscar sabor"
+          aria-label={`Buscar em ${group.title}`}
+          className="border-tinta/15 bg-papel text-tinta focus-visible:ring-pimenta mb-2 min-h-11 w-full rounded-lg border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
+        />
+      )}
+      {term && visibleOptions.length === 0 && (
+        <p className="text-text-muted py-2 text-sm" role="status">
+          Nenhum sabor com “{search.trim()}”.
         </p>
       )}
 
@@ -106,7 +173,7 @@ export function OptionGroupSelector({ group, selected, onChange }: OptionGroupSe
         aria-describedby={hasHelp ? helpId : undefined}
         aria-required={!group.isMultiple && group.isRequired ? 'true' : undefined}
       >
-        {group.options.map((option, optionIndex) => {
+        {visibleOptions.map((option, optionIndex) => {
           const isSelected = selectedIds.has(option.id);
           const reachedLimit =
             group.isMultiple && !isSelected && selected.length >= group.maxSelections;
@@ -136,19 +203,45 @@ export function OptionGroupSelector({ group, selected, onChange }: OptionGroupSe
               <span className="flex min-w-0 items-center gap-2">
                 <span
                   aria-hidden="true"
-                  className={`flex h-4 w-4 shrink-0 items-center justify-center border ${
-                    group.isMultiple ? 'rounded-sm' : 'rounded-full'
-                  } ${isSelected ? 'storefront-selection-indicator' : 'border-tinta/25'}`}
+                  className={`flex shrink-0 items-center justify-center border ${
+                    splitsFlavors ? 'h-6 w-6 text-sm font-bold' : 'h-4 w-4'
+                  } ${group.isMultiple ? 'rounded-sm' : 'rounded-full'} ${
+                    isSelected ? 'storefront-selection-indicator' : 'border-tinta/25'
+                  }`}
                 >
-                  {isSelected && (
-                    <span
-                      className={`storefront-selection-mark h-2 w-2 ${group.isMultiple ? 'rounded-sm' : 'rounded-full'}`}
-                    />
+                  {isSelected &&
+                    (splitsFlavors && fraction ? (
+                      fraction
+                    ) : (
+                      <span
+                        className={`storefront-selection-mark h-2 w-2 ${group.isMultiple ? 'rounded-sm' : 'rounded-full'}`}
+                      />
+                    ))}
+                </span>
+                {option.imageUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={option.imageUrl}
+                    alt=""
+                    loading="lazy"
+                    className="size-12 shrink-0 rounded-md object-cover"
+                  />
+                )}
+                <span className="min-w-0 text-left">
+                  <span className="block break-words">{option.name}</span>
+                  {(option.description || (sizeGroup && option.maxFlavors)) && (
+                    <span className="text-text-muted block text-sm leading-snug break-words">
+                      {[
+                        sizeGroup ? sizeFlavorLimitLabel(option.maxFlavors) : null,
+                        option.description,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
                   )}
                 </span>
-                <span className="text-left break-words">{option.name}</span>
               </span>
-              {option.price > 0 && (
+              {option.price > 0 && !hidePrices && (
                 <span className="text-text-muted shrink-0 pl-2 font-mono text-sm font-bold">
                   {flavorPricing ? '' : '+'}
                   {formatCurrency(option.price)}
@@ -158,6 +251,41 @@ export function OptionGroupSelector({ group, selected, onChange }: OptionGroupSe
           );
         })}
       </div>
+
+      {splitsFlavors && selected.length > 0 && (
+        <div
+          className="border-tinta/10 text-tinta mt-2 flex items-center gap-3 rounded-lg border border-dashed p-3"
+          role="status"
+        >
+          <PizzaSplitPreview parts={parts} filled={selected.length} />
+          <div className="min-w-0">
+            <ul className="text-tinta space-y-0.5 text-sm font-semibold">
+              {selected.map((option, index) => (
+                <li key={option.id} className="flex items-center gap-2 break-words">
+                  <span
+                    aria-hidden="true"
+                    className="pizza-split-dot size-2.5 shrink-0 rounded-full"
+                    style={{ opacity: PIZZA_SLICE_OPACITIES[index % PIZZA_SLICE_OPACITIES.length] }}
+                  />
+                  {`${fraction ? `${fraction} ` : ''}${option.name}`}
+                </li>
+              ))}
+            </ul>
+            <p className="text-text-muted mt-0.5 text-sm">
+              {hidePrices && complete
+                ? 'Escolha o tamanho para ver o preço.'
+                : !complete
+                  ? `Falta escolher ${required - selected.length === 1 ? '1 sabor' : `${required - selected.length} sabores`}.`
+                  : `${formatCurrency(
+                      optionGroupCharge(
+                        group.pricingMode ?? 'SUM',
+                        selected.map((option) => option.price),
+                      ),
+                    )}${full ? ' · Para trocar, desmarque um sabor.' : ''}`}
+            </p>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

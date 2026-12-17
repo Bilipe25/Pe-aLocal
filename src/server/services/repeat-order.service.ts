@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { priceSelectedOptions } from '@/domain/catalog/option-pricing';
+import { applySelectedPizzaSize } from '@/domain/catalog/pizza-sizes';
 import { storeAssetUrl } from '@/features/assets/urls';
 import { getDb } from '@/server/database/client';
 import {
@@ -72,13 +73,21 @@ async function rebuildHistoricItems(
         select: {
           id: true,
           isRequired: true,
+          isMultiple: true,
           minSelections: true,
           maxSelections: true,
           pricingMode: true,
+          kind: true,
           options: {
             where: { archivedAt: null, isAvailable: true },
             orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-            select: { id: true, name: true, price: true },
+            select: {
+              id: true,
+              name: true,
+              price: true,
+              maxFlavors: true,
+              sizePrices: { select: { sizeOptionId: true, price: true } },
+            },
           },
         },
       },
@@ -103,8 +112,8 @@ async function rebuildHistoricItems(
       }
       continue;
     }
-    const product = productMap.get(historicItem.productId);
-    if (!product) {
+    const storedProduct = productMap.get(historicItem.productId);
+    if (!storedProduct) {
       issues.push(
         issue(
           historicItem.productId,
@@ -116,6 +125,11 @@ async function rebuildHistoricItems(
       continue;
     }
     const selectedIds = new Set(historicItem.options.map((option) => option.optionId));
+    // Preço e limite de sabores do tamanho escolhido no pedido anterior.
+    const product = {
+      ...storedProduct,
+      optionGroups: applySelectedPizzaSize(storedProduct.optionGroups, selectedIds),
+    };
     const currentOptions = product.optionGroups.flatMap((group) =>
       group.options.map((option) => ({ ...option, groupId: group.id })),
     );

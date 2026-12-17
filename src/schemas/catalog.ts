@@ -99,6 +99,8 @@ const optionGroupSchema = z.object({
   maxSelections: z.coerce.number().int().min(1, 'Máximo deve ser >= 1.').default(1),
   /** SUM soma cada opção; AVERAGE e HIGHEST são para pizza de sabores. */
   pricingMode: z.enum(['SUM', 'AVERAGE', 'HIGHEST']).default('SUM'),
+  /** SIZE: tamanhos da pizza (muda preço e limite dos sabores). */
+  kind: z.enum(['STANDARD', 'SIZE']).default('STANDARD'),
   sortOrder: z.coerce.number().int().min(0).default(0),
   isActive: formBooleanWithDefault(true),
 });
@@ -151,6 +153,15 @@ export const updateOptionGroupSchema = optionGroupSchema
 export type CreateOptionGroupInput = z.infer<typeof createOptionGroupSchema>;
 export type UpdateOptionGroupInput = z.infer<typeof updateOptionGroupSchema>;
 
+const optionSizePricesSchema = z
+  .array(
+    z.object({
+      sizeOptionId: z.guid(),
+      price: z.number().min(0).max(999999.99),
+    }),
+  )
+  .max(12);
+
 export const createOptionSchema = z.object({
   groupId: z.guid('Grupo inválido.'),
   name: z
@@ -163,6 +174,37 @@ export const createOptionSchema = z.object({
     .min(0, 'Preço não pode ser negativo.')
     .max(999999.99, 'Preço excede o limite máximo.')
     .default(0),
+  /** Ingredientes do sabor ou detalhes do tamanho. */
+  description: z
+    .string()
+    .trim()
+    .max(200, 'Ingredientes devem ter no máximo 200 caracteres.')
+    .optional()
+    .default('')
+    .transform((value) => value || null),
+  /** Tamanho: até quantos sabores. Vazio = sem limite próprio. */
+  maxFlavors: z
+    .union([
+      z.literal(''),
+      z.coerce.number().int().min(1, 'Mínimo de 1 sabor.').max(8, 'Máximo de 8 sabores.'),
+    ])
+    .optional()
+    .transform((value) => (typeof value === 'number' ? value : null)),
+  /** Sabor: preço por tamanho, em JSON [{ sizeOptionId, price }] com preço em reais. */
+  sizePrices: z
+    .string()
+    .optional()
+    .default('[]')
+    .transform((value, context) => {
+      try {
+        const parsed = optionSizePricesSchema.safeParse(JSON.parse(value || '[]'));
+        if (parsed.success) return parsed.data;
+      } catch {
+        // cai no erro abaixo
+      }
+      context.addIssue({ code: 'custom', message: 'Preços por tamanho inválidos.' });
+      return z.NEVER;
+    }),
   isAvailable: formBooleanWithDefault(true),
   sortOrder: z.coerce.number().int().min(0).default(0),
 });

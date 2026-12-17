@@ -31,10 +31,17 @@ import * as auditRepo from '@/server/repositories/audit-log.repository';
 import * as archivedRepo from '@/server/repositories/archived-catalog.repository';
 import { getDb } from '@/server/database/client';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
+import { releaseOptionImageIfUnused } from '@/server/services/store-asset.service';
 
 type MoveDirection = 'up' | 'down';
 
 function normalizeOptionGroupFormData(raw: Record<string, FormDataEntryValue>) {
+  // Tamanho: o cliente sempre escolhe exatamente um.
+  if (raw.kind === 'SIZE') {
+    raw.isRequired = 'true';
+    raw.isMultiple = 'false';
+    raw.pricingMode = 'SUM';
+  }
   const isRequired = raw.isRequired === 'true';
   const isMultiple = raw.isMultiple === 'true';
   if (!isMultiple) {
@@ -46,6 +53,13 @@ function normalizeOptionGroupFormData(raw: Record<string, FormDataEntryValue>) {
     raw.minSelections = '0';
   }
   return raw;
+}
+
+function sizePricesInCents(prices: readonly { sizeOptionId: string; price: number }[]) {
+  return prices.map((entry) => ({
+    sizeOptionId: entry.sizeOptionId,
+    price: Math.round(entry.price * 100),
+  }));
 }
 
 // =============================================================================
@@ -666,6 +680,9 @@ export async function createOptionGroupAction(
 
     const product = await productRepo.findProductById(parsed.data.productId, session.tenantId);
     if (!product || product.storeId !== store.id) return actionError(new NotFoundError('Produto'));
+    if (parsed.data.kind === 'SIZE' && product.optionGroups.some((g) => g.kind === 'SIZE')) {
+      return actionError(new Error('Este produto já tem um grupo de tamanhos.'));
+    }
 
     const group = await getDb().$transaction(async (tx) => {
       const g = await optionGroupRepo.createOptionGroup(
@@ -678,6 +695,7 @@ export async function createOptionGroupAction(
           minSelections: parsed.data.minSelections,
           maxSelections: parsed.data.maxSelections,
           pricingMode: parsed.data.pricingMode,
+          kind: parsed.data.kind,
           isActive: parsed.data.isActive,
         },
         tx,
@@ -731,9 +749,24 @@ export async function updateOptionGroupAction(
     ) {
       return actionError(new NotFoundError('Grupo de opções'));
     }
+    if (parsed.data.kind === 'SIZE' && group.kind !== 'SIZE') {
+      const otherSizeGroup = await getDb().productOptionGroup.count({
+        where: { productId: group.productId, kind: 'SIZE', archivedAt: null, NOT: { id } },
+      });
+      if (otherSizeGroup > 0) {
+        return actionError(new Error('Este produto já tem um grupo de tamanhos.'));
+      }
+    }
 
     await getDb().$transaction(async (tx) => {
       await optionGroupRepo.updateOptionGroup(id, parsed.data, tx);
+      // Deixou de ser tamanho: os preços de sabores por este tamanho saem.
+      if (group.kind === 'SIZE' && parsed.data.kind !== 'SIZE') {
+        await tx.productOptionSizePrice.deleteMany({
+          where: { sizeOptionId: { in: group.options.map((option) => option.id) } },
+        });
+        await tx.productOption.updateMany({ where: { groupId: id }, data: { maxFlavors: null } });
+      }
 
       await auditRepo.createAuditLog(
         {
@@ -872,16 +905,27 @@ export async function createOptionAction(
       return actionError(new NotFoundError('Grupo de opções'));
     }
 
+    const isSize = group.kind === 'SIZE';
     const option = await getDb().$transaction(async (tx) => {
       const opt = await optionGroupRepo.createOption(
         {
           groupId: parsed.data.groupId,
           name: parsed.data.name,
           price: Math.round(parsed.data.price * 100),
+          description: parsed.data.description,
+          maxFlavors: isSize ? parsed.data.maxFlavors : null,
           isAvailable: parsed.data.isAvailable,
         },
         tx,
       );
+      if (!isSize) {
+        await optionGroupRepo.replaceOptionSizePrices(
+          opt.id,
+          group.productId,
+          sizePricesInCents(parsed.data.sizePrices),
+          tx,
+        );
+      }
 
       await auditRepo.createAuditLog(
         {
@@ -925,16 +969,27 @@ export async function updateOptionAction(id: string, formData: FormData): Promis
       return actionError(new NotFoundError('Opção'));
     }
 
+    const isSize = option.group.kind === 'SIZE';
     await getDb().$transaction(async (tx) => {
       await optionGroupRepo.updateOption(
         id,
         {
           name: parsed.data.name,
           price: Math.round(parsed.data.price * 100),
+          description: parsed.data.description,
+          maxFlavors: isSize ? parsed.data.maxFlavors : null,
           isAvailable: parsed.data.isAvailable,
         },
         tx,
       );
+      if (!isSize) {
+        await optionGroupRepo.replaceOptionSizePrices(
+          id,
+          option.group.productId,
+          sizePricesInCents(parsed.data.sizePrices),
+          tx,
+        );
+      }
 
       await auditRepo.createAuditLog(
         {
@@ -1297,6 +1352,55 @@ export async function removeProductImageAction(productId: string): Promise<Actio
     updateTag(CACHE_TAGS.catalog(product.storeId));
     updateTag(CACHE_TAGS.assets(product.storeId));
     if (product.imageAssetId) updateTag(CACHE_TAGS.asset(product.imageAssetId));
+    return actionSuccess();
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+/** Remove a foto de um sabor. */
+export async function removeOptionImageAction(optionId: string): Promise<ActionResult> {
+  try {
+    const { session, store } = await requireActiveStoreContext(Permission.MANAGE_PRODUCT_IMAGES);
+    const option = await optionGroupRepo.findOptionById(optionId);
+    if (
+      !option ||
+      option.group.product.tenantId !== session.tenantId ||
+      option.group.product.storeId !== store.id
+    ) {
+      return actionError(new NotFoundError('Opção'));
+    }
+    const assetId = option.imageAssetId;
+    if (!assetId) return actionSuccess();
+
+    await getDb().$transaction(async (tx) => {
+      const updated = await tx.productOption.updateMany({
+        where: { id: optionId, imageAssetId: assetId },
+        data: { imageAssetId: null, version: { increment: 1 } },
+      });
+      if (updated.count !== 1) throw new ConcurrencyError('Foto do sabor');
+      await auditRepo.createAuditLog(
+        {
+          tenantId: session.tenantId,
+          storeId: store.id,
+          userId: session.userId,
+          action: 'OPTION_UPDATED',
+          entity: 'ProductOption',
+          entityId: optionId,
+          metadata: { changedFields: ['imageAssetId'], removedAssetId: assetId },
+        },
+        tx,
+      );
+      await releaseOptionImageIfUnused(
+        tx,
+        { tenantId: session.tenantId, storeId: store.id },
+        assetId,
+      );
+    });
+
+    updateTag(CACHE_TAGS.catalog(store.id));
+    updateTag(CACHE_TAGS.assets(store.id));
+    updateTag(CACHE_TAGS.asset(assetId));
     return actionSuccess();
   } catch (error) {
     return actionError(error);

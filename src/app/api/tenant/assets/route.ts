@@ -7,7 +7,10 @@ import { CACHE_TAGS } from '@/server/cache';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
 import { errorToResponse, ValidationError } from '@/server/errors';
 import { Permission } from '@/server/permissions';
-import { uploadProductImageAsTenantMember } from '@/server/services/store-asset.service';
+import {
+  uploadOptionImageAsTenantMember,
+  uploadProductImageAsTenantMember,
+} from '@/server/services/store-asset.service';
 
 const MAX_MULTIPART_BYTES = 6 * 1024 * 1024;
 
@@ -47,8 +50,13 @@ export async function POST(request: Request) {
 
     // IDs determinísticos do seed seguem o formato GUID, mas não carregam
     // necessariamente os bits de versão exigidos por z.uuid().
-    const productId = z.guid().safeParse(formData.get('productId'));
-    if (!productId.success) throw new ValidationError('O produto informado é inválido.');
+    // Com optionId, a foto vai para um sabor; sem, para o produto.
+    const rawOptionId = formData.get('optionId');
+    const optionId = rawOptionId ? z.guid().safeParse(rawOptionId) : null;
+    if (optionId && !optionId.success) throw new ValidationError('A opção informada é inválida.');
+    const productId = optionId ? null : z.guid().safeParse(formData.get('productId'));
+    if (productId && !productId.success)
+      throw new ValidationError('O produto informado é inválido.');
 
     const metadata = storeAssetUploadMetadataSchema.safeParse({
       assetType: 'PRODUCT_IMAGE',
@@ -64,14 +72,16 @@ export async function POST(request: Request) {
       );
     }
 
-    const { asset, replacedAssetId } = await uploadProductImageAsTenantMember({
+    const uploadInput = {
       tenantId: session.tenantId,
       storeId: store.id,
-      productId: productId.data,
       userId: session.userId,
       file,
       altText: metadata.data.altText,
-    });
+    };
+    const { asset, replacedAssetId } = optionId?.success
+      ? await uploadOptionImageAsTenantMember({ ...uploadInput, optionId: optionId.data })
+      : await uploadProductImageAsTenantMember({ ...uploadInput, productId: productId!.data! });
 
     revalidateProductAssetCaches(store.id, asset.id, replacedAssetId);
 

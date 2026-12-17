@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 
@@ -52,5 +52,41 @@ describe('seletor de opções do storefront', () => {
     fireEvent.click(small);
 
     expect(small).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('na pizza mostra o progresso, a fração de cada sabor e o preço montado', () => {
+    render(
+      <ControlledSelector
+        group={{
+          id: 'flavors',
+          title: 'Sabores',
+          description: null,
+          isRequired: true,
+          isMultiple: true,
+          minSelections: 2,
+          maxSelections: 2,
+          pricingMode: 'AVERAGE',
+          options: [
+            { id: 'calabresa', name: 'Calabresa', price: 4890 },
+            { id: 'margherita', name: 'Margherita', price: 4290 },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByText('0 de 2')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Calabresa/ }));
+    expect(screen.getByText('½ Calabresa')).toBeInTheDocument();
+    expect(screen.getByText('Falta escolher 1 sabor.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Margherita/ }));
+    const summary = screen.getByRole('status');
+    expect(
+      within(summary)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['½ Calabresa', '½ Margherita']);
+    expect(summary.querySelectorAll('.pizza-split-slice')).toHaveLength(2);
+    expect(screen.getByText(/45,90.*desmarque um sabor/)).toBeInTheDocument();
   });
 });

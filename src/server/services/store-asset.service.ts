@@ -298,6 +298,88 @@ export async function uploadProductImageAsTenantMember(input: {
   return { asset, replacedAssetId };
 }
 
+/**
+ * Foto de um sabor (ou outra opção). Cria e associa na mesma transação; a foto
+ * anterior é liberada quando nada mais a usa.
+ */
+export async function uploadOptionImageAsTenantMember(input: {
+  tenantId: string;
+  storeId: string;
+  optionId: string;
+  userId: string;
+  file: File;
+  altText: string;
+}) {
+  const option = await getDb().productOption.findFirst({
+    where: {
+      id: input.optionId,
+      archivedAt: null,
+      group: { product: { tenantId: input.tenantId, storeId: input.storeId, archivedAt: null } },
+    },
+    select: { id: true, imageAssetId: true },
+  });
+  if (!option) throw new NotFoundError('Opção');
+
+  const replacedAssetId = option.imageAssetId;
+  const asset = await _runUpload(
+    input.tenantId,
+    input.storeId,
+    input.userId,
+    input.file,
+    { assetType: 'PRODUCT_IMAGE', altText: input.altText },
+    {
+      afterCreate: async (tx, created) => {
+        const updated = await tx.productOption.updateMany({
+          where: { id: input.optionId, imageAssetId: replacedAssetId },
+          data: { imageAssetId: created.id, version: { increment: 1 } },
+        });
+        if (updated.count !== 1) {
+          throw new ConflictError('A foto foi alterada por outro usuário. Tente novamente.');
+        }
+        await tx.auditLog.create({
+          data: {
+            tenantId: input.tenantId,
+            storeId: input.storeId,
+            userId: input.userId,
+            action: 'OPTION_UPDATED',
+            entity: 'ProductOption',
+            entityId: input.optionId,
+            metadata: { changedFields: ['imageAssetId'], assetId: created.id, replacedAssetId },
+          },
+        });
+        if (replacedAssetId) await releaseOptionImageIfUnused(tx, input, replacedAssetId);
+      },
+    },
+  );
+  return { asset, replacedAssetId };
+}
+
+/** Marca a foto como apagada se nenhum produto, opção, oferta ou pedido a usa. */
+export async function releaseOptionImageIfUnused(
+  tx: Prisma.TransactionClient,
+  scope: { tenantId: string; storeId: string },
+  assetId: string,
+) {
+  const [options, products, orderItems, offers] = await Promise.all([
+    tx.productOption.count({ where: { imageAssetId: assetId } }),
+    tx.product.count({ where: { imageAssetId: assetId } }),
+    tx.orderItem.count({ where: { imageAssetId: assetId } }),
+    tx.storeOffer.count({ where: { imageAssetId: assetId } }),
+  ]);
+  if (options + products + orderItems + offers > 0) return;
+  await tx.storeAsset.updateMany({
+    where: {
+      id: assetId,
+      tenantId: scope.tenantId,
+      storeId: scope.storeId,
+      assetType: 'PRODUCT_IMAGE',
+      status: 'ACTIVE',
+      deletedAt: null,
+    },
+    data: { status: 'DELETED', deletedAt: new Date() },
+  });
+}
+
 export async function deleteStoreAsset(tenantId: string, storeId: string, assetId: string) {
   const context = await requireStoreBrandingAccess(tenantId, storeId);
   const asset = await assetRepo.findScopedStoreAsset(tenantId, storeId, assetId);

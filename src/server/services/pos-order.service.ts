@@ -468,10 +468,17 @@ export async function getPosWorkspace() {
               minSelections: true,
               maxSelections: true,
               pricingMode: true,
+              kind: true,
               options: {
                 where: { isAvailable: true, archivedAt: null },
                 orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-                select: { id: true, name: true, price: true },
+                select: {
+                  id: true,
+                  name: true,
+                  price: true,
+                  maxFlavors: true,
+                  sizePrices: { select: { sizeOptionId: true, price: true } },
+                },
               },
             },
           },

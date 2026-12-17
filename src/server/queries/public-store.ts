@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { minimumFlavorGroupCharge } from '@/domain/catalog/option-pricing';
+import { minimumRequiredOptionsCharge } from '@/domain/catalog/pizza-sizes';
 import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
 
@@ -891,18 +891,30 @@ async function getCatalogFromDb(
           optionGroups: {
             where: { isActive: true, archivedAt: null },
             select: {
+              id: true,
               isRequired: true,
+              isMultiple: true,
               minSelections: true,
+              maxSelections: true,
               pricingMode: true,
+              kind: true,
               _count: { select: { options: { where: { isAvailable: true, archivedAt: null } } } },
-              // Preços só dos grupos de sabores obrigatórios, para o "a partir de".
+              // Preços só dos sabores e tamanhos obrigatórios, para o "a partir de".
               options: {
                 where: {
                   isAvailable: true,
                   archivedAt: null,
-                  group: { isRequired: true, pricingMode: { not: 'SUM' } },
+                  group: {
+                    isRequired: true,
+                    OR: [{ pricingMode: { not: 'SUM' } }, { kind: 'SIZE' }],
+                  },
                 },
-                select: { price: true },
+                select: {
+                  id: true,
+                  price: true,
+                  maxFlavors: true,
+                  sizePrices: { select: { sizeOptionId: true, price: true } },
+                },
               },
             },
           },
@@ -931,18 +943,7 @@ async function getCatalogFromDb(
           ? optionGroups.some((group) => group._count.options > 0)
           : true,
         startingPrice: optionGroups
-          ? product.basePrice +
-            optionGroups.reduce(
-              (total, group) =>
-                total +
-                minimumFlavorGroupCharge({
-                  pricingMode: group.pricingMode,
-                  isRequired: group.isRequired,
-                  minSelections: group.minSelections,
-                  prices: group.options.map((option) => option.price),
-                }),
-              0,
-            )
+          ? product.basePrice + minimumRequiredOptionsCharge(optionGroups)
           : product.basePrice,
         imageUrl: product.imageAssetId
           ? storeAssetUrl(product.imageAssetId, 384)
@@ -992,6 +993,7 @@ async function getPublicProductDetailFromDb(
           minSelections: true,
           maxSelections: true,
           pricingMode: true,
+          kind: true,
           options: {
             where: { isAvailable: true, archivedAt: null },
             orderBy: { sortOrder: 'asc' },
@@ -999,6 +1001,10 @@ async function getPublicProductDetailFromDb(
               id: true,
               name: true,
               price: true,
+              description: true,
+              imageAssetId: true,
+              maxFlavors: true,
+              sizePrices: { select: { sizeOptionId: true, price: true } },
             },
           },
         },
@@ -1009,6 +1015,13 @@ async function getPublicProductDetailFromDb(
   if (!product) return null;
   return {
     ...product,
+    optionGroups: product.optionGroups.map((group) => ({
+      ...group,
+      options: group.options.map(({ imageAssetId, ...option }) => ({
+        ...option,
+        imageUrl: imageAssetId ? storeAssetUrl(imageAssetId, 192) : null,
+      })),
+    })),
     imageUrl: product.imageAssetId ? storeAssetUrl(product.imageAssetId, 768) : product.imageUrl,
   };
 }

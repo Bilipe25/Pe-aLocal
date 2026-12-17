@@ -1,4 +1,5 @@
 import { priceSelectedOptions } from '@/domain/catalog/option-pricing';
+import { applySelectedPizzaSize } from '@/domain/catalog/pizza-sizes';
 import {
   distanceDeliveryFee,
   distanceInMeters,
@@ -881,6 +882,7 @@ export async function calculateCheckoutQuote(
           minSelections: true,
           maxSelections: true,
           pricingMode: true,
+          kind: true,
           isActive: true,
           archivedAt: true,
           options: {
@@ -893,6 +895,8 @@ export async function calculateCheckoutQuote(
               sortOrder: true,
               isAvailable: true,
               archivedAt: true,
+              maxFlavors: true,
+              sizePrices: { select: { sizeOptionId: true, price: true } },
             },
           },
         },
@@ -1085,7 +1089,7 @@ export async function calculateCheckoutQuote(
   let automaticDiscount = 0;
 
   function resolveProductLine(
-    product: (typeof products)[number] | undefined,
+    storedProduct: (typeof products)[number] | undefined,
     item: {
       lineId: string;
       productId: string;
@@ -1099,6 +1103,11 @@ export async function calculateCheckoutQuote(
     > = {},
     reportedLineId = item.lineId,
   ): CheckoutQuoteLineDto | null {
+    // O tamanho da pizza ajusta o preço e o limite dos sabores antes de validar.
+    const product = storedProduct && {
+      ...storedProduct,
+      optionGroups: applySelectedPizzaSize(storedProduct.optionGroups, item.optionIds),
+    };
     if (
       !product ||
       !product.category.isActive ||

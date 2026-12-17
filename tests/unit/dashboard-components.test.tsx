@@ -415,6 +415,7 @@ describe('componentes do painel do tenant', () => {
             title: 'Adicionais',
             description: 'Escolha seus complementos',
             pricingMode: 'SUM',
+            kind: 'STANDARD',
             isRequired: false,
             isMultiple: true,
             minSelections: 0,
@@ -422,7 +423,17 @@ describe('componentes do painel do tenant', () => {
             sortOrder: 0,
             isActive: true,
             options: [
-              { id: 'option-1', name: 'Bacon extra', price: 400, isAvailable: true, sortOrder: 0 },
+              {
+                id: 'option-1',
+                name: 'Bacon extra',
+                price: 400,
+                description: null,
+                imageAssetId: null,
+                maxFlavors: null,
+                sizePrices: [],
+                isAvailable: true,
+                sortOrder: 0,
+              },
             ],
           },
         ]}

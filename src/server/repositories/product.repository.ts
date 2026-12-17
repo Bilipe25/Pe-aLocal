@@ -63,6 +63,7 @@ export async function findProductById(id: string, tenantId: string) {
           options: {
             where: { archivedAt: null },
             orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+            include: { sizePrices: { select: { sizeOptionId: true, price: true } } },
           },
         },
       },

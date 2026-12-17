@@ -1,4 +1,5 @@
 import type { OptionGroupPricingMode } from '@/domain/catalog/option-pricing';
+import type { OptionGroupKind } from '@/domain/catalog/pizza-sizes';
 
 export type PublicDeliveryFeeMode = 'ZONES' | 'FIXED' | 'DISTANCE';
 
@@ -12,6 +13,13 @@ export interface PublicStorefrontOptionDto {
   id: string;
   name: string;
   price: number;
+  /** Ingredientes do sabor ou detalhes do tamanho. */
+  description?: string | null;
+  imageUrl?: string | null;
+  /** Só em tamanhos: até quantos sabores. */
+  maxFlavors?: number | null;
+  /** Só em sabores: preço da pizza inteira em cada tamanho. */
+  sizePrices?: { sizeOptionId: string; price: number }[];
 }
 
 export type PublicCheckoutPaymentMethod =
@@ -52,6 +60,8 @@ export interface PublicStorefrontOptionGroupDto {
   maxSelections: number;
   /** Ausente (cache antigo) conta como SUM. */
   pricingMode?: OptionGroupPricingMode;
+  /** SIZE: tamanhos da pizza. Ausente conta como STANDARD. */
+  kind?: OptionGroupKind;
   options: PublicStorefrontOptionDto[];
 }
 
