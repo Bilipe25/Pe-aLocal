@@ -7,6 +7,8 @@ export interface AiTextRequest {
   messages: AiChatMessage[];
   maxTokens: number;
   temperature: number;
+  /** Tempo máximo de espera; o padrão do provedor serve para textos curtos. */
+  timeoutMs?: number;
 }
 
 export interface AiTextResult {

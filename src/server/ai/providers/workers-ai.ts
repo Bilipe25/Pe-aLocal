@@ -69,7 +69,7 @@ export class WorkersAiProvider implements AiProvider {
         (
           this.binding.run as (model: string, input: unknown, options?: unknown) => Promise<unknown>
         )(this.model, buildInput(this.model, request), options),
-        TIMEOUT_MS,
+        request.timeoutMs ?? TIMEOUT_MS,
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

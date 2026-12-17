@@ -41,7 +41,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
             temperature: request.temperature,
           }),
         }),
-        TIMEOUT_MS,
+        request.timeoutMs ?? TIMEOUT_MS,
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

@@ -10,6 +10,7 @@ import * as categoryRepo from '@/server/repositories/category.repository';
 import * as productRepo from '@/server/repositories/product.repository';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
 import { analyzeCatalogReadiness } from '@/server/services/catalog-readiness.service';
+import { isAiAvailable } from '@/server/services/ai-assistant.service';
 
 export const metadata = { title: 'Catálogo' };
 
@@ -25,6 +26,7 @@ export default async function CatalogPage() {
     session.tenantRole,
     Permission.ARCHIVE_CATALOG_ITEMS,
   );
+  const aiAvailable = canManageCatalog && isAiAvailable();
   const canReorderCatalog = hasTenantPermission(session.tenantRole, Permission.REORDER_CATALOG);
   const canManageAvailability = hasTenantPermission(
     session.tenantRole,
@@ -74,7 +76,7 @@ export default async function CatalogPage() {
       />
 
       {categories.length === 0 && canManageCatalog ? (
-        <CatalogStartOptions />
+        <CatalogStartOptions aiAvailable={aiAvailable} />
       ) : categories.length === 0 ? (
         <EmptyState
           icon={<UtensilsCrossed className="h-6 w-6" />}
@@ -95,6 +97,7 @@ export default async function CatalogPage() {
           canManageCatalog={canManageCatalog}
           canReorderCatalog={canReorderCatalog}
           canManageAvailability={canManageAvailability}
+          aiAvailable={aiAvailable}
         />
       )}
     </div>

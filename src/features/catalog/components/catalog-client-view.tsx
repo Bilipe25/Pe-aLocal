@@ -62,6 +62,7 @@ interface CatalogClientViewProps {
   canManageCatalog: boolean;
   canReorderCatalog: boolean;
   canManageAvailability: boolean;
+  aiAvailable?: boolean;
 }
 
 function normalize(value: string) {
@@ -82,6 +83,7 @@ export function CatalogClientView({
   canManageCatalog,
   canReorderCatalog,
   canManageAvailability,
+  aiAvailable = false,
 }: CatalogClientViewProps) {
   const [query, setQuery] = useState('');
   const [reorderMode, setReorderMode] = useState(false);
@@ -191,6 +193,7 @@ export function CatalogClientView({
             products={products}
             canManageCatalog={canManageCatalog}
             canManageAvailability={canManageAvailability}
+            aiAvailable={aiAvailable}
           />
         ) : null}
         {reorderMode ? (
