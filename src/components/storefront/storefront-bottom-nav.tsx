@@ -172,6 +172,8 @@ export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavP
                   : item.label
               }
               onClick={item.key === 'catalog' ? handleCatalogClick : undefined}
+              // O cardápio restaura a própria posição na lista ao voltar.
+              scroll={item.key === 'catalog' ? false : undefined}
             >
               <StorefrontNavItemContent
                 active={active}

@@ -444,6 +444,7 @@ export function CartView({
       <StorePurchaseHeader
         backHref={baseHref}
         backLabel="Voltar ao cardápio"
+        backRestoresScroll
         title="Sua sacola"
         storeName={storeName}
         logoImageUrl={logoImageUrl}

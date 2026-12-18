@@ -12,6 +12,8 @@ interface StorePurchaseHeaderProps {
   logoImageUrl?: string | null;
   logoImageAssetId?: string | null;
   className?: string;
+  /** O destino restaura a própria rolagem (o cardápio volta ao ponto da lista). */
+  backRestoresScroll?: boolean;
 }
 
 export function StorePurchaseHeader({
@@ -22,10 +24,11 @@ export function StorePurchaseHeader({
   logoImageUrl = null,
   logoImageAssetId = null,
   className,
+  backRestoresScroll = false,
 }: StorePurchaseHeaderProps) {
   return (
     <header className={cn('storefront-purchase-header', className)}>
-      <Link href={backHref} aria-label={backLabel}>
+      <Link href={backHref} aria-label={backLabel} scroll={!backRestoresScroll}>
         <ArrowLeft aria-hidden="true" />
       </Link>
       <span className="storefront-purchase-logo" aria-hidden="true">

@@ -413,6 +413,43 @@ describe('catálogo público', () => {
     expect(updateCatalogMemory).toHaveBeenCalledWith({ scrollY: 777 });
   });
 
+  it('guarda a posição do cardápio mesmo se a próxima página já rolou para o topo', () => {
+    const updateCatalogMemory = vi.fn();
+    mocks.shellState = {
+      storeId: 'store-1',
+      storeSlug: 'loja-1',
+      hydrated: true,
+      getCatalogMemory: () => ({
+        search: '',
+        sort: 'RELEVANCE',
+        onlyAvailable: false,
+        activeCategoryId: null,
+        scrollY: 0,
+      }),
+      updateCatalogMemory,
+      getCachedProductDetail: vi.fn(() => null),
+      cacheProductDetail: vi.fn(),
+    };
+    const view = render(
+      <CatalogView
+        categories={categories}
+        storeId="store-1"
+        storeSlug="loja-1"
+        storeOpen
+        customization={createDefaultCustomization()}
+        banners={[]}
+      />,
+    );
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 835 });
+    fireEvent.scroll(window);
+    // A sacola entra e leva a janela ao topo antes de o cardápio desmontar.
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
+
+    view.unmount();
+
+    expect(updateCatalogMemory).toHaveBeenLastCalledWith({ scrollY: 835 });
+  });
+
   it('mostra erro recuperável e tenta carregar o detalhe novamente', async () => {
     mocks.fetch
       .mockResolvedValueOnce(response({ message: 'Falha temporária.' }, 500))
