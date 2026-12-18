@@ -253,6 +253,8 @@ export type PublicStorefrontOfferDto = PublicOfferConditions &
         name: string;
         description: string | null;
         benefitLabel: string;
+        /** Subtotal mínimo para o benefício valer (centavos); ausente quando não há. */
+        minSubtotal?: number;
         product?: PublicStorefrontProductSummaryDto;
         imageUrl: string | null;
         imageAssetId: string | null;
@@ -464,4 +466,11 @@ export interface PublicRecentOrderDto {
   }>;
   extraThumbnailsCount: number;
   items: PublicRecentOrderItemDto[];
+}
+
+/** Programa de fidelidade ativo, como o cardápio público o anuncia. */
+export interface PublicLoyaltyPromiseDto {
+  requiredOrders: number;
+  rewardLabel: string;
+  minimumOrderValue: number;
 }

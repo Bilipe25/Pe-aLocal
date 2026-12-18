@@ -11,6 +11,7 @@ import {
   getPublicStoreAvailabilityInput,
   getPublicStoreSnapshotBySlug,
 } from '@/server/queries/public-store';
+import { getPublicLoyaltyPromise } from '@/server/queries/public-loyalty';
 
 /**
  * Vitrine estática com revalidação incremental (ISR).
@@ -51,11 +52,12 @@ export default async function StorePage({ params }: StorePageProps) {
     redirect(`/${store.slug}`);
   }
 
-  const [categories, deliveryZones, offers, availability] = await Promise.all([
+  const [categories, deliveryZones, offers, availability, loyalty] = await Promise.all([
     getPublicCatalog(store.id, store.tenantId, store.customization.categoryImages, store.timeZone),
     store.settings?.deliveryEnabled ? getPublicDeliveryZones(store.id) : Promise.resolve([]),
     getPublicOffers(store.id, store.tenantId, store.timeZone),
     getPublicStoreAvailabilityInput(store),
+    getPublicLoyaltyPromise(store.id, store.tenantId),
   ]);
   const deliveryOffer = storefrontDeliveryOffer(store.settings, deliveryZones);
   const minDeliveryFee = deliveryOffer.minDeliveryFee;
@@ -130,6 +132,7 @@ export default async function StorePage({ params }: StorePageProps) {
           banners: store.customization.banners,
           showFeaturedProductsSection: store.settings?.showFeaturedProductsSection ?? true,
           minOrderValue: store.settings?.minOrderValue,
+          loyalty,
         }}
       />
 

@@ -29,8 +29,10 @@ import { useStorefrontCanSchedule } from '@/components/storefront/storefront-sch
 import { ScrollToTop } from '@/components/storefront/scroll-to-top';
 import { StoreBanners } from '@/components/storefront/store-banners';
 import { StorefrontFilters } from '@/components/storefront/storefront-filters';
+import { StorefrontBenefits } from '@/components/storefront/storefront-benefits';
 import { StorefrontOffers } from '@/components/storefront/storefront-offers';
 import { useLiveOffers } from '@/hooks/use-live-offers';
+import { buildStorefrontBenefits } from '@/features/storefront/benefits';
 import { productPromotionPrices } from '@/features/storefront/offer-presentation';
 import { StorefrontSearch } from '@/components/storefront/storefront-search';
 import { storeAssetUrl } from '@/features/assets/urls';
@@ -49,6 +51,7 @@ import { formatCurrency } from '@/lib/utils';
 import type { StoreCustomizationConfig, StoreSection } from '@/schemas/customization';
 import { selectCartStoreId, selectCartTotal, useCartStore } from '@/stores/cart-store';
 import type {
+  PublicLoyaltyPromiseDto,
   PublicStorefrontBannerDto,
   PublicStorefrontCategoryDto,
   PublicStorefrontProductDetailDto,
@@ -70,6 +73,8 @@ interface CatalogViewProps {
   initialCouponCode?: string | null;
   showFeaturedProductsSection?: boolean;
   minOrderValue?: number | null;
+  /** Fidelidade ativa, anunciada na faixa de benefícios; ausente no consumo no local. */
+  loyalty?: PublicLoyaltyPromiseDto | null;
   personalizationSlot?: ReactNode;
   cartScopeId?: string;
   cartHref?: string;
@@ -161,6 +166,7 @@ export function CatalogView({
   personalizationSlot,
   cartScopeId = storeId,
   cartHref = `/${storeSlug}/cart`,
+  loyalty = null,
 }: CatalogViewProps) {
   const shellState = useOptionalStorefrontClientState();
   const shellManagesStore = shellState?.storeId === storeId && shellState.storeSlug === storeSlug;
@@ -265,6 +271,7 @@ export function CatalogView({
     cartHref.startsWith('/q/') ? 'DINE_IN' : undefined,
   );
   const promotionalPrices = useMemo(() => productPromotionPrices(offers), [offers]);
+  const benefits = useMemo(() => buildStorefrontBenefits({ offers, loyalty }), [offers, loyalty]);
   const catalogIndex = useMemo(
     () => createCatalogIndex(categories, promotionalPrices),
     [categories, promotionalPrices],
@@ -366,6 +373,16 @@ export function CatalogView({
     setSearch('');
     // Espera a lista completa voltar antes de rolar até a categoria.
     window.setTimeout(() => handleCategoryClick(id), 80);
+  }
+
+  function scrollToOffers() {
+    const reduceMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById('ofertas')?.scrollIntoView({
+      behavior: reduceMotion ? 'auto' : 'smooth',
+      block: 'start',
+    });
   }
 
   function handleCategoryClick(id: string) {
@@ -875,6 +892,14 @@ export function CatalogView({
           onFilterClick={() => setFiltersOpen(true)}
           activeFilterCount={activeFilterCount}
           isBusy={search !== deferredSearch}
+        />
+      )}
+
+      {!showSearchSummary && (
+        <StorefrontBenefits
+          benefits={benefits}
+          loyaltyHref={`/${storeSlug}/loyalty`}
+          onOfferClick={scrollToOffers}
         />
       )}
 
