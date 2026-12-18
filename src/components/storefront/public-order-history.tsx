@@ -86,21 +86,39 @@ function isTrackingState(value: unknown): value is CustomerOrderTrackingStateDTO
   );
 }
 
-function formatOrderDate(value: string) {
+const timeFormatter = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const dayFormatter = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short' });
+
+function isSameDay(left: Date, right: Date) {
+  return (
+    left.getFullYear() === right.getFullYear() &&
+    left.getMonth() === right.getMonth() &&
+    left.getDate() === right.getDate()
+  );
+}
+
+/** "Hoje, 14:20", "Ontem, 09:05" ou "16 de dez., 19:40". */
+export function formatOrderDate(value: string, now = new Date()) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return 'Data indisponível';
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const day = isSameDay(date, now)
+    ? 'Hoje'
+    : isSameDay(date, yesterday)
+      ? 'Ontem'
+      : dayFormatter.format(date);
+  return `${day}, ${timeFormatter.format(date)}`;
+}
 
-  try {
-    return new Intl.DateTimeFormat('pt-BR', {
-      day: '2-digit',
-      month: 'short',
-    }).format(date);
-  } catch {
-    return new Intl.DateTimeFormat('pt-BR', {
-      day: '2-digit',
-      month: 'short',
-    }).format(date);
-  }
+function formatEstimate(estimate: CustomerOrderTrackingStateDTO['estimate']) {
+  if (!estimate) return null;
+  const min = new Date(estimate.minAt);
+  const max = new Date(estimate.maxAt);
+  if (!Number.isFinite(min.getTime()) || !Number.isFinite(max.getTime())) return null;
+  const minLabel = timeFormatter.format(min);
+  const maxLabel = timeFormatter.format(max);
+  return `${estimate.label}: ${minLabel === maxLabel ? minLabel : `${minLabel}–${maxLabel}`}`;
 }
 
 async function loadTrackingBatch(records: PublicOrderHistoryRecord[], storeSlug: string) {
@@ -138,12 +156,19 @@ export function PublicOrderHistory({
   const setStore = usePublicOrderHistoryStore((state) => state.setStore);
   const removeOrder = usePublicOrderHistoryStore((state) => state.removeOrder);
   const clearOrders = usePublicOrderHistoryStore((state) => state.clearOrders);
+  const rememberOrder = usePublicOrderHistoryStore((state) => state.rememberOrder);
   const [items, setItems] = useState<HistoryItem[]>([]);
   const [statusMessage, setStatusMessage] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [selectedToken, setSelectedToken] = useState<string | null>(null);
   const [selectedSummary, setSelectedSummary] = useState<
-    { orderNumber: number; itemsSummary?: string | null; totalCents?: number | null } | undefined
+    | {
+        orderNumber: number;
+        itemsSummary?: string | null;
+        totalCents?: number | null;
+        status?: string | null;
+      }
+    | undefined
   >(undefined);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [repeatingToken, setRepeatingToken] = useState<string | null>(null);
@@ -154,6 +179,7 @@ export function PublicOrderHistory({
       orderNumber: item.tracking.orderNumber,
       itemsSummary: item.tracking.itemsSummary,
       totalCents: item.tracking.totalCents,
+      status: item.tracking.status,
     });
     setSheetOpen(true);
   };
@@ -178,6 +204,21 @@ export function PublicOrderHistory({
     } finally {
       setRepeatingToken(null);
     }
+  };
+
+  const handleClearHistory = () => {
+    const snapshot = [...orders];
+    clearOrders();
+    setStatusMessage('Pedidos lembrados removidos deste aparelho.');
+    toast('Histórico limpo neste aparelho.', {
+      action: {
+        label: 'Desfazer',
+        onClick: () => {
+          for (const record of [...snapshot].reverse()) rememberOrder(record);
+          setStatusMessage('Pedidos lembrados restaurados.');
+        },
+      },
+    });
   };
 
   useEffect(() => {
@@ -260,189 +301,189 @@ export function PublicOrderHistory({
     );
   }
 
+  const isActiveItem = (item: HistoryItem) =>
+    item.status === 'success' &&
+    item.tracking.status !== 'DELIVERED' &&
+    item.tracking.status !== 'CANCELLED';
+  const activeItems = visibleItems.filter(isActiveItem);
+  const previousItems = visibleItems.filter((item) => !isActiveItem(item));
+
+  const renderItem = (item: HistoryItem) => {
+    const orderKey = item.record.trackingToken;
+    if (item.status === 'loading') {
+      return (
+        <li
+          key={orderKey}
+          className="storefront-public-order-history-item is-loading"
+          aria-busy="true"
+        >
+          <span className="storefront-public-order-history-icon" aria-hidden="true">
+            <RefreshCw />
+          </span>
+          <span>Atualizando pedido…</span>
+        </li>
+      );
+    }
+
+    if (item.status === 'error') {
+      return (
+        <li key={orderKey} className="storefront-public-order-history-item is-error">
+          <span className="storefront-public-order-history-icon" aria-hidden="true">
+            <AlertCircle />
+          </span>
+          <span className="storefront-public-order-history-details">
+            <strong>Pedido lembrado</strong>
+            <span>{item.message}</span>
+          </span>
+          <span className="storefront-public-order-history-error-actions">
+            <button
+              type="button"
+              className="storefront-public-order-history-retry"
+              onClick={() => setReloadKey((current) => current + 1)}
+            >
+              Tentar novamente
+            </button>
+            <button
+              type="button"
+              className="storefront-public-order-history-remove"
+              onClick={() => removeOrder(item.record.trackingToken)}
+              aria-label="Remover pedido lembrado"
+            >
+              Remover
+            </button>
+          </span>
+        </li>
+      );
+    }
+
+    const presentation = statusPresentation[item.tracking.status];
+    const StatusIcon = presentation.icon;
+    const isActive = isActiveItem(item);
+    const tone = isActive ? 'active' : presentation.tone;
+    const estimateLabel = isActive ? formatEstimate(item.tracking.estimate) : null;
+
+    return (
+      <li
+        key={orderKey}
+        className={cn('storefront-public-order-history-item', isActive && 'is-active')}
+      >
+        <div className="storefront-public-order-history-top">
+          <span className={`storefront-public-order-history-icon is-${tone}`} aria-hidden="true">
+            <StatusIcon />
+          </span>
+          <div className="storefront-public-order-history-title">
+            <strong>Pedido #{item.tracking.orderNumber}</strong>
+            <span className={`storefront-public-order-history-badge is-${tone}`}>
+              {presentation.label}
+            </span>
+          </div>
+          {item.tracking.totalCents ? (
+            <strong className="storefront-public-order-history-total">
+              {formatCurrency(item.tracking.totalCents)}
+            </strong>
+          ) : null}
+        </div>
+
+        {item.tracking.itemsSummary && (
+          <p className="storefront-public-order-history-summary">{item.tracking.itemsSummary}</p>
+        )}
+
+        {estimateLabel && (
+          <p className="storefront-public-order-history-estimate">
+            <Clock3 aria-hidden="true" />
+            {estimateLabel}
+          </p>
+        )}
+
+        <div className="storefront-public-order-history-footer">
+          <span>
+            {formatOrderDate(item.record.createdAt)} ·{' '}
+            {item.tracking.modality === 'DELIVERY' ? 'Entrega' : 'Retirada'}
+          </span>
+          <div className="storefront-public-order-history-actions">
+            {isActive ? (
+              <Link
+                href={`/${storeSlug}/order/${item.record.trackingToken}`}
+                className="storefront-public-order-history-link is-active"
+                aria-label={`Acompanhar pedido ${item.tracking.orderNumber}`}
+              >
+                Acompanhar
+              </Link>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="storefront-history-details"
+                  onClick={() => handleOpenDetails(item)}
+                  aria-label={`Ver detalhes do pedido ${item.tracking.orderNumber}`}
+                >
+                  Detalhes
+                </button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleReorder(item.record.trackingToken)}
+                  disabled={repeatingToken !== null}
+                  className="storefront-history-repeat min-h-11 shrink-0 gap-1 px-3 text-sm font-bold"
+                  aria-label={`Pedir novamente o pedido ${item.tracking.orderNumber}`}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  {repeatingToken === item.record.trackingToken ? 'Revisando…' : 'Pedir de novo'}
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      </li>
+    );
+  };
+
   return (
     <section
       className="storefront-public-order-history"
-      aria-labelledby="storefront-public-order-history-title"
+      aria-label="Pedidos lembrados neste aparelho"
       data-order-history-count={visibleItems.length}
     >
-      <div className="storefront-public-order-history-header">
-        <div>
-          <h2 id="storefront-public-order-history-title" className="hidden sm:block">
-            Seus pedidos
-          </h2>
-          <p className="hidden sm:block">Acompanhe o andamento dos seus pedidos recentes.</p>
-        </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            clearOrders();
-            setStatusMessage('Pedidos lembrados removidos deste aparelho.');
-          }}
-          aria-label="Limpar pedidos lembrados"
-        >
-          <Trash2
-            className="text-text-muted group-hover:text-error h-4 w-4 transition-colors"
-            aria-hidden="true"
-          />
-          <span className="text-xs font-medium">Limpar histórico</span>
-        </Button>
-      </div>
-
-      <ul className="storefront-public-order-history-list">
-        {visibleItems.length === 0 && items.length === 0 && (
+      {visibleItems.length === 0 && items.length === 0 && (
+        <ul className="storefront-public-order-history-list">
           <li className="storefront-public-order-history-item is-loading" aria-busy="true">
             <span className="storefront-public-order-history-icon" aria-hidden="true">
               <RefreshCw />
             </span>
             <span>Atualizando pedidos…</span>
           </li>
-        )}
-        {visibleItems.map((item) => {
-          const orderKey = item.record.trackingToken;
-          if (item.status === 'loading') {
-            return (
-              <li
-                key={orderKey}
-                className="storefront-public-order-history-item is-loading"
-                aria-busy="true"
-              >
-                <span className="storefront-public-order-history-icon" aria-hidden="true">
-                  <RefreshCw />
-                </span>
-                <span>Atualizando pedido…</span>
-              </li>
-            );
-          }
+        </ul>
+      )}
 
-          if (item.status === 'error') {
-            return (
-              <li key={orderKey} className="storefront-public-order-history-item is-error">
-                <span className="storefront-public-order-history-icon" aria-hidden="true">
-                  <AlertCircle />
-                </span>
-                <span className="storefront-public-order-history-details">
-                  <strong>Pedido lembrado</strong>
-                  <span>{item.message}</span>
-                </span>
-                <span className="storefront-public-order-history-error-actions">
-                  <button
-                    type="button"
-                    className="storefront-public-order-history-retry"
-                    onClick={() => setReloadKey((current) => current + 1)}
-                  >
-                    Tentar novamente
-                  </button>
-                  <button
-                    type="button"
-                    className="storefront-public-order-history-remove"
-                    onClick={() => removeOrder(item.record.trackingToken)}
-                    aria-label="Remover pedido lembrado"
-                  >
-                    Remover
-                  </button>
-                </span>
-              </li>
-            );
-          }
+      {activeItems.length > 0 && (
+        <div className="storefront-public-order-history-group">
+          <h2>Em andamento</h2>
+          <ul className="storefront-public-order-history-list">{activeItems.map(renderItem)}</ul>
+        </div>
+      )}
 
-          const presentation = statusPresentation[item.tracking.status];
-          const StatusIcon = presentation.icon;
-          const isActive =
-            item.tracking.status !== 'DELIVERED' && item.tracking.status !== 'CANCELLED';
+      {previousItems.length > 0 && (
+        <div className="storefront-public-order-history-group">
+          <h2>{activeItems.length > 0 ? 'Anteriores' : 'Seus pedidos'}</h2>
+          <ul className="storefront-public-order-history-list">{previousItems.map(renderItem)}</ul>
+        </div>
+      )}
 
-          return (
-            <li
-              key={orderKey}
-              className={cn(
-                'storefront-public-order-history-item transition-all',
-                isActive && 'is-active',
-              )}
-            >
-              <div className="flex w-full items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    className={`storefront-public-order-history-icon is-${isActive ? 'active' : presentation.tone}`}
-                    aria-hidden="true"
-                  >
-                    <StatusIcon />
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    <strong className="text-text font-mono text-sm font-bold">
-                      Pedido #{item.tracking.orderNumber}
-                    </strong>
-                    <span
-                      className={`storefront-public-order-history-badge is-${isActive ? 'active' : presentation.tone}`}
-                    >
-                      {presentation.label}
-                    </span>
-                  </div>
-                </div>
-
-                {item.tracking.status === 'DELIVERED' ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handleReorder(item.record.trackingToken);
-                    }}
-                    disabled={repeatingToken !== null}
-                    className="storefront-history-repeat min-h-11 shrink-0 gap-1 px-3 text-sm font-bold"
-                    aria-label={`Pedir novamente o pedido ${item.tracking.orderNumber}`}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                    {repeatingToken === item.record.trackingToken ? 'Revisando…' : 'Pedir de novo'}
-                  </Button>
-                ) : (
-                  <Link
-                    href={`/${storeSlug}/order/${item.record.trackingToken}`}
-                    onClick={(e) => e.stopPropagation()}
-                    className={cn(
-                      'storefront-public-order-history-link shrink-0',
-                      isActive && 'is-active',
-                    )}
-                    aria-label={`Acompanhar pedido ${item.tracking.orderNumber}`}
-                  >
-                    {isActive ? 'Acompanhar' : 'Ver pedido'}
-                  </Link>
-                )}
-              </div>
-
-              {item.tracking.itemsSummary && (
-                <p className="storefront-public-order-history-summary text-text-primary text-xs font-medium break-words">
-                  {item.tracking.itemsSummary}
-                </p>
-              )}
-
-              <div className="border-tinta/5 text-text-muted flex w-full items-center justify-between border-t pt-1.5 text-xs">
-                <span>
-                  {formatOrderDate(item.record.createdAt)} ·{' '}
-                  {item.tracking.modality === 'DELIVERY' ? 'Entrega' : 'Retirada'}
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    className="storefront-history-details min-h-11 px-2 text-sm font-semibold underline underline-offset-2"
-                    onClick={() => handleOpenDetails(item)}
-                    aria-label={`Ver detalhes do pedido ${item.tracking.orderNumber}`}
-                  >
-                    Ver detalhes
-                  </button>
-                  {item.tracking.totalCents ? (
-                    <strong className="text-text font-mono text-xs font-bold">
-                      {formatCurrency(item.tracking.totalCents)}
-                    </strong>
-                  ) : null}
-                </div>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+      {visibleItems.length > 0 && (
+        <div className="storefront-public-order-history-clear">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={handleClearHistory}
+            aria-label="Limpar pedidos lembrados"
+          >
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            <span className="text-xs font-medium">Limpar histórico deste aparelho</span>
+          </Button>
+        </div>
+      )}
 
       <p className="sr-only" role="status" aria-live="polite">
         {statusMessage}

@@ -29,7 +29,8 @@ export function ConsumerFavoritesSync(props: { storeId: string; storeSlug: strin
           cache: 'no-store',
           signal: controller.signal,
         });
-        if (!response.ok) return;
+        // 204: visitante sem conta; os favoritos ficam só neste aparelho.
+        if (!response.ok || response.status === 204) return;
         const payload: unknown = await response.json();
         if (!isFavoritesResponse(payload)) return;
         const productIds = mergeProductIds(props.storeId, payload.productIds);

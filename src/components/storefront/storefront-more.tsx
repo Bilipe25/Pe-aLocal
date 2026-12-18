@@ -5,9 +5,10 @@ import {
   Gift,
   Heart,
   Home,
+  LogIn,
   MapPin,
+  Phone,
   Share2,
-  Sparkles,
   Store,
   Ticket,
   UserRound,
@@ -20,6 +21,8 @@ import { ProductImage } from '@/components/storefront/product-image';
 import { useOptionalStorefrontClientState } from '@/components/storefront/storefront-client-state-provider';
 import { StorefrontMoreRowLoading } from '@/components/storefront/storefront-tab-loading';
 import { StorefrontShareButton } from '@/components/storefront/storefront-share-button';
+import { customerAvailabilityDetail } from '@/features/stores/availability';
+import { normalizePhone } from '@/lib/brazil';
 import { useFavoritesStore } from '@/stores/favorites-store';
 
 type StorefrontMoreStoreInfo = Omit<StoreInfoSheetProps, 'trigger'>;
@@ -33,6 +36,8 @@ interface StorefrontMoreProps {
   shareUrl: string;
   offerCount: number | Promise<number>;
   hasVerifiedConsumer: boolean | Promise<boolean>;
+  /** A loja oferece conta de cliente (e a verificação está pronta). */
+  consumerAccountAvailable?: boolean | Promise<boolean>;
   storeInfo: StorefrontMoreStoreInfo | Promise<StorefrontMoreStoreInfo>;
   loyaltyState?:
     | {
@@ -197,27 +202,128 @@ function StoreInfoRow({
   );
 }
 
-function VerifiedConsumerSection({
+function WhatsAppGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12.05 2C6.53 2 2.06 6.47 2.06 11.99c0 1.76.46 3.47 1.33 4.98L2 22l5.17-1.36a9.95 9.95 0 0 0 4.88 1.24h.01c5.51 0 9.99-4.47 9.99-9.99A9.93 9.93 0 0 0 12.05 2Zm5.82 14.13c-.24.69-1.42 1.32-1.96 1.4-.5.07-1.14.1-1.84-.12a16.6 16.6 0 0 1-1.66-.61c-2.92-1.26-4.83-4.2-4.98-4.39-.14-.2-1.19-1.58-1.19-3.02 0-1.43.75-2.14 1.02-2.43.27-.29.58-.36.78-.36h.56c.18 0 .42-.07.66.5.24.58.83 2.01.9 2.16.07.14.12.31.02.5-.1.2-.14.31-.29.48-.14.17-.3.38-.43.51-.14.14-.29.3-.13.59.17.29.74 1.21 1.58 1.96 1.09.97 2 1.27 2.29 1.41.29.15.46.12.63-.07.17-.2.72-.84.92-1.13.19-.29.38-.24.65-.14.26.1 1.68.79 1.97.94.29.14.48.21.55.33.07.12.07.69-.17 1.38Z" />
+    </svg>
+  );
+}
+
+/** Cartão da loja no topo: status de agora e contato a um toque. */
+function StoreStatusCard({
+  storeInfo,
+  storeName,
+  logoUrl,
+  logoAssetId,
+}: {
+  storeInfo: StorefrontMoreStoreInfo | Promise<StorefrontMoreStoreInfo>;
+  storeName: string;
+  logoUrl: string | null;
+  logoAssetId: string | null;
+}) {
+  const info = useStreamedValue(storeInfo);
+  const isOpen = info.availability?.acceptingOrders ?? false;
+  const whatsapp = info.whatsapp ? normalizePhone(info.whatsapp) : '';
+  const phone = info.phone ? normalizePhone(info.phone) : '';
+
+  return (
+    <section className="storefront-more-store storefront-content-arrival" aria-label="A loja agora">
+      <div className="storefront-more-store-main">
+        <span className="storefront-more-logo">
+          <ProductImage
+            name={storeName}
+            imageUrl={logoUrl}
+            imageAssetId={logoAssetId}
+            sizes="64px"
+            width={96}
+            priority
+            loading="eager"
+            fallback={<Store />}
+          />
+        </span>
+        <div className="storefront-more-store-copy">
+          <strong>{storeName}</strong>
+          {info.availability ? (
+            <span className={`storefront-more-store-status ${isOpen ? 'is-open' : 'is-closed'}`}>
+              <span aria-hidden="true" />
+              {isOpen ? 'Aberta agora' : 'Fechada'}
+              <small>{customerAvailabilityDetail(info.availability)}</small>
+            </span>
+          ) : null}
+        </div>
+      </div>
+      {whatsapp || phone ? (
+        <div className="storefront-more-store-actions">
+          {whatsapp ? (
+            <a
+              className="storefront-more-store-action is-whatsapp"
+              href={`https://wa.me/${whatsapp}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <WhatsAppGlyph />
+              WhatsApp
+            </a>
+          ) : null}
+          {phone ? (
+            <a className="storefront-more-store-action" href={`tel:+${phone}`}>
+              <Phone aria-hidden="true" />
+              Ligar
+            </a>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function ConsumerAccountSection({
   hasVerifiedConsumer,
+  consumerAccountAvailable,
   catalogHref,
 }: {
   hasVerifiedConsumer: boolean | Promise<boolean>;
+  consumerAccountAvailable: boolean | Promise<boolean>;
   catalogHref: string;
 }) {
-  if (!useStreamedValue(hasVerifiedConsumer)) return null;
+  const verified = useStreamedValue(hasVerifiedConsumer);
+  const accountAvailable = useStreamedValue(consumerAccountAvailable);
+
+  if (verified) {
+    return (
+      <section
+        className="storefront-more-group storefront-content-arrival"
+        aria-labelledby="more-your-data"
+      >
+        <MoreSectionHeader icon={UserRound} id="more-your-data" title="Seus dados" />
+        <div className="storefront-more-list">
+          <Link href={`${catalogHref}/account/addresses`} className="storefront-more-row">
+            <MoreRowContent
+              icon={MapPin}
+              title="Meus endereços"
+              description="Gerencie seus endereços de entrega"
+            />
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
+  if (!accountAvailable) return null;
 
   return (
     <section
       className="storefront-more-group storefront-content-arrival"
-      aria-labelledby="more-your-data"
+      aria-labelledby="more-account"
     >
-      <MoreSectionHeader icon={UserRound} id="more-your-data" title="Seus dados" />
+      <MoreSectionHeader icon={UserRound} id="more-account" title="Sua conta" />
       <div className="storefront-more-list">
-        <Link href={`${catalogHref}/account/addresses`} className="storefront-more-row">
+        <Link href={`${catalogHref}/orders#entrar`} className="storefront-more-row">
           <MoreRowContent
-            icon={MapPin}
-            title="Meus endereços"
-            description="Gerencie seus endereços de entrega"
+            icon={LogIn}
+            title="Entrar"
+            description="Veja seus pedidos e endereços em qualquer aparelho"
           />
         </Link>
       </div>
@@ -234,6 +340,7 @@ export function StorefrontMore({
   shareUrl,
   offerCount,
   hasVerifiedConsumer,
+  consumerAccountAvailable = false,
   storeInfo,
   loyaltyState = null,
 }: StorefrontMoreProps) {
@@ -251,21 +358,17 @@ export function StorefrontMore({
         </Link>
         <div className="storefront-more-heading-copy">
           <h1>Mais</h1>
-          <p>Atalhos úteis para você e informações da loja</p>
         </div>
-        <span className="storefront-more-logo" aria-label={`Logo de ${storeName}`}>
-          <ProductImage
-            name={storeName}
-            imageUrl={logoUrl}
-            imageAssetId={logoAssetId}
-            sizes="64px"
-            width={96}
-            priority
-            loading="eager"
-            fallback={<Store />}
-          />
-        </span>
       </header>
+
+      <Suspense fallback={<StorefrontMoreRowLoading label="Carregando a loja…" />}>
+        <StoreStatusCard
+          storeInfo={storeInfo}
+          storeName={storeName}
+          logoUrl={logoUrl}
+          logoAssetId={logoAssetId}
+        />
+      </Suspense>
 
       <section className="storefront-more-group" aria-labelledby="more-for-you">
         <MoreSectionHeader icon={UserRound} id="more-for-you" title="Para você" />
@@ -279,6 +382,14 @@ export function StorefrontMore({
           </Suspense>
         </div>
       </section>
+
+      <Suspense fallback={null}>
+        <ConsumerAccountSection
+          hasVerifiedConsumer={hasVerifiedConsumer}
+          consumerAccountAvailable={consumerAccountAvailable}
+          catalogHref={catalogHref}
+        />
+      </Suspense>
 
       <section className="storefront-more-group" aria-labelledby="more-store">
         <MoreSectionHeader icon={Store} id="more-store" title="A loja" />
@@ -300,24 +411,6 @@ export function StorefrontMore({
           </StorefrontShareButton>
         </div>
       </section>
-
-      <Suspense fallback={null}>
-        <VerifiedConsumerSection
-          hasVerifiedConsumer={hasVerifiedConsumer}
-          catalogHref={catalogHref}
-        />
-      </Suspense>
-
-      <aside className="storefront-more-callout" aria-labelledby="more-callout-title">
-        <span className="storefront-more-callout-icon" aria-hidden="true">
-          <Heart />
-          <Sparkles />
-        </span>
-        <div>
-          <h2 id="more-callout-title">Aproveite ao máximo!</h2>
-          <p>Salve seus favoritos e encontre as ofertas da loja em um só lugar.</p>
-        </div>
-      </aside>
     </main>
   );
 }

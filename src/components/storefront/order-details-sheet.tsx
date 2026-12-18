@@ -24,6 +24,8 @@ interface OrderDetailsSheetProps {
     orderNumber: number;
     itemsSummary?: string | null;
     totalCents?: number | null;
+    /** Status já conhecido pela lista: evita mostrar o botão errado enquanto carrega. */
+    status?: string | null;
   };
 }
 
@@ -181,8 +183,9 @@ export function OrderDetailsSheet({
     }
   };
 
+  const knownStatus = details?.status ?? initialSummary?.status ?? null;
   const isActive =
-    details?.status && details.status !== 'DELIVERED' && details.status !== 'CANCELLED';
+    knownStatus !== null && knownStatus !== 'DELIVERED' && knownStatus !== 'CANCELLED';
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>

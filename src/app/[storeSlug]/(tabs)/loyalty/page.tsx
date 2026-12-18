@@ -63,7 +63,9 @@ export default async function ConsumerLoyaltyPage({
     storeId: store.id,
     consumerIdentityId: identityId,
   });
-  if (!state) notFound();
+  // Sem programa ativo: um link antigo ou compartilhado volta para "Mais"
+  // em vez de cair numa página de erro.
+  if (!state) redirect(`/${store.slug}/mais`);
   const progress = state.cycle?.progress ?? 0;
   const required = state.cycle?.requiredOrders ?? state.program.requiredOrders;
   const promisedBenefit = state.cycle ?? state.program;

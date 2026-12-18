@@ -11,8 +11,10 @@ import {
   getPublicStoreBySlug,
 } from '@/server/queries/public-store';
 import { AuthenticationError, NotFoundError } from '@/server/errors';
+import { isConsumerVerificationReady } from '@/server/consumer-verification/provider';
 import {
   CONSUMER_SESSION_COOKIE,
+  getConsumerStoreScope,
   requireConsumerForStore,
 } from '@/server/services/consumer-auth.service';
 import { getConsumerLoyaltySummaryState } from '@/server/services/loyalty.service';
@@ -111,6 +113,12 @@ export default async function MorePage({ params }: MorePageProps) {
     (offers) => offers.length,
   );
   const verifiedConsumerPromise = hasVerifiedConsumer(store.slug);
+  // "Entrar" só aparece quando a loja oferece conta de cliente e a verificação
+  // (e-mail ou telefone) está configurada.
+  const consumerAccountPromise = getConsumerStoreScope(store.slug).then(
+    (scope) =>
+      scope?.entitlement?.consumerIdentityEnabled === true && isConsumerVerificationReady(),
+  );
   const loyaltyStatePromise = getMoreLoyaltyState(store);
   const fullAddress =
     store.address && 'street' in store.address
@@ -176,6 +184,7 @@ export default async function MorePage({ params }: MorePageProps) {
         shareUrl={shareUrl}
         offerCount={offerCountPromise}
         hasVerifiedConsumer={verifiedConsumerPromise}
+        consumerAccountAvailable={consumerAccountPromise}
         storeInfo={storeInfoPromise}
         loyaltyState={loyaltyStatePromise}
       />

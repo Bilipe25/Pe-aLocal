@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
+import { Search } from 'lucide-react';
 
 import type { StoreCustomizationConfig } from '@/schemas/customization';
 
@@ -17,6 +18,8 @@ interface CategoryNavProps {
   onCategoryClick: (id: string) => void;
   variant: StoreCustomizationConfig['layout']['categoryNavigation'];
   showImages: boolean;
+  /** Mostra uma lupa no começo da barra fixa, quando o campo de busca saiu da tela. */
+  onSearchClick?: () => void;
 }
 
 export function CategoryNav({
@@ -25,6 +28,7 @@ export function CategoryNav({
   onCategoryClick,
   variant,
   showImages,
+  onSearchClick,
 }: CategoryNavProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
@@ -89,40 +93,52 @@ export function CategoryNav({
         variant === 'VERTICAL' ? 'storefront-category-nav-vertical' : ''
       } ${overflow.start ? 'can-scroll-start' : ''} ${overflow.end ? 'can-scroll-end' : ''}`}
     >
-      <div
-        ref={scrollRef}
-        className="storefront-category-list scrollbar-hide"
-        onScroll={updateOverflow}
-      >
-        {categories.map((category) => {
-          const isActive = category.id === activeCategoryId;
-          return (
-            <button
-              type="button"
-              key={category.id}
-              ref={isActive ? activeRef : undefined}
-              onClick={() => onCategoryClick(category.id)}
-              aria-current={isActive ? 'page' : undefined}
-              className={`storefront-category-button ${showImages && category.imageUrl ? 'has-image' : ''} ${isActive ? 'is-active' : ''}`}
-            >
-              {showImages && (category.imageUrl || category.imageAssetId) && (
-                <Image
-                  className="storefront-category-thumbnail"
-                  src={category.imageAssetId ?? category.imageUrl!}
-                  width={52}
-                  height={52}
-                  sizes="52px"
-                  alt=""
-                  loading="lazy"
-                  onError={(event) => {
-                    event.currentTarget.style.visibility = 'hidden';
-                  }}
-                />
-              )}
-              {category.name}
-            </button>
-          );
-        })}
+      <div className="storefront-category-bar">
+        {onSearchClick && (
+          <button
+            type="button"
+            onClick={onSearchClick}
+            className="storefront-category-search"
+            aria-label="Buscar no cardápio"
+          >
+            <Search aria-hidden="true" />
+          </button>
+        )}
+        <div
+          ref={scrollRef}
+          className="storefront-category-list scrollbar-hide"
+          onScroll={updateOverflow}
+        >
+          {categories.map((category) => {
+            const isActive = category.id === activeCategoryId;
+            return (
+              <button
+                type="button"
+                key={category.id}
+                ref={isActive ? activeRef : undefined}
+                onClick={() => onCategoryClick(category.id)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`storefront-category-button ${showImages && category.imageUrl ? 'has-image' : ''} ${isActive ? 'is-active' : ''}`}
+              >
+                {showImages && (category.imageUrl || category.imageAssetId) && (
+                  <Image
+                    className="storefront-category-thumbnail"
+                    src={category.imageAssetId ?? category.imageUrl!}
+                    width={52}
+                    height={52}
+                    sizes="52px"
+                    alt=""
+                    loading="lazy"
+                    onError={(event) => {
+                      event.currentTarget.style.visibility = 'hidden';
+                    }}
+                  />
+                )}
+                {category.name}
+              </button>
+            );
+          })}
+        </div>
       </div>
     </nav>
   );

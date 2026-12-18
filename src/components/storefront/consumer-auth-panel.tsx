@@ -133,7 +133,10 @@ export function ConsumerAuthPanel({
   return (
     <>
       <div
-        className={compact ? '' : 'border-border bg-surface-tertiary mt-6 rounded-xl border p-4'}
+        id={compact ? undefined : 'entrar'}
+        className={
+          compact ? '' : 'border-border bg-surface-tertiary mt-6 scroll-mt-24 rounded-xl border p-4'
+        }
       >
         {!compact ? (
           <>
@@ -154,7 +157,7 @@ export function ConsumerAuthPanel({
         ) : null}
         <Button
           type="button"
-          variant={compact ? 'outline' : 'secondary'}
+          variant="outline"
           className={compact ? '' : 'mt-3 w-full'}
           onClick={openPanel}
         >

@@ -185,3 +185,82 @@ describe('filtros e ordenação do catálogo público', () => {
     expect(categories).toEqual(original);
   });
 });
+
+describe('busca tolerante do cardápio', () => {
+  const menu: PublicStorefrontCategoryDto[] = [
+    {
+      id: 'burgers',
+      name: 'Hambúrgueres',
+      description: null,
+      image: null,
+      products: [
+        product('classic', 'X-Burguer Clássico', 2_500, { description: 'Pão, carne e cheddar' }),
+        product('bacon', 'X-Bacon', 2_990),
+      ],
+    },
+    {
+      id: 'sides',
+      name: 'Porções',
+      description: null,
+      image: null,
+      products: [product('fries', 'Batata Frita', 1_000)],
+    },
+    {
+      id: 'drinks',
+      name: 'Bebidas',
+      description: null,
+      image: null,
+      products: [product('coke', 'Coca-Cola 350ml', 700), product('juice', 'Suco Natural', 800)],
+    },
+  ];
+  const ids = (query: string) =>
+    filterCatalog(menu, filters({ query })).flatMap((category) =>
+      category.products.map((item) => item.id),
+    );
+
+  it('ignora hífen e espaço no nome', () => {
+    expect(ids('xburguer')).toEqual(['classic']);
+    expect(ids('x burguer')).toEqual(['classic']);
+    expect(ids('X-Burguer')).toEqual(['classic']);
+  });
+
+  it('aceita as palavras em qualquer ordem', () => {
+    expect(ids('frita batata')).toEqual(['fries']);
+  });
+
+  it('tolera uma letra errada e o plural', () => {
+    expect(ids('hamburger')).toEqual(['classic', 'bacon']);
+    expect(ids('batatas fritas')).toEqual(['fries']);
+    expect(ids('chedar')).toEqual(['classic']);
+  });
+
+  it('entende sinônimos comuns', () => {
+    expect(ids('refri')).toEqual(['coke']);
+    expect(ids('refrigerante')).toEqual(['coke']);
+  });
+
+  it('não inventa resultado para palavras sem relação', () => {
+    expect(ids('pizza')).toEqual([]);
+    expect(ids('inexistente')).toEqual([]);
+    expect(ids('suco laranja')).toEqual([]);
+  });
+});
+
+describe('ordem da busca', () => {
+  it('põe primeiro o produto que tem o termo no nome', () => {
+    const menu: PublicStorefrontCategoryDto[] = [
+      {
+        id: 'burgers',
+        name: 'Lanches',
+        description: null,
+        image: null,
+        products: [
+          product('salad', 'X-Salada', 2_200, { description: 'Hambúrguer com salada' }),
+          product('classic', 'X-Burguer Clássico', 2_500),
+        ],
+      },
+    ];
+    const result = filterCatalog(menu, filters({ query: 'x burguer' }));
+    expect(result[0]?.products.map((item) => item.id)).toEqual(['classic', 'salad']);
+  });
+});
