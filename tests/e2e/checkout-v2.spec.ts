@@ -36,7 +36,7 @@ async function addFirstAvailableProduct(page: Page) {
 }
 
 async function openCheckout(page: Page) {
-  const checkoutLink = page.getByRole('link', { name: /Continuar para o checkout/ });
+  const checkoutLink = page.getByRole('link', { name: /Fechar pedido/ });
   if ((await checkoutLink.count()) === 0 || (await checkoutLink.getAttribute('aria-disabled'))) {
     return false;
   }
@@ -96,7 +96,7 @@ async function reachReviewForPickup(page: Page) {
     await card.check();
   } else if ((await cash.count()) > 0) {
     await cash.check();
-    await page.getByLabel('Sem troco').check();
+    await page.getByRole('radio', { name: 'Não preciso de troco' }).click();
   } else {
     return false;
   }
@@ -375,7 +375,7 @@ test.describe.serial('carrinho e checkout v2', () => {
     test.skip(!(await addFirstAvailableProduct(page)), 'A loja E2E não possui produto disponível.');
     test.skip(!(await reachReviewForPickup(page)), 'Retirada ou pagamento não configurado.');
 
-    await page.getByRole('button', { name: /Confirmar ·/ }).click();
+    await page.getByRole('button', { name: /Enviar pedido ·/ }).click();
     await expect(page.getByRole('alert')).toContainText('O pedido mudou antes da confirmação');
     await expect(
       page.getByRole('button', { name: 'Aceitar nova cotação e revisar' }),

@@ -49,7 +49,7 @@ test.describe.serial('compra publica e acompanhamento', () => {
 
     await page.goto(`/${storeSlug}/cart`);
     await expect(page.getByRole('heading', { name: 'Sua sacola' })).toBeVisible();
-    await page.getByRole('link', { name: /Continuar para o checkout/ }).click();
+    await page.getByRole('link', { name: /Fechar pedido/ }).click();
 
     await expect(page.getByRole('heading', { name: 'Vamos identificar você' })).toBeVisible();
     await page.getByLabel('Celular').fill('(85) 99999-9999');
@@ -90,7 +90,7 @@ test.describe.serial('compra publica e acompanhamento', () => {
     // Pix exige confirmação do pagamento e não faz parte da retirada em dinheiro.
     if ((await cash.count()) > 0) {
       await cash.check();
-      await page.getByLabel('Sem troco').check();
+      await page.getByRole('radio', { name: 'Não preciso de troco' }).click();
     } else if ((await card.count()) > 0) {
       await card.check();
     } else {
@@ -117,7 +117,7 @@ test.describe.serial('compra publica e acompanhamento', () => {
       }
     });
 
-    const submit = page.getByRole('button', { name: /Confirmar ·/ });
+    const submit = page.getByRole('button', { name: /Enviar pedido ·/ });
     test.skip(await submit.isDisabled(), 'Pedido E2E nao atingiu minimo ou forma de pagamento.');
     await submit.click();
 

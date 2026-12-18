@@ -81,6 +81,8 @@ interface CartViewProps {
   scheduling?: PublicStoreSchedulingDto | null;
   deliveryEnabled?: boolean;
   pickupEnabled?: boolean;
+  /** Faixa das taxas por região, para a sacola já mostrar quanto custa a entrega. */
+  deliveryFeeRange?: { min: number; max: number } | null;
   baseHref?: string;
   checkoutHref?: string;
   quoteEndpoint?: string;
@@ -147,6 +149,7 @@ export function CartView({
   scheduling = null,
   deliveryEnabled = false,
   pickupEnabled = true,
+  deliveryFeeRange = null,
   baseHref = `/${storeSlug}`,
   checkoutHref: checkoutHrefOverride,
   quoteEndpoint,
@@ -263,6 +266,22 @@ export function CartView({
     orderingEnabled && quoteState.status === 'success' && Boolean(quoteState.quote?.canCheckout);
   const checkoutHref = checkoutHrefOverride ?? buildCartCheckoutHref(storeSlug);
   const editingItem = items.find((item) => item.id === editingItemId) ?? null;
+  const hasDiscountRows = automaticDiscount > 0 || (Boolean(appliedCoupon) && couponDiscount > 0);
+  const deliveryFeeLabel =
+    deliveryEnabled && deliveryFeeRange
+      ? deliveryFeeRange.max === 0
+        ? 'Grátis'
+        : deliveryFeeRange.min === deliveryFeeRange.max
+          ? formatCurrency(deliveryFeeRange.min)
+          : `a partir de ${formatCurrency(deliveryFeeRange.min)}`
+      : null;
+  const summaryCaption = !deliveryEnabled
+    ? 'Retirada no local, sem taxa de entrega.'
+    : deliveryFeeLabel
+      ? `A taxa exata aparece quando você escolher a região${pickupEnabled ? ', ou retire no local sem taxa' : ''}.`
+      : pickupEnabled
+        ? 'Você escolhe entre entrega e retirada no próximo passo.'
+        : 'A taxa de entrega aparece no próximo passo.';
 
   useEffect(() => {
     let active = true;
@@ -430,39 +449,45 @@ export function CartView({
         logoImageUrl={logoImageUrl}
         logoImageAssetId={logoImageAssetId}
       />
-      <div className="storefront-cart-heading">
-        {contextLabel ? <strong className="storefront-table-context">{contextLabel}</strong> : null}
-        <p>
-          {itemCount} {itemCount === 1 ? 'item no pedido' : 'itens no pedido'}
-        </p>
-        <ConfirmDialog
-          portalToStorefrontTheme
-          trigger={
-            <button type="button" className="storefront-cart-clear">
-              <Trash2 aria-hidden="true" />
-              Esvaziar sacola
-            </button>
-          }
-          title="Esvaziar a sacola?"
-          description="Todos os itens e suas personalizações serão removidos. Esta ação não pode ser desfeita."
-          confirmLabel="Esvaziar sacola"
-          pendingLabel="Esvaziando…"
-          onConfirm={handleClearCart}
-          destructive
-        />
-      </div>
+      {contextLabel ? (
+        <div className="storefront-cart-heading">
+          <strong className="storefront-table-context">{contextLabel}</strong>
+        </div>
+      ) : null}
 
       <div className="storefront-cart-layout">
         <div className="storefront-cart-content">
           <section className="storefront-cart-items" aria-labelledby="cart-items-title">
             <div className="storefront-cart-section-heading">
-              <h2 id="cart-items-title">Itens do pedido</h2>
-              {quoteState.status === 'loading' && (
-                <span className="storefront-cart-quote-status" role="status">
-                  <Loader2 className="animate-spin" aria-hidden="true" />
-                  Atualizando valores…
+              <h2 id="cart-items-title">
+                Itens do pedido
+                <span className="storefront-cart-items-count">
+                  {itemCount} {itemCount === 1 ? 'item' : 'itens'}
                 </span>
-              )}
+              </h2>
+              <div className="storefront-cart-heading-actions">
+                {quoteState.status === 'loading' && (
+                  <span className="storefront-cart-quote-status" role="status">
+                    <Loader2 className="animate-spin" aria-hidden="true" />
+                    <span className="sr-only sm:not-sr-only">Atualizando valores…</span>
+                  </span>
+                )}
+                <ConfirmDialog
+                  portalToStorefrontTheme
+                  trigger={
+                    <button type="button" className="storefront-cart-clear">
+                      <Trash2 aria-hidden="true" />
+                      Esvaziar sacola
+                    </button>
+                  }
+                  title="Esvaziar a sacola?"
+                  description="Todos os itens e suas personalizações serão removidos. Esta ação não pode ser desfeita."
+                  confirmLabel="Esvaziar sacola"
+                  pendingLabel="Esvaziando…"
+                  onConfirm={handleClearCart}
+                  destructive
+                />
+              </div>
             </div>
             <div className="storefront-cart-lines">
               {items.map((item, index) => {
@@ -660,10 +685,12 @@ export function CartView({
         >
           <h2 id="cart-summary-title">Resumo</h2>
           <dl>
-            <div>
-              <dt>Subtotal dos itens</dt>
-              <dd>{formatCurrency(subtotal)}</dd>
-            </div>
+            {hasDiscountRows && (
+              <div>
+                <dt>Itens</dt>
+                <dd>{formatCurrency(subtotal)}</dd>
+              </div>
+            )}
             {automaticDiscount > 0 && (
               <div className="is-discount">
                 <dt>Economia automática</dt>
@@ -676,8 +703,14 @@ export function CartView({
                 <dd>− {formatCurrency(couponDiscount)}</dd>
               </div>
             )}
+            {deliveryFeeLabel && (
+              <div>
+                <dt>Entrega</dt>
+                <dd>{deliveryFeeLabel}</dd>
+              </div>
+            )}
             <div className="is-total">
-              <dt>Total</dt>
+              <dt>{deliveryFeeLabel && deliveryFeeRange?.max ? 'Total sem a entrega' : 'Total'}</dt>
               <dd>{formatCurrency(total)}</dd>
             </div>
           </dl>
@@ -725,8 +758,7 @@ export function CartView({
               className="storefront-primary-action storefront-cart-summary-highlight storefront-cart-checkout-action"
             >
               <Link href={checkoutHref} data-cart-summary-action>
-                {acceptingOrders ? 'Continuar para o checkout' : 'Agendar pedido'} ·{' '}
-                {formatCurrency(total)}
+                {acceptingOrders ? 'Fechar pedido' : 'Agendar pedido'} · {formatCurrency(total)}
               </Link>
             </Button>
           ) : (
@@ -739,9 +771,7 @@ export function CartView({
               {quoteState.status === 'waiting' ? 'Atualizando valores…' : 'Revise a sacola'}
             </Button>
           )}
-          <p className="storefront-cart-summary-caption">
-            Recebimento e eventual taxa de entrega são definidos no checkout.
-          </p>
+          <p className="storefront-cart-summary-caption">{summaryCaption}</p>
         </aside>
       </div>
       {editingItem && editingItem.kind !== 'COMBO' && (

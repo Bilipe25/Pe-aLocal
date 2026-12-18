@@ -400,7 +400,7 @@ describe('checkout público v2', () => {
     fireEvent.click(screen.getByRole('button', { name: /Revisar pedido/ }));
     expect(await screen.findByRole('heading', { name: 'Revise antes de confirmar' })).toBeVisible();
 
-    const confirm = screen.getByRole('button', { name: /Confirmar/ });
+    const confirm = screen.getByRole('button', { name: /Enviar pedido/ });
     await waitFor(() => expect(confirm).toBeEnabled());
     fireEvent.click(confirm);
 
@@ -774,9 +774,10 @@ describe('checkout público v2', () => {
     });
     renderCheckout({ initialStep: 'review', initialCouponCode: 'BEMVINDO10' });
 
+    // Visitante decide se salva os dados: a caixa começa desmarcada (LGPD).
     expect(
       screen.getByRole('checkbox', { name: 'Salvar meus dados para a próxima compra' }),
-    ).toBeChecked();
+    ).not.toBeChecked();
     expect(screen.queryByRole('textbox', { name: 'Cupom' })).not.toBeInTheDocument();
     expect((await screen.findAllByText('Desconto BEMVINDO10')).length).toBeGreaterThan(0);
     await waitFor(() => expect(mocks.setCouponCode).toHaveBeenCalledWith('BEMVINDO10'), {
@@ -853,7 +854,7 @@ describe('checkout público v2', () => {
     fireEvent.click(screen.getByRole('button', { name: /Revisar pedido/ }));
 
     expect(await screen.findByRole('heading', { name: 'Revise antes de confirmar' })).toBeVisible();
-    const confirm = screen.getByRole('button', { name: /Confirmar/ });
+    const confirm = screen.getByRole('button', { name: /Enviar pedido/ });
     await waitFor(() => expect(confirm).toBeEnabled());
     expect(mocks.createOrderAction).not.toHaveBeenCalled();
 
@@ -927,7 +928,7 @@ describe('checkout público v2', () => {
         target: { value: 'cliente@example.com' },
       });
       fireEvent.click(screen.getByRole('button', { name: /Revisar pedido/ }));
-      const confirm = await screen.findByRole('button', { name: /Confirmar/ });
+      const confirm = await screen.findByRole('button', { name: /Enviar pedido/ });
       await waitFor(() => expect(confirm).toBeEnabled());
       fireEvent.click(confirm);
 
@@ -977,8 +978,8 @@ describe('checkout público v2', () => {
     expect(screen.getByRole('radio', { name: 'Dinheiro' })).toHaveAccessibleDescription(
       'Informe se precisa de troco',
     );
-    // "Sem troco" não vem marcado: a loja precisa saber se leva troco.
-    expect(screen.getByRole('checkbox', { name: 'Sem troco' })).not.toBeChecked();
+    // "Não preciso de troco" não vem marcado: a loja precisa saber se leva troco.
+    expect(screen.getByRole('radio', { name: 'Não preciso de troco' })).not.toBeChecked();
     expect(screen.getByRole('textbox', { name: 'Troco para' })).toBeVisible();
   });
 
@@ -1054,7 +1055,7 @@ describe('checkout público v2', () => {
       ),
     );
     fireEvent.click(screen.getByRole('button', { name: /Revisar pedido/ }));
-    const confirm = await screen.findByRole('button', { name: /Confirmar/ });
+    const confirm = await screen.findByRole('button', { name: /Enviar pedido/ });
     await waitFor(() => expect(confirm).toBeEnabled());
     fireEvent.click(confirm);
 

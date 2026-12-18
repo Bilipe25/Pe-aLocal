@@ -3908,11 +3908,14 @@ body {
   color: var(--store-text);
 }
 
+/* Progresso solto no topo: a barra já orienta, sem caixa em volta. */
 .storefront-checkout-progress {
-  margin-bottom: 1.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.storefront-checkout-summary {
   border: 1px solid var(--store-border);
-  border-radius: min(var(--store-radius), 0.875rem);
-  padding: 0.625rem 0.75rem;
+  color: var(--store-text);
   background: var(--store-surface-raised);
 }
 
@@ -3921,10 +3924,23 @@ body {
   background: color-mix(in srgb, var(--store-primary) 10%, var(--store-surface));
 }
 
-.storefront-checkout-summary {
-  border: 1px solid color-mix(in srgb, var(--store-button-background) 18%, var(--store-border));
-  color: var(--store-text);
-  background: color-mix(in srgb, var(--store-button-background) 3%, var(--store-surface-raised));
+/* Resumo recolhível do pedido nas etapas antes do pagamento, no celular. */
+.storefront-checkout-peek {
+  margin-bottom: 1.25rem;
+  border: 1px solid var(--store-border);
+  border-radius: min(var(--store-radius), 0.875rem);
+  padding: 0.25rem 0.875rem;
+  background: var(--store-surface-raised);
+}
+
+.storefront-checkout-peek > summary::-webkit-details-marker {
+  display: none;
+}
+
+.storefront-checkout-peek .storefront-checkout-summary {
+  border: 0;
+  padding: 0;
+  background: transparent;
 }
 
 .storefront-checkout-action-bar {
@@ -4928,7 +4944,8 @@ body {
   border: 1px solid transparent;
   border-radius: min(var(--store-radius), 0.75rem);
   padding-inline: 0.625rem;
-  color: color-mix(in srgb, var(--store-danger) 78%, var(--store-text-muted));
+  /* Ação destrutiva rara: discreta até o toque, vermelha só no hover. */
+  color: var(--store-text-muted);
   background: transparent;
   transition:
     color 160ms ease-out,
@@ -5016,7 +5033,7 @@ body {
 
 .storefront-cart-section-heading {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
   margin-bottom: 0.75rem;
@@ -5303,18 +5320,32 @@ button.storefront-cart-line-row:focus-visible {
   flex-wrap: wrap;
 }
 
+/* Contagem ao lado do título da sacola e ações à direita (status e esvaziar). */
+.storefront-cart-items-count {
+  color: var(--store-text-muted);
+  font-family: var(--store-body-font);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.storefront-cart-heading-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
 .storefront-cart-quantity {
   display: inline-flex;
   align-items: center;
-  border: 1px solid color-mix(in srgb, var(--store-button-background) 20%, var(--store-border));
+  border: 1px solid var(--store-border);
   border-radius: 9999px;
-  background: color-mix(in srgb, var(--store-button-background) 4%, var(--store-background));
+  background: var(--store-surface);
 }
 
 .storefront-cart-quantity button {
   display: inline-flex;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: 2.5rem;
+  height: 2.5rem;
   align-items: center;
   justify-content: center;
   border-radius: 9999px;
@@ -5330,7 +5361,7 @@ button.storefront-cart-line-row:focus-visible {
 }
 
 .storefront-cart-quantity button.is-remove {
-  color: color-mix(in srgb, var(--store-danger) 76%, var(--store-text-muted));
+  color: var(--store-text-muted);
 }
 
 .storefront-cart-quantity button.is-remove:hover {
@@ -5340,12 +5371,10 @@ button.storefront-cart-line-row:focus-visible {
 
 .storefront-cart-quantity button.is-increase {
   color: var(--store-button-background);
-  background: color-mix(in srgb, var(--store-button-background) 12%, transparent);
 }
 
 .storefront-cart-quantity button.is-increase:hover:not(:disabled) {
-  color: var(--store-button-text);
-  background: var(--store-button-background);
+  background: color-mix(in srgb, var(--store-button-background) 10%, transparent);
 }
 
 .storefront-cart-quantity button:focus-visible {
@@ -5359,15 +5388,15 @@ button.storefront-cart-line-row:focus-visible {
 }
 
 .storefront-cart-quantity svg {
-  width: 0.75rem;
-  height: 0.75rem;
+  width: 1rem;
+  height: 1rem;
 }
 
 .storefront-cart-quantity output {
-  min-width: 1.25rem;
+  min-width: 1.5rem;
   color: var(--store-text);
   font-family: var(--font-mono);
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   font-weight: 700;
   text-align: center;
 }

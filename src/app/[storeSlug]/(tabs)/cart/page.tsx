@@ -2,7 +2,11 @@ import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 
 import { CartView } from '@/components/storefront/cart-view';
-import { getPublicCartStoreBySlug, getPublicOffers } from '@/server/queries/public-store';
+import {
+  getPublicCartStoreBySlug,
+  getPublicDeliveryZones,
+  getPublicOffers,
+} from '@/server/queries/public-store';
 
 export const metadata: Metadata = {
   title: 'Sua sacola',
@@ -23,6 +27,14 @@ export default async function CartPage({ params }: { params: Promise<{ storeSlug
     (offers) => offers.filter((offer) => offer.kind === 'COMBO' || offer.kind === 'FLEXIBLE_COMBO'),
   );
 
+  // Por região, a sacola já mostra a faixa da taxa; nos outros modos ela sai no checkout.
+  const zoneFees =
+    store.settings?.deliveryEnabled && store.settings.deliveryFeeMode === 'ZONES'
+      ? (await getPublicDeliveryZones(store.id)).map((zone) => zone.fee)
+      : [];
+  const deliveryFeeRange =
+    zoneFees.length > 0 ? { min: Math.min(...zoneFees), max: Math.max(...zoneFees) } : null;
+
   return (
     <CartView
       storeId={store.id}
@@ -35,6 +47,7 @@ export default async function CartPage({ params }: { params: Promise<{ storeSlug
       scheduling={store.scheduling}
       deliveryEnabled={Boolean(store.settings?.deliveryEnabled)}
       pickupEnabled={Boolean(store.settings?.pickupEnabled)}
+      deliveryFeeRange={deliveryFeeRange}
       comboOffers={comboOffersPromise}
     />
   );

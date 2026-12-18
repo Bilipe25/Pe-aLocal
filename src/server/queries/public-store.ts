@@ -194,6 +194,7 @@ const publicStoreShellSelect = {
       fontFamily: true,
       minOrderValue: true,
       deliveryEnabled: true,
+      deliveryFeeMode: true,
       pickupEnabled: true,
       schedulingEnabled: true,
       schedulingAllowWhileOpen: true,
@@ -582,6 +583,7 @@ async function getStoreShellFromDb(slug: string) {
       ? {
           minOrderValue: store.settings.minOrderValue,
           deliveryEnabled: store.settings.deliveryEnabled,
+          deliveryFeeMode: store.settings.deliveryFeeMode,
           pickupEnabled: store.settings.pickupEnabled,
           schedulingEnabled: store.settings.schedulingEnabled,
           schedulingAllowWhileOpen: store.settings.schedulingAllowWhileOpen,
