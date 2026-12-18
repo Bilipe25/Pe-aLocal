@@ -1,5 +1,6 @@
 'use client';
 
+import { Check } from 'lucide-react';
 import { useId, useState, type KeyboardEvent } from 'react';
 
 import { isFlavorPricing, optionGroupCharge } from '@/domain/catalog/option-pricing';
@@ -203,19 +204,21 @@ export function OptionGroupSelector({
               <span className="flex min-w-0 items-center gap-2">
                 <span
                   aria-hidden="true"
-                  className={`flex shrink-0 items-center justify-center border ${
-                    splitsFlavors ? 'h-6 w-6 text-sm font-bold' : 'h-4 w-4'
-                  } ${group.isMultiple ? 'rounded-sm' : 'rounded-full'} ${
-                    isSelected ? 'storefront-selection-indicator' : 'border-tinta/25'
+                  // Caixa quadrada para múltipla escolha e círculo para escolha única.
+                  // O raio é fixo porque o tema da loja arredonda os raios nomeados.
+                  className={`flex shrink-0 items-center justify-center border-[1.5px] ${
+                    splitsFlavors ? 'h-6 w-6 text-sm font-bold' : 'h-5 w-5'
+                  } ${group.isMultiple && !splitsFlavors ? 'rounded-[0.3rem]' : 'rounded-full'} ${
+                    isSelected ? 'storefront-selection-indicator' : 'border-tinta/30'
                   }`}
                 >
                   {isSelected &&
                     (splitsFlavors && fraction ? (
                       fraction
+                    ) : group.isMultiple ? (
+                      <Check className="size-3.5" strokeWidth={3} />
                     ) : (
-                      <span
-                        className={`storefront-selection-mark h-2 w-2 ${group.isMultiple ? 'rounded-sm' : 'rounded-full'}`}
-                      />
+                      <span className="storefront-selection-mark h-2 w-2 rounded-full" />
                     ))}
                 </span>
                 {option.imageUrl && (

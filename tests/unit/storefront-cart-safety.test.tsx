@@ -253,9 +253,9 @@ describe('segurança e clareza do carrinho público', () => {
       id: 'line-egg',
       selectedOptions: [{ id: 'egg' }],
     });
-    expect(
-      screen.getByRole('link', { name: /Continuar para o checkout · R\$\s*27,00/ }),
-    ).toHaveClass('storefront-cart-checkout-action');
+    expect(screen.getByRole('link', { name: /Fechar pedido · R\$\s*27,00/ })).toHaveClass(
+      'storefront-cart-checkout-action',
+    );
     expect(
       screen.getByText('X-Burguer Clássico removido da sacola.', {
         selector: '[role="status"]',
@@ -286,9 +286,7 @@ describe('segurança e clareza do carrinho público', () => {
     expect(await screen.findByText('Cupom BEMVINDO10 aplicado')).toBeVisible();
     expect(screen.getByText('Você economizou R$ 5,00')).toBeVisible();
     expect(screen.getByText('− R$ 5,00')).toBeVisible();
-    expect(
-      screen.getByRole('link', { name: /Continuar para o checkout · R\$\s*50,00/ }),
-    ).toBeVisible();
+    expect(screen.getByRole('link', { name: /Fechar pedido · R\$\s*50,00/ })).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: 'Remover' }));
     await waitFor(() => expect(useCartStore.getState().couponCode).toBeNull());

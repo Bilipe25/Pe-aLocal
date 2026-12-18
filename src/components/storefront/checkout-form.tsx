@@ -6,13 +6,13 @@ import {
   Banknote,
   Bike,
   Check,
+  ChevronDown,
   CreditCard,
   Loader2,
   MapPin,
   QrCode,
   ReceiptText,
   Store,
-  UserRound,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -74,7 +74,12 @@ import {
   parseChangeForCents,
 } from '@/lib/storefront/checkout-change';
 import type { CheckoutQuoteInput } from '@/schemas/checkout';
-import { selectCartCouponCode, subscribeToCartStorage, useCartStore } from '@/stores/cart-store';
+import {
+  type CartItem,
+  selectCartCouponCode,
+  subscribeToCartStorage,
+  useCartStore,
+} from '@/stores/cart-store';
 import { usePublicOrderHistoryStore } from '@/stores/public-order-history-store';
 import type {
   CustomerRecognitionConfirmationResult,
@@ -568,6 +573,86 @@ function LoyaltyBenefitsChooser({
   );
 }
 
+/** Itens da sacola enquanto a cotação com entrega ainda não existe. */
+function CartItemsSummary({
+  items,
+  quote,
+  hint,
+}: {
+  items: CartItem[];
+  quote: CheckoutQuoteDto | null;
+  hint: string | null;
+}) {
+  const subtotal =
+    quote?.subtotal ?? items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+  return (
+    <div className="space-y-3 text-sm">
+      <ul className="space-y-2">
+        {items.map((item) => (
+          <li key={item.id} className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-tinta font-medium">
+                {item.quantity}× {item.productName}
+              </p>
+              {item.selectedOptions.length > 0 && (
+                <p className="text-text-muted break-words">
+                  {item.selectedOptions.map((option) => option.name).join(', ')}
+                </p>
+              )}
+            </div>
+            <span className="text-tinta shrink-0 font-mono font-semibold">
+              {formatCurrency(item.unitPrice * item.quantity)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="border-tinta/10 flex items-center justify-between border-t pt-3">
+        <span className="text-text-muted">Itens</span>
+        <span className="text-tinta font-mono font-semibold">{formatCurrency(subtotal)}</span>
+      </div>
+      {hint ? <p className="text-text-muted">{hint}</p> : null}
+    </div>
+  );
+}
+
+/** No celular, o pedido fica a um toque nas etapas antes do pagamento. */
+function CheckoutOrderPeek({
+  items,
+  quote,
+  hint,
+}: {
+  items: CartItem[];
+  quote: CheckoutQuoteDto | null;
+  hint: string | null;
+}) {
+  const count = items.reduce((sum, item) => sum + item.quantity, 0);
+  const total =
+    quote?.total ?? items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+  return (
+    <details className="storefront-checkout-peek group lg:hidden">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm">
+        <span className="text-tinta font-semibold">
+          Seu pedido · {count} {count === 1 ? 'item' : 'itens'}
+        </span>
+        <span className="flex items-center gap-2">
+          <span className="text-tinta font-mono font-semibold">{formatCurrency(total)}</span>
+          <ChevronDown
+            className="text-text-muted h-4 w-4 transition-transform group-open:rotate-180"
+            aria-hidden="true"
+          />
+        </span>
+      </summary>
+      <div className="pt-2 pb-1">
+        {quote ? (
+          <QuoteSummary quote={quote} />
+        ) : (
+          <CartItemsSummary items={items} quote={null} hint={hint} />
+        )}
+      </div>
+    </details>
+  );
+}
+
 function QuoteSummary({ quote }: { quote: CheckoutQuoteDto }) {
   return (
     <div className="storefront-checkout-summary rounded-2xl p-4">
@@ -980,7 +1065,8 @@ export function CheckoutForm({
         complement: initialAuthenticatedCustomer?.address?.complement ?? '',
         reference: initialAuthenticatedCustomer?.address?.reference ?? '',
       },
-      saveCustomerData: true,
+      // Visitante decide salvar os dados (LGPD); conta autenticada já guarda o endereço.
+      saveCustomerData: Boolean(initialAuthenticatedCustomer),
       addressLabel: 'HOME',
       setAddressAsDefault: false,
       paymentMethod: defaultPayment,
@@ -1868,6 +1954,12 @@ export function CheckoutForm({
   }
 
   const currentStepIndex = STEPS.findIndex((candidate) => candidate.id === step);
+  const deliveryHint =
+    modality === 'DELIVERY'
+      ? deliveryFeeMode === 'ZONES'
+        ? 'A entrega entra no total quando você escolher a região.'
+        : 'A entrega entra no total quando você informar o CEP.'
+      : null;
   const totalSuffix = effectiveQuote ? ` \u00b7 ${formatCurrency(effectiveQuote.total)}` : '';
   const nextLabel =
     step === 'identification'
@@ -1923,13 +2015,13 @@ export function CheckoutForm({
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-8">
         <div className="min-w-0">
+          {(step === 'identification' || step === 'fulfillment') && (
+            <CheckoutOrderPeek items={items} quote={effectiveQuote} hint={deliveryHint} />
+          )}
           <OfferEligibilityNotices notices={effectiveQuote?.offerNotices} storeSlug={storeSlug} />
           {step === 'identification' && (
             <section aria-labelledby="identification-title" className="space-y-6">
               <header className="flex items-start gap-3">
-                <span className="storefront-checkout-section-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl">
-                  <UserRound className="h-5 w-5" aria-hidden="true" />
-                </span>
                 <div>
                   <h1
                     id="identification-title"
@@ -1938,17 +2030,15 @@ export function CheckoutForm({
                     Vamos identificar você
                   </h1>
                   <p className="text-text-muted mt-1 text-sm">
-                    Informe seus dados para continuar. Se você já pediu nesta loja, podemos
-                    recuperar seus endereços salvos.
+                    A loja usa seu celular para avisar sobre o pedido. Se você já pediu aqui,
+                    recuperamos seus endereços.
                   </p>
                 </div>
               </header>
 
               {identityMode === 'AUTHENTICATED' && initialAuthenticatedCustomer ? (
                 <div className="border-tinta/15 bg-papel rounded-2xl border p-4">
-                  <p className="text-text-muted text-xs font-semibold tracking-wide uppercase">
-                    Conta confirmada
-                  </p>
+                  <p className="text-text-muted text-sm">Conta confirmada</p>
                   <p className="text-tinta mt-1 font-bold">{initialAuthenticatedCustomer.name}</p>
                   <p className="text-text-muted mt-0.5 text-sm">
                     {initialAuthenticatedCustomer.phone}
@@ -1974,9 +2064,7 @@ export function CheckoutForm({
                 </div>
               ) : recognizedCustomer ? (
                 <div className="border-tinta/15 bg-papel rounded-2xl border p-4">
-                  <p className="text-text-muted text-xs font-semibold tracking-wide uppercase">
-                    Reconhecimento neste aparelho
-                  </p>
+                  <p className="text-text-muted text-sm">Reconhecimento neste aparelho</p>
                   <p className="text-tinta mt-1 font-bold">{recognizedCustomer.maskedName}</p>
                   <p className="text-text-muted mt-0.5 text-sm">{recognizedCustomer.maskedPhone}</p>
                   <div className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -2042,9 +2130,6 @@ export function CheckoutForm({
                     />
                     <FieldError id="customerName-error" message={errors.customerName?.message} />
                   </div>
-                  <p className="text-text-muted text-sm">
-                    Já pediu aqui? Podemos recuperar seus endereços salvos com segurança.
-                  </p>
                   <p className="sr-only" aria-live="polite">
                     {recognitionPending
                       ? 'Verificando dados salvos.'
@@ -2063,9 +2148,6 @@ export function CheckoutForm({
           {step === 'fulfillment' && (
             <section aria-labelledby="fulfillment-title" className="space-y-6">
               <header className="flex items-start gap-3">
-                <span className="storefront-checkout-section-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl">
-                  <MapPin className="h-5 w-5" aria-hidden="true" />
-                </span>
                 <div>
                   <h1 id="fulfillment-title" className="font-display text-tinta text-xl font-bold">
                     Como quer receber?
@@ -2205,7 +2287,7 @@ export function CheckoutForm({
                           ))}
                         </select>
                         <p id="deliveryZoneId-help" className="text-text-muted mt-1 text-sm">
-                          A taxa, o pedido mínimo e o prazo serão confirmados pelo servidor.
+                          A taxa de entrega aparece ao lado de cada região.
                         </p>
                         <FieldError
                           id="deliveryZoneId-error"
@@ -2244,9 +2326,7 @@ export function CheckoutForm({
                             ? ''
                             : ` · ${quote.deliveryZoneName}`}
                       </p>
-                      <p className="mt-1">
-                        Taxa {formatCurrency(quote.deliveryFee)} · prazo confirmado na revisão
-                      </p>
+                      <p className="mt-1">Taxa de entrega {formatCurrency(quote.deliveryFee)}</p>
                     </div>
                   ) : null}
 
@@ -2255,6 +2335,37 @@ export function CheckoutForm({
                       <legend className="text-tinta text-base font-bold">
                         Endereço de entrega
                       </legend>
+                      <div>
+                        <label
+                          htmlFor="deliveryPostalCode"
+                          className="text-tinta text-sm font-semibold"
+                        >
+                          CEP
+                        </label>
+                        <Input
+                          id="deliveryPostalCode"
+                          inputMode="numeric"
+                          autoComplete="postal-code"
+                          placeholder="00000-000"
+                          maxLength={9}
+                          className="border-tinta/15 bg-papel focus-visible:ring-pimenta mt-1 min-h-11"
+                          aria-invalid={Boolean(errors.deliveryPostalCode)}
+                          aria-describedby={
+                            errors.deliveryPostalCode ? 'deliveryPostalCode-error' : undefined
+                          }
+                          {...register('deliveryPostalCode', {
+                            onChange: (event) =>
+                              setValue('deliveryPostalCode', formatPostalCode(event.target.value), {
+                                shouldDirty: true,
+                                shouldValidate: true,
+                              }),
+                          })}
+                        />
+                        <FieldError
+                          id="deliveryPostalCode-error"
+                          message={errors.deliveryPostalCode?.message}
+                        />
+                      </div>
                       <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3">
                         <div>
                           <label htmlFor="street" className="text-tinta text-sm font-semibold">
@@ -2372,67 +2483,6 @@ export function CheckoutForm({
                           message={errors.address?.reference?.message}
                         />
                       </div>
-                      <div>
-                        <label
-                          htmlFor="deliveryPostalCode"
-                          className="text-tinta text-sm font-semibold"
-                        >
-                          CEP
-                        </label>
-                        <Input
-                          id="deliveryPostalCode"
-                          inputMode="numeric"
-                          autoComplete="postal-code"
-                          placeholder="00000-000"
-                          maxLength={9}
-                          className="border-tinta/15 bg-papel focus-visible:ring-pimenta mt-1 min-h-11"
-                          aria-invalid={Boolean(errors.deliveryPostalCode)}
-                          aria-describedby={
-                            errors.deliveryPostalCode ? 'deliveryPostalCode-error' : undefined
-                          }
-                          {...register('deliveryPostalCode', {
-                            onChange: (event) =>
-                              setValue('deliveryPostalCode', formatPostalCode(event.target.value), {
-                                shouldDirty: true,
-                                shouldValidate: true,
-                              }),
-                          })}
-                        />
-                        <FieldError
-                          id="deliveryPostalCode-error"
-                          message={errors.deliveryPostalCode?.message}
-                        />
-                      </div>
-
-                      {saveCustomerData ? (
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <div>
-                            <label
-                              htmlFor="addressLabel"
-                              className="text-tinta text-sm font-semibold"
-                            >
-                              Salvar como
-                            </label>
-                            <select
-                              id="addressLabel"
-                              className="border-tinta/15 bg-papel text-tinta focus-visible:ring-pimenta mt-1 min-h-11 w-full rounded-xl border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
-                              {...register('addressLabel')}
-                            >
-                              <option value="HOME">Casa</option>
-                              <option value="WORK">Trabalho</option>
-                              <option value="OTHER">Outro</option>
-                            </select>
-                          </div>
-                          <label className="text-tinta flex min-h-11 cursor-pointer items-center gap-3 self-end text-sm font-semibold">
-                            <input
-                              type="checkbox"
-                              className="accent-pimenta h-5 w-5"
-                              {...register('setAddressAsDefault')}
-                            />
-                            Tornar principal
-                          </label>
-                        </div>
-                      ) : null}
                     </fieldset>
                   ) : null}
                 </div>
@@ -2443,9 +2493,6 @@ export function CheckoutForm({
           {step === 'payment' && (
             <section aria-labelledby="payment-title" className="space-y-6">
               <header className="flex items-start gap-3">
-                <span className="storefront-checkout-section-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl">
-                  <CreditCard className="h-5 w-5" aria-hidden="true" />
-                </span>
                 <div>
                   <h1 id="payment-title" className="font-display text-tinta text-xl font-bold">
                     Como prefere pagar?
@@ -2478,7 +2525,7 @@ export function CheckoutForm({
                               ? 'Confirmação automática pelo Mercado Pago'
                               : 'Use a chave exibida após confirmar',
                           Icon: QrCode,
-                          iconClass: 'text-cyan-700 bg-cyan-50',
+                          iconClass: 'text-tinta bg-tinta/5',
                         }
                       : configuredMethod.method === 'CASH'
                         ? {
@@ -2486,14 +2533,14 @@ export function CheckoutForm({
                             label: 'Dinheiro',
                             description: 'Informe se precisa de troco',
                             Icon: Banknote,
-                            iconClass: 'text-emerald-700 bg-emerald-50',
+                            iconClass: 'text-tinta bg-tinta/5',
                           }
                         : {
                             value: 'CARD_ON_DELIVERY' as const,
                             label: 'Cartão no recebimento',
                             description: 'Pague na maquininha ao receber',
                             Icon: CreditCard,
-                            iconClass: 'text-amber-700 bg-amber-50',
+                            iconClass: 'text-tinta bg-tinta/5',
                           };
                   return [
                     <label key={method.value} className="group relative block cursor-pointer">
@@ -2600,17 +2647,42 @@ export function CheckoutForm({
               )}
 
               {paymentMethod === 'CASH' && (
-                <div className="border-tinta/10 rounded-xl border p-4">
-                  <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold">
-                    <input
-                      type="checkbox"
-                      className="accent-pimenta h-5 w-5"
-                      {...register('cashWithoutChange', { onChange: clearChangeForErrors })}
-                    />
-                    Sem troco
-                  </label>
+                <fieldset className="space-y-3 border-0 p-0">
+                  <legend className="text-tinta text-sm font-semibold">Precisa de troco?</legend>
+                  <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Troco">
+                    {(
+                      [
+                        { withoutChange: false, label: 'Sim, preciso' },
+                        { withoutChange: true, label: 'Não preciso de troco' },
+                      ] as const
+                    ).map((choice) => {
+                      const active = cashWithoutChange === choice.withoutChange;
+                      return (
+                        <button
+                          key={choice.label}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => {
+                            setValue('cashWithoutChange', choice.withoutChange, {
+                              shouldDirty: true,
+                            });
+                            clearChangeForErrors();
+                          }}
+                          className={cn(
+                            'focus-visible:ring-pimenta min-h-11 rounded-xl border px-3 text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none',
+                            active
+                              ? 'storefront-selection-control storefront-selection-row text-tinta'
+                              : 'border-tinta/15 text-text-muted',
+                          )}
+                        >
+                          {choice.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                   {!cashWithoutChange && (
-                    <div className="mt-3">
+                    <div>
                       <label htmlFor="changeFor" className="text-tinta text-sm font-semibold">
                         Troco para
                       </label>
@@ -2626,7 +2698,7 @@ export function CheckoutForm({
                       <FieldError id="changeFor-error" message={errors.changeFor?.message} />
                     </div>
                   )}
-                </div>
+                </fieldset>
               )}
               {effectiveQuote && (
                 <div className="lg:hidden">
@@ -2639,15 +2711,12 @@ export function CheckoutForm({
           {step === 'review' && (
             <section aria-labelledby="review-title" className="space-y-6">
               <header className="flex items-start gap-3">
-                <span className="storefront-checkout-section-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl">
-                  <ReceiptText className="h-5 w-5" aria-hidden="true" />
-                </span>
                 <div>
                   <h1 id="review-title" className="font-display text-tinta text-xl font-bold">
                     Revise antes de confirmar
                   </h1>
                   <p className="text-text-muted mt-1 text-sm">
-                    Confira seus dados e o total antes de confirmar.
+                    Se estiver tudo certo, é só enviar para a loja.
                   </p>
                 </div>
               </header>
@@ -2728,9 +2797,7 @@ export function CheckoutForm({
               <div className="border-tinta/10 bg-papel divide-tinta/10 divide-y rounded-2xl border">
                 <div className="flex items-start justify-between gap-4 p-4">
                   <div>
-                    <p className="text-text-muted text-xs font-semibold tracking-wide uppercase">
-                      Cliente
-                    </p>
+                    <p className="text-text-muted text-sm">Cliente</p>
                     <p className="text-tinta mt-1 font-semibold">
                       {identityMode === 'RECOGNIZED'
                         ? recognizedCustomer?.maskedName
@@ -2757,9 +2824,7 @@ export function CheckoutForm({
                 </div>
                 <div className="flex items-start justify-between gap-4 p-4">
                   <div>
-                    <p className="text-text-muted text-xs font-semibold tracking-wide uppercase">
-                      Recebimento
-                    </p>
+                    <p className="text-text-muted text-sm">Recebimento</p>
                     <p className="text-tinta mt-1 font-semibold">
                       {modality === 'DELIVERY' ? 'Entrega' : 'Retirada no local'}
                     </p>
@@ -2800,9 +2865,7 @@ export function CheckoutForm({
                 </div>
                 <div className="flex items-start justify-between gap-4 p-4">
                   <div>
-                    <p className="text-text-muted text-xs font-semibold tracking-wide uppercase">
-                      Pagamento
-                    </p>
+                    <p className="text-text-muted text-sm">Pagamento</p>
                     <p className="text-tinta mt-1 font-semibold">
                       {paymentMethod === 'PIX'
                         ? onlinePixSelected
@@ -2849,9 +2912,35 @@ export function CheckoutForm({
                   id="save-customer-data-help"
                   className="text-text-muted mt-2 text-sm text-pretty"
                 >
-                  Podemos salvar seu nome, celular e endereço para facilitar suas próximas compras
-                  nesta loja. Isso é reconhecimento rápido, não uma conta autenticada.
+                  Na próxima compra nesta loja, seu nome, celular e endereço já vêm preenchidos.
+                  Você pode pedir para esquecer a qualquer momento.
                 </p>
+                {saveCustomerData && modality === 'DELIVERY' && !confirmedSavedAddress ? (
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="addressLabel" className="text-tinta text-sm font-semibold">
+                        Salvar como
+                      </label>
+                      <select
+                        id="addressLabel"
+                        className="border-tinta/15 bg-papel text-tinta focus-visible:ring-pimenta mt-1 min-h-11 w-full rounded-xl border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
+                        {...register('addressLabel')}
+                      >
+                        <option value="HOME">Casa</option>
+                        <option value="WORK">Trabalho</option>
+                        <option value="OTHER">Outro</option>
+                      </select>
+                    </div>
+                    <label className="text-tinta flex min-h-11 cursor-pointer items-center gap-3 self-end text-sm font-semibold">
+                      <input
+                        type="checkbox"
+                        className="accent-pimenta h-5 w-5"
+                        {...register('setAddressAsDefault')}
+                      />
+                      Tornar principal
+                    </label>
+                  </div>
+                ) : null}
                 <FieldError
                   id="saveCustomerData-error"
                   message={errors.saveCustomerData?.message ?? errors.setAddressAsDefault?.message}
@@ -2903,26 +2992,22 @@ export function CheckoutForm({
           {effectiveQuote ? (
             <QuoteSummary quote={effectiveQuote} />
           ) : (
-            <div className="border-tinta/10 bg-papel rounded-2xl border p-6 text-center">
-              {quoteLoading ? (
-                <Loader2 className="text-text-muted mx-auto h-5 w-5 animate-spin" />
-              ) : (
-                <ReceiptText className="text-text-muted mx-auto h-6 w-6" />
-              )}
-              <p className="text-text-muted mt-2 text-sm">
-                {modality === 'DELIVERY'
-                  ? deliveryFeeMode === 'ZONES'
-                    ? 'Escolha uma região para calcular a entrega.'
-                    : 'Informe o CEP para calcular a entrega.'
-                  : 'Atualizando valores…'}
-              </p>
+            <div className="storefront-checkout-summary rounded-2xl p-4">
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <h2 className="font-display text-tinta text-base font-bold">Seu pedido</h2>
+                {quoteLoading ? (
+                  <Loader2 className="text-text-muted h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : null}
+              </div>
+              <CartItemsSummary items={items} quote={null} hint={deliveryHint} />
             </div>
           )}
         </aside>
       </div>
 
       <div className="storefront-checkout-action-bar purchase-step-action fixed inset-x-0 bottom-0 z-40 border-t px-4 pt-3 backdrop-blur lg:static lg:mt-8 lg:border-0 lg:bg-transparent lg:px-0 lg:pt-0">
-        <div className="mx-auto max-w-5xl">
+        {/* No computador o botão fica sob o formulário, não sob a coluna do resumo. */}
+        <div className="mx-auto max-w-5xl lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-8">
           {step !== 'review' ? (
             <Button
               ref={step === 'identification' ? recognitionTriggerRef : undefined}
@@ -2955,7 +3040,7 @@ export function CheckoutForm({
                   {onlinePixSelected ? 'Gerando Pix…' : 'Enviando…'}
                 </>
               ) : (
-                `Confirmar · ${formatCurrency(effectiveQuote?.total ?? 0)}`
+                `Enviar pedido · ${formatCurrency(effectiveQuote?.total ?? 0)}`
               )}
             </Button>
           )}
