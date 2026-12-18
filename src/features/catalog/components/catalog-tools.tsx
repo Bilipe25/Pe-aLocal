@@ -11,9 +11,12 @@ import {
   PauseCircle,
   Percent,
   Plus,
+  PenLine,
   Search,
   Sparkles,
   ClipboardCheck,
+  Upload,
+  Wrench,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -22,6 +25,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AiMenuImportTool } from '@/features/ai/components/ai-menu-import';
 import { ToolDialog } from '@/features/catalog/components/tool-dialog';
+import { ToolMenu, type ToolMenuItem } from '@/features/catalog/components/tool-menu';
 import {
   applyCatalogTemplateAction,
   bulkAdjustPricesAction,
@@ -606,43 +610,89 @@ export function CatalogToolsBar({
   const setOpen = (key: ToolKey) => (open: boolean) => setOpenTool(open ? key : null);
   if (!canManageCatalog && !canManageAvailability) return null;
 
+  const tools = (
+    [
+      canManageCatalog && {
+        key: 'prices',
+        label: 'Reajustar preços',
+        description: 'Muda o preço de vários produtos de uma vez.',
+        icon: Percent,
+        onSelect: () => setOpenTool('prices'),
+      },
+      canManageAvailability && {
+        key: 'pause',
+        label: 'Pausar adicional',
+        description: 'Tira um adicional de todos os produtos que o usam.',
+        icon: PauseCircle,
+        onSelect: () => setOpenTool('pause'),
+      },
+      canManageCatalog && {
+        key: 'import',
+        label: 'Importar planilha',
+        description: 'Cole do Excel ou do Google Planilhas.',
+        icon: FileSpreadsheet,
+        onSelect: () => setOpenTool('import'),
+      },
+      canManageCatalog && {
+        key: 'template',
+        label: 'Usar modelo',
+        description: 'Categorias e adicionais prontos para o seu tipo de loja.',
+        icon: LayoutTemplate,
+        onSelect: () => setOpenTool('template'),
+      },
+      // Sem IA, a revisão (que não depende dela) fica aqui.
+      canManageCatalog &&
+        !aiAvailable && {
+          key: 'review',
+          label: 'Revisar cardápio',
+          description: 'O que falta: fotos, descrições, nomes e categorias.',
+          icon: ClipboardCheck,
+          href: '/dashboard/catalog/review',
+        },
+    ] as Array<ToolMenuItem | false>
+  ).filter((item): item is ToolMenuItem => item !== false);
+
+  const aiTools: ToolMenuItem[] =
+    canManageCatalog && aiAvailable
+      ? [
+          {
+            key: 'ai-import',
+            label: 'Importar cardápio',
+            description: 'Foto, PDF ou texto do WhatsApp: a IA organiza produtos e preços.',
+            icon: Upload,
+            onSelect: () => setOpenTool('ai-import'),
+          },
+          {
+            key: 'review',
+            label: 'Revisar cardápio',
+            description: 'O que falta para vender mais: fotos, descrições e nomes.',
+            icon: ClipboardCheck,
+            href: '/dashboard/catalog/review',
+          },
+          {
+            key: 'descriptions',
+            label: 'Escrever descrições',
+            description: 'A IA sugere descrições para os produtos que estão sem.',
+            icon: PenLine,
+            href: '/dashboard/catalog/review#descricoes-ia',
+          },
+        ]
+      : [];
+
   return (
     <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Ações rápidas">
-      {canManageCatalog ? (
-        <Button type="button" variant="ghost" size="sm" onClick={() => setOpenTool('prices')}>
-          <Percent aria-hidden="true" /> Reajustar preços
-        </Button>
-      ) : null}
-      {canManageAvailability ? (
-        <Button type="button" variant="ghost" size="sm" onClick={() => setOpenTool('pause')}>
-          <PauseCircle aria-hidden="true" /> Pausar adicional
-        </Button>
-      ) : null}
-      {canManageCatalog ? (
-        <>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setOpenTool('import')}>
-            <FileSpreadsheet aria-hidden="true" /> Importar planilha
-          </Button>
-          {aiAvailable ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setOpenTool('ai-import')}
-            >
-              <Sparkles aria-hidden="true" /> Importar com IA
-            </Button>
-          ) : null}
-          <Button type="button" variant="ghost" size="sm" onClick={() => setOpenTool('template')}>
-            <LayoutTemplate aria-hidden="true" /> Usar modelo
-          </Button>
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/dashboard/catalog/review">
-              <ClipboardCheck aria-hidden="true" /> Revisar cardápio
-            </Link>
-          </Button>
-        </>
-      ) : null}
+      <ToolMenu
+        label="Ferramentas"
+        icon={<Wrench aria-hidden="true" />}
+        items={tools}
+        triggerClassName="text-text-primary hover:bg-surface-secondary"
+      />
+      <ToolMenu
+        label="IA"
+        icon={<Sparkles aria-hidden="true" />}
+        items={aiTools}
+        triggerClassName="border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100 border"
+      />
 
       <BulkPriceTool
         open={openTool === 'prices'}

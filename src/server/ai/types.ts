@@ -85,12 +85,29 @@ export interface AiTextResult {
   toolCalls?: AiToolCall[];
 }
 
+export interface AiTranscriptionRequest {
+  /** Áudio gravado (WAV 16 kHz de preferência). */
+  audio: Uint8Array;
+  /** Idioma falado (ISO 639-1), ex.: "pt". */
+  language: string;
+  /** Palavras que ajudam a reconhecer (nomes de produtos etc.). */
+  prompt?: string;
+}
+
+export interface AiTranscriptionResult {
+  text: string;
+  provider: string;
+  model: string;
+}
+
 export interface AiProvider {
   readonly name: string;
   readonly model: string;
   generateText(request: AiTextRequest): Promise<AiTextResult>;
   /** Mesmo pedido, devolvendo o texto aos poucos; o retorno final traz o uso. */
   streamText?(request: AiTextRequest): AsyncGenerator<string, AiTextResult>;
+  /** Fala → texto. Só os provedores que têm um modelo de voz. */
+  transcribe?(request: AiTranscriptionRequest): Promise<AiTranscriptionResult>;
 }
 
 export type AiProviderErrorCode = 'UNAVAILABLE' | 'TIMEOUT' | 'BAD_RESPONSE' | 'PROVIDER_LIMIT';

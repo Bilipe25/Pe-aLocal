@@ -137,7 +137,9 @@ export async function middleware(request: NextRequest) {
     isPublicOrderTracking ? 'no-referrer' : 'strict-origin-when-cross-origin',
   );
   response.headers.set('X-DNS-Prefetch-Control', 'on');
-  response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // Microfone só no painel (ditado do assistente de IA), e só para o próprio site.
+  const microphone = pathname.startsWith('/dashboard') ? '(self)' : '()';
+  response.headers.set('Permissions-Policy', `camera=(), microphone=${microphone}, geolocation=()`);
 
   return response;
 }

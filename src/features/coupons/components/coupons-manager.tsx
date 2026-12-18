@@ -10,6 +10,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { AiPromoText, type PromoFacts } from '@/features/ai/components/ai-promo-text';
 import { deleteCouponAction } from '@/features/coupons/actions';
 import {
   CouponForm,
@@ -44,6 +45,25 @@ function formatDate(value: string | null) {
   }).format(new Date(value));
 }
 
+/** O que a IA precisa saber para divulgar o cupom. */
+function couponPromoFacts(coupon: CouponData): PromoFacts {
+  const conditions = [
+    coupon.minOrderValue ? `pedido mínimo de ${formatCurrency(coupon.minOrderValue)}` : null,
+    coupon.type === 'PERCENTAGE' && coupon.maxDiscount
+      ? `desconto de até ${formatCurrency(coupon.maxDiscount)}`
+      : null,
+    coupon.expiresAt
+      ? `válido até ${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' }).format(new Date(coupon.expiresAt))}`
+      : null,
+  ].filter(Boolean);
+  return {
+    kind: 'COUPON',
+    title: coupon.code,
+    benefit: `${formatCouponValue(coupon)} de desconto`,
+    conditions: conditions.length > 0 ? conditions.join(', ') : undefined,
+  };
+}
+
 export function CouponsManager({
   coupons,
   canEdit,
@@ -53,7 +73,10 @@ export function CouponsManager({
   referenceTime,
   timeZone,
   draft,
+  aiEnabled = false,
 }: {
+  /** Mostra o "Divulgar com IA" nos cupons que estão valendo. */
+  aiEnabled?: boolean;
   timeZone: string;
   /** Cupom sugerido pelo assistente (abre o formulário preenchido). */
   draft?: CouponDraft;
@@ -161,6 +184,9 @@ export function CouponsManager({
 
                     {canEdit && (
                       <div className="flex flex-wrap gap-2">
+                        {aiEnabled && (status.label === 'Ativo' || status.label === 'Agendado') ? (
+                          <AiPromoText facts={couponPromoFacts(coupon)} />
+                        ) : null}
                         <Button
                           type="button"
                           variant="outline"

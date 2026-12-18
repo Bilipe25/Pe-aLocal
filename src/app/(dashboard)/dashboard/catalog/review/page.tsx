@@ -19,7 +19,8 @@ export default async function CatalogReviewPage() {
   const canManage = hasTenantPermission(session.tenantRole, Permission.MANAGE_CATALOG);
   const missingDescriptions =
     review.issues.find((issue) => issue.id === 'NO_DESCRIPTION')?.items.length ?? 0;
-  const showAiDescriptions = canManage && missingDescriptions > 0 && isAiAvailable();
+  const aiEnabled = canManage && isAiAvailable();
+  const showAiDescriptions = aiEnabled && missingDescriptions > 0;
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -58,10 +59,20 @@ export default async function CatalogReviewPage() {
         </p>
       </section>
 
+      {/* Destino de "IA → Escrever descrições" no Catálogo. */}
       {showAiDescriptions ? (
-        <div className="mb-5">
+        <div id="descricoes-ia" className="mb-5 scroll-mt-24">
           <AiBatchDescriptions missing={missingDescriptions} />
         </div>
+      ) : aiEnabled && review.productCount > 0 ? (
+        <p
+          id="descricoes-ia"
+          className="border-border bg-surface text-text-secondary mb-5 flex scroll-mt-24 items-center gap-2 rounded-xl border p-4 text-sm"
+        >
+          <CheckCircle2 className="text-success size-5 shrink-0" aria-hidden="true" />
+          Todos os produtos já têm descrição. Para reescrever uma, abra o produto e use a IA no
+          campo de descrição.
+        </p>
       ) : null}
 
       {review.issues.length === 0 ? (
