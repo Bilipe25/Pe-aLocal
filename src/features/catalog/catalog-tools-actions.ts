@@ -300,6 +300,7 @@ const priceSchema = z.coerce
 export async function updateProductPriceAction(
   productId: string,
   price: number,
+  expectedVersion?: number,
 ): Promise<ActionResult> {
   try {
     const { session, store } = await requireActiveStoreContext(Permission.MANAGE_CATALOG);
@@ -308,11 +309,13 @@ export async function updateProductPriceAction(
     const product = await productRepo.findProductById(productId, session.tenantId);
     if (!product || product.storeId !== store.id) return actionError(new NotFoundError('Produto'));
     const after = Math.round(parsed.data * 100);
+    if (expectedVersion !== undefined && product.version !== expectedVersion)
+      return fail('Preço alterado por outra pessoa. Peça uma nova proposta.');
     if (after === product.basePrice) return actionSuccess();
 
     await getDb().$transaction(async (tx) => {
       await tx.product.update({
-        where: { id: product.id },
+        where: { id: product.id, version: expectedVersion, archivedAt: null },
         data: { basePrice: after, version: { increment: 1 } },
       });
       await auditRepo.createAuditLog(
@@ -740,10 +743,13 @@ const importRowsSchema = z
 
 export async function importCatalogAction(
   rows: { category: string; name: string; description: string; priceCents: number }[],
-  options: { visible: boolean },
+  options: { visible: boolean; storeId?: string },
 ): Promise<ActionResult<{ created: number; skipped: number; categories: number }>> {
   try {
-    const { session, store } = await requireActiveStoreContext(Permission.MANAGE_CATALOG);
+    const { session, store } = await requireActiveStoreContext(
+      Permission.MANAGE_CATALOG,
+      options.storeId,
+    );
     const parsed = importRowsSchema.safeParse(rows);
     if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Planilha inválida.');
     const scope = { tenantId: session.tenantId, storeId: store.id };
@@ -839,6 +845,43 @@ export async function removeCategoryImageAction(categoryId: string): Promise<Act
         tx,
       );
     });
+    updateTag(CACHE_TAGS.catalog(store.id));
+    return actionSuccess();
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function setAiCategoryVisibilityAction(
+  id: string,
+  isActive: boolean,
+  version: number,
+): Promise<ActionResult> {
+  try {
+    const { store, session } = await requireActiveStoreContext(Permission.MANAGE_CATALOG);
+    if (!Number.isInteger(version) || typeof isActive !== 'boolean' || typeof id !== 'string')
+      return fail('Proposta inválida.');
+    const scope = { tenantId: session.tenantId, storeId: store.id };
+    const changed = await getDb().$transaction(async (tx) => {
+      const result = await tx.category.updateMany({
+        where: { ...scope, id, version, archivedAt: null },
+        data: { isActive, version: { increment: 1 } },
+      });
+      if (!result.count) return false;
+      await auditRepo.createAuditLog(
+        {
+          ...scope,
+          userId: session.userId,
+          action: 'CATEGORY_UPDATED',
+          entity: 'Category',
+          entityId: id,
+          metadata: { isActive, assistant: true },
+        },
+        tx,
+      );
+      return true;
+    });
+    if (!changed) return fail('Categoria alterada. Peça uma nova proposta.');
     updateTag(CACHE_TAGS.catalog(store.id));
     return actionSuccess();
   } catch (error) {

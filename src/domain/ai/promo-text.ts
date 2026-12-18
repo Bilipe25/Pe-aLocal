@@ -117,6 +117,28 @@ export function finishPromoText(raw: string, input: PromoTextInput, storeUrl: st
   if (input.kind === 'COUPON' && !text.toUpperCase().includes(input.title.toUpperCase())) {
     text = `${text}\n\nUse o cupom ${input.title}.`;
   }
+  if (input.kind === 'COUPON') {
+    const codes = [...text.matchAll(/\bcupom\s+([a-z0-9_-]*\d[a-z0-9_-]*)/gi)];
+    if (
+      codes.some((m) => m[1].toUpperCase() !== input.title.toUpperCase()) ||
+      !text
+        .toUpperCase()
+        .split(/[^A-Z0-9_-]+/)
+        .includes(input.title.toUpperCase())
+    )
+      return '';
+  }
+  const monetaryValues = (source: string) =>
+    Array.from(source.matchAll(/R\$\s*[\d.,]*\d|\d+(?:[.,]\d+)?\s*%/gi), (m) =>
+      m[0].replace(/\s/g, '').toUpperCase().replace(/,00$/, ''),
+    );
+  const allowed = new Set(monetaryValues([input.benefit, input.conditions].join(' ')));
+  if (monetaryValues(text).some((value) => !allowed.has(value))) return '';
+  const details = [input.conditions, input.schedule].filter(Boolean).join('\n');
+  if (details) {
+    const tags = input.channel === 'INSTAGRAM' ? text.match(/\n#[^\n]+$/)?.[0] : undefined;
+    text = (tags ? text.slice(0, -tags.length) : text) + '\n' + details + (tags ?? '');
+  }
   const footer = promoFooter(input, storeUrl);
   // No Instagram as hashtags ficam por último, depois do link.
   const lines = text.split('\n');

@@ -30,9 +30,15 @@ export async function listStoreMemoriesAction(): Promise<ActionResult<StoreMemor
 }
 
 /** Só o dono muda o que a IA lembra (vale para todas as respostas da loja). */
-export async function addStoreMemoryAction(text: string): Promise<ActionResult<StoreMemoryDto>> {
+export async function addStoreMemoryAction(
+  text: string,
+  expectedStoreId: string,
+): Promise<ActionResult<StoreMemoryDto>> {
   try {
-    const { session, store } = await requireActiveStoreContext(Permission.EDIT_STORE_GENERAL);
+    const { session, store } = await requireActiveStoreContext(
+      Permission.EDIT_STORE_GENERAL,
+      expectedStoreId,
+    );
     const item = await addStoreMemory(
       { tenantId: session.tenantId, storeId: store.id, userId: session.userId },
       text,
@@ -43,9 +49,15 @@ export async function addStoreMemoryAction(text: string): Promise<ActionResult<S
   }
 }
 
-export async function removeStoreMemoryAction(id: string): Promise<ActionResult> {
+export async function removeStoreMemoryAction(
+  id: string,
+  expectedStoreId: string,
+): Promise<ActionResult> {
   try {
-    const { session, store } = await requireActiveStoreContext(Permission.EDIT_STORE_GENERAL);
+    const { session, store } = await requireActiveStoreContext(
+      Permission.EDIT_STORE_GENERAL,
+      expectedStoreId,
+    );
     if (typeof id !== 'string' || id.length > 64) throw new Error('Anotação inválida.');
     await removeStoreMemory({ tenantId: session.tenantId, storeId: store.id }, id);
     return actionSuccess(undefined);

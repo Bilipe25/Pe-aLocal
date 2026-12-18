@@ -55,10 +55,6 @@ export async function saveCachedAnswer(input: {
       },
       update: { text, feature: input.feature, createdAt: now, expiresAt },
     });
-    // Limpeza oportunista: as vencidas desta loja saem junto.
-    await getDb().aiCachedAnswer.deleteMany({
-      where: { storeId: input.storeId, expiresAt: { lt: now } },
-    });
   } catch (error) {
     console.error('[AI_CACHE_WRITE_ERROR]', error instanceof Error ? error.message : error);
   }

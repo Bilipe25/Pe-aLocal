@@ -10,7 +10,7 @@ import { getPartialReports, type ReportsServiceContext } from '@/server/services
  * tela: sem alertas.
  */
 export async function getStoreAlerts(
-  context: ReportsServiceContext,
+  context: ReportsServiceContext & { advanced?: boolean },
   now: Date = new Date(),
 ): Promise<StoreAlert[]> {
   try {
@@ -18,7 +18,9 @@ export async function getStoreAlerts(
     const [today, last7, unavailable, lowReviews] = await Promise.all([
       // Só o resumo de hoje e os produtos da semana: ~5 consultas em vez de ~24.
       getPartialReports(context, { preset: 'TODAY' }, {}, now),
-      getPartialReports(context, { preset: 'LAST_7_DAYS' }, { products: true }, now),
+      context.advanced
+        ? getPartialReports(context, { preset: 'LAST_7_DAYS' }, { products: true }, now)
+        : null,
       getDb().product.findMany({
         where: {
           tenantId: context.tenantId,
@@ -39,9 +41,9 @@ export async function getStoreAlerts(
       }),
     ]);
     return buildStoreAlerts({
-      topProducts: last7.products.top,
+      topProducts: last7?.products.top ?? [],
       unavailable,
-      movements: last7.products.movements,
+      movements: last7?.products.movements ?? [],
       today: {
         operationalOrders: today.summary.operationalOrders,
         cancelledOrders: today.summary.cancelledOrders,

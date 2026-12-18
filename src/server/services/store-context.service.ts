@@ -55,10 +55,16 @@ export async function getActiveStoreContext(permission?: PermissionType) {
   return null;
 }
 
-export async function requireActiveStoreContext(permission?: PermissionType) {
+export async function requireActiveStoreContext(
+  permission?: PermissionType,
+  expectedStoreId?: string,
+) {
   const context = await getActiveStoreContext(permission);
   if (!context) {
     throw new TenantAccessError('Selecione uma loja para continuar.');
+  }
+  if (expectedStoreId !== undefined && context.store.id !== expectedStoreId) {
+    throw new TenantAccessError('A loja ativa mudou. Recarregue o painel antes de continuar.');
   }
   return context;
 }

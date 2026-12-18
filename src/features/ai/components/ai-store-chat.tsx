@@ -3,10 +3,8 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
@@ -16,6 +14,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import type { AssistantActionProposal } from '@/domain/ai/assistant-actions';
 import { suggestionsForPath } from '@/domain/ai/chat-format';
+import { useAiScope } from '../scope';
 import { VOICE_MAX_SECONDS } from '@/domain/ai/voice';
 import { askAssistantStream, AskStreamError } from '@/features/ai/ask-stream';
 import { AiActionCard } from '@/features/ai/components/ai-action-card';
@@ -43,75 +42,6 @@ interface ChatMessage {
   /** A pergunta que gerou esta resposta (vai junto do 👍/👎). */
   question?: string;
   feedback?: 'up' | 'down';
-}
-
-interface StoredChat {
-  savedAt: number;
-  messages: ChatMessage[];
-}
-
-/** A conversa fica no aparelho por até 12 horas (some no dia seguinte). */
-const STORAGE_TTL_MS = 12 * 60 * 60 * 1000;
-const MAX_STORED_MESSAGES = 30;
-
-function storageKey(storeId: string) {
-  return `pedidolocal.ai-chat.v1.${storeId}`;
-}
-
-function readStoredChat(storeId: string): string | null {
-  try {
-    return window.localStorage.getItem(storageKey(storeId));
-  } catch {
-    return null;
-  }
-}
-
-function subscribeStorage(onChange: () => void) {
-  window.addEventListener('storage', onChange);
-  return () => window.removeEventListener('storage', onChange);
-}
-
-function parseStoredChat(raw: string | null): ChatMessage[] {
-  if (!raw) return [];
-  try {
-    const stored = JSON.parse(raw) as StoredChat;
-    if (!Array.isArray(stored.messages) || Date.now() - stored.savedAt > STORAGE_TTL_MS) return [];
-    return stored.messages.filter(
-      (message) =>
-        (message.role === 'user' || message.role === 'assistant') &&
-        typeof message.content === 'string' &&
-        message.status !== 'streaming',
-    );
-  } catch {
-    return [];
-  }
-}
-
-function saveChat(storeId: string, messages: ChatMessage[]) {
-  try {
-    if (messages.length === 0) {
-      window.localStorage.removeItem(storageKey(storeId));
-      return;
-    }
-    // Ações não voltam depois: o cardápio pode ter mudado desde então.
-    const stored: StoredChat = {
-      savedAt: Date.now(),
-      messages: messages
-        .slice(-MAX_STORED_MESSAGES)
-        .map(({ id, role, content, status, answerKey, question, feedback }) => ({
-          id,
-          role,
-          content,
-          status,
-          answerKey,
-          question,
-          feedback,
-        })),
-    };
-    window.localStorage.setItem(storageKey(storeId), JSON.stringify(stored));
-  } catch {
-    // Sem espaço ou modo privado: a conversa só não fica salva.
-  }
 }
 
 function newId() {
@@ -145,7 +75,7 @@ export interface AiStoreChatProps {
 
 /**
  * "Pergunte à sua loja": respostas curtas sobre os números do painel, que
- * aparecem enquanto são escritas. A conversa fica salva neste aparelho e cada
+ * aparecem enquanto são escritas. A conversa permanece só enquanto o chat estiver aberto. Cada
  * pergunta usa 1 pedido da cota de IA do dia (a mesma pergunta repetida com os
  * mesmos números volta guardada, sem gastar).
  */
@@ -158,21 +88,13 @@ export function AiStoreChat({
   onClose,
   autoAsk = null,
 }: AiStoreChatProps) {
-  // A conversa salva só é lida no navegador (no servidor começa vazia).
-  const storedRaw = useSyncExternalStore(
-    subscribeStorage,
-    () => readStoredChat(storeId),
-    () => null,
-  );
-  const storedMessages = useMemo(() => parseStoredChat(storedRaw), [storedRaw]);
-  // Depois da primeira mudança, a conversa da tela manda.
-  const [ownMessages, setOwnMessages] = useState<ChatMessage[] | null>(null);
-  const messages = ownMessages ?? storedMessages;
-  const setMessages = useCallback(
-    (update: (current: ChatMessage[]) => ChatMessage[]) =>
-      setOwnMessages((current) => update(current ?? storedMessages)),
-    [storedMessages],
-  );
+  const { voice: voiceEnabled, advanced } = useAiScope();
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  useEffect(() => {
+    try {
+      localStorage.removeItem('pedidolocal.ai-chat.v1.' + storeId);
+    } catch {}
+  }, [storeId]);
   const [question, setQuestion] = useState('');
   const [loading, setLoading] = useState(false);
   // A cota chega pelo painel (quando abre) e é atualizada a cada resposta.
@@ -185,12 +107,10 @@ export function AiStoreChat({
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const outOfQuota = remaining !== null && remaining <= 0;
-  const suggestions = suggestionsForPath(currentPath);
+  const suggestions = suggestionsForPath(currentPath).filter(
+    (q) => advanced || !/(horário|vendem|promoção)/i.test(q),
+  );
   const isPanel = variant === 'panel';
-
-  useEffect(() => {
-    if (ownMessages && !loading) saveChat(storeId, ownMessages);
-  }, [loading, ownMessages, storeId]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -248,7 +168,7 @@ export function AiStoreChat({
     abortRef.current = controller;
     try {
       const done = await askAssistantStream(
-        { question: trimmed, history },
+        { question: trimmed, history, storeId },
         {
           signal: controller.signal,
           onDelta: (partial) =>
@@ -295,15 +215,17 @@ export function AiStoreChat({
   }
 
   // Ditado: com o campo vazio, o botão vira microfone (como no WhatsApp). O
-  // texto reconhecido já vai como pergunta; ações continuam pedindo confirmação.
+  // texto reconhecido fica disponível para revisão antes do envio.
   const voice = useVoiceInput({
     onText: (text) => {
-      if (text.length < 3) setQuestion(text);
-      else void ask(text);
+      setQuestion(text.slice(0, 300));
+      if (text.length > 300)
+        toast.info('Ditado reduzido a 300 caracteres. Confira antes de enviar.');
     },
     onError: (message) => toast.error(message),
   });
-  const showMic = voice.supported && !loading && !outOfQuota && question.trim().length === 0;
+  const showMic =
+    voiceEnabled && voice.supported && !loading && !outOfQuota && question.trim().length === 0;
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -383,8 +305,9 @@ export function AiStoreChat({
             </span>
             <p className="mt-3 font-bold">O que você quer saber hoje?</p>
             <p className="text-text-secondary mt-1 max-w-sm text-sm">
-              Vendas, produtos, horários e cardápio, com os números do seu painel. Também dá para
-              pedir: &ldquo;pausa a batata frita&rdquo;.
+              Evite dados pessoais. A IA recebe sua pergunta e dados da loja. Ao avaliar, você
+              compartilha a pergunta e a resposta com a equipe para revisão. Também dá para pedir:
+              &ldquo;pausa a batata frita&rdquo;.
             </p>
           </div>
         ) : (
@@ -421,6 +344,7 @@ export function AiStoreChat({
                     text={message.content}
                     currentPath={currentPath}
                     onNavigate={onClose}
+                    advanced={advanced}
                   />
                 )}
                 {!message.status && message.answerKey ? (

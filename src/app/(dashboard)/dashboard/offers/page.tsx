@@ -1,3 +1,4 @@
+import { offerBenefit } from '@/domain/ai/promotion-facts';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
@@ -60,19 +61,7 @@ export default async function OffersPage({
                 : entry.offer.kind === 'CART_FIXED_DISCOUNT'
                   ? 'Desconto no carrinho'
                   : 'Entrega grátis';
-    const benefitLabel = entry.offer.quantityPrice
-      ? `${entry.offer.quantityPrice.requiredQuantity} itens por ${formatCurrency(entry.offer.quantityPrice.groupFixedPrice)}`
-      : entry.offer.bogo
-        ? `Compre ${entry.offer.bogo.buyQuantity} e ganhe ${entry.offer.bogo.getQuantity}`
-        : entry.offer.cartDiscount
-          ? `${formatCurrency(entry.offer.cartDiscount.value)} de desconto${entry.offer.cartDiscount.minSubtotal > 0 ? ` acima de ${formatCurrency(entry.offer.cartDiscount.minSubtotal)}` : ''}`
-          : entry.offer.freeDelivery
-            ? `Entrega grátis${entry.offer.freeDelivery.minSubtotal > 0 ? ` acima de ${formatCurrency(entry.offer.freeDelivery.minSubtotal)}` : ''}`
-            : entry.offer.combo
-              ? `${entry.offer.combo.groups.reduce((total, group) => total + group.quantity, 0)} itens por ${formatCurrency(entry.offer.combo.fixedPrice)}`
-              : entry.offer.productPrice
-                ? `Preço especial de ${formatCurrency(entry.offer.productPrice.fixedPrice)}`
-                : 'Benefício automático';
+    const benefitLabel = offerBenefit(entry);
     return {
       kind: entry.kind,
       id: entry.offer.id,

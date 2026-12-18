@@ -118,6 +118,14 @@ export async function getAdminAiUsage(now: Date = new Date()): Promise<AdminAiUs
   await requireSuperAdmin();
   const db = getDb();
   const config = readAiConfig();
+  const staleBefore = new Date(now.getTime() - 300_000);
+  const finished = {
+    OR: [
+      { errorCode: null },
+      { errorCode: { not: 'RESERVED' } },
+      { createdAt: { lt: staleBefore } },
+    ],
+  };
   const todayStart = utcDayStart(now);
   const weekStart = new Date(todayStart.getTime() - 6 * DAY_MS);
 
@@ -133,7 +141,7 @@ export async function getAdminAiUsage(now: Date = new Date()): Promise<AdminAiUs
       }),
       db.aiUsageEvent.groupBy({
         by: ['status'],
-        where: { createdAt: { gte: todayStart } },
+        where: { ...finished, createdAt: { gte: todayStart } },
         _count: { _all: true },
       }),
       db.$queryRaw<
@@ -148,19 +156,20 @@ export async function getAdminAiUsage(now: Date = new Date()): Promise<AdminAiUs
             COALESCE(SUM("costMicroUsd"), 0)::bigint AS "cost"
           FROM "ai_usage_events"
           WHERE "createdAt" >= ${weekStart}
+            AND ("errorCode" IS DISTINCT FROM 'RESERVED' OR "createdAt" < ${staleBefore})
           GROUP BY 1
           ORDER BY 1
         `,
       ),
       db.aiUsageEvent.groupBy({
         by: ['feature', 'status'],
-        where: { createdAt: { gte: weekStart } },
+        where: { ...finished, createdAt: { gte: weekStart } },
         _count: { _all: true },
         _sum: { neurons: true, costMicroUsd: true, latencyMs: true },
       }),
       db.aiUsageEvent.groupBy({
         by: ['storeId'],
-        where: { createdAt: { gte: weekStart } },
+        where: { ...finished, createdAt: { gte: weekStart } },
         _count: { _all: true },
         _sum: { neurons: true },
         orderBy: { _count: { storeId: 'desc' } },

@@ -91,7 +91,7 @@ export function isAdvancedTool(name: string) {
   return ADVANCED_TOOLS.has(name as StoreToolName);
 }
 
-const localDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data no formato AAAA-MM-DD.');
+const localDate = z.iso.date();
 
 const SCHEMAS = {
   vendas_periodo: z.object({ inicio: localDate, fim: localDate }),

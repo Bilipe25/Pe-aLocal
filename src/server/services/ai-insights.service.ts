@@ -22,8 +22,12 @@ import { requireActiveStoreContext } from '@/server/services/store-context.servi
 // que o dono confirma na tela. Usado pelo chat (streaming) e pelo resumo do dia.
 
 /** Números da loja são do dono e do gerente: atendente não usa o assistente. */
-export async function loadInsightContext() {
-  const { session, store } = await requireActiveStoreContext(Permission.VIEW_BASIC_REPORTS);
+export async function loadInsightContext(
+  context?: Awaited<ReturnType<typeof requireActiveStoreContext>>,
+  fresh = false,
+) {
+  const { session, store } =
+    context ?? (await requireActiveStoreContext(Permission.VIEW_BASIC_REPORTS));
   const task: AiTaskContext = {
     tenantId: session.tenantId,
     storeId: store.id,
@@ -42,7 +46,7 @@ export async function loadInsightContext() {
       hasTenantPermission(session.tenantRole, Permission.VIEW_REPORTS),
     ),
   };
-  const facts = await getCachedStoreFacts(factsContext);
+  const facts = await getCachedStoreFacts(factsContext, fresh);
   const allowed = actionPermissions(session.tenantRole, store.entitlement);
   return { task, facts, allowed, factsContext };
 }
@@ -79,8 +83,8 @@ const NEEDED_PERMISSION: Record<AssistantActionIntent['kind'], keyof ActionPermi
   RESUME_PRODUCT: 'availability',
   CHANGE_PRICE: 'catalog',
   CREATE_PROMOTION: 'promotions',
-  PAUSE_CATEGORY: 'availability',
-  RESUME_CATEGORY: 'availability',
+  PAUSE_CATEGORY: 'catalog',
+  RESUME_CATEGORY: 'catalog',
   STORE_STATUS: 'storeStatus',
   DELIVERY_TIME: 'operations',
   CREATE_COUPON: 'coupons',
@@ -110,10 +114,8 @@ async function resolveCategory(intent: AssistantActionIntent, scope: Scope): Pro
     select: {
       id: true,
       name: true,
-      products: {
-        where: { archivedAt: null },
-        select: { isAvailable: true },
-      },
+      version: true,
+      isActive: true,
     },
     orderBy: { name: 'asc' },
   });
@@ -124,27 +126,20 @@ async function resolveCategory(intent: AssistantActionIntent, scope: Scope): Pro
     );
   }
   const pausing = intent.kind === 'PAUSE_CATEGORY';
-  const affected = category.products.filter((product) => product.isAvailable === pausing).length;
-  if (affected === 0) {
-    return refuse(
-      pausing
-        ? `Os produtos de ${category.name} já estão fora do cardápio.`
-        : `Os produtos de ${category.name} já estão no cardápio.`,
-    );
-  }
-  const count = `${affected} ${affected === 1 ? 'produto' : 'produtos'}`;
+  if (category.isActive !== pausing) return refuse('A categoria já está nesse estado.');
   return {
     proposal: {
       kind: intent.kind,
       targetId: category.id,
       targetName: category.name,
-      summary: pausing
-        ? `Tirar ${count} de ${category.name} do cardápio até você voltar a categoria.`
-        : `Voltar ${count} de ${category.name} ao cardápio.`,
+      version: category.version,
+      summary:
+        (pausing ? 'Ocultar ' : 'Reativar ') +
+        category.name +
+        ' sem alterar a disponibilidade individual dos produtos.',
       confirmLabel: pausing ? 'Pausar categoria' : 'Voltar categoria',
       before: pausing ? 'No cardápio' : 'Fora do cardápio',
       after: pausing ? 'Fora do cardápio' : 'No cardápio',
-      // Desfazer mexeria também em produtos que já estavam pausados antes.
       undoable: false,
     },
     note: null,
@@ -166,11 +161,19 @@ async function resolveStore(intent: AssistantActionIntent, scope: Scope): Promis
 
   if (intent.kind === 'STORE_STATUS' && intent.status) {
     const current = store.status as AssistantStoreStatus;
+    if (intent.status === 'OPEN') {
+      const { getStoreAvailabilityStateForTenant } =
+        await import('@/server/services/store-availability.service');
+      const { evaluateEffectiveStoreAvailability } = await import('@/features/stores/availability');
+      const { input } = await getStoreAvailabilityStateForTenant(scope.tenantId, store.id);
+      const availability = evaluateEffectiveStoreAvailability({ ...input, storeStatus: 'OPEN' });
+      if (!availability.acceptingOrders) return refuse(availability.reason);
+    }
     if (current === intent.status) {
       return refuse(`A loja já está ${STATUS_LABELS[current].toLocaleLowerCase('pt-BR')}.`);
     }
     const verbs: Record<AssistantStoreStatus, [string, string]> = {
-      OPEN: ['Abrir a loja para receber pedidos agora.', 'Abrir loja'],
+      OPEN: ['Abrir a loja respeitando os horários e as condições de funcionamento.', 'Abrir loja'],
       CLOSED: ['Fechar a loja: o cardápio para de aceitar pedidos.', 'Fechar loja'],
       PAUSED: ['Pausar a loja: novos pedidos param até você reabrir.', 'Pausar loja'],
     };
@@ -262,8 +265,11 @@ export async function resolveProposal(
       const minutes = intent.minutes;
       if (
         !minutes ||
-        !numberMentionedByOwner(question, minutes.min) ||
-        !numberMentionedByOwner(question, minutes.max)
+        !numberMentionedByOwner(
+          question.replace(/\b\d+\s*(?:%|ml\b|kg\b|g\b)/gi, ''),
+          minutes.min,
+        ) ||
+        !numberMentionedByOwner(question.replace(/\b\d+\s*(?:%|ml\b|kg\b|g\b)/gi, ''), minutes.max)
       ) {
         return refuse(
           'Para mudar o tempo de entrega, diga os minutos na mensagem (ex.: "tempo de 40 a 60 minutos").',
@@ -275,7 +281,9 @@ export async function resolveProposal(
       const coupon = intent.coupon!;
       const mentioned =
         coupon.type === 'PERCENTAGE'
-          ? numberMentionedByOwner(question, coupon.value)
+          ? [...question.matchAll(/(?<![\w.,])(\d+)\s*%/g)].some(
+              (m) => Number(m[1]) === coupon.value,
+            )
           : priceMentionedByOwner(question, coupon.value);
       if (!mentioned) {
         return refuse('Para criar o cupom, diga o desconto na mensagem (ex.: "cupom de 10%").');
@@ -313,7 +321,14 @@ async function resolveProduct(
 ): Promise<Resolution> {
   const products = await getDb().product.findMany({
     where: { ...scope, archivedAt: null, category: { archivedAt: null } },
-    select: { id: true, name: true, basePrice: true, isAvailable: true, isSoldOut: true },
+    select: {
+      id: true,
+      name: true,
+      basePrice: true,
+      version: true,
+      isAvailable: true,
+      isSoldOut: true,
+    },
     orderBy: { name: 'asc' },
   });
   const product = matchProduct(intent.target, products);
@@ -330,6 +345,7 @@ async function resolveProduct(
       : 'Fora do cardápio';
   const base = {
     targetId: product.id,
+    version: product.version,
     targetName: product.name,
     wasAvailable: product.isAvailable,
     wasSoldOut: product.isSoldOut,
@@ -408,15 +424,20 @@ async function resolveProduct(
 }
 
 /** O resumo do dia fica guardado com a data local da loja na chave. */
-export function dailySummaryKey(localDate: string) {
-  return `insights.daily-summary:${localDate}`;
+export function dailySummaryKey(localDate: string, advanced: boolean) {
+  return `insights.daily-summary:${advanced ? 'advanced' : 'basic'}:${localDate}`;
 }
 
 /** Resumo já feito hoje (aparece sozinho no painel, sem gastar IA). */
-export async function readSavedDailySummary(storeId: string, timeZone: string, now = new Date()) {
+export async function readSavedDailySummary(
+  storeId: string,
+  timeZone: string,
+  advanced: boolean,
+  now = new Date(),
+) {
   const saved = await readCachedAnswer(
     storeId,
-    dailySummaryKey(getStoreLocalDate(now, timeZone)),
+    dailySummaryKey(getStoreLocalDate(now, timeZone), advanced),
     now,
   );
   return saved ? { text: saved.text, generatedAt: saved.createdAt.toISOString() } : null;

@@ -41,28 +41,35 @@ export async function addStoreMemory(
   if (!parsed.success) {
     throw new ValidationError(parsed.error.issues[0]?.message ?? 'Anotação inválida.');
   }
-  const existing = await listStoreMemories(scope.tenantId, scope.storeId);
-  if (
-    isDuplicateMemory(
-      parsed.data,
-      existing.map((item) => item.text),
-    )
-  ) {
-    throw new BusinessRuleError('Essa anotação já está na memória.');
-  }
-  if (existing.length >= STORE_MEMORY_MAX) {
-    throw new BusinessRuleError(
-      `A memória guarda até ${STORE_MEMORY_MAX} anotações. Apague uma para incluir outra.`,
-    );
-  }
-  return getDb().aiStoreMemory.create({
-    data: {
-      tenantId: scope.tenantId,
-      storeId: scope.storeId,
-      text: parsed.data,
-      createdById: scope.userId,
-    },
-    select: { id: true, text: true, createdAt: true },
+  return getDb().$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${scope.storeId}),71023)`;
+    const existing = await tx.aiStoreMemory.findMany({
+      where: { tenantId: scope.tenantId, storeId: scope.storeId },
+      select: { text: true },
+      take: STORE_MEMORY_MAX,
+    });
+    if (
+      isDuplicateMemory(
+        parsed.data,
+        existing.map((item) => item.text),
+      )
+    ) {
+      throw new BusinessRuleError('Essa anotação já está na memória.');
+    }
+    if (existing.length >= STORE_MEMORY_MAX) {
+      throw new BusinessRuleError(
+        `A memória guarda até ${STORE_MEMORY_MAX} anotações. Apague uma para incluir outra.`,
+      );
+    }
+    return tx.aiStoreMemory.create({
+      data: {
+        tenantId: scope.tenantId,
+        storeId: scope.storeId,
+        text: parsed.data,
+        createdById: scope.userId,
+      },
+      select: { id: true, text: true, createdAt: true },
+    });
   });
 }
 

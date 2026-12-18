@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { AI_FEEDBACK_REASONS, type AiFeedbackReason } from '@/domain/ai/feedback';
+import { feedbackExcerpt, AI_FEEDBACK_REASONS, type AiFeedbackReason } from '@/domain/ai/feedback';
 import { sendAiFeedbackAction } from '@/features/ai/memory-actions';
 import { cn } from '@/lib/utils';
 
@@ -35,8 +35,11 @@ export function AiAnswerFeedback({
       rating,
       reason: reason ?? null,
       question: question.slice(0, 500),
-      answer: answer.slice(0, 2000),
-    });
+      answer: feedbackExcerpt(answer),
+    }).catch(() => ({
+      success: false as const,
+      error: { message: 'Falha na conexão. Confira os dados antes de repetir.' },
+    }));
     setSending(false);
     if (!result.success) {
       toast.error(result.error.message);

@@ -19,7 +19,10 @@ export function AiReviewReply({ orderId }: { orderId: string }) {
 
   async function generate(previous?: string) {
     setLoading(true);
-    const result = await generateReviewReplyAction({ orderId, previous });
+    const result = await generateReviewReplyAction({ orderId, previous }).catch(() => ({
+      success: false as const,
+      error: { message: 'Falha na conexão. Confira os dados antes de repetir.' },
+    }));
     setLoading(false);
     if (!result.success) {
       toast.error(result.error.message);

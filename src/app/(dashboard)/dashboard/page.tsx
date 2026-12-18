@@ -67,12 +67,17 @@ export default async function DashboardPage({
   // Resumo já feito hoje aparece sozinho, sem gastar IA de novo.
   const canSeeNumbers =
     !guide && hasTenantPermission(activeStore.session.tenantRole, Permission.VIEW_BASIC_REPORTS);
+  const advanced = Boolean(
+    activeStore.store.entitlement?.advancedReportsEnabled &&
+    hasTenantPermission(activeStore.session.tenantRole, Permission.VIEW_REPORTS),
+  );
   const [savedSummary, alerts] = await Promise.all([
     showAiSummary
-      ? readSavedDailySummary(activeStore.store.id, activeStore.store.timeZone)
+      ? readSavedDailySummary(activeStore.store.id, activeStore.store.timeZone, advanced)
       : Promise.resolve(null),
     canSeeNumbers
       ? getStoreAlerts({
+          advanced,
           tenantId: activeStore.session.tenantId,
           storeId: activeStore.store.id,
           timeZone: activeStore.store.timeZone,

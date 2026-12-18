@@ -41,6 +41,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
       response = await withTimeout(
         this.fetchImpl(`${this.baseUrl}/chat/completions`, {
           method: 'POST',
+          signal: AbortSignal.timeout(request.timeoutMs ?? TIMEOUT_MS),
           headers: {
             authorization: `Bearer ${this.apiKey}`,
             'content-type': 'application/json',

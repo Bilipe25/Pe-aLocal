@@ -158,7 +158,9 @@ describe('API routes', () => {
   it('POST /api/auth/logout confirma a revogação da sessão', async () => {
     mocks.logout.mockResolvedValue(undefined);
 
-    const response = await postLogout();
+    const response = await postLogout(
+      new Request('https://example.test/api/auth/logout', { method: 'POST' }),
+    );
 
     expect(mocks.logout).toHaveBeenCalledOnce();
     expect(response.status).toBe(200);
@@ -175,7 +177,9 @@ describe('API routes', () => {
     mocks.clearMerchantPushDeviceCookie.mockResolvedValue(undefined);
     mocks.logout.mockResolvedValue(undefined);
 
-    const response = await postLogout();
+    const response = await postLogout(
+      new Request('https://example.test/api/auth/logout', { method: 'POST' }),
+    );
 
     expect(mocks.disableStoreStaffPushSubscriptionsForLogout).toHaveBeenCalledWith(
       'user-1',
@@ -193,7 +197,9 @@ describe('API routes', () => {
     mocks.getMerchantPushDeviceCookie.mockResolvedValue('00000000-0000-4000-8000-000000000001');
     mocks.disableStoreStaffPushSubscriptionsForLogout.mockRejectedValue(new Error('database'));
 
-    const response = await postLogout();
+    const response = await postLogout(
+      new Request('https://example.test/api/auth/logout', { method: 'POST' }),
+    );
 
     expect(mocks.logout).not.toHaveBeenCalled();
     expect(response.status).toBe(500);

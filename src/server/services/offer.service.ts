@@ -243,7 +243,10 @@ function statusWhere(status: 'ALL' | 'ACTIVE' | 'PAUSED' | 'ARCHIVED') {
   return {};
 }
 
-export async function listOffersForActiveStore(rawQuery: Record<string, unknown> = {}) {
+export async function listOffersForActiveStore(
+  rawQuery: Record<string, unknown> = {},
+  offerId?: string,
+) {
   const { session, store } = await requireActiveStoreContext(Permission.VIEW_OFFERS);
   assertEntitled(store.entitlement);
   const parsed = offerListQuerySchema.safeParse(rawQuery);
@@ -260,6 +263,7 @@ export async function listOffersForActiveStore(rawQuery: Record<string, unknown>
   const where: Prisma.StoreOfferWhereInput = {
     tenantId: session.tenantId,
     storeId: store.id,
+    ...(offerId ? { id: offerId } : {}),
     ...kindWhere,
     ...statusWhere(parsed.data.status),
   };

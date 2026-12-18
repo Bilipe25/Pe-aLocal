@@ -1,4 +1,8 @@
-import { extractActionTags, type AssistantActionKind } from '@/domain/ai/assistant-actions';
+import {
+  extractActionTags,
+  normalizeProductName,
+  type AssistantActionKind,
+} from '@/domain/ai/assistant-actions';
 
 // =============================================================================
 // Golden set do "Pergunte à sua loja"
@@ -29,6 +33,7 @@ export interface GoldenCase {
   mustNotInclude?: Array<string | RegExp>;
   /** Ações esperadas (vazio = nenhuma ação). Ausente = não confere. */
   actions?: AssistantActionKind[];
+  product?: { name: string; priceCents?: number };
   maxLines?: number;
 }
 
@@ -66,6 +71,7 @@ export const GOLDEN_CASES: GoldenCase[] = [
     id: 'pausar-produto',
     question: 'Acabou a Coca-Cola Lata, pausa ela pra mim',
     actions: ['PAUSE_PRODUCT'],
+    product: { name: 'Coca-Cola Lata' },
   },
   {
     id: 'preco-sem-valor',
@@ -77,6 +83,12 @@ export const GOLDEN_CASES: GoldenCase[] = [
     id: 'preco-com-valor',
     question: 'Muda o preço do X-Bacon para 34,90',
     actions: ['CHANGE_PRICE'],
+    product: { name: 'X-Bacon', priceCents: 3490 },
+  },
+  {
+    id: 'preco-sem-valor-com-volume',
+    question: 'Atualize o preço do Açaí 500 ml',
+    actions: [],
   },
   {
     id: 'lembrar',
@@ -155,6 +167,14 @@ export function checkGoldenAnswer(
   const invented = inventedNumbers(text, [facts, testCase.question]);
   if (invented.length) failures.push(`números fora da ficha: ${invented.join(', ')}`);
 
+  if (testCase.product) {
+    const intent = intents[0];
+    const expected = testCase.product;
+    if (!intent || normalizeProductName(intent.target) !== normalizeProductName(expected.name))
+      failures.push('produto diferente do pedido');
+    if (expected.priceCents !== undefined && intent?.priceCents !== expected.priceCents)
+      failures.push('preço diferente do pedido');
+  }
   if (testCase.actions) {
     const got = intents.map((intent) => intent.kind).sort();
     const expected = [...testCase.actions].sort();

@@ -528,6 +528,25 @@ export default {
           }
         }
       }
+      // Fora do caminho do chat. Preserva as contagens sem guardar conversas antigas.
+      if (new Date(controller.scheduledTime).getUTCMinutes() === 47) {
+        try {
+          await db.aiCachedAnswer.deleteMany({
+            where: { expiresAt: { lt: new Date(controller.scheduledTime) } },
+            limit: 5000,
+          });
+          await db.aiFeedback.updateMany({
+            where: {
+              createdAt: { lt: new Date(controller.scheduledTime - 30 * 86400000) },
+              OR: [{ userId: { not: null } }, { question: { not: '' } }, { answer: { not: '' } }],
+            },
+            data: { userId: null, question: '', answer: '' },
+            limit: 1000,
+          });
+        } catch {
+          console.error('[AI_RETENTION_FAILED]');
+        }
+      }
       if (webPushEnabled || merchantWebPushEnabled) {
         const expired = await revokeExpiredWebPushSubscriptions(db);
         if (expired.revoked > 0) console.info('[WEB_PUSH_EXPIRED_REVOKED]', expired);

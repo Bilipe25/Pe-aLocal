@@ -53,6 +53,7 @@ export function getAiFallbackProvider(config: AiConfig = readAiConfig()): AiProv
  * texto). `null` quando o binding não existe neste ambiente.
  */
 export async function extractPdfText(bytes: ArrayBuffer, name: string): Promise<string | null> {
+  if (readAiConfig().provider !== 'workers-ai') return null;
   const binding = getAiBinding();
   if (!binding) return null;
   const toMarkdown = (

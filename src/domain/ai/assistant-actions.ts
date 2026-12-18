@@ -198,7 +198,12 @@ export function matchProduct<T extends { name: string }>(query: string, products
 
 /** O novo preço precisa ter sido dito pelo dono (a IA não escolhe preço). */
 export function priceMentionedByOwner(question: string, priceCents: number) {
-  return pricesInText(question).has(priceCents);
+  const amounts = [
+    ...question.matchAll(
+      /(?:\b(?:para|por|pra|de|a)\s+(?:r\$\s*)?|r\$\s*|(?<![\w.,])(?=\d+[.,]\d{2}\b))(\d+(?:[.,]\d{1,2})?)(?![\w.,]\d|\w|\s*(?:%|ml\b|g\b|kg\b|l\b|un\b|min|litro|grama|itens|unidades))/gi,
+    ),
+  ];
+  return amounts.length === 1 && priceCents > 0 && pricesInText(amounts[0][1]).has(priceCents);
 }
 
 export interface AssistantActionProposal {
@@ -215,6 +220,7 @@ export interface AssistantActionProposal {
   after?: string;
   /** Pode desfazer depois de confirmar? */
   undoable: boolean;
+  version?: number;
   currentPriceCents?: number;
   newPriceCents?: number;
   /** Promoção e cupom: abre o formulário já preenchido. */

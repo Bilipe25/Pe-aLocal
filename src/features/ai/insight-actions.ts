@@ -35,15 +35,24 @@ const DAILY_SUMMARY_TTL_SECONDS = 36 * 60 * 60;
  * Resumo do dia. Sem `refresh`, devolve o já feito hoje; com `refresh`, refaz
  * com os números atuais (se a ficha não mudou, volta do cache sem gastar cota).
  */
-export async function generateDailySummaryAction(
-  input: { refresh?: boolean } = {},
-): Promise<ActionResult<AiDailySummaryResult>> {
+export async function generateDailySummaryAction(input: {
+  refresh?: boolean;
+  storeId: string;
+}): Promise<ActionResult<AiDailySummaryResult>> {
   try {
-    const { task, facts } = await loadInsightContext();
+    const { task, facts, factsContext } = await loadInsightContext(
+      await requireActiveStoreContext(Permission.VIEW_BASIC_REPORTS, input.storeId),
+      Boolean(input.refresh),
+    );
     const now = new Date();
 
     if (!input.refresh) {
-      const saved = await readSavedDailySummary(task.storeId, task.timeZone, now);
+      const saved = await readSavedDailySummary(
+        task.storeId,
+        task.timeZone,
+        factsContext.advanced,
+        now,
+      );
       if (saved) {
         return actionSuccess({ ...saved, cached: true, quota: await getAiQuotaStatus(task) });
       }
@@ -71,7 +80,7 @@ export async function generateDailySummaryAction(
     await saveCachedAnswer({
       tenantId: task.tenantId,
       storeId: task.storeId,
-      key: dailySummaryKey(getStoreLocalDate(now, task.timeZone)),
+      key: dailySummaryKey(getStoreLocalDate(now, task.timeZone), factsContext.advanced),
       feature: 'insights.daily-summary',
       text,
       ttlSeconds: DAILY_SUMMARY_TTL_SECONDS,

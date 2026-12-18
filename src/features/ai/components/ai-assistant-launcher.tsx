@@ -63,15 +63,16 @@ function useMobileSheetStyle(open: boolean): CSSProperties | undefined {
 export function AiAssistantLauncher({ storeId }: { storeId: string }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   // Trocar de tela (por um atalho da resposta) fecha o painel.
   const [openedOn, setOpenedOn] = useState(pathname);
   if (openedOn !== pathname) {
     setOpenedOn(pathname);
     if (open) setOpen(false);
+    if (pendingQuestion) setPendingQuestion(null);
   }
   const [quota, setQuota] = useState<{ remaining: number; limit: number } | null>(null);
-  // Pergunta vinda de outra parte da tela (ex.: um alerta): o painel abre e já pergunta.
-  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+
   const sheetStyle = useMobileSheetStyle(open);
   const onAssistantPage = pathname.startsWith('/dashboard/assistant');
   const showButton = !HIDE_BUTTON_ON.some((prefix) => pathname.startsWith(prefix));
@@ -81,6 +82,7 @@ export function AiAssistantLauncher({ storeId }: { storeId: string }) {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
+        setPendingQuestion(null);
         setOpen((current) => !current);
       }
     };
@@ -108,11 +110,13 @@ export function AiAssistantLauncher({ storeId }: { storeId: string }) {
   useEffect(() => {
     if (!open) return;
     let active = true;
-    void getAssistantQuotaAction().then((result) => {
-      if (active && result.success) {
-        setQuota({ remaining: result.data.remaining, limit: result.data.limit });
-      }
-    });
+    void getAssistantQuotaAction()
+      .then((result) => {
+        if (active && result.success) {
+          setQuota({ remaining: result.data.remaining, limit: result.data.limit });
+        }
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };

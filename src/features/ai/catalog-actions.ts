@@ -24,8 +24,8 @@ import {
 } from '@/server/services/ai-assistant.service';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
 
-async function catalogTaskContext() {
-  const context = await requireActiveStoreContext(Permission.MANAGE_CATALOG);
+async function catalogTaskContext(storeId: string) {
+  const context = await requireActiveStoreContext(Permission.MANAGE_CATALOG, storeId);
   const task: AiTaskContext = {
     tenantId: context.session.tenantId,
     storeId: context.store.id,
@@ -40,7 +40,10 @@ async function catalogTaskContext() {
 // Importar cardápio de texto colado
 // =============================================================================
 
-export async function extractMenuFromTextAction(rawInput: unknown): Promise<
+export async function extractMenuFromTextAction(
+  rawInput: unknown,
+  expectedStoreId: string,
+): Promise<
   ActionResult<{
     rows: MenuImportRow[];
     skippedLines: number;
@@ -53,7 +56,7 @@ export async function extractMenuFromTextAction(rawInput: unknown): Promise<
     if (!parsed.success) {
       throw new ValidationError(parsed.error.issues[0]?.message ?? 'Texto inválido.');
     }
-    const { task } = await catalogTaskContext();
+    const { task } = await catalogTaskContext(expectedStoreId);
     const prompt = buildMenuImportPrompt(parsed.data.text);
     const result = await runAiTextTask(task, 'catalog.import-text', {
       messages: [
@@ -87,11 +90,13 @@ export interface DescriptionSuggestion {
   description: string;
 }
 
-export async function suggestMissingDescriptionsAction(): Promise<
+export async function suggestMissingDescriptionsAction(
+  expectedStoreId: string,
+): Promise<
   ActionResult<{ suggestions: DescriptionSuggestion[]; remaining: number; quota: AiQuotaStatus }>
 > {
   try {
-    const { session, store, task } = await catalogTaskContext();
+    const { session, store, task } = await catalogTaskContext(expectedStoreId);
     const where = {
       tenantId: session.tenantId,
       storeId: store.id,

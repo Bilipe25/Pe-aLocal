@@ -10,6 +10,7 @@ export function readProviderText(raw: unknown): string | null {
   if (!raw || typeof raw !== 'object') return null;
   const data = raw as Record<string, unknown>;
 
+  checkCompletion(data);
   if (typeof data.response === 'string') return data.response;
 
   const choices = data.choices as { message?: { content?: unknown }; text?: unknown }[] | undefined;
@@ -130,6 +131,7 @@ export class StreamToolCallCollector {
 export function readStreamDelta(raw: unknown): string {
   if (!raw || typeof raw !== 'object') return '';
   const data = raw as Record<string, unknown>;
+  checkCompletion(data);
   if (typeof data.response === 'string') return data.response;
   const choice = (
     data.choices as { delta?: { content?: unknown }; text?: unknown }[] | undefined
@@ -143,6 +145,20 @@ export function readStreamDelta(raw: unknown): string {
  * Lê um corpo em Server-Sent Events e devolve o JSON de cada linha "data:".
  * Se o provedor ficar `idleMs` sem mandar nada, falha com AI_TIMEOUT.
  */
+function checkCompletion(data: Record<string, unknown>) {
+  const reason =
+    (data.choices as { finish_reason?: string }[] | undefined)?.[0]?.finish_reason ??
+    data.finish_reason;
+  if (
+    data.error ||
+    data.success === false ||
+    data.status === 'incomplete' ||
+    data.status === 'failed' ||
+    (reason && !['stop', 'tool_calls', 'function_call'].includes(String(reason)))
+  )
+    throw new Error('AI_INCOMPLETE');
+  return Boolean(reason);
+}
 export async function* readSseJson(
   body: ReadableStream<Uint8Array>,
   idleMs: number,
@@ -150,11 +166,16 @@ export async function* readSseJson(
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let finished = false;
   try {
     while (true) {
       const { done, value } = await withTimeout(reader.read(), idleMs);
-      if (done) break;
+      if (done) {
+        if (!finished || buffer.trim()) throw new Error('AI_INCOMPLETE');
+        break;
+      }
       buffer += decoder.decode(value, { stream: true });
+      if (buffer.length > 1048576) throw new Error('AI_INCOMPLETE');
       let newline = buffer.indexOf('\n');
       while (newline >= 0) {
         const line = buffer.slice(0, newline).trim();
@@ -163,11 +184,9 @@ export async function* readSseJson(
         if (!line.startsWith('data:')) continue;
         const data = line.slice(5).trim();
         if (data === '[DONE]') return;
-        try {
-          yield JSON.parse(data) as unknown;
-        } catch {
-          // Linha incompleta ou de controle: ignora.
-        }
+        const event = JSON.parse(data);
+        finished = checkCompletion(event) || finished;
+        yield event;
       }
     }
   } finally {

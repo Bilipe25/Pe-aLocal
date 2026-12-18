@@ -1,4 +1,5 @@
 'use client';
+import { useAiScope } from '../scope';
 
 import Link from 'next/link';
 import { useState } from 'react';
@@ -63,13 +64,17 @@ export function AiDailySummary({
   className?: string;
   initialSummary?: { text: string; generatedAt: string } | null;
 }) {
+  const { storeId } = useAiScope();
   const [loading, setLoading] = useState(false);
   const [summary, setSummary] = useState(initialSummary);
   const [remaining, setRemaining] = useState<number | null>(null);
 
   async function generate(refresh: boolean) {
     setLoading(true);
-    const result = await generateDailySummaryAction({ refresh });
+    const result = await generateDailySummaryAction({ refresh, storeId }).catch(() => ({
+      success: false as const,
+      error: { message: 'Falha na conexão. Confira os dados antes de repetir.' },
+    }));
     setLoading(false);
     if (!result.success) {
       toast.error(result.error.message);
