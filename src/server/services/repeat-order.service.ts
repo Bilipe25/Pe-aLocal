@@ -57,12 +57,12 @@ async function rebuildHistoricItems(
       id: { in: productIds },
       archivedAt: null,
       isAvailable: true,
-      isSoldOut: false,
       category: { tenantId, storeId, archivedAt: null, isActive: true },
     },
     select: {
       id: true,
       name: true,
+      isSoldOut: true,
       basePrice: true,
       allowNotes: true,
       imageUrl: true,
@@ -106,7 +106,7 @@ async function rebuildHistoricItems(
             historicItem.productId,
             historicItem.offerGroup?.nameSnapshot ?? historicItem.productName,
             'REVIEW_REQUIRED',
-            `${historicItem.offerGroup?.nameSnapshot ?? 'Esta oferta'} precisa ser revisada com as condições atuais.`,
+            `${historicItem.offerGroup?.nameSnapshot ?? 'Esta oferta'} mudou. Monte de novo no cardápio.`,
           ),
         );
       }
@@ -119,7 +119,18 @@ async function rebuildHistoricItems(
           historicItem.productId,
           historicItem.productName,
           'UNAVAILABLE',
-          `${historicItem.productName} não está mais disponível.`,
+          `${historicItem.productName} saiu do cardápio.`,
+        ),
+      );
+      continue;
+    }
+    if (storedProduct.isSoldOut) {
+      issues.push(
+        issue(
+          storedProduct.id,
+          storedProduct.name,
+          'SOLD_OUT',
+          `${storedProduct.name} está esgotado hoje.`,
         ),
       );
       continue;
@@ -146,7 +157,7 @@ async function rebuildHistoricItems(
           product.id,
           product.name,
           'REVIEW_REQUIRED',
-          `${product.name} precisa ter as opções revisadas antes de ser adicionado.`,
+          `As opções de ${product.name} mudaram. Escolha de novo no cardápio.`,
         ),
       );
       continue;
@@ -184,6 +195,7 @@ async function rebuildHistoricItems(
       imageAssetId: product.imageAssetId,
       selectedOptions: pricedOptions,
       priceChanged: unitPrice !== historicItem.unitPrice,
+      previousUnitPrice: historicItem.unitPrice,
     });
   }
   return { readyItems, issues };

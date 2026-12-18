@@ -3,14 +3,16 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { CheckCircle2, Circle, MapPin, RotateCcw, ShoppingBag, X } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
 
 import { ProductImage } from '@/components/storefront/product-image';
+import {
+  REPEAT_ORDER_BUSY_LABEL,
+  REPEAT_ORDER_LABEL,
+  useRepeatOrder,
+} from '@/components/storefront/use-repeat-order';
 import { Button } from '@/components/ui/button';
 import { storeAssetUrl } from '@/features/assets/urls';
-import { repeatOrderIntoCart } from '@/features/storefront/repeat-order';
 import { cn, formatCurrency } from '@/lib/utils';
 import type { CustomerOrderDetailsDTO } from '@/types/order-tracking';
 
@@ -116,11 +118,11 @@ export function OrderDetailsSheet({
   storeSlug,
   initialSummary,
 }: OrderDetailsSheetProps) {
-  const router = useRouter();
   const [details, setDetails] = useState<CustomerOrderDetailsDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [repeating, setRepeating] = useState(false);
+  const { repeat, busyKey, dialog } = useRepeatOrder({ storeId, storeSlug });
+  const repeating = busyKey !== null;
 
   useEffect(() => {
     if (!open || !trackingToken) return;
@@ -158,30 +160,6 @@ export function OrderDetailsSheet({
 
     return () => controller.abort();
   }, [open, trackingToken, storeSlug]);
-
-  const handleReorder = async () => {
-    if (!details || details.items.length === 0) return;
-    setRepeating(true);
-    try {
-      const result = await repeatOrderIntoCart({
-        storeId,
-        storeSlug,
-        reference: { trackingToken },
-      });
-      if (result.addedQuantity > 0) {
-        toast.success('Itens disponíveis adicionados com os valores atuais.');
-        onOpenChange(false);
-        router.push(`/${storeSlug}/cart`);
-      }
-      if (result.issueCount > 0) {
-        toast.warning('Alguns itens mudaram e precisam ser revisados no cardápio.');
-      }
-    } catch {
-      toast.error('Não foi possível revisar este pedido agora.');
-    } finally {
-      setRepeating(false);
-    }
-  };
 
   const knownStatus = details?.status ?? initialSummary?.status ?? null;
   const isActive =
@@ -388,15 +366,16 @@ export function OrderDetailsSheet({
             ) : (
               <Button
                 type="button"
-                onClick={() => void handleReorder()}
-                disabled={loading || !details || repeating}
+                onClick={() => void repeat({ trackingToken }, trackingToken)}
+                disabled={repeating}
                 className="storefront-order-details-primary min-h-11 flex-1 gap-2 rounded-xl text-sm font-bold shadow-sm"
               >
                 <RotateCcw className="h-4 w-4" />
-                {repeating ? 'Revisando…' : 'Pedir novamente'}
+                {repeating ? REPEAT_ORDER_BUSY_LABEL : REPEAT_ORDER_LABEL}
               </Button>
             )}
           </div>
+          {dialog}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

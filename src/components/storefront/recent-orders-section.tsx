@@ -1,11 +1,13 @@
 'use client';
 
 import { ShoppingBag } from 'lucide-react';
-import { useState } from 'react';
-import { toast } from 'sonner';
 
 import { ProductImage } from '@/components/storefront/product-image';
-import { repeatOrderIntoCart } from '@/features/storefront/repeat-order';
+import {
+  REPEAT_ORDER_BUSY_LABEL,
+  REPEAT_ORDER_LABEL,
+  useRepeatOrder,
+} from '@/components/storefront/use-repeat-order';
 import type { PublicRecentOrderDto } from '@/types/storefront';
 
 interface RecentOrdersSectionProps {
@@ -15,39 +17,11 @@ interface RecentOrdersSectionProps {
 }
 
 export function RecentOrdersSection({ storeId, storeSlug, orders }: RecentOrdersSectionProps) {
-  const [repeatingOrderId, setRepeatingOrderId] = useState<string | null>(null);
+  const { repeat, busyKey, dialog } = useRepeatOrder({ storeId, storeSlug });
 
   if (!orders || orders.length === 0) {
     return null;
   }
-
-  const handleReorder = async (order: PublicRecentOrderDto) => {
-    setRepeatingOrderId(order.id);
-    try {
-      const result = await repeatOrderIntoCart({
-        storeId,
-        storeSlug,
-        reference: { orderId: order.id },
-      });
-      if (result.addedQuantity > 0) {
-        toast.success(
-          `${result.addedQuantity} ${result.addedQuantity === 1 ? 'item adicionado' : 'itens adicionados'} com os valores atuais.`,
-        );
-      }
-      if (result.issueCount > 0) {
-        toast.warning(
-          `${result.issueCount} ${result.issueCount === 1 ? 'item precisa' : 'itens precisam'} ser revisado no cardápio.`,
-        );
-      }
-      if (result.addedQuantity === 0 && result.issueCount === 0) {
-        toast.info('Este pedido não possui itens disponíveis para repetir.');
-      }
-    } catch {
-      toast.error('Não foi possível revisar este pedido agora. Tente novamente.');
-    } finally {
-      setRepeatingOrderId(null);
-    }
-  };
 
   return (
     <section
@@ -145,18 +119,19 @@ export function RecentOrdersSection({ storeId, storeSlug, orders }: RecentOrders
 
                 <button
                   type="button"
-                  onClick={() => void handleReorder(order)}
-                  disabled={repeatingOrderId !== null}
-                  aria-label={`Pedir novamente o pedido ${order.orderNumber}`}
+                  onClick={() => void repeat({ orderId: order.id }, order.id)}
+                  disabled={busyKey !== null}
+                  aria-label={`${REPEAT_ORDER_LABEL}: pedido ${order.orderNumber}`}
                   className="inline-flex self-start text-xs font-semibold whitespace-nowrap text-[var(--store-button-background)] transition-colors hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--store-button-background)] disabled:cursor-wait disabled:opacity-60 sm:text-sm"
                 >
-                  {repeatingOrderId === order.id ? 'Revisando…' : 'Pedir de novo'}
+                  {busyKey === order.id ? REPEAT_ORDER_BUSY_LABEL : REPEAT_ORDER_LABEL}
                 </button>
               </div>
             </article>
           );
         })}
       </div>
+      {dialog}
     </section>
   );
 }

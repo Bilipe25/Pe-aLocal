@@ -83,6 +83,40 @@ const modalityMap = {
   DINE_IN: 'Salão',
 };
 
+/** "Feito hoje, 13:12" / "Feito em 8 dez., 19:50", no fuso da loja. */
+function formatPlacedAt(value: Date, timeZone: string, now = new Date()) {
+  const day = (date: Date) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(date);
+  const time = new Intl.DateTimeFormat('pt-BR', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(value);
+  if (day(value) === day(now)) return `Feito hoje, ${time}`;
+  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  if (day(value) === day(yesterday)) return `Feito ontem, ${time}`;
+  const date = new Intl.DateTimeFormat('pt-BR', { timeZone, day: 'numeric', month: 'short' })
+    .format(value)
+    .replace(' de ', ' ');
+  return `Feito em ${date}, ${time}`;
+}
+
+/**
+ * Dinheiro e cartão se pagam depois: "Pagamento pendente" soava como problema.
+ * Para esses meios, diz quando pagar; o resto segue o rótulo do pagamento.
+ */
+function paymentWhenLabel(order: {
+  paymentMethod: keyof typeof paymentMap;
+  paymentStatus: string;
+  status: string;
+  modality: keyof typeof modalityMap;
+}) {
+  if (order.paymentStatus !== 'PENDING' || order.status === 'CANCELLED') return null;
+  if (order.paymentMethod === 'PIX') return null;
+  if (order.modality === 'DELIVERY') return 'Pague na entrega';
+  if (order.modality === 'PICKUP') return 'Pague na retirada';
+  return 'Pague na mesa';
+}
+
 const paymentMap = {
   PIX: 'Pix',
   CASH: 'Dinheiro',
@@ -204,13 +238,18 @@ export default async function OrderPage({ params }: OrderPageProps) {
 
           {/* Resumo dos Itens */}
           <section className="storefront-tracking-card">
-            <h3 className="storefront-tracking-card-title">Itens do pedido</h3>
+            <div className="storefront-tracking-card-heading">
+              <h3 className="storefront-tracking-card-title">Itens do pedido</h3>
+              <span className="storefront-tracking-placed-at">
+                {formatPlacedAt(order.createdAt, order.store.timeZone)}
+              </span>
+            </div>
             <div className="storefront-tracking-items">
               {order.items.map((item) => (
                 <div key={item.id} className="storefront-tracking-item">
                   <div className="storefront-tracking-item-info">
                     <span className="storefront-tracking-item-name">
-                      {item.quantity}x {item.productName}
+                      {item.quantity}× {item.productName}
                     </span>
                     {item.options.length > 0 && (
                       <p className="storefront-tracking-item-options">
@@ -295,11 +334,12 @@ export default async function OrderPage({ params }: OrderPageProps) {
               </div>
               <p className="storefront-tracking-info-value">{paymentMap[order.paymentMethod]}</p>
               <p className="storefront-tracking-info-detail">
-                {getPublicPaymentStatusLabel({
-                  paymentStatus: order.paymentStatus,
-                  provider: order.payment?.provider ?? null,
-                  cancellationReasonCode: order.cancellationReasonCode,
-                })}
+                {paymentWhenLabel(order) ??
+                  getPublicPaymentStatusLabel({
+                    paymentStatus: order.paymentStatus,
+                    provider: order.payment?.provider ?? null,
+                    cancellationReasonCode: order.cancellationReasonCode,
+                  })}
               </p>
               {order.paymentMethod === 'CASH' && order.changeFor && (
                 <p className="storefront-tracking-info-detail">
@@ -310,7 +350,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
           </div>
           {contactUrl ? (
             <a
-              className="storefront-tracking-card text-tinta flex min-h-11 items-center gap-2 text-sm font-semibold"
+              className="storefront-tracking-card storefront-tracking-contact text-tinta flex min-h-11 items-center gap-2 text-sm font-semibold"
               href={contactUrl}
               target="_blank"
               rel="noreferrer"
@@ -319,7 +359,10 @@ export default async function OrderPage({ params }: OrderPageProps) {
               Falar com a loja no WhatsApp
             </a>
           ) : null}
-          {order.customerId && order.store.entitlement?.consumerIdentityEnabled ? (
+          {/* Com o pedido em andamento, o convite de conta só disputa atenção. */}
+          {order.customerId &&
+          order.store.entitlement?.consumerIdentityEnabled &&
+          (order.status === 'DELIVERED' || order.status === 'CANCELLED') ? (
             <ConsumerAuthPanel
               storeSlug={order.store.slug}
               storeName={order.store.name}

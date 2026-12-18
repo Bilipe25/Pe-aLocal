@@ -49,6 +49,7 @@ function currentProduct(overrides: Record<string, unknown> = {}) {
   return {
     id: productId,
     name: 'X-Burguer atual',
+    isSoldOut: false,
     basePrice: 3_000,
     allowNotes: true,
     imageUrl: null,
@@ -136,6 +137,28 @@ describe('repetição autoritativa de pedido', () => {
     ).resolves.toEqual({
       readyItems: [],
       issues: [expect.objectContaining({ productId, reason: 'UNAVAILABLE' })],
+    });
+  });
+
+  it('separa produto esgotado hoje de produto que saiu do cardápio', async () => {
+    mocks.productFindMany.mockResolvedValue([currentProduct({ isSoldOut: true })]);
+
+    await expect(
+      prepareOrderRepeat({
+        tenantId: 'tenant-a',
+        storeId: 'store-a',
+        trackingToken: '4da03571-bffd-45ef-8c44-20686c487838',
+        now,
+      }),
+    ).resolves.toEqual({
+      readyItems: [],
+      issues: [
+        expect.objectContaining({
+          productId,
+          reason: 'SOLD_OUT',
+          message: expect.stringContaining('esgotado hoje'),
+        }),
+      ],
     });
   });
 

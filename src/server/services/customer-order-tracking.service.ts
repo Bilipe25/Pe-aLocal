@@ -129,6 +129,26 @@ function windowFrom(
   };
 }
 
+/**
+ * Janela que já venceu com o pedido ainda aberto. Sumir com a hora deixava o
+ * cliente sem nada justo quando ele mais quer saber; a tela vira um aviso de atraso.
+ */
+function lateWindow(
+  snapshot: TrackingSnapshot,
+  base: Date | null,
+  promised: { minAt: Date; maxAt: Date } | null,
+): CustomerOrderTrackingStateDTO['estimate'] {
+  const minAt = base ? addMinutes(base, snapshot.estimatedTimeMinMinutes) : promised?.minAt;
+  const maxAt = base ? addMinutes(base, snapshot.estimatedTimeMaxMinutes) : promised?.maxAt;
+  if (!minAt || !maxAt) return null;
+  return {
+    label: estimateLabel(snapshot),
+    minAt: minAt.toISOString(),
+    maxAt: maxAt.toISOString(),
+    late: true,
+  };
+}
+
 function estimate(
   snapshot: TrackingSnapshot,
   now: Date,
@@ -148,7 +168,14 @@ function estimate(
         ...(snapshot.scheduledFor ? { scheduled: true } : {}),
       };
     }
-    return windowFrom(snapshot, currentStageStart(snapshot), now);
+    const stageStart = currentStageStart(snapshot);
+    return (
+      windowFrom(snapshot, stageStart, now) ??
+      lateWindow(snapshot, stageStart, {
+        minAt: snapshot.promisedFulfillmentMinAt,
+        maxAt: snapshot.promisedFulfillmentMaxAt,
+      })
+    );
   }
 
   // Pedidos anteriores à introdução do snapshot continuam acompanháveis.
@@ -159,7 +186,7 @@ function estimate(
       : snapshot.status === 'PREPARING'
         ? (snapshot.preparingAt ?? snapshot.statusChangedAt)
         : snapshot.createdAt;
-  const legacy = windowFrom(snapshot, base, now);
+  const legacy = windowFrom(snapshot, base, now) ?? lateWindow(snapshot, base, null);
   if (!legacy) return null;
   return {
     ...legacy,

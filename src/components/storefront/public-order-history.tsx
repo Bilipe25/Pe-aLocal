@@ -14,16 +14,19 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import type { OrderStatus } from '@prisma/client';
 
 import { Button } from '@/components/ui/button';
 import { useOptionalStorefrontClientState } from '@/components/storefront/storefront-client-state-provider';
-import { repeatOrderIntoCart } from '@/features/storefront/repeat-order';
 import { cn, formatCurrency } from '@/lib/utils';
 import { OrderDetailsSheet } from '@/components/storefront/order-details-sheet';
+import {
+  REPEAT_ORDER_BUSY_LABEL,
+  REPEAT_ORDER_LABEL,
+  useRepeatOrder,
+} from '@/components/storefront/use-repeat-order';
 import {
   subscribeToPublicOrderHistoryStorage,
   usePublicOrderHistoryStore,
@@ -149,7 +152,6 @@ export function PublicOrderHistory({
   storeSlug,
   excludeOrderNumbers = [],
 }: PublicOrderHistoryProps) {
-  const router = useRouter();
   const shellState = useOptionalStorefrontClientState();
   const shellManagesStore = shellState?.storeId === storeId && shellState.storeSlug === storeSlug;
   const orders = usePublicOrderHistoryStore((state) => state.orders);
@@ -171,7 +173,14 @@ export function PublicOrderHistory({
     | undefined
   >(undefined);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [repeatingToken, setRepeatingToken] = useState<string | null>(null);
+  const {
+    repeat,
+    busyKey: repeatingToken,
+    dialog: repeatDialog,
+  } = useRepeatOrder({
+    storeId,
+    storeSlug,
+  });
 
   const handleOpenDetails = (item: Extract<HistoryItem, { status: 'success' }>) => {
     setSelectedToken(item.record.trackingToken);
@@ -182,28 +191,6 @@ export function PublicOrderHistory({
       status: item.tracking.status,
     });
     setSheetOpen(true);
-  };
-
-  const handleReorder = async (trackingToken: string) => {
-    setRepeatingToken(trackingToken);
-    try {
-      const result = await repeatOrderIntoCart({
-        storeId,
-        storeSlug,
-        reference: { trackingToken },
-      });
-      if (result.addedQuantity > 0) {
-        toast.success('Itens disponíveis adicionados com os valores atuais.');
-      }
-      if (result.issueCount > 0) {
-        toast.warning('Alguns itens mudaram e precisam ser escolhidos novamente no cardápio.');
-      }
-      if (result.addedQuantity > 0) router.push(`/${storeSlug}/cart`);
-    } catch {
-      toast.error('Não foi possível revisar este pedido agora.');
-    } finally {
-      setRepeatingToken(null);
-    }
   };
 
   const handleClearHistory = () => {
@@ -423,13 +410,20 @@ export function PublicOrderHistory({
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => void handleReorder(item.record.trackingToken)}
+                  onClick={() =>
+                    void repeat(
+                      { trackingToken: item.record.trackingToken },
+                      item.record.trackingToken,
+                    )
+                  }
                   disabled={repeatingToken !== null}
                   className="storefront-history-repeat min-h-11 shrink-0 gap-1 px-3 text-sm font-bold"
-                  aria-label={`Pedir novamente o pedido ${item.tracking.orderNumber}`}
+                  aria-label={`${REPEAT_ORDER_LABEL}: pedido ${item.tracking.orderNumber}`}
                 >
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  {repeatingToken === item.record.trackingToken ? 'Revisando…' : 'Pedir de novo'}
+                  {repeatingToken === item.record.trackingToken
+                    ? REPEAT_ORDER_BUSY_LABEL
+                    : REPEAT_ORDER_LABEL}
                 </Button>
               </>
             )}
@@ -489,6 +483,7 @@ export function PublicOrderHistory({
         {statusMessage}
       </p>
 
+      {repeatDialog}
       {selectedToken && (
         <OrderDetailsSheet
           open={sheetOpen}

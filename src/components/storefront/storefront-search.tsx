@@ -36,6 +36,8 @@ export function StorefrontSearch({
   function handleFocus() {
     // No celular o teclado cobre metade da tela: sobe o campo para o topo,
     // para os resultados aparecerem logo abaixo dele.
+    // Navegadores antigos (e o jsdom dos testes) não têm matchMedia.
+    if (typeof window.matchMedia !== 'function') return;
     if (!window.matchMedia('(max-width: 767px)').matches) return;
     const shell = inputRef?.current?.closest('.storefront-search-shell');
     if (!shell) return;

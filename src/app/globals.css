@@ -4615,8 +4615,42 @@ body {
   gap: 1rem;
   width: min(calc(100% - 2rem), var(--storefront-content-width));
   max-width: 28rem;
-  margin: 1.25rem auto 0;
+  /* O cabeçalho fixo é empurrado 1rem para baixo (top/margem negativa) sem
+     reservar esse espaço: sem a folga extra, ele cobria o topo do primeiro cartão. */
+  margin: 2.25rem auto 0;
   padding-bottom: calc(var(--storefront-bottom-nav-height, 0px) + 2rem);
+}
+
+@media (min-width: 768px) {
+  .storefront-tracking-main {
+    margin-top: 2.75rem;
+  }
+}
+
+/* O aviso de "loja ainda não confirmou" já traz o WhatsApp: não repetir abaixo. */
+.storefront-tracking-main:has([data-has-whatsapp]) .storefront-tracking-contact {
+  display: none;
+}
+
+.storefront-tracking-card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+
+.storefront-tracking-card-heading .storefront-tracking-card-title {
+  margin-bottom: 0;
+}
+
+.storefront-tracking-placed-at {
+  color: var(--store-text-muted);
+  font-size: 0.8125rem;
+}
+
+.storefront-tracking-card-heading + .storefront-tracking-items {
+  margin-top: 0.75rem;
 }
 
 .storefront-tracking-card {
@@ -5209,6 +5243,62 @@ body {
 .storefront-cart-quote-status svg {
   width: 0.875rem;
   height: 0.875rem;
+}
+
+.storefront-repeat-notice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.625rem;
+  align-items: start;
+  margin-bottom: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--store-warning) 38%, transparent);
+  border-radius: var(--store-radius-md, 0.875rem);
+  background: color-mix(in srgb, var(--store-warning) 10%, var(--store-surface, #fff));
+  padding: 0.75rem 0.5rem 0.75rem 0.875rem;
+  color: var(--store-text, #1c1915);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.storefront-repeat-notice-icon {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-top: 0.125rem;
+  color: var(--store-warning);
+}
+
+.storefront-repeat-notice-title {
+  margin: 0;
+  font-weight: 700;
+}
+
+.storefront-repeat-notice-title + ul {
+  margin: 0.125rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.storefront-repeat-notice ul + .storefront-repeat-notice-title {
+  margin-top: 0.5rem;
+}
+
+.storefront-repeat-notice b {
+  font-weight: 600;
+}
+
+.storefront-repeat-notice-close {
+  display: inline-grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: -0.5rem 0 -0.5rem 0;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--store-text-muted, #6f665c);
+}
+
+.storefront-repeat-notice-close svg {
+  width: 1.125rem;
+  height: 1.125rem;
 }
 
 .storefront-cart-lines {

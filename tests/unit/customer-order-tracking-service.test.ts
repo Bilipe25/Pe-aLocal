@@ -106,12 +106,18 @@ describe('acompanhamento público do pedido', () => {
     });
   });
 
-  it('não mostra horário que já passou nem previsão antes do aceite', () => {
+  it('marca a previsão vencida como atraso em vez de sumir com o horário', () => {
     const late = new Date('2026-07-22T20:00:00.000Z');
-    expect(toCustomerOrderTrackingState(base, late).estimate).toBeNull();
+    expect(toCustomerOrderTrackingState(base, late).estimate).toMatchObject({
+      maxAt: '2026-07-22T12:55:00.000Z',
+      late: true,
+    });
     expect(
       toCustomerOrderTrackingState({ ...base, status: 'PENDING', preparingAt: null }, late)
         .estimate,
+    ).toMatchObject({ maxAt: '2026-07-22T12:55:00.000Z', late: true });
+    expect(
+      toCustomerOrderTrackingState({ ...base, status: 'DELIVERED' }, late).estimate,
     ).toBeNull();
   });
 
