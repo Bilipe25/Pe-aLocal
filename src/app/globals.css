@@ -12119,6 +12119,55 @@ button.storefront-more-row:active {
   bottom: 0.9rem;
 }
 
+/*
+ * "+" cheio adiciona direto; "Opções" (contorno) abre a escolha de adicionais.
+ * Fica no fim do arquivo e com um seletor mais forte para vencer as larguras
+ * fixas dos layouts e as cores dos temas prontos.
+ */
+.storefront-product-card .storefront-product-add.is-options {
+  width: auto;
+  min-width: 2.75rem;
+  height: 2.5rem;
+  padding-inline: 0.9rem;
+  border: 1.5px solid var(--store-primary);
+  border-radius: 9999px;
+  color: var(--store-primary);
+  background: var(--store-surface);
+  box-shadow: none;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.storefront-product-card .storefront-product-add.is-options:hover:not(:disabled) {
+  color: var(--store-primary-foreground);
+  background: var(--store-primary);
+}
+
+.storefront-product-variant-compact .storefront-product-add.is-options {
+  height: 2.25rem;
+  padding-inline: 0.75rem;
+}
+
+/* O botão "Opções" é mais largo que o círculo do "+": abre folga no texto. */
+.storefront-product-variant-horizontal:has(.storefront-product-add.is-options)
+  .storefront-product-description {
+  margin-right: 1.75rem;
+}
+
+.storefront-product-variant-compact:has(.storefront-product-add.is-options)
+  .storefront-product-prices {
+  padding-right: 4.75rem;
+}
+
+@media (max-width: 639px) {
+  .storefront-product-card .storefront-product-add.is-options {
+    height: 2.25rem;
+    padding-inline: 0.7rem;
+    font-size: 0.75rem;
+  }
+}
+
 @media (min-width: 900px) {
   .storefront-layout-editorial-hero .storefront-product-grid:not(.storefront-product-grid-compact) {
     grid-template-columns: repeat(2, minmax(0, 1fr));

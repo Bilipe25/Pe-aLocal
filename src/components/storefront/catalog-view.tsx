@@ -145,6 +145,7 @@ function getProductDetailErrorMessage(payload: unknown, status: number) {
   return 'Não foi possível carregar os detalhes. Tente novamente.';
 }
 
+const MIN_FEATURED_SECTION_PRODUCTS = 2;
 export function CatalogView({
   categories,
   offers: initialOffers,
@@ -286,13 +287,15 @@ export function CatalogView({
     });
   }, [catalogIndex, deferredSearch, onlyAvailable, sort]);
 
-  const featuredProducts = useMemo(
-    () =>
-      visibleCategories
-        .flatMap((category) => category.products)
-        .filter((product) => product.isFeatured),
-    [visibleCategories],
-  );
+  // A vitrine só vale com 2+ destaques disponíveis: com um só, ela repete o
+  // produto que já abre a categoria (destaque vem primeiro) e no computador
+  // vira um card solitário numa faixa vazia. O selo "Destaque" fica no card.
+  const featuredProducts = useMemo(() => {
+    const products = visibleCategories
+      .flatMap((category) => category.products)
+      .filter((product) => product.isFeatured && !product.isSoldOut);
+    return products.length >= MIN_FEATURED_SECTION_PRODUCTS ? products : [];
+  }, [visibleCategories]);
   const visibleProductCount = useMemo(
     () => visibleCategories.reduce((count, category) => count + category.products.length, 0),
     [visibleCategories],

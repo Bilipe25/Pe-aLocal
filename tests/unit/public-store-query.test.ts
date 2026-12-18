@@ -585,6 +585,81 @@ describe('queries públicas da loja', () => {
     });
   });
 
+  it('deixa "Mais pedido" raro: só disponível, um por categoria e proporcional ao cardápio', async () => {
+    const product = (id: string, isSoldOut = false) => ({
+      id,
+      name: id,
+      description: null,
+      imageUrl: null,
+      imageAssetId: null,
+      basePrice: 1_000,
+      isFeatured: false,
+      isSoldOut,
+      createdAt: new Date(Date.now() - 90 * 86_400_000),
+      optionGroups: [],
+    });
+    const lanches = ['l1', 'l2', 'l3', 'l4', 'l5', 'l6'].map((id) => product(id));
+    const bebidas = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6'].map((id) => product(id));
+    mocks.categoryFindMany.mockResolvedValue([
+      {
+        id: 'lanches',
+        name: 'Lanches',
+        description: null,
+        products: [product('esgotado', true), ...lanches],
+      },
+      { id: 'bebidas', name: 'Bebidas', description: null, products: bebidas },
+    ]);
+    mocks.orderItemGroupBy.mockResolvedValue([
+      { productId: 'esgotado', _sum: { quantity: 90 } },
+      { productId: 'l1', _sum: { quantity: 80 } },
+      { productId: 'l2', _sum: { quantity: 70 } },
+      { productId: 'b1', _sum: { quantity: 60 } },
+      { productId: 'b2', _sum: { quantity: 50 } },
+    ]);
+
+    const catalog = await getPublicCatalog('store-1', 'tenant-1');
+    const bestSellers = catalog
+      .flatMap((category) => category.products)
+      .filter((p) => p.highlight === 'BEST_SELLER')
+      .map((p) => p.id);
+
+    // 12 disponíveis → 2 selos; o esgotado e o 2º da mesma categoria ficam sem.
+    expect(bestSellers).toEqual(['l1', 'b1']);
+  });
+
+  it('com poucos produtos marca no máximo um "Mais pedido"', async () => {
+    const product = (id: string) => ({
+      id,
+      name: id,
+      description: null,
+      imageUrl: null,
+      imageAssetId: null,
+      basePrice: 1_000,
+      isFeatured: false,
+      isSoldOut: false,
+      createdAt: new Date(Date.now() - 90 * 86_400_000),
+      optionGroups: [],
+    });
+    mocks.categoryFindMany.mockResolvedValue([
+      { id: 'lanches', name: 'Lanches', description: null, products: [product('l1')] },
+      { id: 'porcoes', name: 'Porções', description: null, products: [product('p1')] },
+      { id: 'bebidas', name: 'Bebidas', description: null, products: [product('b1')] },
+    ]);
+    mocks.orderItemGroupBy.mockResolvedValue([
+      { productId: 'l1', _sum: { quantity: 30 } },
+      { productId: 'p1', _sum: { quantity: 20 } },
+      { productId: 'b1', _sum: { quantity: 10 } },
+    ]);
+
+    const catalog = await getPublicCatalog('store-1', 'tenant-1');
+    const bestSellers = catalog
+      .flatMap((category) => category.products)
+      .filter((p) => p.highlight === 'BEST_SELLER')
+      .map((p) => p.id);
+
+    expect(bestSellers).toEqual(['l1']);
+  });
+
   it('mantém o catálogo inicial leve e escopa produtos por tenant e loja', async () => {
     mocks.categoryFindMany.mockResolvedValue([
       {

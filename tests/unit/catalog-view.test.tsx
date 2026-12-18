@@ -515,6 +515,43 @@ describe('catálogo público', () => {
     );
   });
 
+  it('não mostra a vitrine Destaques com um só destaque disponível', () => {
+    const [category] = commercialCategories;
+    render(
+      <CatalogView
+        categories={[
+          {
+            ...category,
+            products: [category.products[0], { ...category.products[1], isSoldOut: true }],
+          },
+        ]}
+        storeId="store-1"
+        storeSlug="loja-1"
+        storeOpen
+        customization={createDefaultCustomization()}
+        banners={[]}
+      />,
+    );
+
+    expect(screen.queryByRole('heading', { name: 'Destaques' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('X-Bacon recorrente')).toHaveLength(1);
+  });
+
+  it('mostra a vitrine Destaques com dois ou mais destaques disponíveis', () => {
+    render(
+      <CatalogView
+        categories={commercialCategories}
+        storeId="store-1"
+        storeSlug="loja-1"
+        storeOpen
+        customization={createDefaultCustomization()}
+        banners={[]}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Destaques' })).toBeInTheDocument();
+  });
+
   it('oculta apenas a vitrine Destaques e mantém seus produtos nas categorias', () => {
     render(
       <CatalogView
