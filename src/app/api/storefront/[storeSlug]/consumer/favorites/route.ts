@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { slugSchema } from '@/schemas/store';
-import { errorToResponse, ValidationError } from '@/server/errors';
+import { AuthenticationError, errorToResponse, ValidationError } from '@/server/errors';
 import {
   applyConsumerHeaders,
   assertConsumerMutationRequest,
@@ -38,12 +38,17 @@ export async function GET(request: Request, context: { params: Promise<{ storeSl
   try {
     if (request.headers.get('sec-fetch-site') === 'cross-site') throw new ValidationError();
     const { storeSlug } = await readParams(context);
+    const token = sessionToken(request);
+    // Visitante sem conta é o caso comum: responder 204 evita um erro 401 no
+    // console a cada tela da vitrine. Os favoritos continuam no aparelho.
+    if (!token) return applyConsumerHeaders(new Response(null, { status: 204 }));
     return applyConsumerHeaders(
-      Response.json(
-        await listConsumerFavorites({ storeSlug, sessionToken: sessionToken(request) }),
-      ),
+      Response.json(await listConsumerFavorites({ storeSlug, sessionToken: token })),
     );
   } catch (error) {
+    if (error instanceof AuthenticationError) {
+      return applyConsumerHeaders(new Response(null, { status: 204 }));
+    }
     return applyConsumerHeaders(errorToResponse(error));
   }
 }

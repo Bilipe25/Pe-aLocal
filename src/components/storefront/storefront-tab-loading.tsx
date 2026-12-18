@@ -117,13 +117,24 @@ export function StorefrontMoreLoading() {
       className="storefront-more-main storefront-page-bottom-safe storefront-route-loading"
     >
       <header className="storefront-more-header">
-        <StorefrontSkeletonCircle className="storefront-loading-more-home" size="2.75rem" />
+        <StorefrontSkeletonCircle
+          className="storefront-loading-more-home storefront-more-home"
+          size="2.75rem"
+        />
         <div className="storefront-more-heading-copy">
           <h1>Mais</h1>
-          <p>Atalhos úteis para você e informações da loja</p>
         </div>
-        <StorefrontSkeletonCircle size="3.5rem" />
       </header>
+
+      <div className="storefront-more-store">
+        <div className="storefront-more-store-main">
+          <StorefrontSkeletonCircle size="3.5rem" />
+          <span className="storefront-loading-copy">
+            <StorefrontSkeletonLine width="min(9rem, 70%)" />
+            <StorefrontSkeletonLine width="min(12rem, 90%)" />
+          </span>
+        </div>
+      </div>
 
       <section className="storefront-more-group">
         <div className="storefront-more-section-heading">

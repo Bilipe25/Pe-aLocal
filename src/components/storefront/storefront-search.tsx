@@ -1,7 +1,7 @@
 'use client';
 
 import { Search, SlidersHorizontal, X } from 'lucide-react';
-import type { ChangeEvent, RefObject } from 'react';
+import type { ChangeEvent, KeyboardEvent, RefObject } from 'react';
 
 interface StorefrontSearchProps {
   value: string;
@@ -22,6 +22,29 @@ export function StorefrontSearch({
 }: StorefrontSearchProps) {
   function handleChange(event: ChangeEvent<HTMLInputElement>) {
     onChange(event.target.value);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    // "Buscar" no teclado do celular só fecha o teclado: os resultados já
+    // aparecem enquanto o cliente digita.
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      event.currentTarget.blur();
+    }
+  }
+
+  function handleFocus() {
+    // No celular o teclado cobre metade da tela: sobe o campo para o topo,
+    // para os resultados aparecerem logo abaixo dele.
+    if (!window.matchMedia('(max-width: 767px)').matches) return;
+    const shell = inputRef?.current?.closest('.storefront-search-shell');
+    if (!shell) return;
+    const top = shell.getBoundingClientRect().top;
+    if (Math.abs(top - 8) < 4) return;
+    window.scrollTo({
+      top: window.scrollY + top - 8,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
   }
 
   function handleClear() {
@@ -45,8 +68,13 @@ export function StorefrontSearch({
           type="search"
           value={value}
           onChange={handleChange}
+          onKeyDown={handleKeyDown}
+          onFocus={handleFocus}
           placeholder="Buscar no cardápio"
           autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="search"
         />
         {value.length > 0 && (
           <button

@@ -203,6 +203,7 @@ export function CatalogView({
   const featuredSectionRef = useRef<HTMLElement | null>(null);
   const featuredViewedKeyRef = useRef<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [searchOutOfView, setSearchOutOfView] = useState(false);
   const catalogRef = useRef<HTMLElement>(null);
   const selectedProductIdRef = useRef<string | null>(null);
   const scrollYRef = useRef(getCatalogMemory?.().scrollY ?? 0);
@@ -325,7 +326,9 @@ export function CatalogView({
     : (visibleCategories[0]?.id ?? null);
   const activeFilterCount = Number(sort !== 'RELEVANCE') + Number(onlyAvailable);
 
-  const categoryNavigation = visibleCategories.length > 0 && (
+  // Durante a busca, um chip sozinho não ajuda a navegar: a barra some.
+  const hideLoneSearchCategory = Boolean(deferredSearch.trim()) && visibleCategories.length <= 1;
+  const categoryNavigation = visibleCategories.length > 0 && !hideLoneSearchCategory && (
     <CategoryNav
       categories={visibleCategories.map((category) => ({
         id: category.id,
@@ -338,8 +341,32 @@ export function CatalogView({
       onCategoryClick={handleCategoryClick}
       variant={customization.layout.categoryNavigation}
       showImages={customization.layout.showCategoryImages}
+      onSearchClick={
+        customization.layout.showSearch && stickyCategoryNavigation && searchOutOfView
+          ? focusSearchField
+          : undefined
+      }
     />
   );
+
+  function focusSearchField() {
+    const input = searchInputRef.current;
+    if (!input) return;
+    // O foco precisa acontecer no toque para o teclado abrir no iPhone.
+    input.focus({ preventScroll: true });
+    const shell = input.closest('.storefront-search-shell');
+    if (!shell) return;
+    window.scrollTo({
+      top: window.scrollY + shell.getBoundingClientRect().top - 8,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
+  }
+
+  function jumpToCategoryFromEmptySearch(id: string) {
+    setSearch('');
+    // Espera a lista completa voltar antes de rolar até a categoria.
+    window.setTimeout(() => handleCategoryClick(id), 80);
+  }
 
   function handleCategoryClick(id: string) {
     if (!id) return;
@@ -542,6 +569,17 @@ export function CatalogView({
     return () => observer.disconnect();
   }, [featuredProducts, featuredSectionEnabled, storeSlug]);
 
+  useEffect(() => {
+    if (!customization.layout.showSearch) return;
+    const shell = searchInputRef.current?.closest('.storefront-search-shell');
+    if (!shell || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => {
+      setSearchOutOfView(Boolean(entry && !entry.isIntersecting));
+    });
+    observer.observe(shell);
+    return () => observer.disconnect();
+  }, [customization.layout.showSearch]);
+
   function clearSearch() {
     setSearch('');
     requestAnimationFrame(() => searchInputRef.current?.focus());
@@ -710,6 +748,26 @@ export function CatalogView({
                   {activeFilterCount > 0 ? 'Limpar busca e filtros' : 'Limpar busca'}
                 </button>
               )}
+              {deferredSearch.trim() &&
+                activeFilterCount === 0 &&
+                categories.some((category) => category.products.length > 0) && (
+                  <div className="storefront-empty-suggestions">
+                    <p>Ou veja uma categoria:</p>
+                    <div>
+                      {categories
+                        .filter((category) => category.products.length > 0)
+                        .map((category) => (
+                          <button
+                            type="button"
+                            key={category.id}
+                            onClick={() => jumpToCategoryFromEmptySearch(category.id)}
+                          >
+                            {category.name}
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                )}
             </section>
           ) : (
             visibleCategories.map((category) => (
@@ -824,7 +882,9 @@ export function CatalogView({
 
       {showSearchSummary && (
         <div
-          className={`storefront-search-summary ${search !== deferredSearch ? 'is-busy' : ''}`}
+          className={`storefront-search-summary ${search !== deferredSearch ? 'is-busy' : ''} ${
+            search === deferredSearch && visibleProductCount === 0 ? 'sr-only' : ''
+          }`}
           role="status"
           aria-live="polite"
           aria-atomic="true"

@@ -8,6 +8,11 @@ import {
 } from '@/stores/public-order-history-store';
 
 const pushMock = vi.fn();
+const toastMock = vi.hoisted(() =>
+  Object.assign(vi.fn(), { success: vi.fn(), warning: vi.fn(), error: vi.fn() }),
+);
+vi.mock('sonner', () => ({ toast: toastMock }));
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
     push: pushMock,
@@ -77,7 +82,7 @@ describe('PublicOrderHistory', () => {
 
     render(<PublicOrderHistory storeId="store-a" storeSlug="loja-a" />);
 
-    expect(await screen.findByRole('heading', { name: 'Seus pedidos' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Em andamento' })).toBeVisible();
     expect(screen.getByText('Pedido #42')).toBeVisible();
     expect(screen.getByText(/Em preparo/)).toBeVisible();
     expect(screen.getByRole('link', { name: 'Acompanhar pedido 42' })).toHaveAttribute(
@@ -133,7 +138,7 @@ describe('PublicOrderHistory', () => {
 
     render(<PublicOrderHistory storeId="store-a" storeSlug="loja-a" />);
 
-    await screen.findByRole('heading', { name: 'Seus pedidos' });
+    await screen.findByRole('heading', { name: 'Em andamento' });
     fireEvent.click(screen.getByRole('button', { name: 'Limpar pedidos lembrados' }));
 
     await waitFor(() =>
@@ -141,6 +146,57 @@ describe('PublicOrderHistory', () => {
         'Pedidos lembrados removidos deste aparelho.',
       ),
     );
+    expect(toastMock).toHaveBeenCalledWith(
+      'Histórico limpo neste aparelho.',
+      expect.objectContaining({ action: expect.objectContaining({ label: 'Desfazer' }) }),
+    );
+
+    const undo = toastMock.mock.calls[0]?.[1]?.action?.onClick as () => void;
+    undo();
+    await waitFor(() => expect(usePublicOrderHistoryStore.getState().orders).toHaveLength(1));
+  });
+
+  it('separa pedidos em andamento dos anteriores e mostra a previsão', async () => {
+    const second = '9b0f7c3e-1d2a-4e5f-8a6b-7c8d9e0f1a2b';
+    writePublicOrderHistory(window.localStorage, 'store-a', 'loja-a', [
+      {
+        trackingToken: TRACKING_TOKEN,
+        storeId: 'store-a',
+        storeSlug: 'loja-a',
+        createdAt: new Date().toISOString(),
+      },
+      {
+        trackingToken: second,
+        storeId: 'store-a',
+        storeSlug: 'loja-a',
+        createdAt: new Date(Date.now() - 60_000).toISOString(),
+      },
+    ]);
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          orders: [
+            {
+              ...trackingState,
+              estimate: {
+                label: 'Previsão de chegada',
+                minAt: '2026-08-01T12:30:00.000Z',
+                maxAt: '2026-08-01T12:45:00.000Z',
+              },
+            },
+            { ...trackingState, orderNumber: 43, status: 'DELIVERED' },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    render(<PublicOrderHistory storeId="store-a" storeSlug="loja-a" />);
+
+    expect(await screen.findByRole('heading', { name: 'Em andamento' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Anteriores' })).toBeVisible();
+    expect(screen.getByText(/Previsão de chegada:/)).toBeVisible();
+    expect(screen.getByRole('button', { name: /Pedir novamente o pedido 43/ })).toBeVisible();
   });
 
   it('permite pedir novamente um pedido concluído e redireciona para a vitrine', async () => {
