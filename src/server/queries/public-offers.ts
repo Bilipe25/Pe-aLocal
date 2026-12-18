@@ -360,6 +360,7 @@ export async function getPublicOffers(
         { kind: 'AUTOMATIC' }
       >['technicalKind'],
       benefitLabel,
+      ...(minimum ? { minSubtotal: minimum } : {}),
       ...(product ? { product: publicProduct(product) } : {}),
       imageUrl: product ? publicProduct(product).imageUrl : null,
       imageAssetId: product?.imageAssetId ?? null,

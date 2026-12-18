@@ -7759,6 +7759,113 @@ button.storefront-cart-line-row:focus-visible {
   color: var(--store-text);
 }
 
+/* Faixa de benefícios: o que vale para o pedido inteiro, logo abaixo da busca. */
+.storefront-benefits {
+  width: min(100%, var(--storefront-content-width));
+  margin: 0.75rem auto 0;
+}
+
+.storefront-benefits-track {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  margin: 0;
+  padding: 0 max(0.75rem, env(safe-area-inset-right)) 0.125rem
+    max(0.75rem, env(safe-area-inset-left));
+  list-style: none;
+  scroll-padding-inline: 0.75rem;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.storefront-benefits-track::-webkit-scrollbar {
+  display: none;
+}
+
+.storefront-benefits-track > li {
+  flex: none;
+  max-width: min(17rem, 82vw);
+  scroll-snap-align: start;
+}
+
+/* Um benefício só ocupa a largura toda, sem parecer um carrossel cortado. */
+.storefront-benefits-track > li:only-child {
+  flex: 1 1 auto;
+  max-width: none;
+}
+
+.storefront-benefit {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 3rem;
+  border: 1px solid color-mix(in srgb, var(--store-primary) 22%, var(--store-border));
+  border-radius: min(var(--store-radius), 0.75rem);
+  padding: 0.5rem 0.75rem;
+  color: var(--store-text);
+  background: color-mix(in srgb, var(--store-primary) 8%, var(--store-surface));
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease-out,
+    background-color 160ms ease-out;
+}
+
+.storefront-benefit:hover {
+  border-color: color-mix(in srgb, var(--store-primary) 40%, var(--store-border));
+}
+
+.storefront-benefit:focus-visible {
+  outline: 2px solid var(--store-primary);
+  outline-offset: 2px;
+}
+
+.storefront-benefit-icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--store-primary);
+}
+
+.storefront-benefit-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  font-size: 0.875rem;
+  line-height: 1.25;
+}
+
+.storefront-benefit-copy strong {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.storefront-benefit-copy span {
+  overflow: hidden;
+  color: var(--store-muted-text);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.storefront-benefit-arrow {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--store-muted-text);
+}
+
+@media (min-width: 768px) {
+  .storefront-benefits-track {
+    padding-inline: 1rem;
+  }
+}
+
 @keyframes storefront-minimum-banner-in {
   from {
     opacity: 0;
