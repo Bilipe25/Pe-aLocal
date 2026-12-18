@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { StorefrontBottomNav } from '@/components/storefront/storefront-bottom-nav';
@@ -73,7 +73,7 @@ describe('navegação inferior do storefront', () => {
     const navigation = screen.getByRole('navigation', { name: 'Navegação da loja' });
     expect(navigation.querySelectorAll('a')).toHaveLength(4);
     expect(screen.getByRole('link', { name: 'Cardápio' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Sacola, 2 itens' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /^Sacola, 2 itens, R\$\s*20,00$/ })).toHaveAttribute(
       'href',
       '/loja-a/cart',
     );
@@ -86,7 +86,7 @@ describe('navegação inferior do storefront', () => {
     navigationMocks.pathname = pathname;
     render(<StorefrontBottomNav storeId="store-a" storeSlug="loja-a" />);
 
-    expect(screen.getByRole('link', { name: 'Sacola, 2 itens' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /^Sacola, 2 itens, R\$\s*20,00$/ })).toHaveAttribute(
       'aria-current',
       'page',
     );
@@ -147,7 +147,7 @@ describe('navegação inferior do storefront', () => {
     render(<StorefrontBottomNav storeId="store-a" storeSlug="loja-a" />);
 
     expect(document.querySelectorAll('.storefront-bottom-nav-item.is-pending')).toHaveLength(1);
-    expect(screen.getByRole('link', { name: 'Sacola, 2 itens' })).toContainElement(
+    expect(screen.getByRole('link', { name: /^Sacola, 2 itens, R\$\s*20,00$/ })).toContainElement(
       document.querySelector('.storefront-bottom-nav-item.is-pending'),
     );
     expect(screen.getByRole('link', { name: 'Pedidos' })).toHaveAttribute('aria-current', 'page');
@@ -156,5 +156,32 @@ describe('navegação inferior do storefront', () => {
     expect(screen.queryByText('Abrindo Cardápio')).not.toBeInTheDocument();
     expect(screen.queryByText('Abrindo Pedidos')).not.toBeInTheDocument();
     expect(screen.queryByText('Abrindo Mais')).not.toBeInTheDocument();
+  });
+  it('mostra o total na aba Sacola quando há itens', () => {
+    render(<StorefrontBottomNav storeId="store-a" storeSlug="loja-a" />);
+
+    const cart = screen.getByRole('link', { name: /^Sacola, 2 itens/ });
+    expect(cart).toHaveTextContent(/R\$\s*20,00/);
+    expect(cart.querySelector('.storefront-bottom-nav-item')).toHaveClass('has-cart');
+  });
+
+  it('mostra "Sacola" sem destaque quando a sacola está vazia', () => {
+    useCartStore.setState({ items: [] });
+    render(<StorefrontBottomNav storeId="store-a" storeSlug="loja-a" />);
+
+    const cart = screen.getByRole('link', { name: 'Sacola' });
+    expect(cart).toHaveTextContent('Sacola');
+    expect(cart.querySelector('.storefront-bottom-nav-item')).not.toHaveClass('has-cart');
+  });
+
+  it('volta ao topo ao tocar em Cardápio já estando no cardápio', () => {
+    const scrollTo = vi.fn();
+    window.scrollTo = scrollTo as unknown as typeof window.scrollTo;
+    render(<StorefrontBottomNav storeId="store-a" storeSlug="loja-a" />);
+
+    const notPrevented = fireEvent.click(screen.getByRole('link', { name: 'Cardápio' }));
+
+    expect(notPrevented).toBe(false);
+    expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
   });
 });

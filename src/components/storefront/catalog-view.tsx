@@ -14,6 +14,7 @@ import {
 import Image from 'next/image';
 
 import { toast } from 'sonner';
+import { storefrontToastPosition } from '@/components/storefront/storefront-toast-position';
 import { CartFab } from '@/components/storefront/cart-fab';
 import { CategoryNav } from '@/components/storefront/category-nav';
 import {
@@ -240,23 +241,20 @@ export function CatalogView({
         scrollYRef.current = rememberedScrollY;
       });
     });
-    let scrollTimer: ReturnType<typeof setTimeout> | null = null;
+    // A posição é anotada durante a rolagem, com o cardápio na tela. Ler
+    // window.scrollY só na saída gravava a posição da próxima página (a sacola
+    // já rolada para o topo), e a volta ao cardápio caía no começo da lista.
     const rememberScroll = () => {
-      if (scrollTimer) clearTimeout(scrollTimer);
-      scrollTimer = setTimeout(() => {
-        scrollYRef.current = window.scrollY;
-        scrollTimer = null;
-      }, 100);
+      if (!catalogRef.current?.isConnected) return;
+      scrollYRef.current = window.scrollY;
     };
     window.addEventListener('scroll', rememberScroll, { passive: true });
 
     return () => {
       cancelAnimationFrame(firstFrame);
       cancelAnimationFrame(secondFrame);
-      if (scrollTimer) clearTimeout(scrollTimer);
       window.removeEventListener('scroll', rememberScroll);
-      scrollYRef.current = window.scrollY;
-      updateCatalogMemory?.({ scrollY: window.scrollY });
+      updateCatalogMemory?.({ scrollY: scrollYRef.current });
     };
   }, [getCatalogMemory, shellManagesStore, updateCatalogMemory]);
 
@@ -494,6 +492,7 @@ export function CatalogView({
       return;
     }
     toast.success('Adicionado à sacola', {
+      position: storefrontToastPosition(),
       description: `1 unidade de ${product.name}.`,
       action: {
         label: 'Desfazer',
