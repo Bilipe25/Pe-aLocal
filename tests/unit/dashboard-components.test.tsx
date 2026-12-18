@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DashboardShell } from '@/components/dashboard/dashboard-shell';
@@ -90,6 +90,39 @@ describe('componentes do painel do tenant', () => {
     const currentLinks = screen.getAllByRole('link', { name: 'Catálogo' });
     expect(currentLinks.some((link) => link.getAttribute('aria-current') === 'page')).toBe(true);
     expect(screen.getByText('Conteúdo')).toBeInTheDocument();
+  });
+
+  it('marca só o item mais específico do menu: Categorias, e não Produtos', () => {
+    mocks.pathname = '/dashboard/catalog/categories/abc';
+    const store = {
+      id: '00000000-0000-0000-0000-000000000001',
+      name: 'Loja teste',
+      slug: 'loja-teste',
+      status: 'OPEN' as const,
+      isActive: true,
+    };
+    render(
+      <DashboardShell
+        userName="Dono da loja"
+        tenantRole="OWNER"
+        activeStoreTimeZone="America/Fortaleza"
+        initialNowIso="2026-07-31T14:30:00.000Z"
+        stores={[store]}
+        activeStore={store}
+      >
+        <p>Conteúdo</p>
+      </DashboardShell>,
+    );
+
+    const sidebar = screen.getAllByRole('navigation', { name: 'Navegação do estabelecimento' })[0];
+    expect(within(sidebar).getByRole('link', { name: 'Categorias' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(sidebar).getByRole('link', { name: 'Produtos' })).not.toHaveAttribute(
+      'aria-current',
+    );
+    mocks.pathname = '/dashboard/catalog';
   });
 
   it('prioriza operação, resultado do dia e preparação da loja na visão geral', () => {

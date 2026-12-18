@@ -12,12 +12,12 @@ test.describe('Gerenciamento do Catálogo no Painel', () => {
     await page.goto('/dashboard/catalog');
 
     // Verifica elementos fundamentais da Fase 7 e 4 na página do catálogo
-    await expect(page.getByRole('heading', { name: 'Catálogo', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Produtos', level: 1 })).toBeVisible();
 
     // Presença dos botões de ação principais
     await expect(page.getByRole('link', { name: /Arquivados/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Categoria/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Produto/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Nova categoria', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Novo produto', exact: true })).toBeVisible();
 
     // Campo de busca com debounce
     const searchInput = page.getByPlaceholder('Buscar produto ou categoria…');

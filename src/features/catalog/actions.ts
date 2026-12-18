@@ -204,6 +204,45 @@ export async function updateCategoryAction(id: string, formData: FormData): Prom
   }
 }
 
+/** Mostra ou oculta a categoria no cardápio sem abrir a edição. */
+export async function setCategoryActiveAction(
+  id: string,
+  isActive: boolean,
+): Promise<ActionResult> {
+  try {
+    const { session, store } = await requireActiveStoreContext(Permission.MANAGE_CATALOG);
+    const category = await categoryRepo.findCategoryById(id, session.tenantId);
+    if (!category || category.storeId !== store.id || category.archivedAt)
+      return actionError(new NotFoundError('Categoria'));
+    if (category.isActive === isActive) return actionSuccess();
+
+    await getDb().$transaction(async (tx) => {
+      await categoryRepo.updateCategory(id, session.tenantId, { isActive }, tx);
+      await auditRepo.createAuditLog(
+        {
+          tenantId: session.tenantId,
+          storeId: store.id,
+          userId: session.userId,
+          action: 'CATEGORY_UPDATED',
+          entity: 'Category',
+          entityId: id,
+          metadata: {
+            changedFields: ['isActive'],
+            isActiveBefore: category.isActive,
+            isActiveAfter: isActive,
+          },
+        },
+        tx,
+      );
+    });
+
+    updateTag(CACHE_TAGS.catalog(store.id));
+    return actionSuccess();
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
 export async function archiveCategoryAction(
   id: string,
   archiveReason?: string,

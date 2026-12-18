@@ -99,7 +99,7 @@ export default async function CatalogReviewPage() {
                         href={
                           item.kind === 'product'
                             ? `/dashboard/catalog/products/${item.id}/edit`
-                            : `/dashboard/catalog/categories/${item.id}/edit`
+                            : `/dashboard/catalog/categories/${item.id}`
                         }
                         className="border-border hover:bg-surface-secondary focus-visible:ring-brand-500 inline-flex min-h-9 items-center rounded-full border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
                       >

@@ -49,6 +49,7 @@ interface ToolCategory {
 }
 
 interface ToolProduct {
+  name?: string;
   basePrice: number;
   category: { id: string };
 }
@@ -57,19 +58,22 @@ interface ToolProduct {
 // Reajuste de preços
 // =============================================================================
 
-function BulkPriceTool({
+export function BulkPriceTool({
   open,
   onOpenChange,
   categories,
   products,
+  lockedCategory,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   categories: ToolCategory[];
   products: ToolProduct[];
+  /** Aberto a partir de uma categoria: reajusta só ela, sem escolher. */
+  lockedCategory?: ToolCategory;
 }) {
   const router = useRouter();
-  const [categoryId, setCategoryId] = useState('');
+  const [categoryId, setCategoryId] = useState(lockedCategory?.id ?? '');
   const [direction, setDirection] = useState<'up' | 'down'>('up');
   const [percentText, setPercentText] = useState('10');
   const [rounding, setRounding] = useState<PriceRounding>('NONE');
@@ -83,6 +87,7 @@ function BulkPriceTool({
     (product) => product.basePrice > 0 && (!categoryId || product.category.id === categoryId),
   );
   const example = affected[0]?.basePrice ?? 2990;
+  const namedExamples = affected.filter((product) => product.name).slice(0, 3);
 
   async function apply() {
     setSaving(true);
@@ -109,7 +114,7 @@ function BulkPriceTool({
     <ToolDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Reajustar preços"
+      title={lockedCategory ? `Reajustar preços de ${lockedCategory.name}` : 'Reajustar preços'}
       description="Muda o preço base de vários produtos de uma vez. Os adicionais não mudam."
       footer={
         <>
@@ -124,22 +129,24 @@ function BulkPriceTool({
       }
     >
       <div className="space-y-4">
-        <div className="space-y-1.5">
-          <Label htmlFor="bulk-category">Quais produtos</Label>
-          <select
-            id="bulk-category"
-            value={categoryId}
-            onChange={(event) => setCategoryId(event.target.value)}
-            className="border-border bg-surface text-text-primary h-11 w-full rounded-lg border px-3 text-sm"
-          >
-            <option value="">Todo o cardápio</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        {lockedCategory ? null : (
+          <div className="space-y-1.5">
+            <Label htmlFor="bulk-category">Quais produtos</Label>
+            <select
+              id="bulk-category"
+              value={categoryId}
+              onChange={(event) => setCategoryId(event.target.value)}
+              className="border-border bg-surface text-text-primary h-11 w-full rounded-lg border px-3 text-sm"
+            >
+              <option value="">Todo o cardápio</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1.5">
             <Label htmlFor="bulk-direction">Ajuste</Label>
@@ -176,7 +183,30 @@ function BulkPriceTool({
           />
           Arredondar para terminar em ,90
         </label>
-        {valid ? (
+        {valid && namedExamples.length > 0 ? (
+          <ul
+            className="bg-surface-secondary divide-border divide-y rounded-lg px-3 text-sm"
+            aria-label="Prévia dos novos preços"
+          >
+            {namedExamples.map((product, index) => (
+              <li key={`${product.name}-${index}`} className="flex items-center gap-2 py-2">
+                <span className="text-text-secondary min-w-0 flex-1 truncate">{product.name}</span>
+                <span className="text-text-muted font-mono text-xs line-through">
+                  {formatCurrency(product.basePrice)}
+                </span>
+                <strong className="text-text-primary font-mono">
+                  {formatCurrency(adjustPriceCents(product.basePrice, signedPercent, rounding))}
+                </strong>
+              </li>
+            ))}
+            {affected.length > namedExamples.length ? (
+              <li className="text-text-muted py-2 text-xs">
+                e mais {affected.length - namedExamples.length}{' '}
+                {affected.length - namedExamples.length === 1 ? 'produto' : 'produtos'}
+              </li>
+            ) : null}
+          </ul>
+        ) : valid ? (
           <p className="bg-surface-secondary text-text-secondary rounded-lg px-3 py-2 text-sm">
             Exemplo: {formatCurrency(example)} vira{' '}
             <strong className="text-text-primary">

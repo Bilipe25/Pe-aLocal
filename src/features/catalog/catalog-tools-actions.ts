@@ -1,7 +1,7 @@
 'use server';
 
 import { updateTag } from 'next/cache';
-import type { Prisma } from '@prisma/client';
+import type { DayOfWeek, Prisma } from '@prisma/client';
 import { z } from 'zod';
 
 import { Permission } from '@/server/permissions';
@@ -21,6 +21,8 @@ import { requireActiveStoreContext } from '@/server/services/store-context.servi
 import { adjustPriceCents } from '@/domain/catalog/price-adjust';
 import { CATALOG_IMPORT_MAX_ROWS } from '@/domain/catalog/csv-import';
 import { findCatalogTemplate, type CatalogTemplateGroup } from '@/domain/catalog/templates';
+import { findCategoryPreset } from '@/domain/catalog/category-presets';
+import { createCategorySchema } from '@/schemas/catalog';
 
 type Tx = Prisma.TransactionClient;
 
@@ -232,6 +234,128 @@ export async function duplicateProductAction(
 
     updateTag(CACHE_TAGS.catalog(store.id));
     return actionSuccess({ id: copy.id });
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+/** Acima disso a cópia vira uma transação longa demais: melhor duplicar por partes. */
+const DUPLICATE_CATEGORY_MAX_PRODUCTS = 60;
+
+/**
+ * Duplica a categoria com seus produtos (e adicionais). A cópia nasce oculta do
+ * cardápio, no fim da lista, para o lojista renomear e revisar antes de mostrar.
+ */
+export async function duplicateCategoryAction(
+  categoryId: string,
+): Promise<ActionResult<{ id: string; products: number }>> {
+  try {
+    const { session, store } = await requireActiveStoreContext(Permission.MANAGE_CATALOG);
+    const source = await getDb().category.findFirst({
+      where: { id: categoryId, tenantId: session.tenantId, storeId: store.id, archivedAt: null },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        imageAssetId: true,
+        availableWeekdays: true,
+        availableStartMinute: true,
+        availableEndMinuteExclusive: true,
+        products: {
+          where: { archivedAt: null },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          select: {
+            name: true,
+            description: true,
+            imageUrl: true,
+            imageAssetId: true,
+            basePrice: true,
+            allowNotes: true,
+            tags: true,
+            servesPeople: true,
+            isAvailable: true,
+            isFeatured: true,
+            sortOrder: true,
+            optionGroups: {
+              where: { archivedAt: null },
+              orderBy: { sortOrder: 'asc' },
+              select: sourceGroupSelect,
+            },
+          },
+        },
+      },
+    });
+    if (!source) return actionError(new NotFoundError('Categoria'));
+    if (source.products.length > DUPLICATE_CATEGORY_MAX_PRODUCTS) {
+      return actionError(
+        new ValidationError(
+          `Esta categoria tem ${source.products.length} produtos. Para duplicar, ela precisa ter até ${DUPLICATE_CATEGORY_MAX_PRODUCTS}.`,
+        ),
+      );
+    }
+
+    const copy = await getDb().$transaction(
+      async (tx) => {
+        const name = `${source.name} (cópia)`.slice(0, 120);
+        const created = await tx.category.create({
+          data: {
+            tenantId: session.tenantId,
+            storeId: store.id,
+            name,
+            description: source.description,
+            imageAssetId: source.imageAssetId,
+            availableWeekdays: source.availableWeekdays,
+            availableStartMinute: source.availableStartMinute,
+            availableEndMinuteExclusive: source.availableEndMinuteExclusive,
+            isActive: false,
+            sortOrder: await nextSortOrder(tx, 'category', {
+              tenantId: session.tenantId,
+              storeId: store.id,
+            }),
+          },
+          select: { id: true },
+        });
+        for (const product of source.products) {
+          const createdProduct = await tx.product.create({
+            data: {
+              tenantId: session.tenantId,
+              storeId: store.id,
+              categoryId: created.id,
+              name: product.name,
+              description: product.description,
+              imageUrl: product.imageUrl,
+              imageAssetId: product.imageAssetId,
+              basePrice: product.basePrice,
+              allowNotes: product.allowNotes,
+              tags: product.tags,
+              servesPeople: product.servesPeople,
+              isAvailable: product.isAvailable,
+              isFeatured: false,
+              sortOrder: product.sortOrder,
+            },
+            select: { id: true },
+          });
+          await copyGroupsIntoProduct(tx, product.optionGroups, createdProduct.id);
+        }
+        await auditRepo.createAuditLog(
+          {
+            tenantId: session.tenantId,
+            storeId: store.id,
+            userId: session.userId,
+            action: 'CATEGORY_CREATED',
+            entity: 'Category',
+            entityId: created.id,
+            metadata: { duplicatedFrom: source.id, name, products: source.products.length },
+          },
+          tx,
+        );
+        return created;
+      },
+      { timeout: 60_000 },
+    );
+
+    updateTag(CACHE_TAGS.catalog(store.id));
+    return actionSuccess({ id: copy.id, products: source.products.length });
   } catch (error) {
     return actionError(error);
   }
@@ -586,6 +710,54 @@ export async function setCategoryProductsVisibilityAction(
   }
 }
 
+/**
+ * Marca todos os produtos da categoria como esgotados (ou volta a vender).
+ * Diferente de ocultar: o cliente continua vendo os itens, com o aviso de esgotado.
+ */
+export async function setCategoryProductsSoldOutAction(
+  categoryId: string,
+  isSoldOut: boolean,
+): Promise<ActionResult<{ updated: number }>> {
+  try {
+    const { session, store } = await requireActiveStoreContext(
+      Permission.MANAGE_PRODUCT_AVAILABILITY,
+    );
+    const category = await categoryRepo.findCategoryById(categoryId, session.tenantId);
+    if (!category || category.storeId !== store.id || category.archivedAt) {
+      return actionError(new NotFoundError('Categoria'));
+    }
+    const updated = await getDb().$transaction(async (tx) => {
+      const result = await tx.product.updateMany({
+        where: {
+          tenantId: session.tenantId,
+          storeId: store.id,
+          categoryId,
+          archivedAt: null,
+          isSoldOut: !isSoldOut,
+        },
+        data: { isSoldOut: Boolean(isSoldOut), version: { increment: 1 } },
+      });
+      await auditRepo.createAuditLog(
+        {
+          tenantId: session.tenantId,
+          storeId: store.id,
+          userId: session.userId,
+          action: 'PRODUCT_AVAILABILITY_CHANGED',
+          entity: 'Category',
+          entityId: categoryId,
+          metadata: { isSoldOut: Boolean(isSoldOut), count: result.count },
+        },
+        tx,
+      );
+      return result.count;
+    });
+    updateTag(CACHE_TAGS.catalog(store.id));
+    return actionSuccess({ updated });
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
 // =============================================================================
 // Modelos por segmento e importação por planilha
 // =============================================================================
@@ -724,6 +896,85 @@ export async function applyCatalogTemplateAction(
     );
     updateTag(CACHE_TAGS.catalog(store.id));
     return actionSuccess({ products });
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+/**
+ * Cria uma categoria a partir de um modelo, já com os produtos de exemplo dele.
+ * Tudo numa transação: se um produto falhar, nem a categoria fica. Os produtos
+ * entram ocultos, com preço de referência, para o lojista revisar antes de mostrar.
+ */
+export async function createCategoryFromPresetAction(
+  formData: FormData,
+): Promise<ActionResult<{ id: string; products: number }>> {
+  try {
+    const { session, store } = await requireActiveStoreContext(Permission.MANAGE_CATALOG);
+    const preset = findCategoryPreset(String(formData.get('presetKey') ?? ''));
+    if (!preset) return fail('Modelo de categoria não encontrado.');
+    const includeSamples = formData.get('includeSamples') === 'true';
+
+    const parsed = createCategorySchema.safeParse(Object.fromEntries(formData));
+    if (!parsed.success) return fail(parsed.error.issues.map((i) => i.message).join('; '));
+    const scope = { tenantId: session.tenantId, storeId: store.id };
+    const samples = includeSamples ? preset.products : [];
+
+    const created = await getDb().$transaction(
+      async (tx) => {
+        const category = await tx.category.create({
+          data: {
+            ...scope,
+            name: parsed.data.name,
+            description: parsed.data.description,
+            isActive: parsed.data.isActive,
+            availableWeekdays: parsed.data.availableWeekdays as DayOfWeek[],
+            availableStartMinute: parsed.data.availableStartMinute,
+            availableEndMinuteExclusive: parsed.data.availableEndMinuteExclusive,
+            sortOrder: await nextSortOrder(tx, 'category', scope),
+          },
+          select: { id: true, name: true, isActive: true },
+        });
+        for (const [index, product] of samples.entries()) {
+          const createdProduct = await tx.product.create({
+            data: {
+              ...scope,
+              categoryId: category.id,
+              name: product.name,
+              description: product.description,
+              basePrice: product.price,
+              isAvailable: false,
+              sortOrder: (index + 1) * 1000,
+            },
+            select: { id: true },
+          });
+          if (product.groups?.length) {
+            await createTemplateGroups(tx, createdProduct.id, product.groups);
+          }
+        }
+        await auditRepo.createAuditLog(
+          {
+            ...scope,
+            userId: session.userId,
+            action: 'CATEGORY_CREATED',
+            entity: 'Category',
+            entityId: category.id,
+            metadata: {
+              name: category.name,
+              isActive: category.isActive,
+              preset: preset.key,
+              sampleProducts: samples.length,
+            },
+          },
+          tx,
+        );
+        return category;
+      },
+      { timeout: 30_000 },
+    );
+
+    updateTag(CACHE_TAGS.catalog(store.id));
+    return actionSuccess({ id: created.id, products: samples.length });
   } catch (error) {
     return actionError(error);
   }
