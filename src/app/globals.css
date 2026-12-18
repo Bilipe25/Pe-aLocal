@@ -12173,3 +12173,110 @@ button.storefront-more-row:active {
     animation: none;
   }
 }
+
+/* Assistente de IA: digitando, cursor da resposta e o painel. */
+.ai-typing span {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0.35;
+  animation: ai-typing-dot 1s ease-in-out infinite;
+}
+
+.ai-typing span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.ai-typing span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes ai-typing-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+.ai-caret {
+  display: inline-block;
+  width: 0.5rem;
+  height: 1em;
+  margin-left: 0.125rem;
+  vertical-align: text-bottom;
+  border-radius: 1px;
+  background: var(--color-brand-500);
+  animation: ai-caret-blink 1s steps(2, start) infinite;
+}
+
+@keyframes ai-caret-blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+.ai-panel-overlay[data-state='open'] {
+  animation: order-details-overlay-in 180ms ease-out;
+}
+
+.ai-panel-overlay[data-state='closed'] {
+  animation: order-details-overlay-out 150ms ease-in;
+}
+
+.ai-panel[data-state='open'] {
+  animation: order-details-sheet-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ai-panel[data-state='closed'] {
+  animation: order-details-sheet-out 180ms ease-in;
+}
+
+@keyframes ai-panel-side-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes ai-panel-side-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (min-width: 80rem) {
+  .ai-panel[data-state='open'] {
+    animation-name: ai-panel-side-in;
+  }
+
+  .ai-panel[data-state='closed'] {
+    animation-name: ai-panel-side-out;
+  }
+}
+
+.ai-launcher {
+  animation: ai-launcher-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes ai-launcher-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem) scale(0.9);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-typing span,
+  .ai-caret,
+  .ai-panel,
+  .ai-panel-overlay,
+  .ai-launcher {
+    animation: none !important;
+  }
+}

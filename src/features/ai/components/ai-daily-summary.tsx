@@ -2,37 +2,88 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { ArrowRight, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import {
+  ArrowRight,
+  Lightbulb,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+  Star,
+  TrendingUp,
+  type LucideIcon,
+} from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { parseSummaryHighlights } from '@/domain/ai/chat-format';
+import { AiRichText } from '@/features/ai/components/ai-rich-text';
 import { generateDailySummaryAction } from '@/features/ai/insight-actions';
+import { cn } from '@/lib/utils';
+
+const HIGHLIGHT_ICONS: LucideIcon[] = [TrendingUp, Star, Lightbulb];
+
+function timeLabel(iso: string) {
+  return new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' }).format(
+    new Date(iso),
+  );
+}
+
+function SummaryBody({ text }: { text: string }) {
+  const highlights = parseSummaryHighlights(text);
+  if (!highlights) {
+    return <AiRichText text={text} className="text-text-primary mt-3 text-sm leading-relaxed" />;
+  }
+  return (
+    <ul className="mt-3 grid gap-2 sm:grid-cols-3">
+      {highlights.map((item, index) => {
+        const Icon = HIGHLIGHT_ICONS[index] ?? Sparkles;
+        return (
+          <li key={item.label} className="bg-surface border-brand-100 rounded-lg border p-3">
+            <p className="text-brand-700 flex items-center gap-1.5 text-xs font-bold tracking-wide uppercase">
+              <Icon className="size-3.5" aria-hidden="true" />
+              {item.label}
+            </p>
+            <p className="text-text-primary mt-1 text-sm leading-snug">{item.text}</p>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 /**
- * Resumo do dia feito pela IA. Só roda quando o lojista pede (não gasta IA a
- * cada abertura do painel) e, se nada mudou, volta do cache sem gastar cota.
+ * Resumo do dia feito pela IA, em três destaques. Fica guardado até o fim do
+ * dia: quem volta ao painel já vê o resumo, sem gastar IA de novo. Só refaz
+ * quando o lojista pede.
  */
-export function AiDailySummary({ className }: { className?: string }) {
+export function AiDailySummary({
+  className,
+  initialSummary = null,
+}: {
+  className?: string;
+  initialSummary?: { text: string; generatedAt: string } | null;
+}) {
   const [loading, setLoading] = useState(false);
-  const [summary, setSummary] = useState<string | null>(null);
+  const [summary, setSummary] = useState(initialSummary);
   const [remaining, setRemaining] = useState<number | null>(null);
 
-  async function generate() {
+  async function generate(refresh: boolean) {
     setLoading(true);
-    const result = await generateDailySummaryAction();
+    const result = await generateDailySummaryAction({ refresh });
     setLoading(false);
     if (!result.success) {
       toast.error(result.error.message);
       return;
     }
-    setSummary(result.data.text);
+    setSummary({ text: result.data.text, generatedAt: result.data.generatedAt });
     setRemaining(result.data.quota.remaining);
   }
 
   return (
     <section
-      className={`border-brand-200 bg-brand-50/60 rounded-xl border p-4 ${className ?? ''}`}
+      className={cn('border-brand-200 bg-brand-50/60 rounded-xl border p-4', className)}
       aria-labelledby="ai-daily-summary-title"
+      aria-busy={loading}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
@@ -40,14 +91,14 @@ export function AiDailySummary({ className }: { className?: string }) {
             <Sparkles className="text-brand-600 size-5" aria-hidden="true" />
             Resumo do dia
           </h2>
-          {!summary && (
-            <p className="text-text-secondary mt-1 text-sm">
-              A IA lê seus números de hoje e da semana e conta o que importa em poucas linhas.
-            </p>
-          )}
+          <p className="text-text-secondary mt-1 text-sm">
+            {summary
+              ? `Feito às ${timeLabel(summary.generatedAt)} com os números do painel.`
+              : 'A IA lê seus números de hoje e da semana e mostra o que importa em 3 pontos.'}
+          </p>
         </div>
         {!summary ? (
-          <Button type="button" size="sm" onClick={generate} disabled={loading}>
+          <Button type="button" size="sm" onClick={() => generate(false)} disabled={loading}>
             {loading ? (
               <Loader2 className="animate-spin" aria-hidden="true" />
             ) : (
@@ -60,9 +111,9 @@ export function AiDailySummary({ className }: { className?: string }) {
             type="button"
             size="sm"
             variant="ghost"
-            onClick={generate}
+            onClick={() => generate(true)}
             disabled={loading}
-            aria-label="Atualizar resumo do dia"
+            aria-label="Atualizar resumo do dia com os números de agora"
           >
             {loading ? (
               <Loader2 className="animate-spin" aria-hidden="true" />
@@ -74,14 +125,19 @@ export function AiDailySummary({ className }: { className?: string }) {
         )}
       </div>
       <div aria-live="polite">
+        {loading && !summary && (
+          <div className="mt-3 grid gap-2 sm:grid-cols-3" aria-hidden="true">
+            {[0, 1, 2].map((index) => (
+              <div key={index} className="bg-surface/70 h-20 animate-pulse rounded-lg" />
+            ))}
+          </div>
+        )}
         {summary && (
           <>
-            <p className="text-text-primary mt-3 text-sm leading-relaxed whitespace-pre-line">
-              {summary}
-            </p>
+            <SummaryBody text={summary.text} />
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <p className="text-text-tertiary text-xs">
-                Feito pela IA com os números do painel. Pode errar: confira nos relatórios.
+                A IA pode errar: confira nos relatórios.
                 {remaining !== null &&
                   ` ${remaining === 1 ? 'Resta 1 pedido' : `Restam ${remaining} pedidos`} de IA hoje.`}
               </p>

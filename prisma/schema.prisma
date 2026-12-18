@@ -745,6 +745,7 @@ model Store {
   paymentStatusHistory           PaymentStatusHistory[]
   assets                         StoreAsset[]
   aiUsageEvents                  AiUsageEvent[]
+  aiCachedAnswers                AiCachedAnswer[]
   banners                        StoreBanner[]
   domains                        StoreDomain[]
   entitlement                    StoreEntitlement?
@@ -3522,4 +3523,22 @@ model AiUsageEvent {
   @@index([storeId, createdAt])
   @@index([createdAt])
   @@map("ai_usage_events")
+}
+
+/// Resposta da IA guardada por loja (cache de perguntas e resumo do dia).
+model AiCachedAnswer {
+  id        String   @id @default(uuid())
+  tenantId  String
+  storeId   String
+  key       String
+  feature   String
+  text      String
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  store Store @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([storeId, key])
+  @@index([expiresAt])
+  @@map("ai_cached_answers")
 }

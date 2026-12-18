@@ -55,3 +55,52 @@ export async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T
     if (timer) clearTimeout(timer);
   }
 }
+
+/** Pedaço de texto de um evento de streaming (Workers AI ou Chat Completions). */
+export function readStreamDelta(raw: unknown): string {
+  if (!raw || typeof raw !== 'object') return '';
+  const data = raw as Record<string, unknown>;
+  if (typeof data.response === 'string') return data.response;
+  const choice = (
+    data.choices as { delta?: { content?: unknown }; text?: unknown }[] | undefined
+  )?.[0];
+  if (typeof choice?.delta?.content === 'string') return choice.delta.content;
+  if (typeof choice?.text === 'string') return choice.text;
+  return '';
+}
+
+/**
+ * Lê um corpo em Server-Sent Events e devolve o JSON de cada linha "data:".
+ * Se o provedor ficar `idleMs` sem mandar nada, falha com AI_TIMEOUT.
+ */
+export async function* readSseJson(
+  body: ReadableStream<Uint8Array>,
+  idleMs: number,
+): AsyncGenerator<unknown> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (true) {
+      const { done, value } = await withTimeout(reader.read(), idleMs);
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline = buffer.indexOf('\n');
+      while (newline >= 0) {
+        const line = buffer.slice(0, newline).trim();
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf('\n');
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') return;
+        try {
+          yield JSON.parse(data) as unknown;
+        } catch {
+          // Linha incompleta ou de controle: ignora.
+        }
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}

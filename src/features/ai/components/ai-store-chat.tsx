@@ -1,78 +1,256 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Loader2, RotateCcw, SendHorizontal, Sparkles } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
+import { RotateCcw, SendHorizontal, Sparkles, Square, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
 import type { AssistantActionProposal } from '@/domain/ai/assistant-actions';
+import { suggestionsForPath } from '@/domain/ai/chat-format';
+import { askAssistantStream, AskStreamError } from '@/features/ai/ask-stream';
 import { AiActionCard } from '@/features/ai/components/ai-action-card';
-import { askStoreAction } from '@/features/ai/insight-actions';
+import { AiRichText, AiScreenLinks } from '@/features/ai/components/ai-rich-text';
 import { cn } from '@/lib/utils';
 
 interface ChatMessage {
+  id: string;
   role: 'user' | 'assistant';
   content: string;
   /** Ação sugerida pela IA e conferida pelo servidor (o dono confirma). */
   action?: AssistantActionProposal | null;
+  status?: 'streaming' | 'stopped';
 }
 
-const SUGGESTIONS = [
-  'Como está o dia de hoje?',
-  'Como foram minhas vendas nesta semana?',
-  'Quais produtos mais vendem?',
-  'Qual é o meu horário de mais movimento?',
-  'O que posso melhorar no meu cardápio?',
-  'Para qual produto vale fazer uma promoção?',
-];
+interface StoredChat {
+  savedAt: number;
+  messages: ChatMessage[];
+}
+
+/** A conversa fica no aparelho por até 12 horas (some no dia seguinte). */
+const STORAGE_TTL_MS = 12 * 60 * 60 * 1000;
+const MAX_STORED_MESSAGES = 30;
+
+function storageKey(storeId: string) {
+  return `pedidolocal.ai-chat.v1.${storeId}`;
+}
+
+function readStoredChat(storeId: string): string | null {
+  try {
+    return window.localStorage.getItem(storageKey(storeId));
+  } catch {
+    return null;
+  }
+}
+
+function subscribeStorage(onChange: () => void) {
+  window.addEventListener('storage', onChange);
+  return () => window.removeEventListener('storage', onChange);
+}
+
+function parseStoredChat(raw: string | null): ChatMessage[] {
+  if (!raw) return [];
+  try {
+    const stored = JSON.parse(raw) as StoredChat;
+    if (!Array.isArray(stored.messages) || Date.now() - stored.savedAt > STORAGE_TTL_MS) return [];
+    return stored.messages.filter(
+      (message) =>
+        (message.role === 'user' || message.role === 'assistant') &&
+        typeof message.content === 'string' &&
+        message.status !== 'streaming',
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveChat(storeId: string, messages: ChatMessage[]) {
+  try {
+    if (messages.length === 0) {
+      window.localStorage.removeItem(storageKey(storeId));
+      return;
+    }
+    // Ações não voltam depois: o cardápio pode ter mudado desde então.
+    const stored: StoredChat = {
+      savedAt: Date.now(),
+      messages: messages
+        .slice(-MAX_STORED_MESSAGES)
+        .map(({ id, role, content, status }) => ({ id, role, content, status })),
+    };
+    window.localStorage.setItem(storageKey(storeId), JSON.stringify(stored));
+  } catch {
+    // Sem espaço ou modo privado: a conversa só não fica salva.
+  }
+}
+
+function newId() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function TypingDots() {
+  return (
+    <span className="ai-typing inline-flex items-center gap-1" aria-hidden="true">
+      <span />
+      <span />
+      <span />
+    </span>
+  );
+}
+
+export interface AiStoreChatProps {
+  storeId: string;
+  /** Perguntas que restam hoje; `null` enquanto carrega. */
+  initialRemaining: number | null;
+  initialLimit?: number;
+  /** "page": tela Assistente; "panel": aberto por cima de qualquer tela. */
+  variant?: 'page' | 'panel';
+  /** Tela em que o lojista está (sugestões e atalhos combinam com ela). */
+  currentPath?: string;
+  /** Painel: fechar (e fechar ao abrir um atalho). */
+  onClose?: () => void;
+}
 
 /**
- * "Pergunte à sua loja": respostas curtas sobre os números do painel. A
- * conversa fica só nesta tela (não é salva) e cada pergunta usa 1 pedido da
- * cota de IA do dia, a menos que a mesma pergunta já tenha sido respondida.
+ * "Pergunte à sua loja": respostas curtas sobre os números do painel, que
+ * aparecem enquanto são escritas. A conversa fica salva neste aparelho e cada
+ * pergunta usa 1 pedido da cota de IA do dia (a mesma pergunta repetida com os
+ * mesmos números volta guardada, sem gastar).
  */
-export function AiStoreChat({ initialRemaining }: { initialRemaining: number }) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+export function AiStoreChat({
+  storeId,
+  initialRemaining,
+  initialLimit,
+  variant = 'page',
+  currentPath = '',
+  onClose,
+}: AiStoreChatProps) {
+  // A conversa salva só é lida no navegador (no servidor começa vazia).
+  const storedRaw = useSyncExternalStore(
+    subscribeStorage,
+    () => readStoredChat(storeId),
+    () => null,
+  );
+  const storedMessages = useMemo(() => parseStoredChat(storedRaw), [storedRaw]);
+  // Depois da primeira mudança, a conversa da tela manda.
+  const [ownMessages, setOwnMessages] = useState<ChatMessage[] | null>(null);
+  const messages = ownMessages ?? storedMessages;
+  const setMessages = useCallback(
+    (update: (current: ChatMessage[]) => ChatMessage[]) =>
+      setOwnMessages((current) => update(current ?? storedMessages)),
+    [storedMessages],
+  );
   const [question, setQuestion] = useState('');
   const [loading, setLoading] = useState(false);
-  const [remaining, setRemaining] = useState(initialRemaining);
-  const endRef = useRef<HTMLDivElement>(null);
+  // A cota chega pelo painel (quando abre) e é atualizada a cada resposta.
+  const [quotaOverride, setQuotaOverride] = useState<{ remaining: number; limit: number } | null>(
+    null,
+  );
+  const remaining = quotaOverride?.remaining ?? initialRemaining;
+  const limit = quotaOverride?.limit ?? initialLimit ?? null;
+  const abortRef = useRef<AbortController | null>(null);
+  const logRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const outOfQuota = remaining !== null && remaining <= 0;
+  const suggestions = suggestionsForPath(currentPath);
+  const isPanel = variant === 'panel';
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (ownMessages && !loading) saveChat(storeId, ownMessages);
+  }, [loading, ownMessages, storeId]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  // Acompanha a resposta enquanto ela chega, sem animação para não pular.
+  useEffect(() => {
+    const log = logRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
   }, [messages, loading]);
+
+  const resizeInput = useCallback(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight, 128)}px`;
+  }, []);
+
+  useEffect(resizeInput, [question, resizeInput]);
+
+  function updateAssistant(id: string, patch: Partial<ChatMessage>) {
+    setMessages((current) =>
+      current.map((message) => (message.id === id ? { ...message, ...patch } : message)),
+    );
+  }
 
   async function ask(text: string) {
     const trimmed = text.trim();
-    if (trimmed.length < 3 || loading) return;
-    const history = messages;
-    setMessages([...history, { role: 'user', content: trimmed }]);
+    if (trimmed.length < 3 || loading || outOfQuota) return;
+    const history = messages
+      .filter((message) => message.status !== 'streaming' && message.content)
+      .slice(-20)
+      .map(({ role, content }) => ({ role, content: content.slice(0, 1200) }));
+    const userMessage: ChatMessage = { id: newId(), role: 'user', content: trimmed };
+    const assistantId = newId();
+    setMessages((current) => [
+      ...current,
+      userMessage,
+      { id: assistantId, role: 'assistant', content: '', status: 'streaming' },
+    ]);
     setQuestion('');
     setLoading(true);
-    const result = await askStoreAction({
-      question: trimmed,
-      history: history.map(({ role, content }) => ({ role, content })),
-    });
-    setLoading(false);
-    if (!result.success) {
-      // Devolve a pergunta ao campo para tentar de novo sem redigitar.
-      setMessages(history);
-      setQuestion(trimmed);
-      toast.error(result.error.message);
-      return;
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const done = await askAssistantStream(
+        { question: trimmed, history },
+        {
+          signal: controller.signal,
+          onDelta: (partial) => updateAssistant(assistantId, { content: partial }),
+        },
+      );
+      updateAssistant(assistantId, { content: done.text, action: done.action, status: undefined });
+      setQuotaOverride({ remaining: done.quota.remaining, limit: done.quota.limit });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        // Parou: fica o que já tinha chegado.
+        setMessages((current) =>
+          current.flatMap((message) => {
+            if (message.id !== assistantId) return [message];
+            return message.content ? [{ ...message, status: 'stopped' as const }] : [];
+          }),
+        );
+      } else {
+        // Devolve a pergunta ao campo para tentar de novo sem redigitar.
+        setMessages((current) =>
+          current.filter((message) => message.id !== assistantId && message.id !== userMessage.id),
+        );
+        setQuestion(trimmed);
+        toast.error(
+          error instanceof AskStreamError ? error.message : 'Não foi possível perguntar.',
+        );
+      }
+    } finally {
+      abortRef.current = null;
+      setLoading(false);
     }
-    setMessages([
-      ...history,
-      { role: 'user', content: trimmed },
-      { role: 'assistant', content: result.data.text, action: result.data.action },
-    ]);
-    setRemaining(result.data.quota.remaining);
+  }
+
+  function stop() {
+    abortRef.current?.abort();
   }
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    void ask(question);
+    if (loading) stop();
+    else void ask(question);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -82,121 +260,191 @@ export function AiStoreChat({ initialRemaining }: { initialRemaining: number }) 
     }
   }
 
-  const outOfQuota = remaining <= 0;
+  function reset() {
+    stop();
+    setMessages(() => []);
+    inputRef.current?.focus();
+  }
+
+  const quotaLabel =
+    remaining === null
+      ? '…'
+      : limit !== null
+        ? `${remaining} de ${limit} hoje`
+        : `${remaining} ${remaining === 1 ? 'pergunta' : 'perguntas'} hoje`;
 
   return (
-    <div className="border-border bg-surface flex min-h-[28rem] flex-col rounded-xl border">
+    <div
+      className={cn(
+        'flex min-h-0 flex-col',
+        isPanel
+          ? 'h-full'
+          : 'border-border bg-surface h-[calc(100dvh-17rem)] min-h-[26rem] rounded-xl border xl:h-[calc(100dvh-15rem)]',
+      )}
+    >
+      <div className="border-border flex min-h-14 items-center gap-2 border-b px-3 sm:px-4">
+        {isPanel ? (
+          <h2 className="flex min-w-0 flex-1 items-center gap-2 font-bold">
+            <Sparkles className="text-brand-600 size-5 shrink-0" aria-hidden="true" />
+            Assistente
+          </h2>
+        ) : (
+          <span className="flex-1" />
+        )}
+        <span
+          className={cn(
+            'rounded-full px-2.5 py-1 text-xs font-semibold',
+            outOfQuota ? 'bg-error-light text-error' : 'bg-surface-secondary text-text-secondary',
+          )}
+          title="Perguntas de IA que ainda restam hoje"
+        >
+          {quotaLabel}
+        </span>
+        {messages.length > 0 && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={reset}
+            aria-label="Nova conversa"
+          >
+            <RotateCcw aria-hidden="true" />
+            <span className="max-sm:sr-only">Nova conversa</span>
+          </Button>
+        )}
+        {onClose && (
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            onClick={onClose}
+            aria-label="Fechar assistente"
+          >
+            <X aria-hidden="true" />
+          </Button>
+        )}
+      </div>
+
       <div
-        className="flex-1 space-y-3 overflow-y-auto p-4"
+        ref={logRef}
+        className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 py-4 sm:px-4"
         role="log"
         aria-live="polite"
+        aria-busy={loading}
         aria-label="Conversa com o assistente"
       >
         {messages.length === 0 ? (
-          <div className="py-4">
-            <p className="flex items-center gap-2 font-semibold">
-              <Sparkles className="text-brand-600 size-5" aria-hidden="true" />
-              Pergunte sobre vendas, produtos, horários e cardápio
+          <div className="flex h-full flex-col items-center justify-center px-2 text-center">
+            <span className="bg-brand-50 text-brand-600 flex size-12 items-center justify-center rounded-2xl">
+              <Sparkles className="size-6" aria-hidden="true" />
+            </span>
+            <p className="mt-3 font-bold">O que você quer saber hoje?</p>
+            <p className="text-text-secondary mt-1 max-w-sm text-sm">
+              Vendas, produtos, horários e cardápio, com os números do seu painel. Também dá para
+              pedir: &ldquo;pausa a batata frita&rdquo;.
             </p>
-            <p className="text-text-secondary mt-1 text-sm">
-              As respostas usam os números do seu painel dos últimos 30 dias. Experimente:
-            </p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              {SUGGESTIONS.map((suggestion) => (
-                <button
-                  key={suggestion}
-                  type="button"
-                  onClick={() => void ask(suggestion)}
-                  disabled={loading || outOfQuota}
-                  className="border-border hover:bg-surface-secondary focus-visible:ring-brand-500 min-h-10 rounded-full border px-3 text-left text-sm focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50"
-                >
-                  {suggestion}
-                </button>
-              ))}
-            </div>
           </div>
         ) : (
-          messages.map((message, index) => (
-            <div
-              key={index}
-              className={cn(
-                'flex flex-col gap-2',
-                message.role === 'user' ? 'items-end' : 'items-start',
-              )}
-            >
-              <p
-                className={cn(
-                  'max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-line',
-                  message.role === 'user'
-                    ? 'bg-brand-600 rounded-br-md text-white'
-                    : 'bg-surface-secondary text-text-primary rounded-bl-md',
+          messages.map((message) =>
+            message.role === 'user' ? (
+              <div key={message.id} className="flex justify-end">
+                <p className="bg-brand-600 max-w-[85%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-line text-white sm:text-sm">
+                  <span className="sr-only">Você: </span>
+                  {message.content}
+                </p>
+              </div>
+            ) : (
+              <div key={message.id} className="flex flex-col items-start gap-2">
+                <div className="bg-surface-secondary text-text-primary max-w-[92%] rounded-2xl rounded-bl-md px-3.5 py-2.5 text-[0.9375rem] leading-relaxed sm:text-sm">
+                  <span className="sr-only">Assistente: </span>
+                  {message.content ? (
+                    <>
+                      <AiRichText text={message.content} />
+                      {message.status === 'streaming' && (
+                        <span className="ai-caret" aria-hidden="true" />
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-text-secondary flex items-center gap-2">
+                      <TypingDots /> Olhando seus números…
+                    </span>
+                  )}
+                </div>
+                {message.status === 'stopped' && (
+                  <p className="text-text-tertiary text-xs">Resposta interrompida.</p>
                 )}
-              >
-                <span className="sr-only">
-                  {message.role === 'user' ? 'Você: ' : 'Assistente: '}
-                </span>
-                {message.content}
-              </p>
-              {message.action ? <AiActionCard action={message.action} /> : null}
-            </div>
-          ))
+                {!message.status && (
+                  <AiScreenLinks
+                    text={message.content}
+                    currentPath={currentPath}
+                    onNavigate={onClose}
+                  />
+                )}
+                {message.action ? <AiActionCard action={message.action} /> : null}
+              </div>
+            ),
+          )
         )}
-        {loading && (
-          <p className="text-text-secondary flex items-center gap-2 text-sm">
-            <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Olhando seus números…
-          </p>
-        )}
-        <div ref={endRef} />
       </div>
 
-      <form onSubmit={submit} className="border-border space-y-2 border-t p-3">
-        <label htmlFor="ai-question" className="sr-only">
+      {messages.length === 0 && (
+        <div
+          className="flex [scrollbar-width:none] gap-2 overflow-x-auto px-3 pb-2 sm:flex-wrap sm:px-4 [&::-webkit-scrollbar]:hidden"
+          aria-label="Sugestões de pergunta"
+        >
+          {suggestions.map((suggestion) => (
+            <button
+              key={suggestion}
+              type="button"
+              onClick={() => void ask(suggestion)}
+              disabled={loading || outOfQuota}
+              className="border-border bg-surface hover:bg-surface-secondary focus-visible:ring-brand-500 min-h-10 shrink-0 rounded-full border px-3.5 text-left text-sm whitespace-nowrap focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50 sm:whitespace-normal"
+            >
+              {suggestion}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <form
+        onSubmit={submit}
+        className="border-border border-t px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4"
+      >
+        <label htmlFor={`ai-question-${variant}`} className="sr-only">
           Sua pergunta
         </label>
-        <div className="flex items-end gap-2">
-          <Textarea
-            id="ai-question"
+        <div className="border-border bg-surface focus-within:border-brand-500 focus-within:ring-brand-100 flex items-end gap-2 rounded-2xl border py-1.5 pr-1.5 pl-3.5 focus-within:ring-2">
+          <textarea
+            ref={inputRef}
+            id={`ai-question-${variant}`}
             value={question}
             onChange={(event) => setQuestion(event.target.value)}
             onKeyDown={onKeyDown}
-            placeholder={
-              outOfQuota ? 'Cota de IA de hoje esgotada' : 'Ex.: quanto vendi esta semana?'
-            }
+            placeholder={outOfQuota ? 'Cota de IA de hoje esgotada' : 'Pergunte sobre a sua loja…'}
             maxLength={300}
-            rows={2}
+            rows={1}
+            enterKeyHint="send"
             disabled={outOfQuota}
-            className="min-h-11 flex-1 resize-none"
+            // 16px no celular: o iPhone não dá zoom ao tocar no campo.
+            className="placeholder:text-text-muted max-h-32 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base leading-6 focus:outline-none disabled:cursor-not-allowed sm:text-sm"
           />
           <Button
             type="submit"
             size="icon"
-            disabled={loading || outOfQuota || question.trim().length < 3}
-            aria-label="Enviar pergunta"
+            className="size-9 shrink-0 rounded-xl"
+            disabled={!loading && (outOfQuota || question.trim().length < 3)}
+            aria-label={loading ? 'Parar resposta' : 'Enviar pergunta'}
           >
             {loading ? (
-              <Loader2 className="animate-spin" aria-hidden="true" />
+              <Square className="size-3.5 fill-current" aria-hidden="true" />
             ) : (
               <SendHorizontal aria-hidden="true" />
             )}
           </Button>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-text-tertiary text-xs">
-            A IA pode errar: confira os números nos relatórios.{' '}
-            {remaining === 1 ? 'Resta 1 pergunta' : `Restam ${remaining} perguntas`} de IA hoje.
-          </p>
-          {messages.length > 0 && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setMessages([])}
-              disabled={loading}
-            >
-              <RotateCcw aria-hidden="true" /> Nova conversa
-            </Button>
-          )}
-        </div>
+        <p className="text-text-tertiary mt-1.5 text-center text-[0.6875rem]">
+          A IA pode errar: confira os números nos relatórios.
+        </p>
       </form>
     </div>
   );

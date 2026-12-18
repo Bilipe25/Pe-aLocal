@@ -56,6 +56,7 @@ import {
 } from '@/components/dashboard/mobile-store-status';
 import { useNewOrderBadge } from '@/components/dashboard/use-new-order-badge';
 import { InstallAppButton } from '@/components/pwa/install-app-button';
+import { AiAssistantLauncher } from '@/features/ai/components/ai-assistant-launcher';
 import {
   StorePushSubscription,
   StorePushSubscriptionProvider,
@@ -1190,6 +1191,7 @@ export function DashboardShell({
             onOpenMenu={() => setMenuOpen(true)}
           />
         )}
+        {canUseAssistant && activeStore ? <AiAssistantLauncher storeId={activeStore.id} /> : null}
       </div>
     </div>
   );

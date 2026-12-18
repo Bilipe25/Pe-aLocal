@@ -26,6 +26,8 @@ export interface AiProvider {
   readonly name: string;
   readonly model: string;
   generateText(request: AiTextRequest): Promise<AiTextResult>;
+  /** Mesmo pedido, devolvendo o texto aos poucos; o retorno final traz o uso. */
+  streamText?(request: AiTextRequest): AsyncGenerator<string, AiTextResult>;
 }
 
 export type AiProviderErrorCode = 'UNAVAILABLE' | 'TIMEOUT' | 'BAD_RESPONSE' | 'PROVIDER_LIMIT';
