@@ -1,6 +1,7 @@
 'use client';
 
 import { presentCartCombo } from '@/features/storefront/cart-offer-presentation';
+import { RepeatOrderNotice } from '@/components/storefront/repeat-order-notice';
 import { OfferEligibilityNotices } from '@/components/storefront/offer-eligibility-notices';
 
 import {
@@ -490,6 +491,7 @@ export function CartView({
                 />
               </div>
             </div>
+            <RepeatOrderNotice storeId={storeId} />
             <div className="storefront-cart-lines">
               {items.map((item, index) => {
                 const quotedLine = quoteLines.get(item.id);

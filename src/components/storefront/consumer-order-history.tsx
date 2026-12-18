@@ -1,12 +1,13 @@
 'use client';
 
 import { CheckCircle2, Clock3, RotateCcw } from 'lucide-react';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { toast } from 'sonner';
 
+import {
+  REPEAT_ORDER_BUSY_LABEL,
+  REPEAT_ORDER_LABEL,
+  useRepeatOrder,
+} from '@/components/storefront/use-repeat-order';
 import { Button } from '@/components/ui/button';
-import { repeatOrderIntoCart } from '@/features/storefront/repeat-order';
 import { formatCurrency } from '@/lib/utils';
 
 type Order = {
@@ -46,22 +47,7 @@ export function ConsumerOrderHistory({
   hasMore: boolean;
   page: number;
 }) {
-  const router = useRouter();
-  const [repeating, setRepeating] = useState<string | null>(null);
-  async function repeat(orderId: string) {
-    setRepeating(orderId);
-    try {
-      const result = await repeatOrderIntoCart({ storeId, storeSlug, reference: { orderId } });
-      if (result.addedQuantity) {
-        toast.success('Itens disponíveis adicionados com os valores atuais.');
-        router.push(`/${storeSlug}/cart`);
-      } else toast.warning('Os itens deste pedido precisam ser revistos.');
-    } catch {
-      toast.error('Não foi possível revisar este pedido.');
-    } finally {
-      setRepeating(null);
-    }
-  }
+  const { repeat, busyKey, dialog } = useRepeatOrder({ storeId, storeSlug });
   const list = (orders: Order[], activeList: boolean) => (
     <ul className="mt-3 grid gap-3">
       {orders.map((order) => (
@@ -114,11 +100,11 @@ export function ConsumerOrderHistory({
               type="button"
               variant="outline"
               className="mt-3 w-full"
-              disabled={repeating !== null}
-              onClick={() => void repeat(order.id)}
+              disabled={busyKey !== null}
+              onClick={() => void repeat({ orderId: order.id }, order.id)}
             >
               <RotateCcw aria-hidden="true" />
-              {repeating === order.id ? 'Revisando…' : 'Pedir novamente'}
+              {busyKey === order.id ? REPEAT_ORDER_BUSY_LABEL : REPEAT_ORDER_LABEL}
             </Button>
           ) : null}
         </li>
@@ -177,6 +163,7 @@ export function ConsumerOrderHistory({
           </a>
         ) : null}
       </div>
+      {dialog}
     </section>
   );
 }

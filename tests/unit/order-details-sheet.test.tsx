@@ -92,7 +92,7 @@ describe('OrderDetailsSheet', () => {
     expect(screen.getByText('Bacon extra')).toBeInTheDocument();
     expect(screen.getByText('Obs: Sem cebola')).toBeInTheDocument();
     expect(screen.getByText('Rua das Flores, 123 - Fortaleza')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Pedir novamente/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pedir de novo/i })).toBeInTheDocument();
   });
 
   it('normaliza o asset do item para a rota pÃºblica de imagem', async () => {

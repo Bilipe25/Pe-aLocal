@@ -110,13 +110,26 @@ const connectionPresentation: Record<
   unavailable: { label: 'Atualização automática', icon: WifiOff, className: 'text-text-secondary' },
 };
 
-function formatTime(value: string, timeZone: string, withSeconds = false) {
+function formatTime(value: string, timeZone: string) {
   return new Intl.DateTimeFormat('pt-BR', {
     timeZone,
     hour: '2-digit',
     minute: '2-digit',
-    second: withSeconds ? '2-digit' : undefined,
   }).format(new Date(value));
+}
+
+function dayKey(value: number | string, timeZone: string) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(value));
+}
+
+/** "14:31" quando é hoje; "8 dez., 19:50" quando é outro dia. */
+function formatMoment(value: string, timeZone: string, now: number | null) {
+  const time = formatTime(value, timeZone);
+  if (now !== null && dayKey(value, timeZone) === dayKey(now, timeZone)) return time;
+  const day = new Intl.DateTimeFormat('pt-BR', { timeZone, day: 'numeric', month: 'short' })
+    .format(new Date(value))
+    .replace(' de ', ' ');
+  return `${day}, ${time}`;
 }
 
 // Rótulos curtos: com 6 etapas lado a lado no celular, palavras longas quebravam
@@ -128,7 +141,7 @@ function steps(modality: CustomerOrderTrackingStateDTO['modality']) {
     { status: 'PREPARING', label: 'Preparo' },
     { status: 'READY', label: 'Pronto' },
   ];
-  if (modality === 'DELIVERY') base.push({ status: 'OUT_FOR_DELIVERY', label: 'A caminho' });
+  if (modality === 'DELIVERY') base.push({ status: 'OUT_FOR_DELIVERY', label: 'Saiu' });
   base.push({
     status: 'DELIVERED',
     label: modality === 'DELIVERY' ? 'Entregue' : modality === 'PICKUP' ? 'Retirado' : 'Servido',
@@ -190,11 +203,26 @@ export function CustomerOrderTracking({
         `Olá! Fiz o pedido #${String(state.orderNumber).padStart(4, '0')}${storeName ? ` na ${storeName}` : ''} e ele ainda não foi confirmado.`,
       )
     : null;
-  // A página pode ficar aberta por muito tempo: previsão vencida some em vez de
-  // mostrar um horário que já passou. A próxima atualização traz a nova janela.
+  // Previsão vencida não some em silêncio: o cliente fica sem hora justo quando
+  // está mais ansioso. Vira um aviso de atraso, com o horário que foi prometido.
+  const isOpenOrder = state.status !== 'DELIVERED' && state.status !== 'CANCELLED';
+  // Antes do aceite quem fala é o aviso "a loja ainda não confirmou".
+  const awaitingStore = state.status === 'PENDING' || state.status === 'AWAITING_PAYMENT';
+  const estimateLate = Boolean(
+    state.estimate &&
+    !state.estimate.scheduled &&
+    isOpenOrder &&
+    !awaitingStore &&
+    (state.estimate.late || (now && Date.parse(state.estimate.maxAt) < now)),
+  );
   const estimate =
-    state.estimate && (state.estimate.scheduled || !now || Date.parse(state.estimate.maxAt) >= now)
-      ? state.estimate
+    state.estimate && !estimateLate && !state.estimate.late && isOpenOrder ? state.estimate : null;
+  const lateWhatsappUrl =
+    estimateLate && !showAcceptanceDelay
+      ? storeWhatsappUrl(
+          storeWhatsapp,
+          `Olá! Fiz o pedido #${String(state.orderNumber).padStart(4, '0')}${storeName ? ` na ${storeName}` : ''} e queria saber se ainda demora.`,
+        )
       : null;
   const currentIndex =
     state.status === 'AWAITING_PAYMENT'
@@ -260,6 +288,29 @@ export function CustomerOrderTracking({
               </span>
             </div>
           )}
+          {estimateLate && state.estimate ? (
+            <div
+              className="bg-warning-light text-tinta border-warning/30 mt-3 rounded-xl border px-3 py-2 text-xs leading-relaxed sm:text-sm"
+              data-testid="tracking-late-notice"
+            >
+              <p className="font-semibold">
+                Está levando mais que o previsto (até{' '}
+                {formatMoment(state.estimate.maxAt, timeZone, now || null)}).
+              </p>
+              {lateWhatsappUrl ? (
+                <a
+                  className="storefront-link mt-0.5 inline-flex min-h-11 items-center font-semibold"
+                  href={lateWhatsappUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Perguntar à loja no WhatsApp
+                </a>
+              ) : (
+                <p className="text-text-secondary mt-0.5">A loja ainda está cuidando dele.</p>
+              )}
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -267,6 +318,7 @@ export function CustomerOrderTracking({
         <div
           className="border-warning/30 bg-warning-light mt-4 rounded-xl border px-3.5 py-3 text-sm"
           data-testid="acceptance-delay-notice"
+          data-has-whatsapp={acceptanceWhatsappUrl ? 'true' : undefined}
         >
           <p className="text-tinta font-semibold">A loja ainda não confirmou seu pedido.</p>
           <p className="text-text-secondary mt-1">
@@ -311,7 +363,8 @@ export function CustomerOrderTracking({
             />
           ) : null}
         </div>
-      ) : (
+      ) : state.status === 'DELIVERED' ? null : (
+        // Concluído, a linha do tempo inteira verde não diz nada que o título não diga.
         <ol className="mt-6 flex items-start" aria-label="Etapas do pedido">
           {timeline.map((step, index) => {
             const complete = currentIndex >= 0 && index < currentIndex;
@@ -344,7 +397,7 @@ export function CustomerOrderTracking({
                 </span>
                 <span
                   className={cn(
-                    'text-text-secondary mt-1.5 w-full min-w-0 px-0.5 text-center text-[10px] leading-tight [overflow-wrap:normal] [word-break:keep-all] sm:text-xs',
+                    'text-text-secondary mt-1.5 w-full min-w-0 px-0.5 text-center text-[11px] leading-tight [overflow-wrap:normal] [word-break:keep-all] sm:text-xs',
                     current && 'text-tinta font-bold',
                   )}
                   aria-current={current ? 'step' : undefined}
@@ -392,23 +445,26 @@ export function CustomerOrderTracking({
               <ConnectionIcon className="h-3.5 w-3.5" aria-hidden="true" /> {connection.label}
             </span>
             <span className="text-text-muted mt-0.5 block text-[11px]">
-              Atualizado às {formatTime(tracking.lastSynchronizedAt, timeZone, true)}
+              Última mudança: {formatMoment(state.statusChangedAt, timeZone, now || null)}
             </span>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void tracking.refresh()}
-            disabled={tracking.isRefreshing}
-            className="h-8 gap-1.5 px-3 text-xs font-semibold"
-          >
-            <RefreshCw
-              className={cn('h-3.5 w-3.5', tracking.isRefreshing && 'animate-spin')}
-              aria-hidden="true"
-            />
-            {tracking.isRefreshing ? 'Atualizando…' : 'Atualizar'}
-          </Button>
+          {/* Com a conexão ao vivo, atualizar à mão não traz nada novo. */}
+          {tracking.connection === 'connected' ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void tracking.refresh()}
+              disabled={tracking.isRefreshing}
+              className="h-8 gap-1.5 px-3 text-xs font-semibold"
+            >
+              <RefreshCw
+                className={cn('h-3.5 w-3.5', tracking.isRefreshing && 'animate-spin')}
+                aria-hidden="true"
+              />
+              {tracking.isRefreshing ? 'Atualizando…' : 'Atualizar'}
+            </Button>
+          )}
         </div>
       )}
       {tracking.error && (

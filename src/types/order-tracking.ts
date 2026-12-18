@@ -19,6 +19,8 @@ export interface CustomerOrderTrackingStateDTO {
     maxAt: string;
     /** Janela escolhida pelo cliente em um pedido agendado. */
     scheduled?: boolean;
+    /** A janela já passou e o pedido segue aberto: a tela avisa o atraso. */
+    late?: boolean;
   } | null;
   cancellationMessage: string | null;
   cancellationReasonCode?: OrderCancellationReasonCode | null;

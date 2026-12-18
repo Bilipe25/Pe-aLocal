@@ -196,7 +196,7 @@ describe('PublicOrderHistory', () => {
     expect(await screen.findByRole('heading', { name: 'Em andamento' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Anteriores' })).toBeVisible();
     expect(screen.getByText(/Previsão de chegada:/)).toBeVisible();
-    expect(screen.getByRole('button', { name: /Pedir novamente o pedido 43/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: /Pedir de novo: pedido 43/ })).toBeVisible();
   });
 
   it('permite pedir novamente um pedido concluído e redireciona para a vitrine', async () => {
@@ -241,7 +241,7 @@ describe('PublicOrderHistory', () => {
     render(<PublicOrderHistory storeId="store-a" storeSlug="loja-a" />);
 
     const reorderButton = await screen.findByRole('button', {
-      name: /Pedir novamente o pedido 42/i,
+      name: /Pedir de novo: pedido 42/i,
     });
     fireEvent.click(reorderButton);
 

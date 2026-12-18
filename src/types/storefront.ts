@@ -112,12 +112,18 @@ export interface PublicRepeatOrderReadyItemDto {
   imageAssetId: string | null;
   selectedOptions: PublicStorefrontOptionDto[];
   priceChanged: boolean;
+  /** Preço unitário cobrado no pedido anterior, para mostrar quanto mudou. */
+  previousUnitPrice: number;
 }
 
 export interface PublicRepeatOrderIssueDto {
   productId: string;
   productName: string;
-  reason: 'UNAVAILABLE' | 'REVIEW_REQUIRED';
+  /**
+   * SOLD_OUT: esgotado hoje, volta depois. UNAVAILABLE: saiu do cardápio.
+   * REVIEW_REQUIRED: opções ou oferta mudaram e precisam ser escolhidas de novo.
+   */
+  reason: 'SOLD_OUT' | 'UNAVAILABLE' | 'REVIEW_REQUIRED';
   message: string;
 }
 

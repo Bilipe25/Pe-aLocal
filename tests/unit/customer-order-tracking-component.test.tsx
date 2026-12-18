@@ -71,9 +71,81 @@ describe('CustomerOrderTracking', () => {
       />,
     );
 
-    const timeline = screen.getByRole('list', { name: 'Etapas do pedido' });
-    expect(timeline).toHaveTextContent('RecebidoAceitoPreparoProntoA caminhoEntregue');
+    // Concluído: a linha do tempo toda verde não acrescenta nada ao título.
+    expect(screen.queryByRole('list', { name: 'Etapas do pedido' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Atualizar' })).not.toBeInTheDocument();
+  });
+
+  it('mostra etapas curtas e dispensa "Atualizar" com a conexão ao vivo', () => {
+    const preparing = {
+      ...initialState,
+      modality: 'DELIVERY' as const,
+      status: 'PREPARING' as const,
+    };
+    mocks.useCustomerOrderTracking.mockReturnValue({
+      state: preparing,
+      expired: false,
+      connection: 'connected',
+      lastSynchronizedAt: preparing.updatedAt,
+      error: null,
+      isRefreshing: false,
+      refresh: mocks.refresh,
+    });
+    render(
+      <CustomerOrderTracking
+        publicToken="4da03571-bffd-45ef-8c44-20686c487838"
+        storeSlug="burger-do-ze"
+        channelName={`private-order-${'a'.repeat(64)}`}
+        timeZone="America/Fortaleza"
+        initialState={preparing}
+      />,
+    );
+
+    const timeline = screen.getByRole('list', { name: 'Etapas do pedido' });
+    expect(timeline).toHaveTextContent('RecebidoAceitoPreparoProntoSaiuEntregue');
+    expect(screen.queryByRole('button', { name: 'Atualizar' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Última mudança:/)).toBeInTheDocument();
+  });
+
+  it('avisa o atraso quando a previsão já passou', () => {
+    const late = {
+      ...initialState,
+      status: 'PREPARING' as const,
+      estimate: {
+        label: 'Previsão de chegada',
+        minAt: '2026-07-22T12:35:00.000Z',
+        maxAt: '2026-07-22T12:55:00.000Z',
+        late: true,
+      },
+    };
+    mocks.useCustomerOrderTracking.mockReturnValue({
+      state: late,
+      expired: false,
+      connection: 'connected',
+      lastSynchronizedAt: late.updatedAt,
+      error: null,
+      isRefreshing: false,
+      refresh: mocks.refresh,
+    });
+    render(
+      <CustomerOrderTracking
+        publicToken="4da03571-bffd-45ef-8c44-20686c487838"
+        storeSlug="burger-do-ze"
+        channelName={`private-order-${'a'.repeat(64)}`}
+        timeZone="America/Fortaleza"
+        initialState={late}
+        storeWhatsapp="5585999990000"
+      />,
+    );
+
+    expect(screen.getByTestId('tracking-late-notice')).toHaveTextContent(
+      'Está levando mais que o previsto',
+    );
+    expect(screen.getByRole('link', { name: /Perguntar à loja/ })).toHaveAttribute(
+      'href',
+      expect.stringContaining('wa.me'),
+    );
+    expect(screen.queryByText(/Previsão de chegada:/)).not.toBeInTheDocument();
   });
 
   it('restringe aria-live ao resumo conciso do status', () => {

@@ -1,10 +1,12 @@
 'use client';
 
 import { RotateCcw } from 'lucide-react';
-import { useState } from 'react';
-import { toast } from 'sonner';
 
-import { repeatOrderIntoCart } from '@/features/storefront/repeat-order';
+import {
+  REPEAT_ORDER_BUSY_LABEL,
+  REPEAT_ORDER_LABEL,
+  useRepeatOrder,
+} from '@/components/storefront/use-repeat-order';
 
 interface Shortcut {
   orderId: string;
@@ -19,28 +21,10 @@ export function ConsumerRepurchaseSection(props: {
   storeSlug: string;
   shortcuts: { usual: Shortcut | null; frequent: Shortcut[] };
 }) {
-  const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
-
-  async function repeat(shortcut: Shortcut) {
-    setBusyOrderId(shortcut.orderId);
-    try {
-      const result = await repeatOrderIntoCart({
-        storeId: props.storeId,
-        storeSlug: props.storeSlug,
-        reference: { orderId: shortcut.orderId },
-      });
-      if (result.addedQuantity > 0) {
-        toast.success(
-          `${result.addedQuantity} ${result.addedQuantity === 1 ? 'item adicionado' : 'itens adicionados'} com os valores atuais.`,
-        );
-      }
-      if (result.issueCount > 0) toast.warning('Alguns itens precisam ser revisados.');
-    } catch {
-      toast.error('Não foi possível repetir este pedido agora.');
-    } finally {
-      setBusyOrderId(null);
-    }
-  }
+  const { repeat, busyKey, dialog } = useRepeatOrder({
+    storeId: props.storeId,
+    storeSlug: props.storeSlug,
+  });
 
   const cards = [
     ...(props.shortcuts.usual ? [{ shortcut: props.shortcuts.usual, title: 'Seu de sempre' }] : []),
@@ -79,17 +63,18 @@ export function ConsumerRepurchaseSection(props: {
                 </ul>
                 <button
                   type="button"
-                  disabled={busyOrderId !== null}
-                  onClick={() => void repeat(shortcut)}
+                  disabled={busyKey !== null}
+                  onClick={() => void repeat({ orderId: shortcut.orderId }, shortcut.orderId)}
                   className="text-brand-700 focus-visible:ring-brand-500 mt-3 min-h-11 rounded-md px-1 font-semibold underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60"
                 >
-                  {busyOrderId === shortcut.orderId ? 'Revisando…' : 'Pedir novamente'}
+                  {busyKey === shortcut.orderId ? REPEAT_ORDER_BUSY_LABEL : REPEAT_ORDER_LABEL}
                 </button>
               </div>
             </div>
           </article>
         ))}
       </div>
+      {dialog}
     </section>
   );
 }
