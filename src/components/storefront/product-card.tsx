@@ -1,4 +1,4 @@
-import { Ban, Flame, Heart, Plus, Sparkles, Star } from 'lucide-react';
+import { Flame, Heart, Plus, Sparkles, Star } from 'lucide-react';
 
 import { ProductImage } from '@/components/storefront/product-image';
 import { ProductTags } from '@/components/storefront/product-tags';
@@ -77,6 +77,10 @@ export function ProductCard({
         : '(max-width: 479px) calc(50vw - 1.5rem), 240px';
   const imageWidth = resolvedVariant === 'horizontal' ? 192 : 384;
   const favoriteFeedback = useFavoriteFeedback(isFavorite);
+  // Esgotado mostra um só sinal: o aviso "Esgotado", sem selo nem botão de ação.
+  const showHighlight = showBadges && !isSoldOut;
+  // Na vitrine "Destaques" o título da seção já diz que é destaque.
+  const showFeaturedBadge = isFeatured && resolvedVariant !== 'featured';
 
   return (
     <article
@@ -109,27 +113,23 @@ export function ProductCard({
           <span className="storefront-product-heading">
             <h3 className="storefront-product-name">{name}</h3>
           </span>
-          {showBadges && highlight === 'BEST_SELLER' ? (
+          {showHighlight && highlight === 'BEST_SELLER' ? (
             <span className="storefront-featured-badge storefront-badge-best-seller">
               <Flame aria-hidden="true" />
               Mais pedido
             </span>
-          ) : showBadges && isFeatured ? (
+          ) : showHighlight && showFeaturedBadge ? (
             <span className="storefront-featured-badge">
               <Star aria-hidden="true" />
               Destaque
             </span>
-          ) : showBadges && highlight === 'NEW' ? (
+          ) : showHighlight && highlight === 'NEW' ? (
             <span className="storefront-featured-badge storefront-badge-new">
               <Sparkles aria-hidden="true" />
               Novo
             </span>
           ) : null}
-          {showBadges && isSoldOut && (
-            <span className="storefront-sold-out">
-              <Ban aria-hidden="true" /> Esgotado
-            </span>
-          )}
+          {isSoldOut && <span className="storefront-sold-out">Esgotado</span>}
           {description && <span className="storefront-product-description">{description}</span>}
           {showBadges ? <ProductTags tags={tags} servesPeople={servesPeople} /> : null}
           <span className="storefront-product-prices">
@@ -167,21 +167,28 @@ export function ProductCard({
         </button>
       )}
 
-      <button
-        type="button"
-        onClick={onQuickAdd ?? onClick}
-        disabled={isDisabled}
-        className="storefront-product-add"
-        aria-label={
-          isSoldOut
-            ? `${name} está esgotado`
-            : onQuickAdd
-              ? `Adicionar ${name} à sacola`
-              : `Ver opções de ${name}`
-        }
-      >
-        {isSoldOut ? <Ban aria-hidden="true" /> : <Plus aria-hidden="true" />}
-      </button>
+      {/* "+" só quando adiciona direto; se abre as opções, o botão diz "Opções". */}
+      {isSoldOut ? null : onQuickAdd ? (
+        <button
+          type="button"
+          onClick={onQuickAdd}
+          disabled={isDisabled}
+          className="storefront-product-add"
+          aria-label={`Adicionar ${name} à sacola`}
+        >
+          <Plus aria-hidden="true" />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={onClick}
+          disabled={isDisabled}
+          className="storefront-product-add is-options"
+          aria-label={`Ver opções de ${name}`}
+        >
+          Opções
+        </button>
+      )}
     </article>
   );
 }

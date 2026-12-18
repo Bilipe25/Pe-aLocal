@@ -801,6 +801,8 @@ export async function getCanonicalPublicStoreSlug(slug: string) {
 
 const BEST_SELLER_WINDOW_DAYS = 30;
 const BEST_SELLER_LIMIT = 3;
+/** Um selo a cada tantos produtos disponíveis: selo demais deixa de destacar. */
+const PRODUCTS_PER_BEST_SELLER = 6;
 /** Abaixo disso não há "mais pedido" de verdade, só ruído de poucas vendas. */
 const BEST_SELLER_MIN_QUANTITY = 5;
 const NEW_PRODUCT_DAYS = 21;
@@ -809,11 +811,14 @@ const NEW_PRODUCT_DAYS = 21;
  * Selos do cardápio: "Mais pedido" para os campeões de venda recentes e "Novo"
  * para cadastros recentes. Numa loja recém-criada todo produto é novo, então o
  * selo "Novo" só aparece quando a loja já tem produtos mais antigos.
+ *
+ * "Mais pedido" fica raro de propósito: só produto disponível, no máximo um por
+ * categoria e um a cada PRODUCTS_PER_BEST_SELLER produtos (até BEST_SELLER_LIMIT).
  */
 async function getProductHighlights(
   storeId: string,
   tenantId: string,
-  products: { id: string; createdAt?: Date | null }[],
+  products: { id: string; categoryId: string; isSoldOut: boolean; createdAt?: Date | null }[],
 ): Promise<Map<string, 'BEST_SELLER' | 'NEW'>> {
   const highlights = new Map<string, 'BEST_SELLER' | 'NEW'>();
   if (products.length === 0) return highlights;
@@ -833,12 +838,23 @@ async function getProductHighlights(
       },
       _sum: { quantity: true },
     });
-    sales
-      .map((row) => ({ productId: row.productId, quantity: row._sum.quantity ?? 0 }))
-      .filter((row) => row.quantity >= BEST_SELLER_MIN_QUANTITY)
-      .sort((a, b) => b.quantity - a.quantity || a.productId.localeCompare(b.productId))
-      .slice(0, BEST_SELLER_LIMIT)
-      .forEach((row) => highlights.set(row.productId, 'BEST_SELLER'));
+    const productById = new Map(products.map((product) => [product.id, product]));
+    const availableCount = products.filter((product) => !product.isSoldOut).length;
+    const limit = Math.min(
+      BEST_SELLER_LIMIT,
+      Math.max(1, Math.floor(availableCount / PRODUCTS_PER_BEST_SELLER)),
+    );
+    const usedCategories = new Set<string>();
+    for (const row of sales
+      .map((sale) => ({ productId: sale.productId, quantity: sale._sum.quantity ?? 0 }))
+      .filter((sale) => sale.quantity >= BEST_SELLER_MIN_QUANTITY)
+      .sort((a, b) => b.quantity - a.quantity || a.productId.localeCompare(b.productId))) {
+      if (highlights.size >= limit) break;
+      const product = productById.get(row.productId);
+      if (!product || product.isSoldOut || usedCategories.has(product.categoryId)) continue;
+      usedCategories.add(product.categoryId);
+      highlights.set(row.productId, 'BEST_SELLER');
+    }
   } catch (error) {
     // Selo é enfeite: sem ele o cardápio continua funcionando.
     console.warn('[public-catalog] não foi possível calcular os mais pedidos', error);
@@ -947,7 +963,14 @@ async function getCatalogFromDb(
   const highlights = await getProductHighlights(
     storeId,
     tenantId,
-    categories.flatMap((category) => category.products),
+    categories.flatMap((category) =>
+      category.products.map((product) => ({
+        id: product.id,
+        categoryId: category.id,
+        isSoldOut: product.isSoldOut,
+        createdAt: product.createdAt,
+      })),
+    ),
   );
 
   return categories

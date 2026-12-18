@@ -184,9 +184,33 @@ describe('botão "+" do produto', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ver opções de Burger da casa' }));
     expect(onClick).toHaveBeenCalledTimes(1);
   });
+
+  it('mostra "+" só quando adiciona direto e "Opções" quando abre a escolha', () => {
+    const { rerender } = render(<ProductCard {...baseProps} onQuickAdd={vi.fn()} />);
+    const quickAdd = screen.getByRole('button', { name: 'Adicionar Burger da casa à sacola' });
+    expect(quickAdd).not.toHaveClass('is-options');
+    expect(quickAdd).not.toHaveTextContent('Opções');
+
+    rerender(<ProductCard {...baseProps} />);
+    const options = screen.getByRole('button', { name: 'Ver opções de Burger da casa' });
+    expect(options).toHaveClass('is-options');
+    expect(options).toHaveTextContent('Opções');
+  });
 });
 
 describe('selos do produto', () => {
+  it('produto esgotado não mostra selo, só o aviso "Esgotado"', () => {
+    render(<ProductCard {...baseProps} isSoldOut isFeatured highlight="BEST_SELLER" />);
+    expect(screen.getByText('Esgotado')).toBeInTheDocument();
+    expect(screen.queryByText('Mais pedido')).not.toBeInTheDocument();
+    expect(screen.queryByText('Destaque')).not.toBeInTheDocument();
+  });
+
+  it('na vitrine Destaques o card não repete o selo "Destaque"', () => {
+    render(<ProductCard {...baseProps} isFeatured variant="featured" />);
+    expect(screen.queryByText('Destaque')).not.toBeInTheDocument();
+  });
+
   it('"Mais pedido" tem prioridade sobre "Destaque", que tem prioridade sobre "Novo"', () => {
     const { rerender } = render(<ProductCard {...baseProps} isFeatured highlight="BEST_SELLER" />);
     expect(screen.getByText('Mais pedido')).toBeInTheDocument();

@@ -294,7 +294,9 @@ describe('storefront mobile — fase 1', () => {
     );
 
     expect(screen.getByText('Esgotado')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Prato esgotado está esgotado' })).toBeDisabled();
+    // Um só sinal: o aviso "Esgotado", sem selo e sem botão de adicionar.
+    expect(screen.getByRole('button', { name: 'Produto esgotado: Prato esgotado' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Adicionar|Ver opções/ })).not.toBeInTheDocument();
   });
 
   it('resume quantidade e total no carrinho flutuante isolado pela loja', () => {
