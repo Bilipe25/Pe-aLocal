@@ -14,6 +14,7 @@ import {
 import Image from 'next/image';
 
 import { toast } from 'sonner';
+import { storefrontToastPosition } from '@/components/storefront/storefront-toast-position';
 import { CartFab } from '@/components/storefront/cart-fab';
 import { CategoryNav } from '@/components/storefront/category-nav';
 import {
@@ -494,6 +495,7 @@ export function CatalogView({
       return;
     }
     toast.success('Adicionado à sacola', {
+      position: storefrontToastPosition(),
       description: `1 unidade de ${product.name}.`,
       action: {
         label: 'Desfazer',

@@ -9935,6 +9935,59 @@ button.storefront-more-row:active {
   display: inline-flex;
 }
 
+/*
+ * Com itens na sacola, a aba "Sacola" mostra o total e vira o atalho principal:
+ * no celular ela substitui a barra "Ver sacola" e o botão de voltar ao topo,
+ * que disputavam o rodapé com a navegação.
+ */
+.storefront-bottom-nav-item.has-cart {
+  color: var(--store-primary-foreground);
+  background: var(--store-primary);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.storefront-bottom-nav-item.has-cart:hover {
+  color: var(--store-primary-foreground);
+  background: var(--store-primary-hover);
+}
+
+.storefront-bottom-nav-item.has-cart .storefront-bottom-nav-icon > svg {
+  color: currentcolor;
+}
+
+.storefront-bottom-nav-item.has-cart .storefront-bottom-nav-badge {
+  border-color: var(--store-primary);
+  color: var(--store-primary);
+  background: var(--store-surface);
+}
+
+.storefront-bottom-nav-icon.is-bumping {
+  animation: storefront-cart-bump 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .storefront-bottom-nav-icon.is-bumping {
+    animation: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .storefront-theme:has(.storefront-bottom-nav) .storefront-cart-fab,
+  .storefront-theme:has(.storefront-bottom-nav) .storefront-scroll-top {
+    display: none;
+  }
+
+  .storefront-theme:has(.storefront-bottom-nav):has(.storefront-cart-fab) {
+    padding-bottom: calc(var(--storefront-bottom-nav-height) + env(safe-area-inset-bottom));
+  }
+
+  /* "Adicionado à sacola" aparece logo acima da navegação, não sobre as categorias. */
+  body:has(.storefront-bottom-nav) [data-sonner-toaster][data-y-position='bottom'] {
+    bottom: calc(4.75rem + env(safe-area-inset-bottom) + 0.5rem) !important;
+  }
+}
+
 .storefront-bottom-nav-badge {
   position: absolute;
   top: -0.45rem;

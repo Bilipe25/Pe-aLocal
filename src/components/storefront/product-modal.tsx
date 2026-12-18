@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { ProductImage } from '@/components/storefront/product-image';
+import { storefrontToastPosition } from '@/components/storefront/storefront-toast-position';
 import { isFlavorPricing, priceGroupedSelections } from '@/domain/catalog/option-pricing';
 import {
   applySelectedPizzaSize,
@@ -231,6 +232,7 @@ export function ProductModal({
       return;
     }
     toast.success('Adicionado à sacola', {
+      position: storefrontToastPosition(),
       description: `${result.quantityAdded} ${
         result.quantityAdded === 1 ? 'unidade' : 'unidades'
       } de ${resolvedProduct.name}.`,

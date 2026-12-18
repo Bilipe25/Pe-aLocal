@@ -3,9 +3,15 @@
 import { BookOpen, CircleEllipsis, ReceiptText, ShoppingBag } from 'lucide-react';
 import Link, { useLinkStatus } from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 
-import { selectCartItemCount, selectCartStoreId, useCartStore } from '@/stores/cart-store';
+import { formatCurrency } from '@/lib/utils';
+import {
+  selectCartItemCount,
+  selectCartStoreId,
+  selectCartTotal,
+  useCartStore,
+} from '@/stores/cart-store';
 import { usePublicOrderHistoryStore } from '@/stores/public-order-history-store';
 
 interface StorefrontBottomNavProps {
@@ -41,6 +47,7 @@ export function resolveStorefrontNavKey(
 function StorefrontNavItemContent({
   active,
   cartItemCount,
+  cartTotal,
   hasOrders,
   icon: Icon,
   itemKey,
@@ -49,6 +56,7 @@ function StorefrontNavItemContent({
 }: {
   active: boolean;
   cartItemCount: number;
+  cartTotal: number;
   hasOrders: boolean;
   icon: typeof BookOpen;
   itemKey: StorefrontNavKey;
@@ -56,16 +64,30 @@ function StorefrontNavItemContent({
   onPendingChange: (key: StorefrontNavKey, pending: boolean) => void;
 }) {
   const { pending } = useLinkStatus();
+  const isFilledCart = itemKey === 'cart' && cartItemCount > 0;
+  // A aba "pula" quando entra item: é o retorno de "adicionado" no celular.
+  const previousCountRef = useRef(cartItemCount);
+  const [bumpKey, setBumpKey] = useState(0);
 
   useEffect(() => {
     onPendingChange(itemKey, pending);
   }, [itemKey, onPendingChange, pending]);
 
+  useEffect(() => {
+    if (itemKey === 'cart' && cartItemCount > previousCountRef.current) {
+      setBumpKey((key) => key + 1);
+    }
+    previousCountRef.current = cartItemCount;
+  }, [cartItemCount, itemKey]);
+
   return (
     <span
-      className={`storefront-bottom-nav-item ${active || pending ? 'is-active' : ''} ${pending ? 'is-pending' : ''}`}
+      className={`storefront-bottom-nav-item ${active || pending ? 'is-active' : ''} ${pending ? 'is-pending' : ''} ${isFilledCart ? 'has-cart' : ''}`}
     >
-      <span className="storefront-bottom-nav-icon">
+      <span
+        key={bumpKey}
+        className={`storefront-bottom-nav-icon ${bumpKey > 0 ? 'is-bumping' : ''}`}
+      >
         <Icon aria-hidden="true" />
         {itemKey === 'cart' && cartItemCount > 0 && (
           <span className="storefront-bottom-nav-badge" aria-hidden="true">
@@ -76,7 +98,8 @@ function StorefrontNavItemContent({
           <span className="storefront-bottom-nav-indicator" aria-hidden="true" />
         )}
       </span>
-      <span>{label}</span>
+      {/* Com itens, a aba mostra o total: substitui a barra "Ver sacola" no celular. */}
+      <span>{isFilledCart ? formatCurrency(cartTotal) : label}</span>
       {pending ? (
         <span className="sr-only" role="status" aria-live="polite">
           Abrindo {label}
@@ -90,6 +113,7 @@ export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavP
   const pathname = usePathname();
   const activeCartStoreId = useCartStore(selectCartStoreId);
   const cartItemCount = useCartStore(selectCartItemCount);
+  const cartTotal = useCartStore(selectCartTotal);
   const historyOrders = usePublicOrderHistoryStore((state) => state.orders);
   const hasOrders = historyOrders.length > 0;
 
@@ -101,6 +125,14 @@ export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavP
   const [confirmedKey, setConfirmedKey] = useState(activeKey);
   const [pendingKey, setPendingKey] = useState<StorefrontNavKey | null>(null);
   const scopedCartItemCount = activeCartStoreId === storeId ? cartItemCount : 0;
+
+  // "Cardápio" tocado no próprio cardápio volta ao topo (substitui o botão flutuante).
+  const handleCatalogClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (activeKey !== 'catalog' || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+  };
 
   const handlePendingChange = useCallback((key: StorefrontNavKey, pending: boolean) => {
     setPendingKey((current) => (pending ? key : current === key ? null : current));
@@ -136,13 +168,15 @@ export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavP
               aria-current={confirmed ? 'page' : undefined}
               aria-label={
                 isCartItem && scopedCartItemCount > 0
-                  ? `Sacola, ${scopedCartItemCount} ${scopedCartItemCount === 1 ? 'item' : 'itens'}`
+                  ? `Sacola, ${scopedCartItemCount} ${scopedCartItemCount === 1 ? 'item' : 'itens'}, ${formatCurrency(cartTotal)}`
                   : item.label
               }
+              onClick={item.key === 'catalog' ? handleCatalogClick : undefined}
             >
               <StorefrontNavItemContent
                 active={active}
                 cartItemCount={scopedCartItemCount}
+                cartTotal={cartTotal}
                 hasOrders={hasOrders}
                 icon={item.icon}
                 itemKey={item.key}
