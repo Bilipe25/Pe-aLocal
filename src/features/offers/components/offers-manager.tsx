@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { shiftOfferDate } from '@/domain/offers/editor';
+import { scheduleLabel } from '@/domain/ai/promotion-facts';
 import { useRouter } from 'next/navigation';
 import { Archive, Eye, Pause, Pencil, Play, Plus, Tag } from 'lucide-react';
 import { toast } from 'sonner';
@@ -12,7 +12,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { AiPromoText, type PromoFacts } from '@/features/ai/components/ai-promo-text';
+import { AiPromoText } from '@/features/ai/components/ai-promo-text';
 import {
   archiveComboAction,
   archiveCanonicalOfferAction,
@@ -79,53 +79,6 @@ export type OfferListItem = (
   unavailableReason?: string | null;
   ended?: boolean;
 };
-
-const DAY_LABELS: Record<string, string> = {
-  MONDAY: 'seg',
-  TUESDAY: 'ter',
-  WEDNESDAY: 'qua',
-  THURSDAY: 'qui',
-  FRIDAY: 'sex',
-  SATURDAY: 'sáb',
-  SUNDAY: 'dom',
-};
-
-function formatMinute(minute: number) {
-  return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
-}
-
-function scheduleLabel(schedule: ScheduleData) {
-  const parts: string[] = [];
-  if (schedule.startsOn || schedule.endsOnExclusive) {
-    parts.push(
-      `${schedule.startsOn ? new Date(`${schedule.startsOn}T12:00:00Z`).toLocaleDateString('pt-BR') : 'agora'}–${schedule.endsOnExclusive ? new Date(`${shiftOfferDate(schedule.endsOnExclusive, -1)}T12:00:00Z`).toLocaleDateString('pt-BR') : 'sem fim'}`,
-    );
-  }
-  if (schedule.weekdays.length > 0) {
-    parts.push(schedule.weekdays.map((day) => DAY_LABELS[day] ?? day).join(', '));
-  }
-  if (schedule.startMinute != null && schedule.endMinuteExclusive != null) {
-    parts.push(
-      `${formatMinute(schedule.startMinute)}–${formatMinute(schedule.endMinuteExclusive)}`,
-    );
-  }
-  return parts.join(' · ') || 'Sempre disponível';
-}
-
-/** O que a IA precisa saber para divulgar a oferta (já escrito como na tela). */
-function promoFacts(offer: OfferListItem): PromoFacts {
-  const schedule = scheduleLabel(offer.schedule);
-  const benefit =
-    offer.kind === 'CANONICAL'
-      ? offer.benefitLabel
-      : `${offer.kind === 'COMBO' ? `Combo com ${offer.componentCount} itens, ` : ''}de ${formatCurrency(offer.regularPrice)} por ${formatCurrency(offer.offerPrice)}`;
-  return {
-    kind: 'OFFER',
-    title: offer.name,
-    benefit,
-    schedule: schedule === 'Sempre disponível' ? undefined : schedule,
-  };
-}
 
 function status(offer: OfferListItem) {
   if (offer.archivedAt) return { label: 'Arquivada', variant: 'secondary' as const };
@@ -359,8 +312,16 @@ export function OffersManager({
                 </div>
                 {canEdit && !offer.archivedAt ? (
                   <div className="flex flex-wrap gap-1 lg:justify-end">
-                    {aiEnabled && offer.isActive && !offer.ended ? (
-                      <AiPromoText compact facts={promoFacts(offer)} />
+                    {aiEnabled &&
+                    offer.isActive &&
+                    !offer.ended &&
+                    !offer.archivedAt &&
+                    !offer.unavailableReason ? (
+                      <AiPromoText
+                        compact
+                        facts={{ kind: 'OFFER', title: offer.name, id: offer.id }}
+                        key={offer.version}
+                      />
                     ) : null}
                     {editHref && (
                       <Button asChild type="button" variant="ghost" size="icon">

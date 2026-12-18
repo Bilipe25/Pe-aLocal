@@ -1,5 +1,6 @@
 'use client';
 
+import { useAiScope } from './scope';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { VOICE_MAX_SECONDS, VOICE_SAMPLE_RATE } from '@/domain/ai/voice';
@@ -19,17 +20,21 @@ function voiceSupported() {
 
 /**
  * Áudio gravado → WAV 16 kHz mono (formato que todo modelo de voz aceita e
- * pequeno: ~32 KB por segundo). Se o navegador não decodificar, vai o original.
+ * pequeno: ~32 KB por segundo). A duração é limitada antes do envio.
  */
 async function toWav(blob: Blob): Promise<Blob> {
   const AudioContextClass =
     window.AudioContext ??
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioContextClass || typeof OfflineAudioContext === 'undefined') return blob;
+  if (!AudioContextClass || typeof OfflineAudioContext === 'undefined')
+    throw new Error('Conversão de áudio indisponível.');
   const context = new AudioContextClass();
   try {
     const decoded = await context.decodeAudioData(await blob.arrayBuffer());
-    const length = Math.max(1, Math.ceil(decoded.duration * VOICE_SAMPLE_RATE));
+    const length = Math.min(
+      VOICE_MAX_SECONDS * VOICE_SAMPLE_RATE,
+      Math.max(1, Math.ceil(decoded.duration * VOICE_SAMPLE_RATE)),
+    );
     const offline = new OfflineAudioContext(1, length, VOICE_SAMPLE_RATE);
     const source = offline.createBufferSource();
     source.buffer = decoded;
@@ -40,16 +45,16 @@ async function toWav(blob: Blob): Promise<Blob> {
       type: 'audio/wav',
     });
   } catch {
-    return blob;
+    throw new Error('Não foi possível converter o áudio.');
   } finally {
     void context.close().catch(() => undefined);
   }
 }
 
-async function transcribe(audio: Blob, signal: AbortSignal) {
+async function transcribe(storeId: string, audio: Blob, signal: AbortSignal) {
   const response = await fetch('/api/tenant/ai/transcribe', {
     method: 'POST',
-    headers: { 'Content-Type': audio.type || 'audio/webm' },
+    headers: { 'x-store-id': storeId, 'Content-Type': audio.type || 'audio/webm' },
     body: audio,
     signal,
   });
@@ -72,6 +77,8 @@ export function useVoiceInput({
   onText: (text: string) => void;
   onError: (message: string) => void;
 }) {
+  const { storeId } = useAiScope();
+  const generation = useRef(0);
   const supported = useSyncExternalStore(noopSubscribe, voiceSupported, () => false);
   const [state, setState] = useState<VoiceState>('idle');
   const [seconds, setSeconds] = useState(0);
@@ -96,6 +103,7 @@ export function useVoiceInput({
 
   useEffect(
     () => () => {
+      generation.current++;
       cancelledRef.current = true;
       abortRef.current?.abort();
       if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
@@ -109,6 +117,7 @@ export function useVoiceInput({
   }, []);
 
   const cancel = useCallback(() => {
+    generation.current++;
     cancelledRef.current = true;
     abortRef.current?.abort();
     stop();
@@ -118,6 +127,7 @@ export function useVoiceInput({
 
   const start = useCallback(async () => {
     if (state !== 'idle' || !supported) return;
+    const token = ++generation.current;
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -129,25 +139,37 @@ export function useVoiceInput({
       );
       return;
     }
+    if (token !== generation.current) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
     streamRef.current = stream;
     chunksRef.current = [];
     cancelledRef.current = false;
-    const recorder = new MediaRecorder(stream);
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(stream);
+    } catch {
+      release();
+      callbacksRef.current.onError('Gravação indisponível.');
+      return;
+    }
     recorderRef.current = recorder;
     recorder.ondataavailable = (event) => {
-      if (event.data.size > 0) chunksRef.current.push(event.data);
+      if (token === generation.current && event.data.size > 0) chunksRef.current.push(event.data);
     };
     recorder.onstop = async () => {
+      if (token !== generation.current) return;
       const type = recorder.mimeType || 'audio/webm';
       release();
-      if (cancelledRef.current) return;
+      if (cancelledRef.current || token !== generation.current) return;
       setState('transcribing');
       const controller = new AbortController();
       abortRef.current = controller;
       try {
         const wav = await toWav(new Blob(chunksRef.current, { type }));
-        const text = await transcribe(wav, controller.signal);
-        if (cancelledRef.current) return;
+        const text = await transcribe(storeId, wav, controller.signal);
+        if (cancelledRef.current || token !== generation.current) return;
         if (text.trim()) callbacksRef.current.onText(text.trim());
         else callbacksRef.current.onError('Não ouvi nada. Fale mais perto do celular.');
       } catch (error) {
@@ -157,11 +179,17 @@ export function useVoiceInput({
           );
         }
       } finally {
-        abortRef.current = null;
-        if (!cancelledRef.current) setState('idle');
+        if (token === generation.current) abortRef.current = null;
+        if (token === generation.current && !cancelledRef.current) setState('idle');
       }
     };
-    recorder.start();
+    try {
+      recorder.start();
+    } catch {
+      release();
+      callbacksRef.current.onError('Não foi possível iniciar o microfone.');
+      return;
+    }
     setSeconds(0);
     setState('recording');
     const startedAt = Date.now();
@@ -175,7 +203,7 @@ export function useVoiceInput({
       timersRef.current.push(window.setTimeout(tick, 250));
     };
     timersRef.current.push(window.setTimeout(tick, 250));
-  }, [release, state, stop, supported]);
+  }, [release, state, stop, supported, storeId]);
 
   return { supported, state, seconds, start, stop, cancel };
 }

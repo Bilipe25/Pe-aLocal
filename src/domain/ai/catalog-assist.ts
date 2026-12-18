@@ -81,7 +81,13 @@ export function parseMenuImportOutput(raw: string, sourceText: string) {
   const headerIndex = lines.findIndex((line) => /^categoria\s*;/i.test(line));
   const body = headerIndex >= 0 ? lines.slice(headerIndex + 1) : lines;
   const parsed = parseCatalogImport([IMPORT_HEADER, ...body].join('\n'));
-  const prices = pricesInText(sourceText);
+  const normalize = (text: string) =>
+    text
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+  const linesByProduct = sourceText.split(/\r?\n/).map(normalize);
   const seen = new Set<string>();
   const rows: MenuImportRow[] = [];
   for (const row of parsed.rows) {
@@ -93,7 +99,14 @@ export function parseMenuImportOutput(raw: string, sourceText: string) {
       name: row.name,
       description: row.description,
       priceCents: row.priceCents,
-      priceInText: prices.has(row.priceCents),
+      priceInText: linesByProduct.some((line) => {
+        const name = normalize(row.name);
+        if (!line.startsWith(name)) return false;
+        const price = line
+          .slice(name.length)
+          .match(/^[\s.·:–—-]*(?:r\$\s*)?(\d+(?:[.,]\d{1,2})?)\s*$/i);
+        return !!price && parsePriceToCents(price[1]) === row.priceCents;
+      }),
     });
     if (rows.length >= CATALOG_IMPORT_MAX_ROWS) break;
   }

@@ -53,12 +53,12 @@ interface SeriesRow {
 
 function seriesBucket(granularity: ReportSeriesGranularity, timeZone: string) {
   if (granularity === 'HOUR') {
-    return Prisma.sql`to_char("operationalStartedAt" AT TIME ZONE ${timeZone}, 'YYYY-MM-DD"T"HH24:00')`;
+    return Prisma.sql`to_char( "operationalStartedAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone}, 'YYYY-MM-DD"T"HH24:00')`;
   }
   if (granularity === 'WEEK') {
-    return Prisma.sql`to_char(date_trunc('week', "operationalStartedAt" AT TIME ZONE ${timeZone})::date, 'YYYY-MM-DD')`;
+    return Prisma.sql`to_char(date_trunc('week',  "operationalStartedAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone})::date, 'YYYY-MM-DD')`;
   }
-  return Prisma.sql`to_char(("operationalStartedAt" AT TIME ZONE ${timeZone})::date, 'YYYY-MM-DD')`;
+  return Prisma.sql`to_char(( "operationalStartedAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone})::date, 'YYYY-MM-DD')`;
 }
 
 export async function getReportsSeries(
@@ -94,6 +94,7 @@ export async function getReportsProductTrends(
   current: ReportsQueryScope,
   previous: ReportsQueryScope,
   limit = 25,
+  ranking?: 'mais' | 'menos',
 ) {
   return getDb().$queryRaw<ProductTrendRow[]>(Prisma.sql`
     WITH scoped_items AS (
@@ -135,7 +136,7 @@ export async function getReportsProductTrends(
     )
     SELECT "productId", "name", "currentQuantity", "previousQuantity"
     FROM aggregated
-    ORDER BY GREATEST("currentQuantity", "previousQuantity") DESC, "productId" ASC
+    ORDER BY ${ranking === 'menos' ? Prisma.sql`"currentQuantity" ASC` : ranking === 'mais' ? Prisma.sql`"currentQuantity" DESC` : Prisma.sql`GREATEST("currentQuantity","previousQuantity") DESC`}, "productId" ASC
     LIMIT ${limit}
   `);
 }
@@ -148,7 +149,7 @@ export interface HourDistributionRow {
 export async function getReportsHourDistribution(scope: ReportsQueryScope) {
   return getDb().$queryRaw<HourDistributionRow[]>(Prisma.sql`
     SELECT
-      EXTRACT(HOUR FROM "operationalStartedAt" AT TIME ZONE ${scope.timeZone})::integer AS "hour",
+      EXTRACT(HOUR FROM  "operationalStartedAt" AT TIME ZONE 'UTC' AT TIME ZONE ${scope.timeZone})::integer AS "hour",
       COUNT(*)::integer AS "orderCount"
     FROM "orders"
     WHERE "tenantId" = ${scope.tenantId}
@@ -168,7 +169,7 @@ export interface WeekdayDistributionRow {
 export async function getReportsWeekdayDistribution(scope: ReportsQueryScope) {
   return getDb().$queryRaw<WeekdayDistributionRow[]>(Prisma.sql`
     SELECT
-      EXTRACT(DOW FROM "operationalStartedAt" AT TIME ZONE ${scope.timeZone})::integer AS "weekday",
+      EXTRACT(DOW FROM  "operationalStartedAt" AT TIME ZONE 'UTC' AT TIME ZONE ${scope.timeZone})::integer AS "weekday",
       COUNT(*)::integer AS "orderCount"
     FROM "orders"
     WHERE "tenantId" = ${scope.tenantId}
@@ -238,7 +239,7 @@ export interface HourDurationRow extends DurationRow {
 export async function getReportsDurationsByHour(scope: ReportsQueryScope) {
   return getDb().$queryRaw<HourDurationRow[]>(Prisma.sql`
     SELECT
-      EXTRACT(HOUR FROM "operationalStartedAt" AT TIME ZONE ${scope.timeZone})::integer AS "hour",
+      EXTRACT(HOUR FROM  "operationalStartedAt" AT TIME ZONE 'UTC' AT TIME ZONE ${scope.timeZone})::integer AS "hour",
       AVG(EXTRACT(EPOCH FROM ("acceptedAt" - "operationalStartedAt"))) FILTER (
         WHERE ${ACCEPTANCE_SAMPLE}
       )::double precision AS "averageAcceptanceSeconds",

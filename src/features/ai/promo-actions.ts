@@ -1,5 +1,8 @@
 'use server';
 
+import { offerBenefit, scheduleLabel, couponPromoFacts } from '@/domain/ai/promotion-facts';
+import { getDb } from '@/server/database/client';
+import { listOffersForActiveStore } from '@/server/services/offer.service';
 import { z } from 'zod';
 
 import {
@@ -30,16 +33,70 @@ export async function generatePromoTextAction(
   rawInput: unknown,
 ): Promise<ActionResult<PromoTextResult>> {
   try {
-    const parsed = promoTextInputSchema.safeParse(rawInput);
+    const request = z
+      .object({
+        kind: z.enum(['COUPON', 'OFFER']),
+        id: z.guid(),
+        channel: z.enum(['INSTAGRAM', 'WHATSAPP']),
+        previous: z.string().max(1200).optional(),
+      })
+      .safeParse(rawInput);
+    if (!request.success) throw new ValidationError('Promoção inválida.');
+    const { id, kind, channel, previous } = request.data;
+    const { session, store } = await requireActiveStoreContext(
+      kind === 'COUPON' ? Permission.MANAGE_COUPONS : Permission.MANAGE_OFFERS,
+    );
+    let facts;
+    if (kind === 'COUPON') {
+      const row = await getDb().coupon.findFirst({
+        where: { tenantId: session.tenantId, storeId: store.id, id, isActive: true },
+      });
+      if (
+        !row ||
+        (row.expiresAt && row.expiresAt <= new Date()) ||
+        (row.maxUsages !== null && row.usageCount >= row.maxUsages)
+      )
+        throw new ValidationError('Cupom indisponível.');
+      facts = couponPromoFacts(
+        {
+          ...row,
+          startsAt: row.startsAt?.toISOString() ?? null,
+          expiresAt: row.expiresAt?.toISOString() ?? null,
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.updatedAt.toISOString(),
+        },
+        store.timeZone,
+      );
+    } else {
+      const entry = (await listOffersForActiveStore({}, id)).offers[0];
+      if (
+        !entry ||
+        entry.ended ||
+        entry.unavailableReason ||
+        !entry.offer.isActive ||
+        entry.offer.archivedAt
+      )
+        throw new ValidationError('Oferta indisponível.');
+      const o = entry.offer;
+      facts = {
+        kind,
+        title: o.name,
+        benefit: offerBenefit(entry),
+        schedule: scheduleLabel({
+          ...o,
+          startsOn: o.startsOn?.toISOString().slice(0, 10) ?? null,
+          endsOnExclusive: o.endsOnExclusive?.toISOString().slice(0, 10) ?? null,
+        }),
+      };
+    }
+    const parsed = promoTextInputSchema.safeParse({ ...facts, channel, previous });
     if (!parsed.success) {
       throw new ValidationError(parsed.error.issues[0]?.message ?? 'Promoção inválida.', [
         { issues: z.treeifyError(parsed.error) },
       ]);
     }
     const input = parsed.data;
-    const { session, store } = await requireActiveStoreContext(
-      input.kind === 'COUPON' ? Permission.MANAGE_COUPONS : Permission.MANAGE_OFFERS,
-    );
+
     const prompt = buildPromoTextPrompt(input, store.name);
     const result = await runAiTextTask(
       {

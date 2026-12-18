@@ -91,7 +91,12 @@ export async function getStoreFacts(context: StoreFactsContext, now: Date = new 
   const localDate = getStoreLocalDate(now, context.timeZone);
   const advanced = context.advanced;
 
-  const today = await getPartialReports(context, { preset: 'TODAY' }, { products: true }, now);
+  const today = await getPartialReports(
+    context,
+    { preset: 'TODAY' },
+    { rankCurrentProducts: true, products: advanced },
+    now,
+  );
   const last7 = await getPartialReports(
     context,
     { preset: 'LAST_7_DAYS' },
@@ -101,7 +106,7 @@ export async function getStoreFacts(context: StoreFactsContext, now: Date = new 
   const last30 = await getPartialReports(
     context,
     { preset: 'LAST_30_DAYS' },
-    { products: true, hours: advanced, modalities: advanced },
+    { rankCurrentProducts: true, products: advanced, hours: advanced, modalities: advanced },
     now,
   );
   const [reviews, catalog, forecast] = await Promise.all([
@@ -140,14 +145,24 @@ export interface CachedStoreFacts {
  * com a ficha igual, a mesma pergunta acerta o cache de respostas. Mudanças no
  * cardápio (pausar, preço) renovam a ficha na hora pela tag do catálogo.
  */
-export function getCachedStoreFacts(context: StoreFactsContext): Promise<CachedStoreFacts> {
+export async function getCachedStoreFacts(
+  context: StoreFactsContext,
+  fresh = false,
+): Promise<CachedStoreFacts> {
+  if (fresh) {
+    const facts = await getStoreFacts(context);
+    return { text: facts.text, hasActivity: hasActivityToSummarize(facts.input) };
+  }
   return unstable_cache(
     async () => {
       const facts = await getStoreFacts(context);
       return { text: facts.text, hasActivity: hasActivityToSummarize(facts.input) };
     },
     [
-      'ai-store-facts-v3',
+      'ai-store-facts-v4',
+      getStoreLocalDate(new Date(), context.timeZone),
+      String(Math.floor(Date.now() / 600000)),
+      context.storeName,
       context.tenantId,
       context.storeId,
       context.timeZone,

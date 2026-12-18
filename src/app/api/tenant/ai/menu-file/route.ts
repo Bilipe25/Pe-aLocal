@@ -1,3 +1,4 @@
+import { aiRequestContext, boundedBody } from '@/server/services/ai-request';
 import {
   AI_MENU_PDF_MAX_BYTES,
   AI_MENU_PHOTO_MAX_BYTES,
@@ -5,16 +6,14 @@ import {
   cleanMenuSourceText,
 } from '@/domain/ai/catalog-assist';
 import { extractPdfText } from '@/server/ai';
-import {
-  AuthorizationError,
-  errorToResponse,
-  RateLimitError,
-  ValidationError,
-} from '@/server/errors';
+import { AuthorizationError, errorToResponse, ValidationError } from '@/server/errors';
 import { Permission } from '@/server/permissions';
-import { getRateLimiter, RATE_LIMITS } from '@/server/rate-limit';
-import { getAiQuotaStatus, runAiTextTask } from '@/server/services/ai-assistant.service';
-import { requireActiveStoreContext } from '@/server/services/store-context.service';
+
+import {
+  checkAiRate,
+  getAiQuotaStatus,
+  runAiTextTask,
+} from '@/server/services/ai-assistant.service';
 
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
@@ -44,8 +43,10 @@ export async function POST(request: Request) {
       throw new ValidationError('Arquivo grande demais. Envie até 8 MB.');
     }
 
-    const { session, store } = await requireActiveStoreContext(Permission.MANAGE_CATALOG);
+    const { session, store } = await aiRequestContext(request, Permission.MANAGE_CATALOG);
+    await checkAiRate(session.userId);
     const task = {
+      rateChecked: true,
       tenantId: session.tenantId,
       storeId: store.id,
       userId: session.userId,
@@ -53,23 +54,28 @@ export async function POST(request: Request) {
       entitlement: store.entitlement,
     };
 
-    const form = await request.formData();
+    const form = await (await boundedBody(request, AI_MENU_PDF_MAX_BYTES + 65536)).formData();
     const file = form.get('file');
     if (!(file instanceof File) || file.size === 0) {
       throw new ValidationError('Escolha uma foto ou um PDF do cardápio.');
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
 
+    const header = String.fromCharCode(...bytes.slice(0, 12));
+    const detected = header.startsWith('%PDF-')
+      ? 'application/pdf'
+      : header.startsWith('\xff\xd8\xff')
+        ? 'image/jpeg'
+        : header.startsWith('\x89PNG\r\n\x1a\n')
+          ? 'image/png'
+          : header.startsWith('RIFF') && header.endsWith('WEBP')
+            ? 'image/webp'
+            : null;
+    if (!detected || detected !== file.type)
+      throw new ValidationError('O conteúdo não corresponde ao tipo do arquivo.');
     if (file.type === 'application/pdf') {
       if (bytes.byteLength > AI_MENU_PDF_MAX_BYTES) {
         throw new ValidationError('PDF grande demais. Envie até 8 MB.');
-      }
-      const rate = await getRateLimiter().check({
-        identifier: `ai:${session.userId}`,
-        ...RATE_LIMITS.aiAssistant,
-      });
-      if (!rate.allowed) {
-        throw new RateLimitError('Muitos pedidos à IA em pouco tempo. Aguarde um minuto.');
       }
       const raw = await extractPdfText(bytes.buffer, file.name || 'cardapio.pdf').catch(
         (error: unknown) => {

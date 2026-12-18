@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { unstable_cache } from 'next/cache';
+import type { Prisma } from '@prisma/client';
 
 import { aiDailyLimit } from '@/domain/ai/limits';
 import { estimateAiUsage, estimateTokens } from '@/domain/ai/models';
@@ -38,6 +38,7 @@ import { readCachedAnswer, saveCachedAnswer } from '@/server/services/ai-answer-
 //  6. registro de uso (tokens, custo, modelo) para acompanhamento.
 
 export interface AiTaskContext {
+  rateChecked?: boolean;
   tenantId: string;
   storeId: string;
   userId: string;
@@ -92,12 +93,16 @@ export function isAiAvailable() {
 export async function getAiQuotaStatus(
   context: AiTaskContext,
   now: Date = new Date(),
+  db: Prisma.TransactionClient = getDb(),
 ): Promise<AiQuotaStatus> {
   const limit = aiDailyLimit(context.entitlement);
-  const used = await getDb().aiUsageEvent.count({
+  const used = await db.aiUsageEvent.count({
     where: {
       storeId: context.storeId,
-      status: 'SUCCESS',
+      OR: [
+        { status: 'SUCCESS' },
+        { errorCode: 'RESERVED', createdAt: { gte: new Date(now.getTime() - 300000) } },
+      ],
       createdAt: { gte: storeDayStart(context.timeZone, now) },
       // As rodadas extras de ferramentas fazem parte da mesma pergunta, e o
       // ditado por voz vira uma pergunta (que já conta).
@@ -108,23 +113,23 @@ export async function getAiQuotaStatus(
 }
 
 /** Gasto do dia (UTC) com provedores pagos, em milionésimos de dólar. */
-async function paidMicroUsdToday(now: Date) {
-  const result = await getDb().aiUsageEvent.aggregate({
+async function paidMicroUsdToday(now: Date, db: Prisma.TransactionClient) {
+  const result = await db.aiUsageEvent.aggregate({
     where: { provider: { not: 'workers-ai' }, createdAt: { gte: utcDayStart(now) } },
     _sum: { costMicroUsd: true },
   });
   return result._sum.costMicroUsd ?? 0;
 }
 
-async function neuronsUsedToday(now: Date) {
-  const result = await getDb().aiUsageEvent.aggregate({
+async function neuronsUsedToday(now: Date, db: Prisma.TransactionClient) {
+  const result = await db.aiUsageEvent.aggregate({
     where: { provider: 'workers-ai', createdAt: { gte: utcDayStart(now) } },
     _sum: { neurons: true },
   });
   return result._sum.neurons ?? 0;
 }
 
-async function sha256(value: string) {
+export async function sha256(value: string) {
   const bytes = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -142,14 +147,18 @@ async function prepareCall(context: AiTaskContext): Promise<AiCandidates> {
     throw new BusinessRuleError('O assistente de IA não está disponível neste ambiente.');
   }
 
+  if (!context.rateChecked) await checkAiRate(context.userId);
+  return { config, candidates };
+}
+export async function checkAiRate(userId: string) {
   const rate = await getRateLimiter().check({
-    identifier: `ai:${context.userId}`,
+    identifier: `ai:${userId}`,
     ...RATE_LIMITS.aiAssistant,
+    strict: true,
   });
   if (!rate.allowed) {
     throw new RateLimitError('Muitos pedidos à IA em pouco tempo. Aguarde um minuto.');
   }
-  return { config, candidates };
 }
 
 /**
@@ -162,13 +171,53 @@ async function requestKey(feature: string, provider: AiProvider, request: AiText
   );
 }
 
-async function assertQuota(context: AiTaskContext, now: Date) {
-  const quota = await getAiQuotaStatus(context, now);
-  if (quota.remaining <= 0) {
-    throw new BusinessRuleError(
-      `Você usou os ${quota.limit} pedidos de IA de hoje. A cota renova à meia-noite.`,
-    );
-  }
+// Transação curta. A chamada externa só começa depois do commit.
+// Uma interrupção deixa o custo provisionado e libera a vaga da loja após 5 min.
+async function reserve(
+  context: AiTaskContext,
+  feature: string,
+  provider: AiProvider,
+  config: AiConfig,
+  estimate: { neurons: number; costMicroUsd: number },
+) {
+  return getDb().$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(7102301)`;
+      const now = new Date();
+      if (feature !== VOICE_FEATURE && !feature.endsWith(TOOL_ROUND_SUFFIX)) {
+        const quota = await getAiQuotaStatus(context, now, tx);
+        if (!quota.remaining)
+          throw new BusinessRuleError(
+            'Você usou os ' + quota.limit + ' pedidos de IA de hoje. A cota renova à meia-noite.',
+          );
+      }
+
+      const paid = provider.name !== 'workers-ai';
+      if (
+        paid
+          ? (await paidMicroUsdToday(now, tx)) + estimate.costMicroUsd >
+            config.paidDailyBudgetUsd * 1e6
+          : (await neuronsUsedToday(now, tx)) + estimate.neurons > config.dailyNeuronBudget
+      )
+        return null;
+      return tx.aiUsageEvent.create({
+        data: {
+          tenantId: context.tenantId,
+          storeId: context.storeId,
+          userId: context.userId,
+          feature,
+          provider: provider.name,
+          model: provider.model,
+          status: 'ERROR',
+          errorCode: 'RESERVED',
+          neurons: paid ? 0 : estimate.neurons,
+          costMicroUsd: estimate.costMicroUsd,
+        },
+        select: { id: true },
+      });
+    },
+    { isolationLevel: 'ReadCommitted' },
+  );
 }
 
 /**
@@ -182,29 +231,29 @@ async function* callProviders(
   request: AiTextRequest,
   { config, candidates }: AiCandidates,
   stream: boolean,
+  onReserved?: (id: string) => void,
 ): AsyncGenerator<string, AiTextResult> {
-  const now = new Date();
-  const promptTokens = estimateTokens(request.messages.map((m) => m.content).join('\n'));
+  const promptTokens =
+    estimateTokens(JSON.stringify({ messages: request.messages, tools: request.tools })) +
+    (request.images?.length ?? 0) * 2048;
   let blockedByBudget = false;
 
   for (const provider of candidates) {
+    if (
+      provider.name === 'workers-ai' &&
+      provider.model.includes('gpt-oss') &&
+      request.images?.length
+    )
+      continue;
     const paid = provider.name !== 'workers-ai';
     const pricing = paid ? config.paidPricing : undefined;
     const estimate = estimateAiUsage(provider.model, promptTokens, request.maxTokens, pricing);
-    if (paid) {
-      const spent = await paidMicroUsdToday(now);
-      if (spent + estimate.costMicroUsd > config.paidDailyBudgetUsd * 1_000_000) {
-        blockedByBudget = true;
-        continue;
-      }
-    } else {
-      const used = await neuronsUsedToday(now);
-      if (used + estimate.neurons > config.dailyNeuronBudget) {
-        blockedByBudget = true;
-        continue;
-      }
+    const reservation = await reserve(context, feature, provider, config, estimate);
+    if (!reservation) {
+      blockedByBudget = true;
+      continue;
     }
-
+    onReserved?.(reservation.id);
     const started = Date.now();
     let sentText = false;
     let result: AiTextResult;
@@ -229,21 +278,10 @@ async function* callProviders(
       }
     } catch (error) {
       const code = error instanceof AiProviderError ? error.code : 'UNEXPECTED';
-      await getDb()
-        .aiUsageEvent.create({
-          data: {
-            tenantId: context.tenantId,
-            storeId: context.storeId,
-            userId: context.userId,
-            feature,
-            provider: provider.name,
-            model: provider.model,
-            status: 'ERROR',
-            latencyMs: Date.now() - started,
-            errorCode: code,
-          },
-        })
-        .catch(() => undefined);
+      await getDb().aiUsageEvent.update({
+        where: { id: reservation.id },
+        data: { errorCode: code, latencyMs: Date.now() - started },
+      });
       console.error('[AI_PROVIDER_ERROR]', { feature, code, model: provider.model });
       // Com parte do texto já na tela, trocar de provedor misturaria respostas.
       if (sentText) throw new BusinessRuleError(UNAVAILABLE_MESSAGE);
@@ -251,30 +289,24 @@ async function* callProviders(
     }
 
     const usage = estimateAiUsage(result.model, result.inputTokens, result.outputTokens, pricing);
-    await getDb()
-      .aiUsageEvent.create({
-        data: {
-          tenantId: context.tenantId,
-          storeId: context.storeId,
-          userId: context.userId,
-          feature,
-          provider: result.provider,
-          model: result.model,
-          status: 'SUCCESS',
-          inputTokens: result.inputTokens,
-          outputTokens: result.outputTokens,
-          neurons: paid ? 0 : Math.ceil(result.neurons ?? usage.neurons),
-          costMicroUsd: usage.costMicroUsd,
-          latencyMs: Date.now() - started,
-        },
-      })
-      .catch((error: unknown) => console.error('[AI_USAGE_LOG_ERROR]', error));
+    await getDb().aiUsageEvent.update({
+      where: { id: reservation.id },
+      data: {
+        status: 'SUCCESS',
+        errorCode: null,
+        inputTokens: result.inputTokens,
+        outputTokens: result.outputTokens,
+        neurons: paid ? 0 : Math.ceil(result.neurons ?? usage.neurons),
+        costMicroUsd: usage.costMicroUsd,
+        latencyMs: Date.now() - started,
+      },
+    });
     return result;
   }
 
   if (blockedByBudget) {
     throw new BusinessRuleError(
-      `O assistente de IA atingiu o limite de hoje da plataforma. Ele volta às ${budgetResetLabel(context.timeZone, now)}.`,
+      `O assistente de IA atingiu o limite de hoje da plataforma. Ele volta às ${budgetResetLabel(context.timeZone, new Date())}.`,
     );
   }
   throw new BusinessRuleError(UNAVAILABLE_MESSAGE);
@@ -292,24 +324,19 @@ export async function runAiTextTask(
   const prepared = await prepareCall(context);
   const cacheKey = await requestKey(feature, prepared.candidates[0]!, request);
 
-  let calledProvider = false;
-  const run = unstable_cache(
-    async () => {
-      calledProvider = true;
-      await assertQuota(context, new Date());
-      const iterator = callProviders(context, feature, request, prepared, false);
-      while (true) {
-        const step = await iterator.next();
-        if (step.done) return { text: step.value.text };
-      }
-    },
-    ['ai-text-v1', context.storeId, cacheKey],
-    { revalidate: 86_400 },
-  );
-
-  const { text } = await run();
-  const quota = await getAiQuotaStatus(context);
-  return { text, cached: !calledProvider, quota };
+  const key = feature + ':' + cacheKey;
+  const cached = await readCachedAnswer(context.storeId, key);
+  if (cached) return { text: cached.text, cached: true, quota: await getAiQuotaStatus(context) };
+  const iterator = callProviders(context, feature, request, prepared, false);
+  while (true) {
+    const step = await iterator.next();
+    if (step.done) {
+      const text = step.value.text;
+      if (text.length <= 8000 && feature !== 'reviews.reply')
+        await saveCachedAnswer({ ...context, key, feature, text, ttlSeconds: 86400 });
+      return { text, cached: false, quota: await getAiQuotaStatus(context) };
+    }
+  }
 }
 
 /** Ferramentas de consulta que o modelo pode pedir durante uma resposta. */
@@ -341,6 +368,7 @@ async function* answerWithTools(
   request: AiTextRequest,
   prepared: AiCandidates,
   toolbox: AiToolbox | undefined,
+  onReserved: (id: string) => void,
 ): AsyncGenerator<string, string> {
   const messages: AiChatMessage[] = [...request.messages];
   let text = '';
@@ -352,6 +380,7 @@ async function* answerWithTools(
       { ...request, messages, tools: lastRound ? undefined : toolbox.definitions },
       prepared,
       true,
+      round === 0 ? onReserved : undefined,
     );
     text += result.text;
     const calls = (result.toolCalls ?? []).slice(0, MAX_TOOL_CALLS_PER_ROUND);
@@ -383,7 +412,15 @@ export async function* streamAiTextTask(
   options: { cacheTtlSeconds: number; tools?: AiToolbox },
 ): AsyncGenerator<string, AiTextTaskResult & { cacheKey: string }> {
   const prepared = await prepareCall(context);
-  const keyed = options.tools ? { ...request, tools: options.tools.definitions } : request;
+  const catalogVersion = options.tools
+    ? await getDb().product.aggregate({
+        where: { storeId: context.storeId, tenantId: context.tenantId },
+        _max: { updatedAt: true },
+      })
+    : null;
+  const keyed = options.tools
+    ? { ...request, tools: options.tools.definitions, catalogVersion, user: context.userId }
+    : request;
   const cacheKey = `${feature}:${await requestKey(feature, prepared.candidates[0]!, keyed)}`;
 
   const cached = await readCachedAnswer(context.storeId, cacheKey);
@@ -397,8 +434,22 @@ export async function* streamAiTextTask(
     };
   }
 
-  await assertQuota(context, new Date());
-  const text = yield* answerWithTools(context, feature, request, prepared, options.tools);
+  let initialId: string | undefined;
+  let text: string;
+  try {
+    text = yield* answerWithTools(context, feature, request, prepared, options.tools, (id) => {
+      initialId = id;
+    });
+  } catch (error) {
+    // Custos da rodada inicial continuam registrados, mas sem consumir a cota de resposta.
+    if (initialId)
+      await getDb().aiUsageEvent.updateMany({
+        where: { id: initialId, status: 'SUCCESS' },
+        data: { feature: feature + TOOL_ROUND_SUFFIX },
+      });
+    throw error;
+  }
+
   await saveCachedAnswer({
     tenantId: context.tenantId,
     storeId: context.storeId,
@@ -425,33 +476,18 @@ export async function transcribeVoice(
   if (!provider?.transcribe) {
     throw new BusinessRuleError('O ditado por voz não está disponível neste ambiente.');
   }
-  const now = new Date();
-  const neurons = provider.name === 'workers-ai' ? estimateVoiceNeurons(audio.byteLength) : 0;
-  if (neurons > 0 && (await neuronsUsedToday(now)) + neurons > config.dailyNeuronBudget) {
-    throw new BusinessRuleError(
-      `O assistente de IA atingiu o limite de hoje da plataforma. Ele volta às ${budgetResetLabel(context.timeZone, now)}.`,
-    );
-  }
-
+  const neurons = estimateVoiceNeurons(audio.byteLength);
+  const reservation = await reserve(context, VOICE_FEATURE, provider, config, {
+    neurons,
+    costMicroUsd: Math.ceil(neurons * 11),
+  });
+  if (!reservation) throw new BusinessRuleError('Limite diário de IA atingido.');
   const started = Date.now();
   const log = (data: { status: 'SUCCESS' | 'ERROR'; model: string; errorCode?: string }) =>
-    getDb()
-      .aiUsageEvent.create({
-        data: {
-          tenantId: context.tenantId,
-          storeId: context.storeId,
-          userId: context.userId,
-          feature: VOICE_FEATURE,
-          provider: provider.name,
-          model: data.model,
-          status: data.status,
-          neurons: data.status === 'SUCCESS' ? neurons : 0,
-          latencyMs: Date.now() - started,
-          ...(data.errorCode ? { errorCode: data.errorCode } : {}),
-        },
-      })
-      .catch((error: unknown) => console.error('[AI_USAGE_LOG_ERROR]', error));
-
+    getDb().aiUsageEvent.update({
+      where: { id: reservation.id },
+      data: { ...data, errorCode: data.errorCode ?? null, latencyMs: Date.now() - started },
+    });
   try {
     const result = await provider.transcribe({ audio, language: 'pt', prompt });
     await log({ status: 'SUCCESS', model: result.model });

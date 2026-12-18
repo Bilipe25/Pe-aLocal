@@ -1,3 +1,6 @@
+import { feedbackExcerpt } from '@/domain/ai/feedback';
+import { aiRequestContext, boundedBody } from '@/server/services/ai-request';
+import { Permission } from '@/server/permissions';
 import { z } from 'zod';
 
 import { extractActionTags, type AssistantActionProposal } from '@/domain/ai/assistant-actions';
@@ -7,7 +10,13 @@ import { isDuplicateMemory, normalizeMemoryText } from '@/domain/ai/store-memory
 import { toolPromptRules, toolStatusLabel } from '@/domain/ai/store-tools';
 import { getStoreLocalDate } from '@/lib/time/store-time';
 import { AuthorizationError, DomainError, errorToResponse, ValidationError } from '@/server/errors';
-import { streamAiTextTask, TOOL_STATUS_PREFIX } from '@/server/services/ai-assistant.service';
+import { saveCachedAnswer } from '@/server/services/ai-answer-cache.service';
+import {
+  sha256,
+  checkAiRate,
+  streamAiTextTask,
+  TOOL_STATUS_PREFIX,
+} from '@/server/services/ai-assistant.service';
 import { loadInsightContext, resolveProposal } from '@/server/services/ai-insights.service';
 import { listStoreMemories } from '@/server/services/ai-memory.service';
 import { STORE_FACTS_TTL_SECONDS } from '@/server/services/ai-store-facts.service';
@@ -31,14 +40,18 @@ export async function POST(request: Request) {
       throw new AuthorizationError('Origem não permitida.');
     }
 
-    const parsed = aiAskInputSchema.safeParse(await request.json().catch(() => null));
+    const context = await aiRequestContext(request, Permission.VIEW_BASIC_REPORTS);
+    await checkAiRate(context.session.userId);
+    const parsed = aiAskInputSchema.safeParse(
+      await (await boundedBody(request, 104857)).json().catch(() => null),
+    );
     if (!parsed.success) {
       const message = parsed.error.issues[0]?.message ?? 'Pergunta inválida.';
       throw new ValidationError(message, [{ issues: z.treeifyError(parsed.error) }]);
     }
     const input = parsed.data;
 
-    const { task, facts, allowed, factsContext } = await loadInsightContext();
+    const { task, facts, allowed, factsContext } = await loadInsightContext(context);
     const canAct = Object.values(allowed).some(Boolean);
     const memories = await listStoreMemories(task.tenantId, task.storeId);
     const today = getStoreLocalDate(new Date(), task.timeZone);
@@ -48,7 +61,7 @@ export async function POST(request: Request) {
       memories: memories.map((memory) => memory.text),
     });
     const iterator = streamAiTextTask(
-      task,
+      { ...task, rateChecked: true },
       'insights.ask',
       {
         messages: [{ role: 'system', content: prompt.system }, ...prompt.messages],
@@ -118,9 +131,28 @@ export async function POST(request: Request) {
             }
           }
           const text = cleanChatOutput([answer, ...notes].filter(Boolean).join('\n\n'));
+          const finalText =
+            text || 'A IA não trouxe uma resposta útil. Tente perguntar de outro jeito.';
+          const receipt =
+            'feedback:' +
+            (await sha256(
+              JSON.stringify([
+                task.userId,
+                step.value.cacheKey,
+                input.question.trim(),
+                feedbackExcerpt(finalText),
+              ]),
+            ));
+          await saveCachedAnswer({
+            ...task,
+            key: receipt,
+            feature: 'feedback',
+            text: step.value.cacheKey,
+            ttlSeconds: 43200,
+          });
           send({
             type: 'done',
-            text: text || 'A IA não trouxe uma resposta útil. Tente perguntar de outro jeito.',
+            text: finalText,
             actions,
             quota: step.value.quota,
             cached: step.value.cached,

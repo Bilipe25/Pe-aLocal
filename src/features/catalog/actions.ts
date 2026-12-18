@@ -508,6 +508,7 @@ export async function updateProductAction(id: string, formData: FormData): Promi
 export async function setProductAvailabilityAction(
   id: string,
   data: { isAvailable?: boolean; isSoldOut?: boolean },
+  expectedVersion?: number,
 ): Promise<ActionResult> {
   try {
     const { session, store } = await requireActiveStoreContext(
@@ -524,7 +525,21 @@ export async function setProductAvailabilityAction(
     if (!product || product.storeId !== store.id) return actionError(new NotFoundError('Produto'));
 
     await getDb().$transaction(async (tx) => {
-      await productRepo.setProductAvailability(id, session.tenantId, parsed.data, tx);
+      if (expectedVersion === undefined)
+        await productRepo.setProductAvailability(id, session.tenantId, parsed.data, tx);
+      else {
+        const changed = await tx.product.updateMany({
+          where: {
+            id,
+            storeId: store.id,
+            tenantId: session.tenantId,
+            archivedAt: null,
+            version: expectedVersion,
+          },
+          data: { ...parsed.data, version: { increment: 1 } },
+        });
+        if (!changed.count) throw new ValidationError('Produto alterado. Peça uma nova proposta.');
+      }
 
       await auditRepo.createAuditLog(
         {

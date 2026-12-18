@@ -1,5 +1,6 @@
 'use client';
 
+import { useAiScope } from '../scope';
 import { useId, useState } from 'react';
 import { Check, Loader2, RefreshCw, Sparkles, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -58,6 +59,7 @@ export function AiWritingAssist({
   const [variant, setVariant] = useState(0);
   const [remaining, setRemaining] = useState<number | null>(null);
 
+  if (!useAiScope().enabled) return null;
   async function generate(nextVariant: number) {
     setLoading(true);
     const result = await generateWritingAction({
@@ -66,7 +68,10 @@ export function AiWritingAssist({
       current: readField(targetId),
       extra: extraIds.map(readField).filter(Boolean).join(' · '),
       variant: nextVariant,
-    });
+    }).catch(() => ({
+      success: false as const,
+      error: { message: 'Falha na conexão. Confira os dados antes de repetir.' },
+    }));
     setLoading(false);
     if (!result.success) {
       toast.error(result.error.message);

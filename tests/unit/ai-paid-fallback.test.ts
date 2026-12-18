@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
   primary: null as AiProvider | null,
   fallback: null as AiProvider | null,
+  lock: Promise.resolve(),
   successCount: 0,
   neurons: 0,
   paidMicroUsd: 0,
@@ -40,19 +41,51 @@ vi.mock('@/server/ai', async () => {
   };
 });
 vi.mock('@/server/database/client', () => ({
-  getDb: () => ({
-    aiUsageEvent: {
-      count: async () => mocks.successCount,
-      aggregate: async ({ where }: { where: { provider: unknown } }) =>
-        where.provider === 'workers-ai'
-          ? { _sum: { neurons: mocks.neurons } }
-          : { _sum: { costMicroUsd: mocks.paidMicroUsd } },
-      create: async ({ data }: { data: Record<string, unknown> }) => {
-        mocks.created.push(data);
-        return data;
+  getDb: function fakeDb() {
+    return {
+      $transaction: async (fn: (tx: unknown) => unknown) => {
+        const previous = mocks.lock;
+        let release!: () => void;
+        mocks.lock = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        try {
+          return await fn({
+            ...fakeDb(),
+            $executeRaw: async (sql: TemplateStringsArray) => {
+              expect(sql[0]).toContain('pg_advisory_xact_lock');
+              await previous;
+            },
+          });
+        } finally {
+          release();
+        }
       },
-    },
-  }),
+      aiUsageEvent: {
+        count: async () =>
+          mocks.successCount +
+          mocks.created.filter((e) => e.status === 'SUCCESS' || e.errorCode === 'RESERVED').length,
+        aggregate: async ({ where }: { where: { provider: unknown } }) =>
+          where.provider === 'workers-ai'
+            ? {
+                _sum: {
+                  neurons:
+                    mocks.neurons +
+                    mocks.created.reduce((sum, event) => sum + Number(event.neurons), 0),
+                },
+              }
+            : { _sum: { costMicroUsd: mocks.paidMicroUsd } },
+        create: async ({ data }: { data: Record<string, unknown> }) => {
+          data.id = String(mocks.created.length);
+          mocks.created.push(data);
+          return data;
+        },
+        updateMany: async () => ({ count: 0 }),
+        update: async ({ where, data }: { where: { id: string }; data: object }) =>
+          Object.assign(mocks.created[Number(where.id)]!, data),
+      },
+    };
+  },
 }));
 
 const { runAiTextTask, streamAiTextTask } = await import('@/server/services/ai-assistant.service');
@@ -86,6 +119,7 @@ const request: AiTextRequest = {
 
 describe('reserva paga do assistente', () => {
   beforeEach(() => {
+    mocks.cache.clear();
     mocks.config = {
       dailyNeuronBudget: 9000,
       paidDailyBudgetUsd: 1,
@@ -101,6 +135,25 @@ describe('reserva paga do assistente', () => {
     mocks.fallback = provider('openai-compatible', 'modelo-pago', async () => 'pago');
   });
 
+  it('reserva o último uso uma vez mesmo com 20 solicitações simultâneas', async () => {
+    mocks.successCount = 9;
+    const outcomes = await Promise.allSettled(
+      Array.from({ length: 20 }, (_, i) => runAiTextTask(context, 'teste' + i, request)),
+    );
+    expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
+    expect(mocks.primary!.generateText).toHaveBeenCalledTimes(1);
+    expect(mocks.created[0]).toMatchObject({ status: 'SUCCESS', errorCode: null });
+  });
+  it('reserva o saldo global entre lojas antes da primeira resposta', async () => {
+    mocks.neurons = 8997;
+    mocks.fallback = null;
+    const outcomes = await Promise.allSettled(
+      Array.from({ length: 10 }, (_, i) =>
+        runAiTextTask({ ...context, storeId: 's' + i }, 'teste' + i, request),
+      ),
+    );
+    expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
+  });
   it('usa o Workers AI quando ele responde', async () => {
     const result = await runAiTextTask(context, 'teste', request);
     expect(result.text).toBe('grátis');
@@ -188,6 +241,11 @@ async function collect(iterator: AsyncGenerator<string, { text: string; cached: 
 
 describe('resposta aos poucos (streaming)', () => {
   beforeEach(() => {
+    mocks.config = {
+      dailyNeuronBudget: 9000,
+      paidDailyBudgetUsd: 1,
+      paidPricing: { inputUsdPerMillion: 1, outputUsdPerMillion: 4 },
+    };
     mocks.successCount = 0;
     mocks.neurons = 0;
     mocks.paidMicroUsd = 0;

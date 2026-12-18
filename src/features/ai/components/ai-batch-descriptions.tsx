@@ -1,4 +1,5 @@
 'use client';
+import { useAiScope } from '../scope';
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -20,6 +21,7 @@ type Draft = DescriptionSuggestion & { selected: boolean };
  */
 export function AiBatchDescriptions({ missing }: { missing: number }) {
   const router = useRouter();
+  const { storeId } = useAiScope();
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -27,7 +29,10 @@ export function AiBatchDescriptions({ missing }: { missing: number }) {
 
   async function generate() {
     setLoading(true);
-    const result = await suggestMissingDescriptionsAction();
+    const result = await suggestMissingDescriptionsAction(storeId).catch(() => ({
+      success: false as const,
+      error: { message: 'Falha na conexão. Confira os dados antes de repetir.' },
+    }));
     setLoading(false);
     if (!result.success) {
       toast.error(result.error.message);
@@ -52,7 +57,10 @@ export function AiBatchDescriptions({ missing }: { missing: number }) {
     setSaving(true);
     const result = await applyProductDescriptionsAction(
       chosen.map((draft) => ({ productId: draft.productId, description: draft.description })),
-    );
+    ).catch(() => ({
+      success: false as const,
+      error: { message: 'Falha na conexão. Confira os dados antes de repetir.' },
+    }));
     setSaving(false);
     if (!result.success) {
       toast.error(result.error.message);

@@ -36,7 +36,7 @@ export function buildReviewReplyPrompt(input: ReviewReplyInput) {
     user: [
       `Nota: ${input.rating} de 5`,
       `Cliente: ${input.customerFirstName ?? '(sem nome)'}`,
-      `Comentário: """${input.comment.slice(0, 500)}"""`,
+      `Comentário: """${input.comment.slice(0, 500).replace(/[\w.+-]+@[\w.-]+|(?:\+?\d[\s().-]*){8,}/g, '[contato removido]')}"""`,
     ].join('\n'),
     maxTokens: 220,
     temperature: 0.6,

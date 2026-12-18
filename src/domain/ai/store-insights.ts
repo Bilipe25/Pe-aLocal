@@ -111,9 +111,9 @@ export function formatStoreFacts(input: StoreFactsInput): string {
   if (days) lines.push(`Dia a dia (7 dias): ${days}`);
 
   const todayTop = topProducts(input.today, 5);
-  if (todayTop) lines.push(`Mais vendidos hoje: ${todayTop}`);
+  if (input.advanced && todayTop) lines.push(`Mais vendidos hoje: ${todayTop}`);
   const monthTop = topProducts(input.last30, 8);
-  if (monthTop) lines.push(`Mais vendidos em 30 dias: ${monthTop}`);
+  if (input.advanced && monthTop) lines.push(`Mais vendidos em 30 dias: ${monthTop}`);
 
   if (input.advanced) {
     const movements = input.last30.products.movements

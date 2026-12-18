@@ -5,6 +5,7 @@ import { Permission } from '@/server/permissions';
 import {
   ACTIVE_STORE_COOKIE,
   getActiveStoreContext,
+  requireActiveStoreContext,
   rememberActiveStore,
 } from '@/server/services/store-context.service';
 
@@ -68,6 +69,12 @@ describe('contexto ativo de loja', () => {
     await expect(getActiveStoreContext()).resolves.toEqual({ session, store: storeA });
     expect(mocks.requirePermission).toHaveBeenCalledWith(Permission.VIEW_STORE_OVERVIEW);
     expect(mocks.findStoreScopeById).toHaveBeenCalledWith(storeAId, 'tenant-a');
+  });
+
+  it('interrompe a acao se outra aba trocou a loja', async () => {
+    mocks.cookieGet.mockReturnValue({ value: storeAId });
+    mocks.findStoreScopeById.mockResolvedValue(storeA);
+    await expect(requireActiveStoreContext(undefined, 'outra')).rejects.toThrow('loja ativa mudou');
   });
 
   it('ignora cookie manipulado e exige seleção quando há várias lojas', async () => {

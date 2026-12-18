@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import type { AssistantActionProposal } from '@/domain/ai/assistant-actions';
 import { setProductAvailabilityAction } from '@/features/catalog/actions';
 import {
-  setCategoryProductsVisibilityAction,
+  setAiCategoryVisibilityAction,
   updateProductPriceAction,
 } from '@/features/catalog/catalog-tools-actions';
 import { notifyStoreMemoryChange } from '@/features/ai/assistant-events';
@@ -63,24 +63,35 @@ function outcome(result: {
 async function execute(action: AssistantActionProposal): Promise<Outcome> {
   switch (action.kind) {
     case 'PAUSE_PRODUCT':
-      return outcome(await setProductAvailabilityAction(action.targetId, { isSoldOut: true }));
+      return outcome(
+        await setProductAvailabilityAction(action.targetId, { isSoldOut: true }, action.version),
+      );
     case 'RESUME_PRODUCT':
       return outcome(
-        await setProductAvailabilityAction(action.targetId, {
-          isSoldOut: false,
-          isAvailable: true,
-        }),
+        await setProductAvailabilityAction(
+          action.targetId,
+          {
+            isSoldOut: false,
+            isAvailable: true,
+          },
+          action.version,
+        ),
       );
     case 'CHANGE_PRICE':
       return outcome(
-        await updateProductPriceAction(action.targetId, (action.newPriceCents ?? 0) / 100),
+        await updateProductPriceAction(
+          action.targetId,
+          (action.newPriceCents ?? 0) / 100,
+          action.version,
+        ),
       );
     case 'PAUSE_CATEGORY':
     case 'RESUME_CATEGORY':
       return outcome(
-        await setCategoryProductsVisibilityAction(
+        await setAiCategoryVisibilityAction(
           action.targetId,
           action.kind === 'RESUME_CATEGORY',
+          action.version!,
         ),
       );
     case 'STORE_STATUS':
@@ -100,7 +111,7 @@ async function execute(action: AssistantActionProposal): Promise<Outcome> {
         ),
       );
     case 'REMEMBER': {
-      const result = await addStoreMemoryAction(action.memoryText ?? '');
+      const result = await addStoreMemoryAction(action.memoryText ?? '', action.targetId);
       if (!result.success) return { success: false, message: result.error.message };
       notifyStoreMemoryChange({ type: 'added', item: result.data });
       return { success: true, createdId: result.data.id };
@@ -120,21 +131,29 @@ async function revert(
   switch (action.kind) {
     case 'REMEMBER': {
       if (!createdId) return { success: true };
-      const result = outcome(await removeStoreMemoryAction(createdId));
+      const result = outcome(await removeStoreMemoryAction(createdId, action.targetId));
       if (result.success) notifyStoreMemoryChange({ type: 'removed', id: createdId });
       return result;
     }
     case 'PAUSE_PRODUCT':
     case 'RESUME_PRODUCT':
       return outcome(
-        await setProductAvailabilityAction(action.targetId, {
-          isSoldOut: Boolean(action.wasSoldOut),
-          isAvailable: action.wasAvailable !== false,
-        }),
+        await setProductAvailabilityAction(
+          action.targetId,
+          {
+            isSoldOut: Boolean(action.wasSoldOut),
+            isAvailable: action.wasAvailable !== false,
+          },
+          action.version! + 1,
+        ),
       );
     case 'CHANGE_PRICE':
       return outcome(
-        await updateProductPriceAction(action.targetId, (action.currentPriceCents ?? 0) / 100),
+        await updateProductPriceAction(
+          action.targetId,
+          (action.currentPriceCents ?? 0) / 100,
+          action.version! + 1,
+        ),
       );
     case 'STORE_STATUS':
       return outcome(
@@ -180,7 +199,10 @@ export function AiActionCard({ action }: { action: AssistantActionProposal }) {
 
   async function confirm() {
     setState('running');
-    const result = await execute(action);
+    const result = await execute(action).catch(() => ({
+      success: false as const,
+      message: 'Confira a loja antes de tentar novamente.',
+    }));
     if (!result.success) {
       setState('pending');
       toast.error(result.message);
@@ -194,7 +216,10 @@ export function AiActionCard({ action }: { action: AssistantActionProposal }) {
 
   async function undo() {
     setState('undoing');
-    const result = await revert(action, version, createdId);
+    const result = await revert(action, version, createdId).catch(() => ({
+      success: false as const,
+      message: 'Confira a loja antes de tentar novamente.',
+    }));
     if (!result.success) {
       setState('done');
       toast.error(result.message);

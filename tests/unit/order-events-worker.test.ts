@@ -395,6 +395,29 @@ describe('order events worker', () => {
     expect(mocks.disconnect).toHaveBeenCalledOnce();
   });
 
+  it('expira o cache e remove conversas antigas sem apagar os votos', async () => {
+    const db = {
+      ...database(),
+      aiCachedAnswer: { deleteMany: vi.fn() },
+      aiFeedback: { updateMany: vi.fn() },
+    };
+    mocks.createDatabaseClient.mockReturnValue(db);
+    const scheduledTime = Date.UTC(2026, 6, 31, 9, 47);
+    await worker.scheduled({ scheduledTime } as never, environment() as never);
+    expect(db.aiCachedAnswer.deleteMany).toHaveBeenCalledWith({
+      where: { expiresAt: { lt: new Date(scheduledTime) } },
+      limit: 5000,
+    });
+    expect(db.aiFeedback.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          createdAt: { lt: new Date(Date.UTC(2026, 6, 1, 9, 47)) },
+        }),
+        data: { userId: null, question: '', answer: '' },
+      }),
+    );
+  });
+
   it('fora da retenção executa lembretes de fidelidade e o ciclo temporal do SLA', async () => {
     const env = environment();
     env.ORDER_OUTBOX_RETENTION_ENABLED = 'true';

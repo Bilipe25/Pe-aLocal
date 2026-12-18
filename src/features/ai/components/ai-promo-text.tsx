@@ -9,10 +9,7 @@ import type { PromoChannel, PromoTextInput } from '@/domain/ai/promo-text';
 import { generatePromoTextAction } from '@/features/ai/promo-actions';
 import { ToolDialog } from '@/features/catalog/components/tool-dialog';
 
-export type PromoFacts = Pick<
-  PromoTextInput,
-  'kind' | 'title' | 'benefit' | 'schedule' | 'conditions'
->;
+export type PromoFacts = Pick<PromoTextInput, 'kind' | 'title'> & { id: string };
 
 const CHANNELS: Array<{ value: PromoChannel; label: string; icon: typeof Camera }> = [
   { value: 'INSTAGRAM', label: 'Instagram', icon: Camera },
@@ -34,7 +31,12 @@ export function AiPromoText({ facts, compact = false }: { facts: PromoFacts; com
 
   async function generate(target: PromoChannel, previous?: string) {
     setLoading(true);
-    const result = await generatePromoTextAction({ ...facts, channel: target, previous });
+    const result = await generatePromoTextAction({ ...facts, channel: target, previous }).catch(
+      () => ({
+        success: false as const,
+        error: { message: 'Falha na conexão. Confira os dados antes de repetir.' },
+      }),
+    );
     setLoading(false);
     if (!result.success) {
       toast.error(result.error.message);
@@ -45,7 +47,7 @@ export function AiPromoText({ facts, compact = false }: { facts: PromoFacts; com
 
   function openDialog() {
     setOpen(true);
-    if (!texts[channel]) void generate(channel);
+    if (!loading && !texts[channel]) void generate(channel);
   }
 
   function pickChannel(next: PromoChannel) {
@@ -127,6 +129,7 @@ export function AiPromoText({ facts, compact = false }: { facts: PromoFacts; com
               key={value}
               type="button"
               role="radio"
+              disabled={loading}
               aria-checked={channel === value}
               onClick={() => pickChannel(value)}
               className={`focus-visible:ring-brand-500 flex min-h-10 items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none ${

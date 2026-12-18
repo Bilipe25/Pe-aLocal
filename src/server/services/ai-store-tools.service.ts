@@ -112,7 +112,7 @@ async function productRanking(
   const range = clampPeriod(args.inicio, args.fim, today);
   if (!range) return 'Período no futuro: ainda não há vendas.';
   const { current, previous } = scopes(context, range.start, range.end, now);
-  const rows = await reportsRepo.getReportsProductTrends(current, previous, 60);
+  const rows = await reportsRepo.getReportsProductTrends(current, previous, 10, args.ordem);
   const sold = rows.filter((row) => Number(row.currentQuantity) > 0 || args.ordem === 'menos');
   const sorted = [...sold].sort((x, y) =>
     args.ordem === 'menos'

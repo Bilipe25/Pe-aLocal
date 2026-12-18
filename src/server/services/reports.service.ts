@@ -478,6 +478,7 @@ export async function getAdvancedReports(
 export interface ReportSections {
   series: boolean;
   products: boolean;
+  rankCurrentProducts?: boolean;
   hours: boolean;
   operation: boolean;
   modalities: boolean;
@@ -562,7 +563,9 @@ async function computeAdvancedReports(
       ? reportsRepo.getReportsSeries(currentScope, period.granularity)
       : Promise.resolve([]),
     sections.products
-      ? reportsRepo.getReportsProductTrends(currentScope, previousScope)
+      ? sections.rankCurrentProducts
+        ? reportsRepo.getReportsProductTrends(currentScope, previousScope, 25, 'mais')
+        : reportsRepo.getReportsProductTrends(currentScope, previousScope)
       : Promise.resolve([]),
     sections.hours ? reportsRepo.getReportsHourDistribution(currentScope) : Promise.resolve([]),
     sections.hours && period.durationDays >= 28

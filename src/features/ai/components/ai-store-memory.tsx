@@ -1,4 +1,5 @@
 'use client';
+import { useAiScope } from '../scope';
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { Brain, Loader2, Plus, X } from 'lucide-react';
@@ -33,6 +34,7 @@ export function AiStoreMemory({
   canEdit: boolean;
   className?: string;
 }) {
+  const { storeId } = useAiScope();
   const [items, setItems] = useState(initialItems);
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
@@ -59,7 +61,10 @@ export function AiStoreMemory({
     event.preventDefault();
     if (text.trim().length < 3) return;
     setSaving(true);
-    const result = await addStoreMemoryAction(text);
+    const result = await addStoreMemoryAction(text, storeId).catch(() => ({
+      success: false as const,
+      error: { message: 'Falha na conexão. Confira os dados antes de repetir.' },
+    }));
     setSaving(false);
     if (!result.success) {
       toast.error(result.error.message);
@@ -71,7 +76,10 @@ export function AiStoreMemory({
 
   async function remove(id: string) {
     setRemoving(id);
-    const result = await removeStoreMemoryAction(id);
+    const result = await removeStoreMemoryAction(id, storeId).catch(() => ({
+      success: false as const,
+      error: { message: 'Falha na conexão. Confira os dados antes de repetir.' },
+    }));
     setRemoving(null);
     if (!result.success) {
       toast.error(result.error.message);

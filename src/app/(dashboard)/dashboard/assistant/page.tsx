@@ -52,7 +52,7 @@ export default async function AssistantPage() {
         description="Pergunte à sua loja: as respostas vêm dos números do seu painel."
       />
       {quota ? (
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start">
           <AiStoreChat
             storeId={store.id}
             initialRemaining={quota.remaining}
@@ -64,7 +64,9 @@ export default async function AssistantPage() {
               metrics={metrics}
               shortcuts={{
                 orders: can(Permission.VIEW_ORDERS),
-                reports: can(Permission.VIEW_BASIC_REPORTS),
+                reports: Boolean(
+                  can(Permission.VIEW_REPORTS) && store.entitlement?.advancedReportsEnabled,
+                ),
                 catalog: can(Permission.VIEW_CATALOG),
                 offers: can(Permission.VIEW_OFFERS),
               }}

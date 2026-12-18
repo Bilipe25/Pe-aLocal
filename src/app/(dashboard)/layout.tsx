@@ -18,6 +18,8 @@ import {
   listAccessibleStores,
 } from '@/server/services/store-context.service';
 import type { LockableNavKey } from '@/components/dashboard/dashboard-shell';
+import { AiScopeProvider } from '@/features/ai/scope';
+import { getAiProvider } from '@/server/ai';
 import { isAiAvailable } from '@/server/services/ai-assistant.service';
 import { minimumPlanForFeature } from '@/domain/entitlements/plan-upgrade';
 import {
@@ -81,6 +83,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     listAccessibleStores({ pageSize: 100 }),
     getActiveStoreContext(),
   ]);
+  const provider = getAiProvider();
   const activeStore = activeContext?.store
     ? {
         id: activeContext.store.id,
@@ -106,104 +109,128 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <DashboardOperationsProvider>
-      <DashboardShell
-        userName={session.name}
-        tenantRole={session.tenantRole}
-        stores={storesPage.items}
-        activeStore={activeStore}
-        activeStoreUrl={activeStore ? getStorefrontUrl(activeStore.slug) : null}
-        activeStoreTimeZone={activeContext?.store.timeZone ?? null}
-        initialNowIso={new Date().toISOString()}
-        storeStatus={
-          activeContext && availability
-            ? {
-                storeId: activeContext.store.id,
-                status: activeContext.store.status,
-                configurationVersion: activeContext.store.configurationVersion,
-                state: availability.state,
-                reason: availability.reason,
-                canChange: hasTenantPermission(session.tenantRole, Permission.CHANGE_STORE_STATUS),
-              }
-            : null
-        }
-        lockedNav={
-          activeContext && session.tenantRole === 'OWNER'
-            ? lockedNavFor(activeContext.store.entitlement)
-            : undefined
-        }
-        canViewOrders={Boolean(
-          activeStore && hasTenantPermission(session.tenantRole, Permission.VIEW_ORDERS),
-        )}
-        canViewCoupons={hasTenantPermission(session.tenantRole, Permission.VIEW_COUPONS)}
-        canOperatePos={Boolean(
-          activeContext?.store.entitlement?.posEnabled &&
-          hasTenantPermission(session.tenantRole, Permission.OPERATE_POS),
-        )}
-        canViewOffers={Boolean(
-          activeContext?.store.entitlement?.combosPromotionsEnabled &&
-          hasTenantPermission(session.tenantRole, Permission.VIEW_OFFERS),
-        )}
-        canViewKds={Boolean(
-          activeContext?.store.entitlement?.kdsEnabled &&
-          hasTenantPermission(session.tenantRole, Permission.VIEW_ORDERS) &&
-          hasTenantPermission(session.tenantRole, Permission.UPDATE_ORDER_STATUS),
-        )}
-        canViewDiningRoom={
-          diningRoomIncluded && hasTenantPermission(session.tenantRole, Permission.VIEW_DINING_ROOM)
-        }
-        canViewReports={Boolean(
-          activeContext?.store.entitlement?.advancedReportsEnabled &&
-          hasTenantPermission(session.tenantRole, Permission.VIEW_REPORTS),
-        )}
-        canUseAssistant={Boolean(
-          activeStore &&
-          hasTenantPermission(session.tenantRole, Permission.VIEW_BASIC_REPORTS) &&
-          isAiAvailable(),
-        )}
-        canViewCustomers={Boolean(
-          activeContext?.store.entitlement?.consumerIdentityEnabled &&
-          activeContext?.session.tenantRole &&
-          (activeContext.session.tenantRole === 'OWNER' ||
-            activeContext.session.tenantRole === 'MANAGER') &&
-          hasTenantPermission(activeContext.session.tenantRole, Permission.VIEW_CUSTOMER_CONTACT),
-        )}
-        canViewLoyalty={Boolean(
-          activeContext?.store.entitlement?.loyaltyEnabled &&
-          activeContext?.session.tenantRole &&
-          (activeContext.session.tenantRole === 'OWNER' ||
-            activeContext.session.tenantRole === 'MANAGER') &&
-          hasTenantPermission(activeContext.session.tenantRole, Permission.VIEW_STORE_OPERATIONS),
-        )}
-        merchantPush={
-          activeStore &&
-          String(process.env.MERCHANT_WEB_PUSH_ENABLED) === 'true' &&
-          process.env.WEB_PUSH_VAPID_PUBLIC_KEY &&
-          hasTenantPermission(session.tenantRole, Permission.VIEW_ORDERS) &&
-          hasTenantPermission(session.tenantRole, Permission.VIEW_ORDER_DETAILS)
-            ? {
-                publicVapidKey: process.env.WEB_PUSH_VAPID_PUBLIC_KEY,
-                storeId: activeStore.id,
-                storeName: activeStore.name,
-              }
-            : undefined
-        }
+      <AiScopeProvider
+        key={[
+          session.userId,
+          activeStore?.id,
+          session.tenantRole,
+          activeContext?.store.entitlement?.advancedReportsEnabled,
+        ].join(':')}
+        value={{
+          storeId: activeStore?.id ?? '',
+          enabled: isAiAvailable(),
+          voice: Boolean(provider?.transcribe),
+          pdf: provider?.name === 'workers-ai',
+          photo: Boolean(provider && !provider.model.includes('gpt-oss')),
+          advanced: Boolean(
+            activeContext?.store.entitlement?.advancedReportsEnabled &&
+            hasTenantPermission(session.tenantRole, Permission.VIEW_REPORTS),
+          ),
+        }}
       >
-        <QueryProvider>
-          {activeStore ? (
+        <DashboardShell
+          userName={session.name}
+          tenantRole={session.tenantRole}
+          stores={storesPage.items}
+          activeStore={activeStore}
+          activeStoreUrl={activeStore ? getStorefrontUrl(activeStore.slug) : null}
+          activeStoreTimeZone={activeContext?.store.timeZone ?? null}
+          initialNowIso={new Date().toISOString()}
+          storeStatus={
+            activeContext && availability
+              ? {
+                  storeId: activeContext.store.id,
+                  status: activeContext.store.status,
+                  configurationVersion: activeContext.store.configurationVersion,
+                  state: availability.state,
+                  reason: availability.reason,
+                  canChange: hasTenantPermission(
+                    session.tenantRole,
+                    Permission.CHANGE_STORE_STATUS,
+                  ),
+                }
+              : null
+          }
+          lockedNav={
+            activeContext && session.tenantRole === 'OWNER'
+              ? lockedNavFor(activeContext.store.entitlement)
+              : undefined
+          }
+          canViewOrders={Boolean(
+            activeStore && hasTenantPermission(session.tenantRole, Permission.VIEW_ORDERS),
+          )}
+          canViewCoupons={hasTenantPermission(session.tenantRole, Permission.VIEW_COUPONS)}
+          canOperatePos={Boolean(
+            activeContext?.store.entitlement?.posEnabled &&
+            hasTenantPermission(session.tenantRole, Permission.OPERATE_POS),
+          )}
+          canViewOffers={Boolean(
+            activeContext?.store.entitlement?.combosPromotionsEnabled &&
+            hasTenantPermission(session.tenantRole, Permission.VIEW_OFFERS),
+          )}
+          canViewKds={Boolean(
+            activeContext?.store.entitlement?.kdsEnabled &&
+            hasTenantPermission(session.tenantRole, Permission.VIEW_ORDERS) &&
+            hasTenantPermission(session.tenantRole, Permission.UPDATE_ORDER_STATUS),
+          )}
+          canViewDiningRoom={
+            diningRoomIncluded &&
+            hasTenantPermission(session.tenantRole, Permission.VIEW_DINING_ROOM)
+          }
+          canViewReports={Boolean(
+            activeContext?.store.entitlement?.advancedReportsEnabled &&
+            hasTenantPermission(session.tenantRole, Permission.VIEW_REPORTS),
+          )}
+          canUseAssistant={Boolean(
+            activeStore &&
+            hasTenantPermission(session.tenantRole, Permission.VIEW_BASIC_REPORTS) &&
+            isAiAvailable(),
+          )}
+          canViewCustomers={Boolean(
+            activeContext?.store.entitlement?.consumerIdentityEnabled &&
+            activeContext?.session.tenantRole &&
+            (activeContext.session.tenantRole === 'OWNER' ||
+              activeContext.session.tenantRole === 'MANAGER') &&
+            hasTenantPermission(activeContext.session.tenantRole, Permission.VIEW_CUSTOMER_CONTACT),
+          )}
+          canViewLoyalty={Boolean(
+            activeContext?.store.entitlement?.loyaltyEnabled &&
+            activeContext?.session.tenantRole &&
+            (activeContext.session.tenantRole === 'OWNER' ||
+              activeContext.session.tenantRole === 'MANAGER') &&
+            hasTenantPermission(activeContext.session.tenantRole, Permission.VIEW_STORE_OPERATIONS),
+          )}
+          merchantPush={
+            activeStore &&
+            String(process.env.MERCHANT_WEB_PUSH_ENABLED) === 'true' &&
+            process.env.WEB_PUSH_VAPID_PUBLIC_KEY &&
+            hasTenantPermission(session.tenantRole, Permission.VIEW_ORDERS) &&
+            hasTenantPermission(session.tenantRole, Permission.VIEW_ORDER_DETAILS)
+              ? {
+                  publicVapidKey: process.env.WEB_PUSH_VAPID_PUBLIC_KEY,
+                  storeId: activeStore.id,
+                  storeName: activeStore.name,
+                }
+              : undefined
+          }
+        >
+          <QueryProvider>
+            {activeStore ? (
+              <Suspense fallback={null}>
+                <SubscriptionNotice
+                  tenantId={session.tenantId}
+                  storeId={activeStore.id}
+                  storeName={activeStore.name}
+                />
+              </Suspense>
+            ) : null}
             <Suspense fallback={null}>
-              <SubscriptionNotice
-                tenantId={session.tenantId}
-                storeId={activeStore.id}
-                storeName={activeStore.name}
-              />
+              <SetupStepBar storeId={activeStore?.id ?? null} />
             </Suspense>
-          ) : null}
-          <Suspense fallback={null}>
-            <SetupStepBar storeId={activeStore?.id ?? null} />
-          </Suspense>
-          {children}
-        </QueryProvider>
-      </DashboardShell>
+            {children}
+          </QueryProvider>
+        </DashboardShell>
+      </AiScopeProvider>
     </DashboardOperationsProvider>
   );
 }

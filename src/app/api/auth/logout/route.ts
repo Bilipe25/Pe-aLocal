@@ -15,7 +15,7 @@ const deviceIdSchema = z.string().uuid();
  *
  * Revoga a sessão e remove o cookie.
  */
-export async function POST(request?: Request) {
+export async function POST(request: Request) {
   try {
     let session: Awaited<ReturnType<typeof requireAuthenticatedUser>> | null = null;
     try {
@@ -33,7 +33,7 @@ export async function POST(request?: Request) {
     }
     await logout();
 
-    if (request?.headers.get('accept')?.includes('text/html')) {
+    if (request.headers.get('accept')?.includes('text/html')) {
       return Response.redirect(new URL('/login', request.url), 303);
     }
 

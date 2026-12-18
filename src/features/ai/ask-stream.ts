@@ -27,7 +27,11 @@ const GENERIC_ERROR = 'O assistente de IA não respondeu agora. Tente de novo em
  * recebe o texto visível até agora. Abortar com `signal` para de mostrar.
  */
 export async function askAssistantStream(
-  payload: { question: string; history: Array<{ role: 'user' | 'assistant'; content: string }> },
+  payload: {
+    storeId: string;
+    question: string;
+    history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  },
   options: {
     signal?: AbortSignal;
     onDelta: (text: string) => void;
@@ -39,7 +43,7 @@ export async function askAssistantStream(
   try {
     response = await fetch('/api/tenant/ai/ask', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-store-id': payload.storeId },
       body: JSON.stringify(payload),
       signal: options.signal,
     });

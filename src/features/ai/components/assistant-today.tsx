@@ -27,9 +27,9 @@ export function AssistantToday({
         { label: 'Pedidos', value: String(metrics.orderCount) },
         ...(metrics.financialMetricsVisible
           ? [
-              { label: 'Vendas', value: formatCurrency(metrics.grossSales ?? 0) },
+              { label: 'Total bruto', value: formatCurrency(metrics.grossSales ?? 0) },
               {
-                label: 'Ticket médio',
+                label: 'Ticket bruto',
                 value: metrics.averageTicket === null ? '—' : formatCurrency(metrics.averageTicket),
               },
             ]
@@ -66,6 +66,10 @@ export function AssistantToday({
               </div>
             ))}
           </dl>
+          <p className="text-text-secondary text-xs">
+            Pedidos criados hoje. O bruto inclui pedidos em andamento e exclui cancelados. O chat
+            considera vendas entregues e pagas.
+          </p>
         </>
       ) : (
         <h2 id="assistant-today-heading" className="sr-only">

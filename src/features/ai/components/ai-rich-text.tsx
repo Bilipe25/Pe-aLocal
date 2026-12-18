@@ -58,12 +58,16 @@ export function AiScreenLinks({
   text,
   currentPath,
   onNavigate,
+  advanced,
 }: {
   text: string;
   currentPath?: string;
+  advanced?: boolean;
   onNavigate?: () => void;
 }) {
-  const links = findScreenLinks(text, currentPath);
+  const links = findScreenLinks(text, currentPath).filter(
+    (link) => advanced || link.href !== '/dashboard/reports',
+  );
   if (links.length === 0) return null;
   return (
     <div className="flex flex-wrap gap-2">

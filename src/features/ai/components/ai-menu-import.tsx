@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, type ChangeEvent } from 'react';
+import { useAiScope } from '../scope';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Camera, Loader2, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
@@ -33,7 +34,7 @@ async function shrinkPhoto(file: File): Promise<Blob> {
   }
 }
 
-async function readMenuFile(file: File) {
+async function readMenuFile(file: File, storeId: string) {
   const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
   const body = new FormData();
   if (isPdf) {
@@ -41,7 +42,11 @@ async function readMenuFile(file: File) {
   } else {
     body.set('file', await shrinkPhoto(file), 'cardapio.jpg');
   }
-  const response = await fetch('/api/tenant/ai/menu-file', { method: 'POST', body });
+  const response = await fetch('/api/tenant/ai/menu-file', {
+    method: 'POST',
+    headers: { 'x-store-id': storeId },
+    body,
+  });
   const data = (await response.json().catch(() => null)) as {
     text?: string;
     truncated?: boolean;
@@ -66,6 +71,7 @@ export function AiMenuImportTool({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { storeId, photo, pdf } = useAiScope();
   const router = useRouter();
   const [text, setText] = useState('');
   const [rows, setRows] = useState<Array<MenuImportRow & { selected: boolean }> | null>(null);
@@ -83,7 +89,9 @@ export function AiMenuImportTool({
     const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
     setReadingFile(isPdf ? 'pdf' : 'photo');
     try {
-      const result = await readMenuFile(file);
+      if (isPdf ? !pdf : !photo)
+        throw new Error('Formato indisponível neste ambiente. Cole o texto do cardápio.');
+      const result = await readMenuFile(file, storeId);
       setText(result.text);
       toast.success(
         result.truncated
@@ -102,14 +110,17 @@ export function AiMenuImportTool({
 
   async function organize() {
     setReading(true);
-    const result = await extractMenuFromTextAction({ text });
+    const result = await extractMenuFromTextAction({ text }, storeId).catch(() => ({
+      success: false as const,
+      error: { message: 'Falha na conexão. Confira os dados antes de repetir.' },
+    }));
     setReading(false);
     if (!result.success) {
       toast.error(result.error.message);
       return;
     }
     setSkippedLines(result.data.skippedLines);
-    setRows(result.data.rows.map((row) => ({ ...row, selected: true })));
+    setRows(result.data.rows.map((row) => ({ ...row, selected: row.priceInText })));
   }
 
   function toggle(index: number) {
@@ -135,8 +146,11 @@ export function AiMenuImportTool({
         description,
         priceCents,
       })),
-      { visible },
-    );
+      { visible, storeId },
+    ).catch(() => ({
+      success: false as const,
+      error: { message: 'Falha na conexão. Confira os dados antes de repetir.' },
+    }));
     setSaving(false);
     if (!result.success) {
       toast.error(result.error.message);
@@ -205,7 +219,9 @@ export function AiMenuImportTool({
             <input
               ref={fileRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp,application/pdf"
+              accept={[photo ? 'image/jpeg,image/png,image/webp' : '', pdf ? 'application/pdf' : '']
+                .filter(Boolean)
+                .join(',')}
               className="sr-only"
               onChange={onFile}
               tabIndex={-1}
@@ -215,7 +231,7 @@ export function AiMenuImportTool({
               type="button"
               variant="outline"
               onClick={() => fileRef.current?.click()}
-              disabled={readingFile !== null || reading}
+              disabled={(!photo && !pdf) || readingFile !== null || reading}
             >
               {readingFile ? (
                 <Loader2 className="animate-spin" aria-hidden="true" />
