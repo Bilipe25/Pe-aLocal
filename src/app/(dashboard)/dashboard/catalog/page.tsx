@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Archive, Plus } from 'lucide-react';
+import { Archive, ListTree, Plus } from 'lucide-react';
 import { PageHeader } from '@/components/shared/page-header';
 import { EmptyState } from '@/components/shared/empty-state';
 import { Button } from '@/components/ui/button';
@@ -52,16 +52,22 @@ export default async function CatalogPage() {
                   </Link>
                 </Button>
                 <Button asChild variant="outline" size="sm">
-                  <Link
-                    href="/dashboard/catalog/categories/new"
-                    aria-label="Criar nova categoria"
-                    title="Nova categoria"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span className="hidden sm:inline">Categoria</span>
+                  <Link href="/dashboard/catalog/categories/new">
+                    <Plus className="h-4 w-4" /> Nova categoria
                   </Link>
                 </Button>
               </>
+            )}
+            {categories.length > 0 && (
+              <Button asChild variant="ghost" size="sm" className="lg:hidden">
+                <Link
+                  href="/dashboard/catalog/categories"
+                  aria-label="Gerenciar categorias"
+                  title="Gerenciar categorias"
+                >
+                  <ListTree className="h-4 w-4" />
+                </Link>
+              </Button>
             )}
             {canArchiveCatalog && (
               <Button asChild variant="ghost" size="sm">
@@ -97,6 +103,7 @@ export default async function CatalogPage() {
           canManageCatalog={canManageCatalog}
           canReorderCatalog={canReorderCatalog}
           canManageAvailability={canManageAvailability}
+          canArchiveCatalog={canArchiveCatalog}
           aiAvailable={aiAvailable}
         />
       )}

@@ -36,6 +36,12 @@ const reorderActions: Record<
 export function CatalogSortableList({ items, kind, label, children }: CatalogSortableListProps) {
   const router = useRouter();
   const [localOrder, setLocalOrder] = useState<SortableItem[]>(items);
+  // Quando a página recarrega (ex.: depois das setas), adota a ordem nova.
+  const [syncedItems, setSyncedItems] = useState(items);
+  if (syncedItems !== items) {
+    setSyncedItems(items);
+    setLocalOrder(items);
+  }
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
   const dragIndexRef = useRef<number | null>(null);
@@ -113,14 +119,14 @@ export function CatalogSortableList({ items, kind, label, children }: CatalogSor
             onDragOver={(e) => handleDragOver(e, index)}
             onDrop={(e) => handleDrop(e, index)}
             onDragEnd={handleDragEnd}
-            className={`group flex items-center gap-2 transition-all ${
+            className={`group flex items-center gap-2 transition-[opacity,box-shadow] ${
               isDragging ? 'opacity-40' : ''
-            } ${isOver ? 'border-brand-500 border-t-2' : ''}`}
+            } ${isOver ? 'shadow-[inset_0_2px_0_var(--color-brand-500)]' : ''}`}
           >
             {/* Handle de drag */}
             <button
               type="button"
-              className="text-text-tertiary hover:text-text-secondary ml-2 cursor-grab touch-none active:cursor-grabbing"
+              className="text-text-tertiary hover:text-text-secondary ml-1 flex min-h-11 w-8 shrink-0 cursor-grab touch-none items-center justify-center active:cursor-grabbing"
               aria-label={`Arrastar ${item.name}`}
               tabIndex={-1}
             >

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CatalogClientView } from '@/features/catalog/components/catalog-client-view';
@@ -8,10 +8,11 @@ const mocks = vi.hoisted(() => ({
   moveCategoryAction: vi.fn(),
   moveProductAction: vi.fn(),
   setProductAvailabilityAction: vi.fn(),
+  setCategoryActiveAction: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: mocks.refresh }),
+  useRouter: () => ({ refresh: mocks.refresh, push: vi.fn() }),
 }));
 
 vi.mock('sonner', () => ({
@@ -24,6 +25,8 @@ vi.mock('@/features/catalog/actions', () => ({
   moveOptionAction: vi.fn(),
   moveOptionGroupAction: vi.fn(),
   setProductAvailabilityAction: mocks.setProductAvailabilityAction,
+  setCategoryActiveAction: mocks.setCategoryActiveAction,
+  archiveCategoryAction: vi.fn(),
 }));
 
 const categories = [
@@ -100,6 +103,14 @@ describe('CatalogClientView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useRealTimers();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+        unobserve() {}
+      },
+    );
   });
 
   it('mantém ordenação fora da interface até o operador ativar o modo', () => {
@@ -133,10 +144,49 @@ describe('CatalogClientView', () => {
       'href',
       '/dashboard/catalog/products/product-1/edit',
     );
-    expect(screen.getByRole('link', { name: 'Editar categoria Hambúrgueres' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Hambúrgueres' })).toHaveAttribute(
       'href',
-      '/dashboard/catalog/categories/category-1/edit',
+      '/dashboard/catalog/categories/category-1',
     );
+    expect(screen.getByRole('link', { name: 'Adicionar produto em Hambúrgueres' })).toHaveAttribute(
+      'href',
+      '/dashboard/catalog/products/new?categoryId=category-1',
+    );
+    expect(
+      screen.getByRole('button', { name: 'Mais ações da categoria Hambúrgueres' }),
+    ).toBeInTheDocument();
+  });
+
+  it('filtra pela coluna de categorias e volta para todas', () => {
+    renderCatalog();
+    const rail = screen.getByRole('navigation', { name: 'Categorias do catálogo' });
+
+    fireEvent.click(within(rail).getByRole('button', { name: /Bebidas/ }));
+
+    expect(within(rail).getByRole('button', { name: /Bebidas/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('heading', { name: 'Bebidas' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Hambúrgueres' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /ver todas/ }));
+    expect(screen.getByRole('heading', { name: 'Hambúrgueres' })).toBeInTheDocument();
+  });
+
+  it('oculta a categoria pela chave sem abrir a edição', async () => {
+    mocks.setCategoryActiveAction.mockResolvedValue({ success: true });
+    renderCatalog();
+
+    const toggle = screen.getByRole('switch', { name: 'Mostrar Bebidas no cardápio' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+
+    expect(mocks.setCategoryActiveAction).toHaveBeenCalledWith('category-2', false);
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(mocks.refresh).toHaveBeenCalled();
   });
 
   it('exibe miniaturas redimensionadas e fallback para produtos sem imagem', () => {

@@ -48,15 +48,17 @@ interface ProductFormProps {
     version: number;
     archivedAt: Date | null;
   };
+  /** Categoria já escolhida ao criar a partir de uma categoria. */
+  defaultCategoryId?: string;
 }
 
-export function ProductForm({ categories, product }: ProductFormProps) {
+export function ProductForm({ categories, product, defaultCategoryId }: ProductFormProps) {
   const router = useRouter();
   const isEditing = !!product;
   const [error, setError] = useState<string | null>(null);
   const [isSoldOut, setIsSoldOut] = useState(product?.isSoldOut ?? false);
   const [isAvailableOptimistic, setIsAvailableOptimistic] = useState(product?.isAvailable ?? true);
-  const [categoryId, setCategoryId] = useState(product?.categoryId ?? '');
+  const [categoryId, setCategoryId] = useState(product?.categoryId ?? defaultCategoryId ?? '');
   const isConcurrencyError = error?.includes('foi alterado por outro usuário');
   const [tags, setTags] = useState<ProductTag[]>(product?.tags ?? []);
   const [pendingImage, setPendingImage] = useState<File | null>(null);

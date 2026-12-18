@@ -7,7 +7,10 @@ import { Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface ConfirmDialogProps {
-  trigger: ReactNode;
+  /** Opcional quando o diálogo é aberto por fora (ex.: item de um menu). */
+  trigger?: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   title: string;
   description: string;
   confirmLabel: string;
@@ -26,8 +29,15 @@ export function ConfirmDialog({
   destructive = false,
   pendingLabel = 'Processando…',
   portalToStorefrontTheme = false,
+  open: controlledOpen,
+  onOpenChange,
 }: ConfirmDialogProps) {
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  function setOpen(nextOpen: boolean) {
+    if (controlledOpen === undefined) setUncontrolledOpen(nextOpen);
+    onOpenChange?.(nextOpen);
+  }
   const [pending, setPending] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const portalContainer =
@@ -52,7 +62,7 @@ export function ConfirmDialog({
 
   return (
     <Dialog.Root open={open} onOpenChange={handleOpenChange}>
-      <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>
+      {trigger ? <Dialog.Trigger asChild>{trigger}</Dialog.Trigger> : null}
       <Dialog.Portal container={portalContainer}>
         <Dialog.Overlay
           className="confirm-dialog-overlay data-[state=open]:animate-fade fixed inset-0 z-40 bg-[rgb(20_18_15/0.45)] backdrop-blur-[2px]"

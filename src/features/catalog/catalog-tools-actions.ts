@@ -237,6 +237,128 @@ export async function duplicateProductAction(
   }
 }
 
+/** Acima disso a cópia vira uma transação longa demais: melhor duplicar por partes. */
+const DUPLICATE_CATEGORY_MAX_PRODUCTS = 60;
+
+/**
+ * Duplica a categoria com seus produtos (e adicionais). A cópia nasce oculta do
+ * cardápio, no fim da lista, para o lojista renomear e revisar antes de mostrar.
+ */
+export async function duplicateCategoryAction(
+  categoryId: string,
+): Promise<ActionResult<{ id: string; products: number }>> {
+  try {
+    const { session, store } = await requireActiveStoreContext(Permission.MANAGE_CATALOG);
+    const source = await getDb().category.findFirst({
+      where: { id: categoryId, tenantId: session.tenantId, storeId: store.id, archivedAt: null },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        imageAssetId: true,
+        availableWeekdays: true,
+        availableStartMinute: true,
+        availableEndMinuteExclusive: true,
+        products: {
+          where: { archivedAt: null },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          select: {
+            name: true,
+            description: true,
+            imageUrl: true,
+            imageAssetId: true,
+            basePrice: true,
+            allowNotes: true,
+            tags: true,
+            servesPeople: true,
+            isAvailable: true,
+            isFeatured: true,
+            sortOrder: true,
+            optionGroups: {
+              where: { archivedAt: null },
+              orderBy: { sortOrder: 'asc' },
+              select: sourceGroupSelect,
+            },
+          },
+        },
+      },
+    });
+    if (!source) return actionError(new NotFoundError('Categoria'));
+    if (source.products.length > DUPLICATE_CATEGORY_MAX_PRODUCTS) {
+      return actionError(
+        new ValidationError(
+          `Esta categoria tem ${source.products.length} produtos. Para duplicar, ela precisa ter até ${DUPLICATE_CATEGORY_MAX_PRODUCTS}.`,
+        ),
+      );
+    }
+
+    const copy = await getDb().$transaction(
+      async (tx) => {
+        const name = `${source.name} (cópia)`.slice(0, 120);
+        const created = await tx.category.create({
+          data: {
+            tenantId: session.tenantId,
+            storeId: store.id,
+            name,
+            description: source.description,
+            imageAssetId: source.imageAssetId,
+            availableWeekdays: source.availableWeekdays,
+            availableStartMinute: source.availableStartMinute,
+            availableEndMinuteExclusive: source.availableEndMinuteExclusive,
+            isActive: false,
+            sortOrder: await nextSortOrder(tx, 'category', {
+              tenantId: session.tenantId,
+              storeId: store.id,
+            }),
+          },
+          select: { id: true },
+        });
+        for (const product of source.products) {
+          const createdProduct = await tx.product.create({
+            data: {
+              tenantId: session.tenantId,
+              storeId: store.id,
+              categoryId: created.id,
+              name: product.name,
+              description: product.description,
+              imageUrl: product.imageUrl,
+              imageAssetId: product.imageAssetId,
+              basePrice: product.basePrice,
+              allowNotes: product.allowNotes,
+              tags: product.tags,
+              servesPeople: product.servesPeople,
+              isAvailable: product.isAvailable,
+              isFeatured: false,
+              sortOrder: product.sortOrder,
+            },
+            select: { id: true },
+          });
+          await copyGroupsIntoProduct(tx, product.optionGroups, createdProduct.id);
+        }
+        await auditRepo.createAuditLog(
+          {
+            tenantId: session.tenantId,
+            storeId: store.id,
+            userId: session.userId,
+            action: 'CATEGORY_CREATED',
+            entity: 'Category',
+            entityId: created.id,
+            metadata: { duplicatedFrom: source.id, name, products: source.products.length },
+          },
+          tx,
+        );
+        return created;
+      },
+      { timeout: 60_000 },
+    );
+
+    updateTag(CACHE_TAGS.catalog(store.id));
+    return actionSuccess({ id: copy.id, products: source.products.length });
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
 const copyGroupsSchema = z.object({
   targetProductId: z.guid(),
   groupIds: z.array(z.guid()).min(1, 'Escolha pelo menos um grupo.').max(20),

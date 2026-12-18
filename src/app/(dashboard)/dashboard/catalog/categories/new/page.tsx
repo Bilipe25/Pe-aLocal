@@ -10,11 +10,15 @@ export default async function NewCategoryPage() {
   await requireActiveStoreContext(Permission.MANAGE_CATALOG);
 
   return (
-    <div>
-      <PageHeader title="Nova Categoria" backHref="/dashboard/catalog" />
+    <div className="max-w-3xl">
+      <PageHeader
+        title="Nova categoria"
+        description="Dê um nome e, se quiser, uma foto. Depois você cadastra os produtos dela."
+        backHref="/dashboard/catalog/categories"
+      />
       <Card>
         <CardHeader>
-          <CardTitle>Dados da Categoria</CardTitle>
+          <CardTitle>Dados da categoria</CardTitle>
         </CardHeader>
         <CardContent>
           <CategoryForm />
