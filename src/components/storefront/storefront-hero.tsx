@@ -132,13 +132,14 @@ export function StorefrontHero({
 
   const statusInfo = availability ? STATUS_CONFIG[availability.state] : null;
   const summary = config.identity.shortDescription || description;
+  // A taxa é a da região mais barata: "a partir de" evita prometer esse valor a todos.
   const deliveryLabel =
     minDeliveryFee && minDeliveryFee > 0
-      ? `Entrega ${formatCurrency(minDeliveryFee)}`
+      ? `Entrega a partir de ${formatCurrency(minDeliveryFee)}`
       : 'Entrega disponível';
   const fulfillmentLabel =
     deliveryEnabled && pickupEnabled
-      ? `${minDeliveryFee && minDeliveryFee > 0 ? formatCurrency(minDeliveryFee) : 'Entrega'} · Retirada`
+      ? `${minDeliveryFee && minDeliveryFee > 0 ? deliveryLabel : 'Entrega'} · Retirada`
       : deliveryEnabled
         ? deliveryLabel
         : pickupEnabled
@@ -246,7 +247,7 @@ export function StorefrontHero({
             )}
             {showFulfillmentInHero && fulfillmentLabel && (
               <span
-                className="storefront-operational-item"
+                className="storefront-operational-item storefront-operational-item-wide"
                 aria-label={fulfillmentLabel}
                 title={fulfillmentLabel}
               >

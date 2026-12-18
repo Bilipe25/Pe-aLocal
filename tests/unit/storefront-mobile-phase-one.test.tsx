@@ -93,7 +93,9 @@ describe('storefront mobile — fase 1', () => {
     expect(screen.getByLabelText('Pedido mínimo: R$ 25,00')).toBeVisible();
     expect(screen.getByLabelText('Sabor da Vila')).toBeVisible();
     expect(screen.queryByText('Centro, Fortaleza')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Entrega R$ 5,00 · Retirada')).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('Entrega a partir de R$ 5,00 · Retirada'),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText('Horários')).not.toBeInTheDocument();
   });
 
@@ -174,7 +176,7 @@ describe('storefront mobile — fase 1', () => {
     expect(
       screen.queryByLabelText('Preparo estimado: Pronto em 30–45 min'),
     ).not.toBeInTheDocument();
-    expect(screen.getByLabelText('R$ 5,00 · Retirada')).toBeVisible();
+    expect(screen.getByLabelText('Entrega a partir de R$ 5,00 · Retirada')).toBeVisible();
     expect(screen.queryByLabelText('Pedido mínimo: R$ 25,00')).not.toBeInTheDocument();
     expect(screen.getByText('Horários')).toBeVisible();
   });

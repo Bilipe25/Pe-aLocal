@@ -7463,6 +7463,11 @@ button.storefront-cart-line-row:focus-visible {
   line-height: 1.25;
 }
 
+/* "Entrega a partir de R$ 5,00 · Retirada" não cabe em meia linha do celular. */
+.storefront-operational-item-wide {
+  grid-column: span 2;
+}
+
 .storefront-hero .storefront-operational-item svg,
 .storefront-hero .storefront-hours > summary svg:first-child {
   width: 1rem;
