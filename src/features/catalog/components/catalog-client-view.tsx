@@ -502,8 +502,9 @@ export function CatalogClientView({
                         <CategoryMenu
                           categoryId={category.id}
                           categoryName={category.name}
-                          productCount={category._count.products}
+                          products={catalogIndex.productsByCategory.get(category.id) ?? []}
                           canManageCatalog={canManageCatalog}
+                          canManageAvailability={canManageAvailability}
                           canArchiveCatalog={canArchiveCatalog}
                         />
                       </>

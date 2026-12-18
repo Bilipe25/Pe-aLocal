@@ -12,7 +12,7 @@ import { requireActiveStoreContext } from '@/server/services/store-context.servi
 import { analyzeCatalogReadiness } from '@/server/services/catalog-readiness.service';
 import { isAiAvailable } from '@/server/services/ai-assistant.service';
 
-export const metadata = { title: 'Catálogo' };
+export const metadata = { title: 'Produtos' };
 
 export default async function CatalogPage() {
   const { session, store } = await requireActiveStoreContext(Permission.VIEW_CATALOG);
@@ -36,10 +36,10 @@ export default async function CatalogPage() {
   return (
     <div>
       <PageHeader
-        title="Catálogo"
+        title="Produtos"
         description={
           canManageCatalog
-            ? 'Organize produtos, preços e disponibilidade do cardápio.'
+            ? 'Preços, fotos e disponibilidade de tudo que você vende, separado por categoria.'
             : 'Consulte o cardápio e atualize a disponibilidade dos produtos.'
         }
         actions={

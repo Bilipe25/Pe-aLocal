@@ -384,7 +384,13 @@ describe('shell operacional do painel do tenant', () => {
     renderShell();
 
     expect(screen.getAllByText('Operação').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Vendas').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Catálogo').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Marketing').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Gestão').length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: 'Categorias' })[0]).toHaveAttribute(
+      'href',
+      '/dashboard/catalog/categories',
+    );
     expect(screen.queryByRole('link', { name: 'Entrega' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Minha loja' })[0]).toHaveAttribute(
       'href',

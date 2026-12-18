@@ -21,6 +21,7 @@ import {
   CirclePlus,
   LayoutDashboard,
   LayoutGrid,
+  ListTree,
   LogOut,
   Menu,
   MoreHorizontal,
@@ -200,53 +201,59 @@ function Navigation({
     },
     {
       href: activeStoreId ? '/dashboard/catalog' : fallbackHref,
-      label: 'Catálogo',
-      group: 'Vendas',
+      label: 'Produtos',
+      group: 'Catálogo',
       icon: UtensilsCrossed,
     },
     {
-      href: activeStoreId ? '/dashboard/customers' : fallbackHref,
-      label: 'Clientes',
-      lockKey: 'customers' as LockableNavKey,
-      group: 'Vendas',
-      icon: UsersRound,
-      hidden: !canViewCustomers,
-    },
-    {
-      href: activeStoreId ? '/dashboard/loyalty' : fallbackHref,
-      label: 'Fidelidade',
-      lockKey: 'loyalty' as LockableNavKey,
-      group: 'Vendas',
-      icon: Gift,
-      hidden: !canViewLoyalty,
+      href: activeStoreId ? '/dashboard/catalog/categories' : fallbackHref,
+      label: 'Categorias',
+      group: 'Catálogo',
+      icon: ListTree,
     },
     {
       href: activeStoreId ? '/dashboard/offers' : fallbackHref,
       label: 'Ofertas',
       lockKey: 'offers' as LockableNavKey,
-      group: 'Vendas',
+      group: 'Marketing',
       icon: BadgePercent,
       hidden: !canViewOffers,
     },
     {
       href: activeStoreId ? '/dashboard/coupons' : fallbackHref,
       label: 'Cupons',
-      group: 'Vendas',
+      group: 'Marketing',
       icon: TicketPercent,
       hidden: !canViewCoupons,
+    },
+    {
+      href: activeStoreId ? '/dashboard/loyalty' : fallbackHref,
+      label: 'Fidelidade',
+      lockKey: 'loyalty' as LockableNavKey,
+      group: 'Marketing',
+      icon: Gift,
+      hidden: !canViewLoyalty,
+    },
+    {
+      href: activeStoreId ? '/dashboard/customers' : fallbackHref,
+      label: 'Clientes',
+      lockKey: 'customers' as LockableNavKey,
+      group: 'Gestão',
+      icon: UsersRound,
+      hidden: !canViewCustomers,
     },
     {
       href: activeStoreId ? '/dashboard/reports' : fallbackHref,
       label: 'Relatórios',
       lockKey: 'reports' as LockableNavKey,
-      group: 'Vendas',
+      group: 'Gestão',
       icon: ChartNoAxesCombined,
       hidden: !canViewReports,
     },
     {
       href: activeStoreId ? '/dashboard/assistant' : fallbackHref,
       label: 'Assistente',
-      group: 'Vendas',
+      group: 'Gestão',
       icon: AiMark,
       hidden: !canUseAssistant,
     },
@@ -255,7 +262,7 @@ function Navigation({
       href: activeStoreId ? `/dashboard/stores/${activeStoreId}` : fallbackHref,
       label: 'Minha loja',
       icon: Settings,
-      group: 'Loja',
+      group: 'Gestão',
     },
   ]
     .map((item) => {
@@ -268,10 +275,22 @@ function Navigation({
     })
     .filter((item) => !item.hidden);
 
+  // Marca só o item mais específico: em /dashboard/catalog/categories, "Categorias" e não "Produtos".
+  const activeHref = navItems
+    .filter((item) =>
+      item.exact
+        ? pathname === item.href
+        : pathname === item.href || pathname.startsWith(`${item.href}/`),
+    )
+    .reduce<string | null>(
+      (best, item) => (best === null || item.href.length > best.length ? item.href : best),
+      null,
+    );
+
   return (
     <nav aria-label="Navegação do estabelecimento" className="space-y-1.5">
       {navItems.map((item, index) => {
-        const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
+        const active = item.href === activeHref;
         const startsGroup = index === 0 || navItems[index - 1]?.group !== item.group;
         const link = (
           <Link

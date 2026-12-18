@@ -18,6 +18,8 @@ import {
 } from '@/features/catalog/actions';
 import { IMAGE_ACCEPT, uploadTenantImage } from '@/features/assets/prepare-image';
 import { categoryHref } from '@/features/catalog/components/category-actions';
+import { createCategoryFromPresetAction } from '@/features/catalog/catalog-tools-actions';
+import { formatCurrency } from '@/lib/utils';
 import { FormMessage } from '@/components/shared/form-message';
 import { FormSubmitButton } from '@/components/shared/form-submit-button';
 import { PreservingForm } from '@/components/shared/preserving-form';
@@ -49,6 +51,18 @@ interface CategoryFormProps {
   productsPanel?: ReactNode;
   productCount?: number;
   initialTab?: CategoryTab;
+  /** Modelo escolhido na criação: preenche os campos e oferece produtos de exemplo. */
+  preset?: CategoryFormPreset;
+}
+
+export interface CategoryFormPreset {
+  key: string;
+  name: string;
+  description: string;
+  weekdays: CategoryWeekday[];
+  startMinute: number | null;
+  endMinuteExclusive: number | null;
+  sampleProducts: { name: string; price: number }[];
 }
 
 export function CategoryForm({
@@ -57,16 +71,34 @@ export function CategoryForm({
   productsPanel,
   productCount = 0,
   initialTab = 'informacoes',
+  preset,
 }: CategoryFormProps) {
   const router = useRouter();
   const isEditing = !!category;
   const [tab, setTab] = useState<CategoryTab>(initialTab);
   const [error, setError] = useState<string | null>(null);
   const isConcurrencyError = error?.includes('foi alterado por outro usuário');
-  const [weekdays, setWeekdays] = useState<CategoryWeekday[]>(category?.availableWeekdays ?? []);
+  const initial = category
+    ? {
+        name: category.name,
+        description: category.description ?? '',
+        weekdays: category.availableWeekdays ?? [],
+        startMinute: category.availableStartMinute ?? null,
+        endMinute: category.availableEndMinuteExclusive ?? null,
+      }
+    : {
+        name: preset?.name ?? '',
+        description: preset?.description ?? '',
+        weekdays: preset?.weekdays ?? [],
+        startMinute: preset?.startMinute ?? null,
+        endMinute: preset?.endMinuteExclusive ?? null,
+      };
+  const [weekdays, setWeekdays] = useState<CategoryWeekday[]>(initial.weekdays);
   const [hasHours, setHasHours] = useState(
-    category?.availableStartMinute != null && category?.availableEndMinuteExclusive != null,
+    initial.startMinute != null && initial.endMinute != null,
   );
+  const sampleProducts = preset?.sampleProducts ?? [];
+  const [includeSamples, setIncludeSamples] = useState(sampleProducts.length > 0);
   const [pendingImage, setPendingImage] = useState<File | null>(null);
 
   function toggleWeekday(day: CategoryWeekday) {
@@ -93,7 +125,9 @@ export function CategoryForm({
       return;
     }
 
-    const result = await createCategoryAction(formData);
+    const result = preset
+      ? await createCategoryFromPresetAction(formData)
+      : await createCategoryAction(formData);
     if (!result.success) {
       setError(result.error.message);
       toast.error(result.error.message);
@@ -114,7 +148,15 @@ export function CategoryForm({
         );
       }
     }
-    toast.success('Categoria criada! Agora cadastre os produtos dela.');
+    const samples: number =
+      'products' in result.data && typeof result.data.products === 'number'
+        ? result.data.products
+        : 0;
+    toast.success(
+      samples > 0
+        ? `Categoria criada com ${samples === 1 ? '1 produto de exemplo' : `${samples} produtos de exemplo`}. Eles estão ocultos: ajuste os preços e mostre no cardápio.`
+        : 'Categoria criada! Agora cadastre os produtos dela.',
+    );
     router.push(categoryHref(result.data.id, 'produtos'));
     router.refresh();
   }
@@ -146,7 +188,7 @@ export function CategoryForm({
         <Input
           id="name"
           name="name"
-          defaultValue={category?.name ?? ''}
+          defaultValue={initial.name}
           required
           placeholder="Ex: Hambúrgueres"
         />
@@ -157,7 +199,7 @@ export function CategoryForm({
         <Textarea
           id="description"
           name="description"
-          defaultValue={category?.description ?? ''}
+          defaultValue={initial.description}
           rows={2}
           placeholder="Breve descrição desta categoria"
         />
@@ -231,7 +273,7 @@ export function CategoryForm({
               name="availableStart"
               type="time"
               required
-              defaultValue={minuteToTime(category?.availableStartMinute) || '06:00'}
+              defaultValue={minuteToTime(initial.startMinute) || '06:00'}
             />
           </div>
           <div className="space-y-1">
@@ -241,7 +283,7 @@ export function CategoryForm({
               name="availableEnd"
               type="time"
               required
-              defaultValue={minuteToTime(category?.availableEndMinuteExclusive) || '11:00'}
+              defaultValue={minuteToTime(initial.endMinute) || '11:00'}
             />
           </div>
         </div>
@@ -292,8 +334,49 @@ export function CategoryForm({
     return (
       <PreservingForm action={handleSubmit} className="space-y-4">
         {message}
+        {preset ? <input type="hidden" name="presetKey" value={preset.key} /> : null}
         {infoFields}
         {scheduleFields}
+        {sampleProducts.length > 0 ? (
+          <fieldset className="border-border space-y-3 rounded-lg border p-3">
+            <legend className="text-text-primary px-1 text-sm font-medium">
+              Produtos de exemplo
+            </legend>
+            <input type="hidden" name="includeSamples" value={includeSamples ? 'true' : 'false'} />
+            <label className="flex min-h-11 items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={includeSamples}
+                onChange={(event) => setIncludeSamples(event.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0"
+              />
+              <span>
+                <span className="text-text-primary font-medium">
+                  Já criar{' '}
+                  {sampleProducts.length === 1
+                    ? 'este produto'
+                    : `estes ${sampleProducts.length} produtos`}
+                </span>
+                <span className="text-text-secondary block text-xs">
+                  Entram ocultos, com preço de referência. Você ajusta e mostra quando quiser.
+                </span>
+              </span>
+            </label>
+            <ul
+              className={`divide-border divide-y rounded-md text-sm transition-opacity ${includeSamples ? '' : 'opacity-50'}`}
+              aria-label="Produtos de exemplo do modelo"
+            >
+              {sampleProducts.map((product) => (
+                <li key={product.name} className="flex items-center justify-between gap-3 py-1.5">
+                  <span className="text-text-primary truncate">{product.name}</span>
+                  <span className="text-text-secondary font-mono text-xs">
+                    {formatCurrency(product.price)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </fieldset>
+        ) : null}
         {footer}
       </PreservingForm>
     );

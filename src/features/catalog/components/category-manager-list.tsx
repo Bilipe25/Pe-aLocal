@@ -10,6 +10,7 @@ import { CatalogSortableList } from '@/features/catalog/components/catalog-sorta
 import {
   categoryHref,
   CategoryMenu,
+  type CategoryMenuProduct,
   CategoryVisibilitySwitch,
 } from '@/features/catalog/components/category-actions';
 import { describeCategorySchedule, type CategoryWeekday } from '@/domain/catalog/category-schedule';
@@ -29,13 +30,18 @@ export interface ManagedCategory {
 /** Lista das categorias: arraste ou use as setas para mudar a ordem do cardápio. */
 export function CategoryManagerList({
   categories,
+  productsByCategory,
   canManageCatalog,
   canReorderCatalog,
+  canManageAvailability,
   canArchiveCatalog,
 }: {
   categories: ManagedCategory[];
+  /** Produtos de cada categoria, para as ações em lote do menu. */
+  productsByCategory: Record<string, CategoryMenuProduct[]>;
   canManageCatalog: boolean;
   canReorderCatalog: boolean;
+  canManageAvailability: boolean;
   canArchiveCatalog: boolean;
 }) {
   const byId = new Map(categories.map((category) => [category.id, category]));
@@ -61,12 +67,16 @@ export function CategoryManagerList({
           )}
         </span>
         <div className="min-w-0 flex-1">
-          <Link
-            href={categoryHref(category.id)}
-            className="text-text-primary hover:text-brand-700 focus-visible:ring-brand-500 block truncate rounded-sm font-semibold underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:outline-none"
-          >
-            {category.name}
-          </Link>
+          {canManageCatalog ? (
+            <Link
+              href={categoryHref(category.id)}
+              className="text-text-primary hover:text-brand-700 focus-visible:ring-brand-500 block truncate rounded-sm font-semibold underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:outline-none"
+            >
+              {category.name}
+            </Link>
+          ) : (
+            <p className="text-text-primary truncate font-semibold">{category.name}</p>
+          )}
           <p className="text-text-secondary mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <span>{count === 1 ? '1 produto' : `${count} produtos`}</span>
             {schedule ? (
@@ -99,12 +109,13 @@ export function CategoryManagerList({
               canMoveDown={index < total - 1}
             />
           ) : null}
-          {canManageCatalog || canArchiveCatalog ? (
+          {canManageCatalog || canManageAvailability || canArchiveCatalog ? (
             <CategoryMenu
               categoryId={category.id}
               categoryName={category.name}
-              productCount={count}
+              products={productsByCategory[category.id] ?? []}
               canManageCatalog={canManageCatalog}
+              canManageAvailability={canManageAvailability}
               canArchiveCatalog={canArchiveCatalog}
             />
           ) : null}

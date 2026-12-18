@@ -41,6 +41,10 @@ export default async function CategoryPage({
 
   const products = await productRepo.listProductsByCategory(category.id, session.tenantId);
   const canReorderCatalog = hasTenantPermission(session.tenantRole, Permission.REORDER_CATALOG);
+  const canManageAvailability = hasTenantPermission(
+    session.tenantRole,
+    Permission.MANAGE_PRODUCT_AVAILABILITY,
+  );
   const canArchiveCatalog = hasTenantPermission(
     session.tenantRole,
     Permission.ARCHIVE_CATALOG_ITEMS,
@@ -72,9 +76,11 @@ export default async function CategoryPage({
             <CategoryMenu
               categoryId={category.id}
               categoryName={category.name}
-              productCount={products.length}
+              products={products}
               canManageCatalog
+              canManageAvailability={canManageAvailability}
               canArchiveCatalog={canArchiveCatalog}
+              onCategoryPage
             />
           </div>
         }

@@ -7,15 +7,34 @@ import { Button } from '@/components/ui/button';
 import { CategoryManagerList } from '@/features/catalog/components/category-manager-list';
 import { hasTenantPermission, Permission } from '@/server/permissions';
 import * as categoryRepo from '@/server/repositories/category.repository';
+import * as productRepo from '@/server/repositories/product.repository';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
 
 export const metadata = { title: 'Categorias' };
 
 export default async function CategoriesPage() {
   const { session, store } = await requireActiveStoreContext(Permission.VIEW_CATALOG);
-  const categories = await categoryRepo.listCategories(session.tenantId, store.id);
+  const [categories, products] = await Promise.all([
+    categoryRepo.listCategories(session.tenantId, store.id),
+    productRepo.listProducts(session.tenantId, store.id),
+  ]);
+  const productsByCategory: Record<
+    string,
+    { name: string; basePrice: number; isSoldOut: boolean }[]
+  > = {};
+  for (const product of products) {
+    (productsByCategory[product.category.id] ??= []).push({
+      name: product.name,
+      basePrice: product.basePrice,
+      isSoldOut: product.isSoldOut,
+    });
+  }
   const canManageCatalog = hasTenantPermission(session.tenantRole, Permission.MANAGE_CATALOG);
   const canReorderCatalog = hasTenantPermission(session.tenantRole, Permission.REORDER_CATALOG);
+  const canManageAvailability = hasTenantPermission(
+    session.tenantRole,
+    Permission.MANAGE_PRODUCT_AVAILABILITY,
+  );
   const canArchiveCatalog = hasTenantPermission(
     session.tenantRole,
     Permission.ARCHIVE_CATALOG_ITEMS,
@@ -27,7 +46,6 @@ export default async function CategoriesPage() {
       <PageHeader
         title="Categorias"
         description="A ordem aqui é a ordem do cardápio. Arraste pela alça ou use as setas."
-        backHref="/dashboard/catalog"
         actions={
           canManageCatalog ? (
             <Button asChild size="sm">
@@ -64,7 +82,9 @@ export default async function CategoriesPage() {
           </div>
           <CategoryManagerList
             categories={categories}
+            productsByCategory={productsByCategory}
             canManageCatalog={canManageCatalog}
+            canManageAvailability={canManageAvailability}
             canReorderCatalog={canReorderCatalog}
             canArchiveCatalog={canArchiveCatalog}
           />
