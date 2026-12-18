@@ -34,3 +34,22 @@ export function aiPlanTier(entitlement: AiTierEntitlement | null | undefined): A
 export function aiDailyLimit(entitlement: AiTierEntitlement | null | undefined): number {
   return AI_DAILY_LIMITS[aiPlanTier(entitlement)];
 }
+
+const TIER_LABELS: Record<AiPlanTier, string> = {
+  ESSENTIAL: 'Essencial',
+  PROFESSIONAL: 'Profissional',
+  COMPLETE: 'Completo',
+};
+
+/** Próxima faixa com mais IA por dia (para o convite de troca de plano). */
+export function aiQuotaUpgrade(limit: number): { planLabel: string; limit: number } | null {
+  const tiers = Object.entries(AI_DAILY_LIMITS) as Array<[AiPlanTier, number]>;
+  const next = tiers.find(([, tierLimit]) => tierLimit > limit);
+  return next ? { planLabel: TIER_LABELS[next[0]], limit: next[1] } : null;
+}
+
+/** Nível da cota para a cor do medidor. */
+export function aiQuotaLevel(remaining: number, limit: number): 'ok' | 'low' | 'out' {
+  if (remaining <= 0) return 'out';
+  return remaining <= Math.max(2, Math.ceil(limit * 0.2)) ? 'low' : 'ok';
+}

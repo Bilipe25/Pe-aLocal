@@ -630,7 +630,7 @@ export function CatalogToolsBar({
               size="sm"
               onClick={() => setOpenTool('ai-import')}
             >
-              <Sparkles aria-hidden="true" /> Importar de texto
+              <Sparkles aria-hidden="true" /> Importar com IA
             </Button>
           ) : null}
           <Button type="button" variant="ghost" size="sm" onClick={() => setOpenTool('template')}>
@@ -701,9 +701,9 @@ export function CatalogStartOptions({ aiAvailable = false }: { aiAvailable?: boo
             className="border-border hover:border-brand-400 hover:bg-surface-secondary flex flex-col items-start gap-2 rounded-xl border p-4 text-left transition-colors"
           >
             <Sparkles className="text-brand-600 h-6 w-6" aria-hidden="true" />
-            <span className="text-text-primary font-semibold">Colar o cardápio</span>
+            <span className="text-text-primary font-semibold">Importar o cardápio com IA</span>
             <span className="text-text-secondary text-sm">
-              Cole o texto do WhatsApp ou do PDF e a IA organiza produtos e preços.
+              Envie uma foto ou PDF, ou cole o texto do WhatsApp. A IA organiza produtos e preços.
             </span>
           </button>
         ) : null}

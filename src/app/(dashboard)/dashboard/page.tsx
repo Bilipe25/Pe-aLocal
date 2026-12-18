@@ -3,6 +3,8 @@ import { ArrowRight, ExternalLink, Gift, ListChecks, Star, UserRoundSearch } fro
 import { redirect } from 'next/navigation';
 
 import { AiDailySummary } from '@/features/ai/components/ai-daily-summary';
+import { AiReviewReply } from '@/features/ai/components/ai-review-reply';
+import { StoreAlerts } from '@/features/ai/components/store-alerts';
 import { StoreWelcome } from '@/features/stores/components/store-welcome';
 import { DashboardOverview } from '@/components/dashboard/dashboard-overview';
 import { PageHeader } from '@/components/shared/page-header';
@@ -22,6 +24,7 @@ import { getActiveStoreContext } from '@/server/services/store-context.service';
 import { getStoreOverview } from '@/server/services/store-settings.service';
 import { getCustomerRelationshipHomeInsights } from '@/server/services/customer-relationship.service';
 import { getStoreReviewSummary } from '@/server/services/order-review.service';
+import { getStoreAlerts } from '@/server/services/store-alerts.service';
 
 export const metadata = {
   title: 'Visão geral',
@@ -62,9 +65,21 @@ export default async function DashboardPage({
     hasTenantPermission(activeStore.session.tenantRole, Permission.VIEW_BASIC_REPORTS) &&
     isAiAvailable();
   // Resumo já feito hoje aparece sozinho, sem gastar IA de novo.
-  const savedSummary = showAiSummary
-    ? await readSavedDailySummary(activeStore.store.id, activeStore.store.timeZone)
-    : null;
+  const canSeeNumbers =
+    !guide && hasTenantPermission(activeStore.session.tenantRole, Permission.VIEW_BASIC_REPORTS);
+  const [savedSummary, alerts] = await Promise.all([
+    showAiSummary
+      ? readSavedDailySummary(activeStore.store.id, activeStore.store.timeZone)
+      : Promise.resolve(null),
+    canSeeNumbers
+      ? getStoreAlerts({
+          tenantId: activeStore.session.tenantId,
+          storeId: activeStore.store.id,
+          timeZone: activeStore.store.timeZone,
+          operationalSlaEnabled: Boolean(activeStore.store.entitlement?.operationalSlaEnabled),
+        })
+      : Promise.resolve([]),
+  ]);
   return (
     <div>
       {guide ? (
@@ -123,6 +138,7 @@ export default async function DashboardPage({
       {showAiSummary ? (
         <AiDailySummary className="mt-5 sm:mt-6" initialSummary={savedSummary} />
       ) : null}
+      <StoreAlerts className="mt-5 sm:mt-6" alerts={alerts} aiEnabled={showAiSummary} />
       {relationshipInsights &&
       (relationshipInsights.attention > 0 || relationshipInsights.nearReward > 0) ? (
         <section
@@ -168,7 +184,8 @@ export default async function DashboardPage({
       ) : null}
       {reviews.count > 0 || reviews.recent.length > 0 ? (
         <section
-          className="border-border bg-surface mt-5 rounded-xl border p-4 sm:mt-6"
+          id="avaliacoes"
+          className="border-border bg-surface mt-5 scroll-mt-20 rounded-xl border p-4 sm:mt-6"
           aria-labelledby="reviews-title"
         >
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -195,6 +212,7 @@ export default async function DashboardPage({
                     {review.customerName ? ` · ${review.customerName}` : ''}
                   </p>
                   <p className="text-text-secondary mt-0.5 break-words">“{review.comment}”</p>
+                  {showAiSummary ? <AiReviewReply orderId={review.orderId} /> : null}
                 </li>
               ))}
             </ul>

@@ -8,8 +8,13 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import type { AssistantActionProposal } from '@/domain/ai/assistant-actions';
 import { setProductAvailabilityAction } from '@/features/catalog/actions';
-import { updateProductPriceAction } from '@/features/catalog/catalog-tools-actions';
-import { formatCurrency } from '@/lib/utils';
+import {
+  setCategoryProductsVisibilityAction,
+  updateProductPriceAction,
+} from '@/features/catalog/catalog-tools-actions';
+import { notifyStoreMemoryChange } from '@/features/ai/assistant-events';
+import { addStoreMemoryAction, removeStoreMemoryAction } from '@/features/ai/memory-actions';
+import { toggleStoreStatusAction, updateEstimatedTimeAction } from '@/features/stores/actions';
 
 /** Tempo para desfazer depois de confirmar. */
 const UNDO_SECONDS = 10;
@@ -19,67 +24,136 @@ const DONE_MESSAGES: Record<AssistantActionProposal['kind'], (name: string) => s
   RESUME_PRODUCT: (name) => `${name} voltou ao cardápio.`,
   CHANGE_PRICE: (name) => `Preço de ${name} atualizado.`,
   CREATE_PROMOTION: (name) => `Promoção de ${name} aberta.`,
+  PAUSE_CATEGORY: (name) => `${name} saiu do cardápio.`,
+  RESUME_CATEGORY: (name) => `${name} voltou ao cardápio.`,
+  STORE_STATUS: () => 'Status da loja atualizado.',
+  DELIVERY_TIME: () => 'Tempo de entrega atualizado.',
+  CREATE_COUPON: (name) => `Cupom ${name} aberto.`,
+  REMEMBER: () => 'Guardado na memória da loja.',
 };
-
-function availabilityLabel(isAvailable?: boolean, isSoldOut?: boolean) {
-  if (isSoldOut) return 'Esgotado';
-  return isAvailable === false ? 'Fora do cardápio' : 'À venda';
-}
 
 /** Antes → depois, para o dono ver exatamente o que muda. */
 function ChangePreview({ action }: { action: AssistantActionProposal }) {
-  let before: string | null = null;
-  let after: string | null = null;
-  if (action.kind === 'CHANGE_PRICE' && action.currentPriceCents !== undefined) {
-    before = formatCurrency(action.currentPriceCents);
-    after = formatCurrency(action.newPriceCents ?? 0);
-  } else if (action.kind === 'PAUSE_PRODUCT') {
-    before = availabilityLabel(action.wasAvailable, action.wasSoldOut);
-    after = 'Esgotado';
-  } else if (action.kind === 'RESUME_PRODUCT') {
-    before = availabilityLabel(action.wasAvailable, action.wasSoldOut);
-    after = 'À venda';
-  }
-  if (!before || !after) return null;
+  if (!action.before || !action.after) return null;
   return (
     <p className="flex flex-wrap items-center gap-2 text-sm">
-      <span className="text-text-secondary font-medium">{action.productName}</span>
-      <span className="text-text-tertiary line-through">{before}</span>
+      <span className="text-text-secondary font-medium">{action.targetName}</span>
+      <span className="text-text-tertiary line-through">{action.before}</span>
       <ArrowRight className="text-text-tertiary size-3.5" aria-label="para" />
-      <span className="text-text-primary font-semibold">{after}</span>
+      <span className="text-text-primary font-semibold">{action.after}</span>
     </p>
   );
 }
 
-async function execute(action: AssistantActionProposal) {
+type Outcome =
+  | { success: true; configurationVersion?: number; createdId?: string }
+  | { success: false; message: string };
+
+/** As ações do painel devolvem formatos um pouco diferentes; aqui vira um só. */
+function outcome(result: {
+  success: boolean;
+  error?: { message: string };
+  configurationVersion?: number;
+}): Outcome {
+  return result.success
+    ? { success: true, configurationVersion: result.configurationVersion }
+    : { success: false, message: result.error?.message ?? 'Não foi possível concluir.' };
+}
+
+async function execute(action: AssistantActionProposal): Promise<Outcome> {
   switch (action.kind) {
     case 'PAUSE_PRODUCT':
-      return setProductAvailabilityAction(action.productId, { isSoldOut: true });
+      return outcome(await setProductAvailabilityAction(action.targetId, { isSoldOut: true }));
     case 'RESUME_PRODUCT':
-      return setProductAvailabilityAction(action.productId, {
-        isSoldOut: false,
-        isAvailable: true,
-      });
+      return outcome(
+        await setProductAvailabilityAction(action.targetId, {
+          isSoldOut: false,
+          isAvailable: true,
+        }),
+      );
     case 'CHANGE_PRICE':
-      return updateProductPriceAction(action.productId, (action.newPriceCents ?? 0) / 100);
+      return outcome(
+        await updateProductPriceAction(action.targetId, (action.newPriceCents ?? 0) / 100),
+      );
+    case 'PAUSE_CATEGORY':
+    case 'RESUME_CATEGORY':
+      return outcome(
+        await setCategoryProductsVisibilityAction(
+          action.targetId,
+          action.kind === 'RESUME_CATEGORY',
+        ),
+      );
+    case 'STORE_STATUS':
+      return outcome(
+        await toggleStoreStatusAction(
+          action.targetId,
+          action.configurationVersion ?? 0,
+          action.newStatus ?? 'CLOSED',
+        ),
+      );
+    case 'DELIVERY_TIME':
+      return outcome(
+        await updateEstimatedTimeAction(
+          action.targetId,
+          action.configurationVersion ?? 0,
+          action.newMinutes ?? { min: 30, max: 50 },
+        ),
+      );
+    case 'REMEMBER': {
+      const result = await addStoreMemoryAction(action.memoryText ?? '');
+      if (!result.success) return { success: false, message: result.error.message };
+      notifyStoreMemoryChange({ type: 'added', item: result.data });
+      return { success: true, createdId: result.data.id };
+    }
     case 'CREATE_PROMOTION':
-      return { success: true as const };
+    case 'CREATE_COUPON':
+      return { success: true };
   }
 }
 
-/** Volta o produto a como estava antes da confirmação. */
-async function revert(action: AssistantActionProposal) {
+/** Volta a como estava antes da confirmação. */
+async function revert(
+  action: AssistantActionProposal,
+  configurationVersion: number | undefined,
+  createdId: string | undefined,
+): Promise<Outcome> {
   switch (action.kind) {
+    case 'REMEMBER': {
+      if (!createdId) return { success: true };
+      const result = outcome(await removeStoreMemoryAction(createdId));
+      if (result.success) notifyStoreMemoryChange({ type: 'removed', id: createdId });
+      return result;
+    }
     case 'PAUSE_PRODUCT':
     case 'RESUME_PRODUCT':
-      return setProductAvailabilityAction(action.productId, {
-        isSoldOut: Boolean(action.wasSoldOut),
-        isAvailable: action.wasAvailable !== false,
-      });
+      return outcome(
+        await setProductAvailabilityAction(action.targetId, {
+          isSoldOut: Boolean(action.wasSoldOut),
+          isAvailable: action.wasAvailable !== false,
+        }),
+      );
     case 'CHANGE_PRICE':
-      return updateProductPriceAction(action.productId, (action.currentPriceCents ?? 0) / 100);
-    case 'CREATE_PROMOTION':
-      return { success: true as const };
+      return outcome(
+        await updateProductPriceAction(action.targetId, (action.currentPriceCents ?? 0) / 100),
+      );
+    case 'STORE_STATUS':
+      return outcome(
+        await toggleStoreStatusAction(
+          action.targetId,
+          configurationVersion ?? 0,
+          action.previousStatus ?? 'CLOSED',
+        ),
+      );
+    case 'DELIVERY_TIME':
+      return outcome(
+        await updateEstimatedTimeAction(
+          action.targetId,
+          configurationVersion ?? 0,
+          action.previousMinutes ?? { min: 30, max: 50 },
+        ),
+      );
+    default:
+      return { success: true };
   }
 }
 
@@ -93,7 +167,10 @@ type CardState = 'pending' | 'running' | 'done' | 'undoing' | 'undone' | 'dismis
 export function AiActionCard({ action }: { action: AssistantActionProposal }) {
   const [state, setState] = useState<CardState>('pending');
   const [undoLeft, setUndoLeft] = useState(0);
-  const canUndo = action.kind !== 'CREATE_PROMOTION';
+  const canUndo = action.undoable;
+  // Loja: a versão muda ao confirmar; o desfazer usa a nova.
+  const [version, setVersion] = useState<number | undefined>();
+  const [createdId, setCreatedId] = useState<string | undefined>();
 
   useEffect(() => {
     if (state !== 'done' || undoLeft <= 0) return;
@@ -106,19 +183,21 @@ export function AiActionCard({ action }: { action: AssistantActionProposal }) {
     const result = await execute(action);
     if (!result.success) {
       setState('pending');
-      toast.error(result.error.message);
+      toast.error(result.message);
       return;
     }
+    setVersion(result.configurationVersion);
+    setCreatedId(result.createdId);
     setState('done');
     if (canUndo) setUndoLeft(UNDO_SECONDS);
   }
 
   async function undo() {
     setState('undoing');
-    const result = await revert(action);
+    const result = await revert(action, version, createdId);
     if (!result.success) {
       setState('done');
-      toast.error(result.error.message);
+      toast.error(result.message);
       return;
     }
     setUndoLeft(0);
@@ -143,7 +222,7 @@ export function AiActionCard({ action }: { action: AssistantActionProposal }) {
       >
         <p className="text-success flex items-center gap-1.5 text-sm font-semibold">
           <Check className="size-4" aria-hidden="true" />
-          {DONE_MESSAGES[action.kind](action.productName)}
+          {DONE_MESSAGES[action.kind](action.targetName)}
         </p>
         {canUndo && undoLeft > 0 && (
           <Button

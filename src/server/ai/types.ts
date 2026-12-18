@@ -1,6 +1,20 @@
-export interface AiChatMessage {
-  role: 'system' | 'user' | 'assistant';
-  content: string;
+/** Pedido de ferramenta feito pelo modelo (argumentos em JSON, como vieram). */
+export interface AiToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
+
+export type AiChatMessage =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string; toolCalls?: AiToolCall[] }
+  | { role: 'tool'; content: string; toolCallId: string };
+
+/** Ferramenta que o modelo pode pedir (parâmetros em JSON Schema). */
+export interface AiToolDefinition {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
 }
 
 export interface AiTextRequest {
@@ -9,6 +23,53 @@ export interface AiTextRequest {
   temperature: number;
   /** Tempo máximo de espera; o padrão do provedor serve para textos curtos. */
   timeoutMs?: number;
+  /** Imagens (data URI) junto da última mensagem do usuário: modelos com visão. */
+  images?: string[];
+  /** Ferramentas de consulta que o modelo pode pedir antes de responder. */
+  tools?: AiToolDefinition[];
+}
+
+/**
+ * Mensagens no formato Chat Completions: imagens junto da última mensagem do
+ * usuário e o vai e vem das ferramentas (tool_calls / role "tool").
+ */
+export function toProviderMessages(request: AiTextRequest): unknown[] {
+  const lastUser = request.images?.length
+    ? request.messages.map((message) => message.role).lastIndexOf('user')
+    : -1;
+  return request.messages.map((message, index) => {
+    if (message.role === 'tool') {
+      return { role: 'tool', tool_call_id: message.toolCallId, content: message.content };
+    }
+    if (message.role === 'assistant' && message.toolCalls?.length) {
+      return {
+        role: 'assistant',
+        content: message.content || null,
+        tool_calls: message.toolCalls.map((call) => ({
+          id: call.id,
+          type: 'function',
+          function: { name: call.name, arguments: call.arguments },
+        })),
+      };
+    }
+    if (index === lastUser) {
+      return {
+        role: message.role,
+        content: [
+          { type: 'text', text: message.content },
+          ...request.images!.map((url) => ({ type: 'image_url', image_url: { url } })),
+        ],
+      };
+    }
+    return { role: message.role, content: message.content };
+  });
+}
+
+/** Ferramentas no formato Chat Completions. */
+export function toProviderTools(request: AiTextRequest) {
+  return request.tools?.length
+    ? request.tools.map((tool) => ({ type: 'function', function: tool }))
+    : undefined;
 }
 
 export interface AiTextResult {
@@ -20,6 +81,8 @@ export interface AiTextResult {
   outputTokens: number;
   /** Neurons informados pelo Workers AI (mais preciso que a estimativa). */
   neurons?: number;
+  /** O modelo pediu ferramentas em vez de responder (texto vazio). */
+  toolCalls?: AiToolCall[];
 }
 
 export interface AiProvider {

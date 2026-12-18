@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, Loader2, Sparkles } from 'lucide-react';
+import { AlertTriangle, Camera, Loader2, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,47 @@ import { extractMenuFromTextAction } from '@/features/ai/catalog-actions';
 import { importCatalogAction } from '@/features/catalog/catalog-tools-actions';
 import { ToolDialog } from '@/features/catalog/components/tool-dialog';
 import { formatCurrency } from '@/lib/utils';
+
+/** Foto reduzida no aparelho: sobe rápido e gasta menos IA para ler. */
+async function shrinkPhoto(file: File): Promise<Blob> {
+  if (typeof createImageBitmap !== 'function') return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', 0.85),
+    );
+    return blob ?? file;
+  } catch {
+    return file;
+  }
+}
+
+async function readMenuFile(file: File) {
+  const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+  const body = new FormData();
+  if (isPdf) {
+    body.set('file', file, file.name);
+  } else {
+    body.set('file', await shrinkPhoto(file), 'cardapio.jpg');
+  }
+  const response = await fetch('/api/tenant/ai/menu-file', { method: 'POST', body });
+  const data = (await response.json().catch(() => null)) as {
+    text?: string;
+    truncated?: boolean;
+    source?: 'pdf' | 'photo';
+    message?: string;
+  } | null;
+  if (!response.ok || !data?.text) {
+    throw new Error(data?.message ?? 'Não foi possível ler o arquivo. Tente de novo.');
+  }
+  return { text: data.text, truncated: Boolean(data.truncated), source: data.source ?? 'photo' };
+}
 
 /**
  * Importar o cardápio colando o texto (WhatsApp, PDF, site). A IA só organiza
@@ -32,6 +73,29 @@ export function AiMenuImportTool({
   const [visible, setVisible] = useState(false);
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [readingFile, setReadingFile] = useState<'photo' | 'pdf' | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function onFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    setReadingFile(isPdf ? 'pdf' : 'photo');
+    try {
+      const result = await readMenuFile(file);
+      setText(result.text);
+      toast.success(
+        result.truncated
+          ? 'Cardápio lido. Ele é grande: veio a primeira parte. Confira e organize; depois envie o resto.'
+          : 'Cardápio lido. Confira o texto e toque em “Organizar com IA”.',
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Não foi possível ler o arquivo.');
+    } finally {
+      setReadingFile(null);
+    }
+  }
 
   const selected = rows?.filter((row) => row.selected) ?? [];
   const unverified = rows?.filter((row) => !row.priceInText).length ?? 0;
@@ -95,8 +159,8 @@ export function AiMenuImportTool({
       open={open}
       onOpenChange={onOpenChange}
       wide
-      title="Importar cardápio de um texto"
-      description="Cole o cardápio do WhatsApp, de um PDF ou do site. A IA organiza em categorias, produtos e preços para você conferir antes de importar."
+      title="Importar cardápio com IA"
+      description="Envie uma foto ou PDF do cardápio, ou cole o texto do WhatsApp ou do site. A IA organiza em categorias, produtos e preços para você conferir antes de importar."
       footer={
         rows ? (
           <>
@@ -113,7 +177,10 @@ export function AiMenuImportTool({
             <Button variant="outline" onClick={() => onOpenChange(false)} disabled={reading}>
               Cancelar
             </Button>
-            <Button onClick={organize} disabled={reading || text.trim().length < 20}>
+            <Button
+              onClick={organize}
+              disabled={reading || readingFile !== null || text.trim().length < 20}
+            >
               {reading ? (
                 <Loader2 className="animate-spin" aria-hidden="true" />
               ) : (
@@ -126,25 +193,62 @@ export function AiMenuImportTool({
       }
     >
       {!rows ? (
-        <div className="space-y-1.5">
-          <Label htmlFor="ai-import-text">Texto do cardápio</Label>
-          <textarea
-            id="ai-import-text"
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            rows={10}
-            maxLength={AI_MENU_IMPORT_MAX_CHARS}
-            placeholder={
-              '🍔 LANCHES\nX-Burguer ....... R$ 18,00\nPão, carne e queijo\nX-Bacon ......... R$ 22,00\n\n🥤 BEBIDAS\nCoca-Cola lata 6,00'
-            }
-            className="border-border bg-surface text-text-primary w-full rounded-lg border p-3 text-sm"
-          />
-          <p className="text-text-tertiary flex justify-between gap-2 text-xs">
-            <span>Adicionais (bacon extra, borda…) você configura depois em cada produto.</span>
-            <span>
-              {text.length}/{AI_MENU_IMPORT_MAX_CHARS}
-            </span>
-          </p>
+        <div className="space-y-3">
+          <div className="border-brand-200 bg-brand-50/60 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed p-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">Tem o cardápio impresso ou em PDF?</p>
+              <p className="text-text-secondary text-xs">
+                A IA copia o texto para você conferir aqui embaixo. Foto nítida, de frente e com boa
+                luz.
+              </p>
+            </div>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              className="sr-only"
+              onChange={onFile}
+              tabIndex={-1}
+              aria-hidden="true"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => fileRef.current?.click()}
+              disabled={readingFile !== null || reading}
+            >
+              {readingFile ? (
+                <Loader2 className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Camera aria-hidden="true" />
+              )}
+              {readingFile === 'photo'
+                ? 'Lendo a foto… (até 1 minuto)'
+                : readingFile === 'pdf'
+                  ? 'Lendo o PDF…'
+                  : 'Enviar foto ou PDF'}
+            </Button>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ai-import-text">Texto do cardápio</Label>
+            <textarea
+              id="ai-import-text"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              rows={10}
+              maxLength={AI_MENU_IMPORT_MAX_CHARS}
+              placeholder={
+                '🍔 LANCHES\nX-Burguer ....... R$ 18,00\nPão, carne e queijo\nX-Bacon ......... R$ 22,00\n\n🥤 BEBIDAS\nCoca-Cola lata 6,00'
+              }
+              className="border-border bg-surface text-text-primary w-full rounded-lg border p-3 text-sm"
+            />
+            <p className="text-text-tertiary flex justify-between gap-2 text-xs">
+              <span>Adicionais (bacon extra, borda…) você configura depois em cada produto.</span>
+              <span>
+                {text.length}/{AI_MENU_IMPORT_MAX_CHARS}
+              </span>
+            </p>
+          </div>
         </div>
       ) : (
         <div className="space-y-3" aria-live="polite">

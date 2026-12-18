@@ -17,6 +17,7 @@ import {
   updateStoreOperationalSettings,
   updateStorePaymentSettings,
   updateStorefrontDisplaySettings,
+  updateStoreEstimatedTime,
   updateStoreStatus,
   type StoreConfigurationMutationResult,
 } from '@/server/services/store-settings.service';
@@ -213,5 +214,15 @@ export async function toggleStoreStatusAction(
 ) {
   return executeStoreMutation(() =>
     updateStoreStatus(storeId, expectedConfigurationVersion, status),
+  );
+}
+
+export async function updateEstimatedTimeAction(
+  storeId: string,
+  expectedConfigurationVersion: number,
+  minutes: { min: number; max: number },
+) {
+  return executeStoreMutation(() =>
+    updateStoreEstimatedTime(storeId, expectedConfigurationVersion, minutes),
   );
 }

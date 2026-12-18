@@ -18,6 +18,8 @@ import type { AssistantActionProposal } from '@/domain/ai/assistant-actions';
 import { suggestionsForPath } from '@/domain/ai/chat-format';
 import { askAssistantStream, AskStreamError } from '@/features/ai/ask-stream';
 import { AiActionCard } from '@/features/ai/components/ai-action-card';
+import { AiAnswerFeedback } from '@/features/ai/components/ai-answer-feedback';
+import { AiQuotaNotice, AiQuotaPill } from '@/features/ai/components/ai-quota';
 import { AiRichText, AiScreenLinks } from '@/features/ai/components/ai-rich-text';
 import { cn } from '@/lib/utils';
 
@@ -26,8 +28,15 @@ interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   /** Ação sugerida pela IA e conferida pelo servidor (o dono confirma). */
-  action?: AssistantActionProposal | null;
+  actions?: AssistantActionProposal[];
   status?: 'streaming' | 'stopped';
+  /** Aviso enquanto o assistente consulta dados (ferramentas). */
+  statusText?: string;
+  /** Identifica a resposta guardada no servidor (para 👍/👎). */
+  answerKey?: string;
+  /** A pergunta que gerou esta resposta (vai junto do 👍/👎). */
+  question?: string;
+  feedback?: 'up' | 'down';
 }
 
 interface StoredChat {
@@ -83,7 +92,15 @@ function saveChat(storeId: string, messages: ChatMessage[]) {
       savedAt: Date.now(),
       messages: messages
         .slice(-MAX_STORED_MESSAGES)
-        .map(({ id, role, content, status }) => ({ id, role, content, status })),
+        .map(({ id, role, content, status, answerKey, question, feedback }) => ({
+          id,
+          role,
+          content,
+          status,
+          answerKey,
+          question,
+          feedback,
+        })),
     };
     window.localStorage.setItem(storageKey(storeId), JSON.stringify(stored));
   } catch {
@@ -116,6 +133,8 @@ export interface AiStoreChatProps {
   currentPath?: string;
   /** Painel: fechar (e fechar ao abrir um atalho). */
   onClose?: () => void;
+  /** Pergunta para fazer assim que abrir (o lojista tocou num alerta). */
+  autoAsk?: string | null;
 }
 
 /**
@@ -131,6 +150,7 @@ export function AiStoreChat({
   variant = 'page',
   currentPath = '',
   onClose,
+  autoAsk = null,
 }: AiStoreChatProps) {
   // A conversa salva só é lida no navegador (no servidor começa vazia).
   const storedRaw = useSyncExternalStore(
@@ -167,6 +187,18 @@ export function AiStoreChat({
   }, [loading, ownMessages, storeId]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  // Pergunta de um alerta: feita uma vez, logo depois de abrir.
+  const autoAskedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!autoAsk || autoAskedRef.current === autoAsk) return;
+    const timer = setTimeout(() => {
+      autoAskedRef.current = autoAsk;
+      void ask(autoAsk);
+    }, 0);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só quando chega uma pergunta nova
+  }, [autoAsk]);
 
   // Acompanha a resposta enquanto ela chega, sem animação para não pular.
   useEffect(() => {
@@ -213,10 +245,19 @@ export function AiStoreChat({
         { question: trimmed, history },
         {
           signal: controller.signal,
-          onDelta: (partial) => updateAssistant(assistantId, { content: partial }),
+          onDelta: (partial) =>
+            updateAssistant(assistantId, { content: partial, statusText: undefined }),
+          onStatus: (statusText) => updateAssistant(assistantId, { statusText }),
         },
       );
-      updateAssistant(assistantId, { content: done.text, action: done.action, status: undefined });
+      updateAssistant(assistantId, {
+        content: done.text,
+        actions: done.actions ?? [],
+        status: undefined,
+        statusText: undefined,
+        answerKey: done.answerKey,
+        question: trimmed,
+      });
       setQuotaOverride({ remaining: done.quota.remaining, limit: done.quota.limit });
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
@@ -266,13 +307,6 @@ export function AiStoreChat({
     inputRef.current?.focus();
   }
 
-  const quotaLabel =
-    remaining === null
-      ? '…'
-      : limit !== null
-        ? `${remaining} de ${limit} hoje`
-        : `${remaining} ${remaining === 1 ? 'pergunta' : 'perguntas'} hoje`;
-
   return (
     <div
       className={cn(
@@ -291,15 +325,7 @@ export function AiStoreChat({
         ) : (
           <span className="flex-1" />
         )}
-        <span
-          className={cn(
-            'rounded-full px-2.5 py-1 text-xs font-semibold',
-            outOfQuota ? 'bg-error-light text-error' : 'bg-surface-secondary text-text-secondary',
-          )}
-          title="Perguntas de IA que ainda restam hoje"
-        >
-          {quotaLabel}
-        </span>
+        <AiQuotaPill remaining={remaining} limit={limit} />
         {messages.length > 0 && (
           <Button
             type="button"
@@ -366,7 +392,7 @@ export function AiStoreChat({
                     </>
                   ) : (
                     <span className="text-text-secondary flex items-center gap-2">
-                      <TypingDots /> Olhando seus números…
+                      <TypingDots /> {message.statusText ?? 'Olhando seus números…'}
                     </span>
                   )}
                 </div>
@@ -380,7 +406,18 @@ export function AiStoreChat({
                     onNavigate={onClose}
                   />
                 )}
-                {message.action ? <AiActionCard action={message.action} /> : null}
+                {!message.status && message.answerKey ? (
+                  <AiAnswerFeedback
+                    answerKey={message.answerKey}
+                    question={message.question ?? ''}
+                    answer={message.content}
+                    value={message.feedback}
+                    onChange={(feedback) => updateAssistant(message.id, { feedback })}
+                  />
+                ) : null}
+                {message.actions?.map((action) => (
+                  <AiActionCard key={`${action.kind}-${action.targetId}`} action={action} />
+                ))}
               </div>
             ),
           )
@@ -405,6 +442,8 @@ export function AiStoreChat({
           ))}
         </div>
       )}
+
+      <AiQuotaNotice remaining={remaining} limit={limit} className="mx-3 mb-2 sm:mx-4" />
 
       <form
         onSubmit={submit}

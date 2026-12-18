@@ -2,6 +2,8 @@ import 'server-only';
 
 import { unstable_cache } from 'next/cache';
 
+import { weekdayForecast, type DailyPoint } from '@/domain/ai/forecast';
+import { addLocalDays, resolveReportPeriod } from '@/domain/reports/report-period';
 import {
   formatStoreFacts,
   hasActivityToSummarize,
@@ -10,8 +12,9 @@ import {
 import { getStoreLocalDate } from '@/lib/time/store-time';
 import { CACHE_TAGS } from '@/server/cache';
 import { getDb } from '@/server/database/client';
+import * as reportsRepo from '@/server/repositories/reports.repository';
 import { getStoreReviewSummary } from '@/server/services/order-review.service';
-import { getAdvancedReports, type ReportsServiceContext } from '@/server/services/reports.service';
+import { getPartialReports, type ReportsServiceContext } from '@/server/services/reports.service';
 
 export interface StoreFactsContext extends ReportsServiceContext {
   storeName: string;
@@ -36,27 +39,89 @@ async function catalogHealth(tenantId: string, storeId: string) {
   return { activeProducts, withoutImage, withoutDescription, unavailable, categories };
 }
 
+/** Pedidos e vendas por dia num intervalo de datas locais (inclusive). */
+export async function getDailyPoints(
+  context: ReportsServiceContext,
+  startLocalDate: string,
+  endLocalDate: string,
+  now: Date = new Date(),
+): Promise<DailyPoint[]> {
+  const period = resolveReportPeriod(
+    { preset: 'CUSTOM', startLocalDate, endLocalDate },
+    context.timeZone,
+    now,
+  );
+  const rows = await reportsRepo.getReportsSeries(
+    {
+      tenantId: context.tenantId,
+      storeId: context.storeId,
+      timeZone: context.timeZone,
+      ...period.current,
+    },
+    'DAY',
+  );
+  return rows.map((row) => ({
+    localDate: row.key,
+    orderCount: Number(row.orderCount),
+    completedValueCents: Number(row.completedValueCents),
+  }));
+}
+
+/** Previsão de hoje e amanhã pela média do mesmo dia nas últimas 4 semanas. */
+async function forecastFacts(context: ReportsServiceContext, localDate: string, now: Date) {
+  const points = await getDailyPoints(
+    context,
+    addLocalDays(localDate, -28),
+    addLocalDays(localDate, -1),
+    now,
+  );
+  return {
+    today: weekdayForecast(points, localDate, localDate),
+    tomorrow: weekdayForecast(points, addLocalDays(localDate, 1), localDate),
+  };
+}
+
 /**
- * Junta os números que a IA pode usar. Reaproveita os relatórios (que já têm
- * cache de 2 minutos) e não inclui nome, telefone nem comentário de cliente.
+ * Junta os números que a IA pode usar, sem nome, telefone nem comentário de
+ * cliente. Cada período pede só as partes do relatório que a ficha mostra, e
+ * os períodos rodam um depois do outro: três relatórios completos em paralelo
+ * (~40 consultas) estouravam o limite de memória do Worker (128 MB).
  */
 export async function getStoreFacts(context: StoreFactsContext, now: Date = new Date()) {
-  const [today, last7, last30, reviews, catalog] = await Promise.all([
-    getAdvancedReports(context, { preset: 'TODAY' }, now),
-    getAdvancedReports(context, { preset: 'LAST_7_DAYS' }, now),
-    getAdvancedReports(context, { preset: 'LAST_30_DAYS' }, now),
+  const localDate = getStoreLocalDate(now, context.timeZone);
+  const advanced = context.advanced;
+
+  const today = await getPartialReports(context, { preset: 'TODAY' }, { products: true }, now);
+  const last7 = await getPartialReports(
+    context,
+    { preset: 'LAST_7_DAYS' },
+    { series: true, operation: advanced },
+    now,
+  );
+  const last30 = await getPartialReports(
+    context,
+    { preset: 'LAST_30_DAYS' },
+    { products: true, hours: advanced, modalities: advanced },
+    now,
+  );
+  const [reviews, catalog, forecast] = await Promise.all([
     getStoreReviewSummary(context.tenantId, context.storeId, { now }),
     catalogHealth(context.tenantId, context.storeId),
+    forecastFacts(context, localDate, now).catch((error: unknown) => {
+      console.error('[AI_FORECAST_ERROR]', error instanceof Error ? error.message : error);
+      return undefined;
+    }),
   ]);
 
   const input: StoreFactsInput = {
     storeName: context.storeName,
-    localDate: getStoreLocalDate(now, context.timeZone),
+    localDate,
     today,
     last7,
     last30,
-    advanced: context.advanced,
+    advanced,
     reviews: { average: reviews.average, count: reviews.count },
+    forecast,
     catalog,
   };
   return { input, text: formatStoreFacts(input) };
@@ -82,7 +147,7 @@ export function getCachedStoreFacts(context: StoreFactsContext): Promise<CachedS
       return { text: facts.text, hasActivity: hasActivityToSummarize(facts.input) };
     },
     [
-      'ai-store-facts-v1',
+      'ai-store-facts-v3',
       context.tenantId,
       context.storeId,
       context.timeZone,

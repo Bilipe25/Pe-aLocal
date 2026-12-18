@@ -6,7 +6,15 @@ import { WorkersAiProvider } from './providers/workers-ai';
 import type { AiProvider } from './types';
 
 export { readAiConfig, type AiConfig } from './config';
-export { AiProviderError, type AiProvider, type AiTextRequest, type AiTextResult } from './types';
+export {
+  AiProviderError,
+  type AiChatMessage,
+  type AiProvider,
+  type AiTextRequest,
+  type AiTextResult,
+  type AiToolCall,
+  type AiToolDefinition,
+} from './types';
 
 /** Provedor configurado, ou `null` se a IA estiver desligada ou sem credenciais. */
 export function getAiProvider(config: AiConfig = readAiConfig()): AiProvider | null {
@@ -37,4 +45,29 @@ export function getAiFallbackProvider(config: AiConfig = readAiConfig()): AiProv
     config.openAiCompatible.apiKey,
     config.fallbackModel,
   );
+}
+
+/**
+ * Texto de um PDF pela conversão do Workers AI (sem gastar neurons em PDF com
+ * texto). `null` quando o binding não existe neste ambiente.
+ */
+export async function extractPdfText(bytes: ArrayBuffer, name: string): Promise<string | null> {
+  const binding = getAiBinding();
+  if (!binding) return null;
+  const toMarkdown = (
+    binding as unknown as {
+      toMarkdown?: (
+        file: { name: string; blob: Blob },
+        options?: unknown,
+      ) => Promise<{ data?: string; format?: string } | Array<{ data?: string }>>;
+    }
+  ).toMarkdown;
+  if (!toMarkdown) return null;
+  const result = await toMarkdown.call(
+    binding,
+    { name, blob: new Blob([bytes], { type: 'application/pdf' }) },
+    { conversionOptions: { output: { format: 'text' }, pdf: { metadata: false } } },
+  );
+  const item = Array.isArray(result) ? result[0] : result;
+  return typeof item?.data === 'string' ? item.data : '';
 }

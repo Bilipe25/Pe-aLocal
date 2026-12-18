@@ -11,7 +11,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { deleteCouponAction } from '@/features/coupons/actions';
-import { CouponForm, type CouponData } from '@/features/coupons/components/coupon-form';
+import {
+  CouponForm,
+  type CouponData,
+  type CouponDraft,
+} from '@/features/coupons/components/coupon-form';
 import { formatCurrency } from '@/lib/utils';
 
 function couponStatus(coupon: CouponData, now: number) {
@@ -48,8 +52,11 @@ export function CouponsManager({
   total,
   referenceTime,
   timeZone,
+  draft,
 }: {
   timeZone: string;
+  /** Cupom sugerido pelo assistente (abre o formulário preenchido). */
+  draft?: CouponDraft;
   coupons: CouponData[];
   canEdit: boolean;
   page: number;
@@ -58,7 +65,7 @@ export function CouponsManager({
   referenceTime: number;
 }) {
   const router = useRouter();
-  const [creating, setCreating] = useState(canEdit && total === 0);
+  const [creating, setCreating] = useState(canEdit && (total === 0 || Boolean(draft)));
   const [editingId, setEditingId] = useState<string | null>(null);
 
   async function remove(coupon: CouponData) {
@@ -110,7 +117,8 @@ export function CouponsManager({
           </div>
           <CouponForm
             timeZone={timeZone}
-            onCancel={total > 0 ? () => setCreating(false) : undefined}
+            draft={draft}
+            onCancel={total > 0 || draft ? () => setCreating(false) : undefined}
             onSaved={() => setCreating(false)}
           />
         </section>
