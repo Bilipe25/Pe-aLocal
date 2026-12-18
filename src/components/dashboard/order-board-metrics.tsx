@@ -95,6 +95,7 @@ export function OrderBoardMetrics({ summary }: { summary: OrderBoardSummaryDTO }
           <div
             key={metric.key}
             className="orders-metric-card"
+            data-alert={metric.key === 'delayedCount' && count > 0 ? 'true' : undefined}
             aria-label={orderCountLabel(count, metric.singularLabel, metric.pluralLabel)}
           >
             <span className={cn('orders-metric-icon', metric.tone)}>
@@ -104,7 +105,7 @@ export function OrderBoardMetrics({ summary }: { summary: OrderBoardSummaryDTO }
               <span className="text-text-secondary block truncate text-xs font-medium">
                 {metric.label}
               </span>
-              <strong className="text-text-primary block font-mono text-lg leading-tight">
+              <strong className="text-text-primary block text-xl leading-tight font-semibold tracking-[-0.02em] tabular-nums">
                 {count}
               </strong>
             </span>

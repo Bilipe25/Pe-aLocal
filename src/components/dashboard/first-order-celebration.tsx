@@ -44,7 +44,7 @@ export function FirstOrderCelebration({
   return (
     <Dialog.Root open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
       <Dialog.Portal>
-        <Dialog.Overlay className="first-order-overlay bg-tinta/60 fixed inset-0 z-50" />
+        <Dialog.Overlay className="first-order-overlay fixed inset-0 z-50 bg-[rgb(20_18_15/0.5)]" />
         <Dialog.Content className="first-order-content bg-surface fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl p-6 text-center shadow-xl focus:outline-none">
           <div
             className="first-order-icon bg-brand-50 text-brand-600 mx-auto flex h-16 w-16 items-center justify-center rounded-full"

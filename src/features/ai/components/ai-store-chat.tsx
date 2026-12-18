@@ -8,7 +8,9 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import { Loader2, Mic, RotateCcw, SendHorizontal, Sparkles, Square, X } from 'lucide-react';
+import { Loader2, Mic, RotateCcw, SendHorizontal, Square, X } from 'lucide-react';
+import { Illustration } from '@/components/shared/illustrations';
+import { AiMark } from '@/features/ai/components/ai-mark';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -252,13 +254,13 @@ export function AiStoreChat({
         'flex min-h-0 flex-col',
         isPanel
           ? 'h-full'
-          : 'border-border bg-surface h-[calc(100dvh-17rem)] min-h-[26rem] rounded-xl border xl:h-[calc(100dvh-15rem)]',
+          : 'bg-surface shadow-card h-[calc(100dvh-17rem)] min-h-[26rem] w-full min-w-0 rounded-xl xl:h-[calc(100dvh-15rem)]',
       )}
     >
       <div className="border-border flex min-h-14 items-center gap-2 border-b px-3 sm:px-4">
         {isPanel ? (
-          <h2 className="flex min-w-0 flex-1 items-center gap-2 font-bold">
-            <Sparkles className="text-brand-600 size-5 shrink-0" aria-hidden="true" />
+          <h2 className="flex min-w-0 flex-1 items-center gap-2 font-semibold">
+            <AiMark className="text-garrafa-700 size-5 shrink-0" aria-hidden="true" />
             Assistente
           </h2>
         ) : (
@@ -300,10 +302,10 @@ export function AiStoreChat({
       >
         {messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center px-2 text-center">
-            <span className="bg-brand-50 text-brand-600 flex size-12 items-center justify-center rounded-2xl">
-              <Sparkles className="size-6" aria-hidden="true" />
-            </span>
-            <p className="mt-3 font-bold">O que você quer saber hoje?</p>
+            <Illustration name="ticket" className="text-garrafa-800" />
+            <p className="font-display mt-2 text-2xl leading-tight font-semibold text-balance">
+              O que você quer saber hoje?
+            </p>
             <p className="text-text-secondary mt-1 max-w-sm text-sm">
               Evite dados pessoais. A IA recebe sua pergunta e dados da loja. Ao avaliar, você
               compartilha a pergunta e a resposta com a equipe para revisão. Também dá para pedir:
@@ -314,14 +316,14 @@ export function AiStoreChat({
           messages.map((message) =>
             message.role === 'user' ? (
               <div key={message.id} className="flex justify-end">
-                <p className="bg-brand-600 max-w-[85%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-line text-white sm:text-sm">
+                <p className="bg-garrafa-50 text-garrafa-950 animate-rise max-w-[85%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-line sm:text-sm">
                   <span className="sr-only">Você: </span>
                   {message.content}
                 </p>
               </div>
             ) : (
               <div key={message.id} className="flex flex-col items-start gap-2">
-                <div className="bg-surface-secondary text-text-primary max-w-[92%] rounded-2xl rounded-bl-md px-3.5 py-2.5 text-[0.9375rem] leading-relaxed sm:text-sm">
+                <div className="text-text-primary animate-fade max-w-[92%] min-w-0 py-1 text-[0.9375rem] leading-relaxed sm:text-sm">
                   <span className="sr-only">Assistente: </span>
                   {message.content ? (
                     <>
@@ -376,7 +378,7 @@ export function AiStoreChat({
               type="button"
               onClick={() => void ask(suggestion)}
               disabled={loading || outOfQuota}
-              className="border-border bg-surface hover:bg-surface-secondary focus-visible:ring-brand-500 min-h-10 shrink-0 rounded-full border px-3.5 text-left text-sm whitespace-nowrap focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50 sm:whitespace-normal"
+              className="bg-surface-secondary hover:bg-surface-tertiary focus-visible:ring-brand-600 min-h-10 shrink-0 rounded-full px-3.5 text-left text-sm whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50 sm:whitespace-normal"
             >
               {suggestion}
             </button>
@@ -393,7 +395,7 @@ export function AiStoreChat({
         <label htmlFor={`ai-question-${variant}`} className="sr-only">
           Sua pergunta
         </label>
-        <div className="border-border bg-surface focus-within:border-brand-500 focus-within:ring-brand-100 flex items-end gap-2 rounded-2xl border py-1.5 pr-1.5 pl-3.5 focus-within:ring-2">
+        <div className="border-border-strong bg-surface focus-within:border-brand-600 focus-within:ring-brand-100 flex items-end gap-2 rounded-2xl border py-1.5 pr-1.5 pl-3.5 transition-[border-color,box-shadow] focus-within:ring-3">
           <textarea
             ref={inputRef}
             id={`ai-question-${variant}`}

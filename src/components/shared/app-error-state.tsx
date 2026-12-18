@@ -1,9 +1,10 @@
 'use client';
 
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect } from 'react';
 
+import { Illustration } from '@/components/shared/illustrations';
 import { Button } from '@/components/ui/button';
 
 interface AppErrorStateProps {
@@ -41,10 +42,12 @@ export function AppErrorState({
     <section
       role="alert"
       aria-live="assertive"
-      className="border-border bg-surface mx-auto w-full max-w-xl rounded-xl border p-6 shadow-sm"
+      className="bg-surface shadow-card animate-rise mx-auto w-full max-w-xl rounded-2xl p-6 sm:p-8"
     >
-      <AlertTriangle className="text-error h-7 w-7" aria-hidden="true" />
-      <h1 className="text-text-primary mt-3 text-xl font-semibold text-balance">{title}</h1>
+      <Illustration name="spill" className="-ml-2" />
+      <h1 className="font-display text-text-primary mt-2 text-[1.75rem] leading-tight font-semibold text-balance">
+        {title}
+      </h1>
       <p className="text-text-secondary mt-2 text-sm text-pretty">{description}</p>
       {error.digest && (
         <p className="text-text-muted mt-3 text-xs">
@@ -52,10 +55,10 @@ export function AppErrorState({
         </p>
       )}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-        <Button type="button" onClick={reset} className="min-h-11">
+        <Button type="button" onClick={reset}>
           <RefreshCw aria-hidden="true" /> Tentar novamente
         </Button>
-        <Button asChild variant="outline" className="min-h-11">
+        <Button asChild variant="outline">
           <Link href={homeHref}>{homeLabel}</Link>
         </Button>
       </div>

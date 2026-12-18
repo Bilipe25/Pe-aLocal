@@ -8,11 +8,11 @@ import {
   Lightbulb,
   Loader2,
   RefreshCw,
-  Sparkles,
   Star,
   TrendingUp,
   type LucideIcon,
 } from 'lucide-react';
+import { AiMark } from '@/features/ai/components/ai-mark';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -37,10 +37,10 @@ function SummaryBody({ text }: { text: string }) {
   return (
     <ul className="mt-3 grid gap-2 sm:grid-cols-3">
       {highlights.map((item, index) => {
-        const Icon = HIGHLIGHT_ICONS[index] ?? Sparkles;
+        const Icon = HIGHLIGHT_ICONS[index] ?? AiMark;
         return (
-          <li key={item.label} className="bg-surface border-brand-100 rounded-lg border p-3">
-            <p className="text-brand-700 flex items-center gap-1.5 text-xs font-bold tracking-wide uppercase">
+          <li key={item.label} className="bg-surface-secondary rounded-lg p-3">
+            <p className="text-garrafa-700 flex items-center gap-1.5 text-xs font-semibold">
               <Icon className="size-3.5" aria-hidden="true" />
               {item.label}
             </p>
@@ -86,14 +86,17 @@ export function AiDailySummary({
 
   return (
     <section
-      className={cn('border-brand-200 bg-brand-50/60 rounded-xl border p-4', className)}
+      className={cn('bg-surface shadow-card rounded-xl p-4 sm:p-5', className)}
       aria-labelledby="ai-daily-summary-title"
       aria-busy={loading}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 id="ai-daily-summary-title" className="flex items-center gap-2 font-bold">
-            <Sparkles className="text-brand-600 size-5" aria-hidden="true" />
+          <h2
+            id="ai-daily-summary-title"
+            className="text-heading flex items-center gap-2 font-semibold"
+          >
+            <AiMark className="text-garrafa-700 size-5" aria-hidden="true" />
             Resumo do dia
           </h2>
           <p className="text-text-secondary mt-1 text-sm">
@@ -103,11 +106,17 @@ export function AiDailySummary({
           </p>
         </div>
         {!summary ? (
-          <Button type="button" size="sm" onClick={() => generate(false)} disabled={loading}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => generate(false)}
+            disabled={loading}
+          >
             {loading ? (
               <Loader2 className="animate-spin" aria-hidden="true" />
             ) : (
-              <Sparkles aria-hidden="true" />
+              <AiMark aria-hidden="true" />
             )}
             {loading ? 'Analisando…' : 'Resumir meu dia'}
           </Button>
@@ -133,7 +142,7 @@ export function AiDailySummary({
         {loading && !summary && (
           <div className="mt-3 grid gap-2 sm:grid-cols-3" aria-hidden="true">
             {[0, 1, 2].map((index) => (
-              <div key={index} className="bg-surface/70 h-20 animate-pulse rounded-lg" />
+              <div key={index} className="bg-surface-secondary h-20 animate-pulse rounded-lg" />
             ))}
           </div>
         )}

@@ -3,7 +3,8 @@ import { useAiScope } from '../scope';
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, Loader2, Sparkles } from 'lucide-react';
+import { Check, Loader2 } from 'lucide-react';
+import { AiMark } from '@/features/ai/components/ai-mark';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -82,7 +83,7 @@ export function AiBatchDescriptions({ missing }: { missing: number }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 id="ai-batch-title" className="flex items-center gap-2 font-bold">
-            <Sparkles className="text-brand-600 size-5" aria-hidden="true" />
+            <AiMark className="text-brand-600 size-5" aria-hidden="true" />
             Descrições com IA
           </h2>
           <p className="text-text-secondary mt-1 text-sm">
@@ -97,7 +98,7 @@ export function AiBatchDescriptions({ missing }: { missing: number }) {
             {loading ? (
               <Loader2 className="animate-spin" aria-hidden="true" />
             ) : (
-              <Sparkles aria-hidden="true" />
+              <AiMark aria-hidden="true" />
             )}
             {loading ? 'Escrevendo…' : 'Escrever descrições'}
           </Button>

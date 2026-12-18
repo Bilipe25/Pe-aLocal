@@ -58,7 +58,7 @@ export function StoreWelcome({
           </div>
           <h1
             id="welcome-title"
-            className="font-display mt-3 text-3xl leading-tight font-bold tracking-tight break-words sm:text-4xl"
+            className="font-display mt-3 text-3xl leading-tight font-semibold tracking-[-0.015em] break-words sm:text-4xl"
           >
             {firstVisit
               ? firstName

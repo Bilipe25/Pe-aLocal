@@ -13,11 +13,11 @@ import {
   Plus,
   PenLine,
   Search,
-  Sparkles,
   ClipboardCheck,
   Upload,
   Wrench,
 } from 'lucide-react';
+import { AiMark } from '@/features/ai/components/ai-mark';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -689,7 +689,7 @@ export function CatalogToolsBar({
       />
       <ToolMenu
         label="IA"
-        icon={<Sparkles aria-hidden="true" />}
+        icon={<AiMark aria-hidden="true" />}
         items={aiTools}
         triggerClassName="border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100 border"
       />
@@ -750,7 +750,7 @@ export function CatalogStartOptions({ aiAvailable = false }: { aiAvailable?: boo
             onClick={() => setOpenTool('ai-import')}
             className="border-border hover:border-brand-400 hover:bg-surface-secondary flex flex-col items-start gap-2 rounded-xl border p-4 text-left transition-colors"
           >
-            <Sparkles className="text-brand-600 h-6 w-6" aria-hidden="true" />
+            <AiMark className="text-brand-600 h-6 w-6" aria-hidden="true" />
             <span className="text-text-primary font-semibold">Importar o cardápio com IA</span>
             <span className="text-text-secondary text-sm">
               Envie uma foto ou PDF, ou cole o texto do WhatsApp. A IA organiza produtos e preços.

@@ -60,7 +60,7 @@ export function AssistantToday({
             {values.map((item) => (
               <div key={item.label} className="min-w-0">
                 <dt className="text-text-secondary text-xs">{item.label}</dt>
-                <dd className="text-text-primary mt-0.5 truncate text-lg font-semibold tabular-nums">
+                <dd className="text-text-primary mt-0.5 truncate text-lg font-semibold">
                   {item.value}
                 </dd>
               </div>

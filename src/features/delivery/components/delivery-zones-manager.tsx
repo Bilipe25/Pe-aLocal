@@ -193,7 +193,7 @@ export function DeliveryZonesManager({
 
       {zones.length === 0 ? (
         <EmptyState
-          icon={<Truck aria-hidden="true" />}
+          illustration="bag"
           title="Defina sua área de entrega"
           description="Cadastre uma região com pelo menos uma faixa de CEP para liberar o cálculo seguro no checkout."
           action={

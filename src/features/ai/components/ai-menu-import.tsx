@@ -3,7 +3,8 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { useAiScope } from '../scope';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, Camera, Loader2, Sparkles } from 'lucide-react';
+import { AlertTriangle, Camera, Loader2 } from 'lucide-react';
+import { AiMark } from '@/features/ai/components/ai-mark';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -198,7 +199,7 @@ export function AiMenuImportTool({
               {reading ? (
                 <Loader2 className="animate-spin" aria-hidden="true" />
               ) : (
-                <Sparkles aria-hidden="true" />
+                <AiMark aria-hidden="true" />
               )}
               {reading ? 'Organizando… (até 1 minuto)' : 'Organizar com IA'}
             </Button>

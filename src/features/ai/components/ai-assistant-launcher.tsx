@@ -3,7 +3,8 @@
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type CSSProperties } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Sparkles } from 'lucide-react';
+
+import { AiMark } from '@/features/ai/components/ai-mark';
 
 import { ASK_ASSISTANT_EVENT } from '@/features/ai/assistant-events';
 import { AiStoreChat } from '@/features/ai/components/ai-store-chat';
@@ -129,25 +130,25 @@ export function AiAssistantLauncher({ storeId }: { storeId: string }) {
           <button
             type="button"
             className={cn(
-              'ai-launcher bg-brand-600 hover:bg-brand-700 focus-visible:ring-brand-500 fixed right-4 z-30 inline-flex items-center gap-2 rounded-full text-white shadow-lg transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none',
+              'ai-launcher bg-garrafa-900 hover:bg-garrafa-800 focus-visible:ring-brand-600 shadow-raised fixed right-4 z-30 inline-flex items-center gap-2 rounded-full text-white transition-[background-color,transform] duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.97]',
               'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] size-12 justify-center',
               'xl:right-6 xl:bottom-6 xl:size-auto xl:py-3 xl:pr-4 xl:pl-3.5',
             )}
             aria-label="Abrir o assistente de IA"
             aria-keyshortcuts="Control+K Meta+K"
           >
-            <Sparkles className="size-5" aria-hidden="true" />
+            <AiMark className="size-5" aria-hidden="true" />
             <span className="hidden text-sm font-semibold xl:inline">Perguntar à IA</span>
-            <kbd className="hidden rounded bg-white/20 px-1.5 py-0.5 font-sans text-[0.6875rem] font-semibold xl:inline">
+            <kbd className="hidden rounded bg-white/15 px-1.5 py-0.5 font-sans text-[0.6875rem] font-medium text-white/80 xl:inline">
               Ctrl K
             </kbd>
           </button>
         </Dialog.Trigger>
       )}
       <Dialog.Portal>
-        <Dialog.Overlay className="ai-panel-overlay bg-tinta/40 fixed inset-0 z-40" />
+        <Dialog.Overlay className="ai-panel-overlay fixed inset-0 z-40 bg-[rgb(20_18_15/0.35)]" />
         <Dialog.Content
-          className="ai-panel bg-surface xl:border-border fixed inset-x-0 bottom-0 z-50 flex h-[94dvh] flex-col overflow-hidden rounded-t-2xl shadow-lg focus:outline-none xl:inset-y-0 xl:right-0 xl:left-auto xl:h-full xl:w-[27rem] xl:rounded-none xl:border-l"
+          className="ai-panel bg-surface shadow-overlay fixed inset-x-0 bottom-0 z-50 flex h-[94dvh] flex-col overflow-hidden rounded-t-2xl focus:outline-none xl:inset-y-2 xl:right-2 xl:left-auto xl:h-auto xl:w-[27rem] xl:rounded-2xl"
           style={sheetStyle}
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
