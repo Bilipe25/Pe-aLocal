@@ -2,11 +2,11 @@ import 'server-only';
 
 import { buildStoreAlerts, type StoreAlert } from '@/domain/ai/store-alerts';
 import { getDb } from '@/server/database/client';
-import { getAdvancedReports, type ReportsServiceContext } from '@/server/services/reports.service';
+import { getPartialReports, type ReportsServiceContext } from '@/server/services/reports.service';
 
 /**
- * Alertas do dia para a tela inicial. Reaproveita os relatórios (cache de
- * minutos) e duas consultas pequenas; não chama a IA. Erro aqui não derruba a
+ * Alertas do dia para a tela inicial. Usa só as partes dos relatórios que os
+ * alertas leem e duas consultas pequenas; não chama a IA. Erro aqui não derruba a
  * tela: sem alertas.
  */
 export async function getStoreAlerts(
@@ -16,8 +16,9 @@ export async function getStoreAlerts(
   try {
     const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const [today, last7, unavailable, lowReviews] = await Promise.all([
-      getAdvancedReports(context, { preset: 'TODAY' }, now),
-      getAdvancedReports(context, { preset: 'LAST_7_DAYS' }, now),
+      // Só o resumo de hoje e os produtos da semana: ~5 consultas em vez de ~24.
+      getPartialReports(context, { preset: 'TODAY' }, {}, now),
+      getPartialReports(context, { preset: 'LAST_7_DAYS' }, { products: true }, now),
       getDb().product.findMany({
         where: {
           tenantId: context.tenantId,

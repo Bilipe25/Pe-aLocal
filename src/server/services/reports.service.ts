@@ -470,10 +470,63 @@ export async function getAdvancedReports(
   )();
 }
 
+/**
+ * Partes do relatório que podem ser puladas. A tela de Relatórios calcula
+ * tudo; a ficha do assistente de IA pede só o que usa (menos consultas e
+ * menos memória no Worker).
+ */
+export interface ReportSections {
+  series: boolean;
+  products: boolean;
+  hours: boolean;
+  operation: boolean;
+  modalities: boolean;
+  sla: boolean;
+}
+
+const ALL_SECTIONS: ReportSections = {
+  series: true,
+  products: true,
+  hours: true,
+  operation: true,
+  modalities: true,
+  sla: true,
+};
+
+const EMPTY_DURATIONS: reportsRepo.DurationRow = {
+  averageAcceptanceSeconds: null,
+  acceptanceSampleSize: 0,
+  averagePreparationSeconds: null,
+  preparationSampleSize: 0,
+};
+
+/**
+ * Relatório só com as partes pedidas, sem o cache de 2 minutos (quem chama já
+ * guarda o resultado). As partes puladas voltam vazias.
+ */
+export function getPartialReports(
+  context: ReportsServiceContext,
+  input: ReportsPeriodInput,
+  sections: Partial<ReportSections>,
+  now: Date = new Date(),
+): Promise<AdvancedReportsDTO> {
+  const only: ReportSections = {
+    series: false,
+    products: false,
+    hours: false,
+    operation: false,
+    modalities: false,
+    sla: false,
+    ...sections,
+  };
+  return computeAdvancedReports(context, input, now, only);
+}
+
 async function computeAdvancedReports(
   context: ReportsServiceContext,
   input: ReportsPeriodInput,
   now: Date,
+  sections: ReportSections = ALL_SECTIONS,
 ): Promise<AdvancedReportsDTO> {
   const period = resolveReportPeriod(input, context.timeZone, now);
   const currentScope: reportsRepo.ReportsQueryScope = {
@@ -505,20 +558,28 @@ async function computeAdvancedReports(
   ] = await Promise.all([
     reportsRepo.getReportsSummary(currentScope),
     reportsRepo.getReportsSummary(previousScope),
-    reportsRepo.getReportsSeries(currentScope, period.granularity),
-    reportsRepo.getReportsProductTrends(currentScope, previousScope),
-    reportsRepo.getReportsHourDistribution(currentScope),
-    period.durationDays >= 28
+    sections.series
+      ? reportsRepo.getReportsSeries(currentScope, period.granularity)
+      : Promise.resolve([]),
+    sections.products
+      ? reportsRepo.getReportsProductTrends(currentScope, previousScope)
+      : Promise.resolve([]),
+    sections.hours ? reportsRepo.getReportsHourDistribution(currentScope) : Promise.resolve([]),
+    sections.hours && period.durationDays >= 28
       ? reportsRepo.getReportsWeekdayDistribution(currentScope)
       : Promise.resolve([]),
-    reportsRepo.getReportsDurations(currentScope),
-    reportsRepo.getReportsDurations(previousScope),
-    reportsRepo.getReportsDurationsByHour(currentScope),
-    reportsRepo.getReportsModalities(currentScope),
-    context.operationalSlaEnabled
+    sections.operation
+      ? reportsRepo.getReportsDurations(currentScope)
+      : Promise.resolve(EMPTY_DURATIONS),
+    sections.operation
+      ? reportsRepo.getReportsDurations(previousScope)
+      : Promise.resolve(EMPTY_DURATIONS),
+    sections.operation ? reportsRepo.getReportsDurationsByHour(currentScope) : Promise.resolve([]),
+    sections.modalities ? reportsRepo.getReportsModalities(currentScope) : Promise.resolve([]),
+    sections.sla && context.operationalSlaEnabled
       ? reportsRepo.getReportsSlaCounts(currentScope)
       : Promise.resolve(null),
-    context.operationalSlaEnabled
+    sections.sla && context.operationalSlaEnabled
       ? reportsRepo.getReportsSlaCounts(previousScope)
       : Promise.resolve(null),
   ]);

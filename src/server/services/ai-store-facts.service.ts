@@ -14,7 +14,7 @@ import { CACHE_TAGS } from '@/server/cache';
 import { getDb } from '@/server/database/client';
 import * as reportsRepo from '@/server/repositories/reports.repository';
 import { getStoreReviewSummary } from '@/server/services/order-review.service';
-import { getAdvancedReports, type ReportsServiceContext } from '@/server/services/reports.service';
+import { getPartialReports, type ReportsServiceContext } from '@/server/services/reports.service';
 
 export interface StoreFactsContext extends ReportsServiceContext {
   storeName: string;
@@ -82,15 +82,29 @@ async function forecastFacts(context: ReportsServiceContext, localDate: string, 
 }
 
 /**
- * Junta os números que a IA pode usar. Reaproveita os relatórios (que já têm
- * cache de 2 minutos) e não inclui nome, telefone nem comentário de cliente.
+ * Junta os números que a IA pode usar, sem nome, telefone nem comentário de
+ * cliente. Cada período pede só as partes do relatório que a ficha mostra, e
+ * os períodos rodam um depois do outro: três relatórios completos em paralelo
+ * (~40 consultas) estouravam o limite de memória do Worker (128 MB).
  */
 export async function getStoreFacts(context: StoreFactsContext, now: Date = new Date()) {
   const localDate = getStoreLocalDate(now, context.timeZone);
-  const [today, last7, last30, reviews, catalog, forecast] = await Promise.all([
-    getAdvancedReports(context, { preset: 'TODAY' }, now),
-    getAdvancedReports(context, { preset: 'LAST_7_DAYS' }, now),
-    getAdvancedReports(context, { preset: 'LAST_30_DAYS' }, now),
+  const advanced = context.advanced;
+
+  const today = await getPartialReports(context, { preset: 'TODAY' }, { products: true }, now);
+  const last7 = await getPartialReports(
+    context,
+    { preset: 'LAST_7_DAYS' },
+    { series: true, operation: advanced },
+    now,
+  );
+  const last30 = await getPartialReports(
+    context,
+    { preset: 'LAST_30_DAYS' },
+    { products: true, hours: advanced, modalities: advanced },
+    now,
+  );
+  const [reviews, catalog, forecast] = await Promise.all([
     getStoreReviewSummary(context.tenantId, context.storeId, { now }),
     catalogHealth(context.tenantId, context.storeId),
     forecastFacts(context, localDate, now).catch((error: unknown) => {
@@ -105,7 +119,7 @@ export async function getStoreFacts(context: StoreFactsContext, now: Date = new 
     today,
     last7,
     last30,
-    advanced: context.advanced,
+    advanced,
     reviews: { average: reviews.average, count: reviews.count },
     forecast,
     catalog,
@@ -133,7 +147,7 @@ export function getCachedStoreFacts(context: StoreFactsContext): Promise<CachedS
       return { text: facts.text, hasActivity: hasActivityToSummarize(facts.input) };
     },
     [
-      'ai-store-facts-v2',
+      'ai-store-facts-v3',
       context.tenantId,
       context.storeId,
       context.timeZone,

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getAdvancedReports } from '@/server/services/reports.service';
+import { getAdvancedReports, getPartialReports } from '@/server/services/reports.service';
 
 const mocks = vi.hoisted(() => ({
   getReportsSummary: vi.fn(),
@@ -429,5 +429,40 @@ describe('serviço agregado de relatórios V2', () => {
       expect.objectContaining({ tenantId: 'tenant-a', storeId: 'store-a' }),
       expect.objectContaining({ tenantId: 'tenant-a', storeId: 'store-a' }),
     );
+  });
+
+  it('relatório parcial roda só as consultas pedidas e devolve o resto vazio', async () => {
+    const result = await getPartialReports(
+      context,
+      { preset: 'LAST_30_DAYS' },
+      { products: true },
+      new Date('2026-08-18T15:34:00.000Z'),
+    );
+
+    expect(mocks.getReportsSummary).toHaveBeenCalledTimes(2);
+    expect(mocks.getReportsProductTrends).toHaveBeenCalledTimes(1);
+    for (const skipped of [
+      mocks.getReportsSeries,
+      mocks.getReportsHourDistribution,
+      mocks.getReportsWeekdayDistribution,
+      mocks.getReportsDurations,
+      mocks.getReportsDurationsByHour,
+      mocks.getReportsModalities,
+      mocks.getReportsSlaCounts,
+    ]) {
+      expect(skipped).not.toHaveBeenCalled();
+    }
+    expect(result.summary.operationalOrders).toBe(186);
+    expect(result.products.top[0]?.name).toBe('X-Bacon da Casa');
+    expect(result.hours.peak).toBeNull();
+    expect(result.operation.averageAcceptanceSeconds).toBeNull();
+    expect(result.modalities.every((modality) => modality.orderCount === 0)).toBe(true);
+  });
+
+  it('relatório parcial sem partes extras faz só o resumo', async () => {
+    await getPartialReports(context, { preset: 'TODAY' }, {}, new Date('2026-08-18T15:34:00.000Z'));
+    expect(mocks.getReportsSummary).toHaveBeenCalledTimes(2);
+    expect(mocks.getReportsProductTrends).not.toHaveBeenCalled();
+    expect(mocks.getReportsDurations).not.toHaveBeenCalled();
   });
 });
