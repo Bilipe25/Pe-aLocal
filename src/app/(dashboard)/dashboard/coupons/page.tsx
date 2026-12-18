@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { PageHeader } from '@/components/shared/page-header';
 import { CouponsManager } from '@/features/coupons/components/coupons-manager';
 import { hasTenantPermission, Permission } from '@/server/permissions';
+import { isAiAvailable } from '@/server/services/ai-assistant.service';
 import { listCouponsForActiveStore } from '@/server/services/coupon.service';
 
 export const metadata = {
@@ -61,6 +62,7 @@ export default async function CouponsPage({
         referenceTime={data.referenceTime}
         timeZone={data.timeZone}
         draft={canEdit ? draft : undefined}
+        aiEnabled={canEdit && isAiAvailable()}
       />
     </div>
   );

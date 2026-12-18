@@ -8,6 +8,8 @@ const LABELS: Record<string, string> = {
   'catalog.import-photo': 'Importar cardápio (foto)',
   'catalog.batch-descriptions': 'Descrições em lote',
   'reviews.reply': 'Resposta a avaliação',
+  'marketing.promo-text': 'Textos para divulgar',
+  'assistant.voice': 'Ditado por voz',
 };
 
 export function aiFeatureLabel(feature: string) {

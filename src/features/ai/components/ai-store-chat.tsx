@@ -10,18 +10,24 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import { RotateCcw, SendHorizontal, Sparkles, Square, X } from 'lucide-react';
+import { Loader2, Mic, RotateCcw, SendHorizontal, Sparkles, Square, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import type { AssistantActionProposal } from '@/domain/ai/assistant-actions';
 import { suggestionsForPath } from '@/domain/ai/chat-format';
+import { VOICE_MAX_SECONDS } from '@/domain/ai/voice';
 import { askAssistantStream, AskStreamError } from '@/features/ai/ask-stream';
 import { AiActionCard } from '@/features/ai/components/ai-action-card';
 import { AiAnswerFeedback } from '@/features/ai/components/ai-answer-feedback';
 import { AiQuotaNotice, AiQuotaPill } from '@/features/ai/components/ai-quota';
 import { AiRichText, AiScreenLinks } from '@/features/ai/components/ai-rich-text';
+import { useVoiceInput } from '@/features/ai/use-voice-input';
 import { cn } from '@/lib/utils';
+
+function formatSeconds(total: number) {
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
 
 interface ChatMessage {
   id: string;
@@ -288,6 +294,17 @@ export function AiStoreChat({
     abortRef.current?.abort();
   }
 
+  // Ditado: com o campo vazio, o botão vira microfone (como no WhatsApp). O
+  // texto reconhecido já vai como pergunta; ações continuam pedindo confirmação.
+  const voice = useVoiceInput({
+    onText: (text) => {
+      if (text.length < 3) setQuestion(text);
+      else void ask(text);
+    },
+    onError: (message) => toast.error(message),
+  });
+  const showMic = voice.supported && !loading && !outOfQuota && question.trim().length === 0;
+
   function submit(event: FormEvent) {
     event.preventDefault();
     if (loading) stop();
@@ -465,21 +482,81 @@ export function AiStoreChat({
             enterKeyHint="send"
             disabled={outOfQuota}
             // 16px no celular: o iPhone não dá zoom ao tocar no campo.
-            className="placeholder:text-text-muted max-h-32 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base leading-6 focus:outline-none disabled:cursor-not-allowed sm:text-sm"
-          />
-          <Button
-            type="submit"
-            size="icon"
-            className="size-9 shrink-0 rounded-xl"
-            disabled={!loading && (outOfQuota || question.trim().length < 3)}
-            aria-label={loading ? 'Parar resposta' : 'Enviar pergunta'}
-          >
-            {loading ? (
-              <Square className="size-3.5 fill-current" aria-hidden="true" />
-            ) : (
-              <SendHorizontal aria-hidden="true" />
+            className={cn(
+              'placeholder:text-text-muted max-h-32 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base leading-6 focus:outline-none disabled:cursor-not-allowed sm:text-sm',
+              voice.state !== 'idle' && 'hidden',
             )}
-          </Button>
+          />
+          {voice.state !== 'idle' ? (
+            <>
+              <p
+                role="status"
+                aria-live="polite"
+                className="text-text-secondary flex min-h-9 flex-1 items-center gap-2 py-1.5 text-sm"
+              >
+                {voice.state === 'recording' ? (
+                  <>
+                    <span
+                      className="bg-error size-2.5 animate-pulse rounded-full"
+                      aria-hidden="true"
+                    />
+                    Ouvindo… <span className="tabular-nums">{formatSeconds(voice.seconds)}</span>
+                    <span className="text-text-muted">de {formatSeconds(VOICE_MAX_SECONDS)}</span>
+                  </>
+                ) : (
+                  <>
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Entendendo o
+                    áudio…
+                  </>
+                )}
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-9 shrink-0 rounded-xl"
+                onClick={voice.cancel}
+                aria-label="Cancelar ditado"
+              >
+                <X aria-hidden="true" />
+              </Button>
+              {voice.state === 'recording' ? (
+                <Button
+                  type="button"
+                  size="icon"
+                  className="size-9 shrink-0 rounded-xl"
+                  onClick={voice.stop}
+                  aria-label="Parar e enviar o áudio"
+                >
+                  <SendHorizontal aria-hidden="true" />
+                </Button>
+              ) : null}
+            </>
+          ) : showMic ? (
+            <Button
+              type="button"
+              size="icon"
+              className="size-9 shrink-0 rounded-xl"
+              onClick={() => void voice.start()}
+              aria-label="Ditar a pergunta por voz"
+            >
+              <Mic aria-hidden="true" />
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              size="icon"
+              className="size-9 shrink-0 rounded-xl"
+              disabled={!loading && (outOfQuota || question.trim().length < 3)}
+              aria-label={loading ? 'Parar resposta' : 'Enviar pergunta'}
+            >
+              {loading ? (
+                <Square className="size-3.5 fill-current" aria-hidden="true" />
+              ) : (
+                <SendHorizontal aria-hidden="true" />
+              )}
+            </Button>
+          )}
         </div>
         <p className="text-text-tertiary mt-1.5 text-center text-[0.6875rem]">
           A IA pode errar: confira os números nos relatórios.

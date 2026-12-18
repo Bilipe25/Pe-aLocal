@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { OffersManager, type OfferListItem } from '@/features/offers/components/offers-manager';
 import { formatCurrency } from '@/lib/utils';
 import { hasTenantPermission, Permission } from '@/server/permissions';
+import { isAiAvailable } from '@/server/services/ai-assistant.service';
 import {
   getOfferPerformanceAndOpportunities,
   listOffersForActiveStore,
@@ -198,6 +199,7 @@ export default async function OffersPage({
         page={data.page}
         totalPages={data.totalPages}
         total={data.total}
+        aiEnabled={canEdit && isAiAvailable()}
       />
     </div>
   );

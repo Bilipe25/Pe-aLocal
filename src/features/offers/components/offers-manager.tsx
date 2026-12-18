@@ -12,6 +12,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { AiPromoText, type PromoFacts } from '@/features/ai/components/ai-promo-text';
 import {
   archiveComboAction,
   archiveCanonicalOfferAction,
@@ -111,6 +112,21 @@ function scheduleLabel(schedule: ScheduleData) {
   return parts.join(' · ') || 'Sempre disponível';
 }
 
+/** O que a IA precisa saber para divulgar a oferta (já escrito como na tela). */
+function promoFacts(offer: OfferListItem): PromoFacts {
+  const schedule = scheduleLabel(offer.schedule);
+  const benefit =
+    offer.kind === 'CANONICAL'
+      ? offer.benefitLabel
+      : `${offer.kind === 'COMBO' ? `Combo com ${offer.componentCount} itens, ` : ''}de ${formatCurrency(offer.regularPrice)} por ${formatCurrency(offer.offerPrice)}`;
+  return {
+    kind: 'OFFER',
+    title: offer.name,
+    benefit,
+    schedule: schedule === 'Sempre disponível' ? undefined : schedule,
+  };
+}
+
 function status(offer: OfferListItem) {
   if (offer.archivedAt) return { label: 'Arquivada', variant: 'secondary' as const };
   if (offer.ended) return { label: 'Encerrada', variant: 'secondary' as const };
@@ -126,9 +142,12 @@ export function OffersManager({
   page,
   totalPages,
   total,
+  aiEnabled = false,
 }: {
   offers: OfferListItem[];
   canEdit: boolean;
+  /** Mostra o "Divulgar com IA" nas ofertas que estão valendo. */
+  aiEnabled?: boolean;
   page: number;
   totalPages: number;
   total: number;
@@ -340,6 +359,9 @@ export function OffersManager({
                 </div>
                 {canEdit && !offer.archivedAt ? (
                   <div className="flex flex-wrap gap-1 lg:justify-end">
+                    {aiEnabled && offer.isActive && !offer.ended ? (
+                      <AiPromoText compact facts={promoFacts(offer)} />
+                    ) : null}
                     {editHref && (
                       <Button asChild type="button" variant="ghost" size="icon">
                         <Link href={editHref} aria-label={`Editar ${offer.name}`}>
@@ -396,7 +418,7 @@ export function OffersManager({
           </p>
           <Button asChild={page < totalPages} variant="outline" disabled={page >= totalPages}>
             {page < totalPages ? (
-              <Link href={href({page:String(page+1)})}>Próxima</Link>
+              <Link href={href({ page: String(page + 1) })}>Próxima</Link>
             ) : (
               'Próxima'
             )}

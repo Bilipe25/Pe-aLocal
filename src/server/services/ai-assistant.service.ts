@@ -4,6 +4,7 @@ import { unstable_cache } from 'next/cache';
 
 import { aiDailyLimit } from '@/domain/ai/limits';
 import { estimateAiUsage, estimateTokens } from '@/domain/ai/models';
+import { cleanTranscript, estimateVoiceNeurons } from '@/domain/ai/voice';
 import { getStoreDayRangeUtc, getStoreLocalDate } from '@/lib/time/store-time';
 import {
   AiProviderError,
@@ -58,6 +59,8 @@ export interface AiTextTaskResult {
 
 /** Rodada extra de uma pergunta que usou ferramentas (não conta na cota da loja). */
 export const TOOL_ROUND_SUFFIX = '.tools';
+/** Ditado por voz: registrado (custo), mas fora da cota de pedidos do dia. */
+export const VOICE_FEATURE = 'assistant.voice';
 
 const UNAVAILABLE_MESSAGE =
   'O assistente de IA não respondeu agora. Tente de novo em alguns instantes.';
@@ -96,8 +99,9 @@ export async function getAiQuotaStatus(
       storeId: context.storeId,
       status: 'SUCCESS',
       createdAt: { gte: storeDayStart(context.timeZone, now) },
-      // As rodadas extras de ferramentas fazem parte da mesma pergunta.
-      NOT: { feature: { endsWith: TOOL_ROUND_SUFFIX } },
+      // As rodadas extras de ferramentas fazem parte da mesma pergunta, e o
+      // ditado por voz vira uma pergunta (que já conta).
+      NOT: [{ feature: { endsWith: TOOL_ROUND_SUFFIX } }, { feature: VOICE_FEATURE }],
     },
   });
   return { used, limit, remaining: Math.max(0, limit - used) };
@@ -404,4 +408,61 @@ export async function* streamAiTextTask(
     ttlSeconds: options.cacheTtlSeconds,
   });
   return { text, cached: false, quota: await getAiQuotaStatus(context), cacheKey };
+}
+
+/**
+ * Fala → texto para o chat. Usa o primeiro provedor com modelo de voz,
+ * respeita o limite por pessoa e o teto de neurons do dia, e registra o uso.
+ * Devolve '' quando não houve fala reconhecível.
+ */
+export async function transcribeVoice(
+  context: AiTaskContext,
+  audio: Uint8Array,
+  prompt?: string,
+): Promise<string> {
+  const { config, candidates } = await prepareCall(context);
+  const provider = candidates.find((candidate) => candidate.transcribe);
+  if (!provider?.transcribe) {
+    throw new BusinessRuleError('O ditado por voz não está disponível neste ambiente.');
+  }
+  const now = new Date();
+  const neurons = provider.name === 'workers-ai' ? estimateVoiceNeurons(audio.byteLength) : 0;
+  if (neurons > 0 && (await neuronsUsedToday(now)) + neurons > config.dailyNeuronBudget) {
+    throw new BusinessRuleError(
+      `O assistente de IA atingiu o limite de hoje da plataforma. Ele volta às ${budgetResetLabel(context.timeZone, now)}.`,
+    );
+  }
+
+  const started = Date.now();
+  const log = (data: { status: 'SUCCESS' | 'ERROR'; model: string; errorCode?: string }) =>
+    getDb()
+      .aiUsageEvent.create({
+        data: {
+          tenantId: context.tenantId,
+          storeId: context.storeId,
+          userId: context.userId,
+          feature: VOICE_FEATURE,
+          provider: provider.name,
+          model: data.model,
+          status: data.status,
+          neurons: data.status === 'SUCCESS' ? neurons : 0,
+          latencyMs: Date.now() - started,
+          ...(data.errorCode ? { errorCode: data.errorCode } : {}),
+        },
+      })
+      .catch((error: unknown) => console.error('[AI_USAGE_LOG_ERROR]', error));
+
+  try {
+    const result = await provider.transcribe({ audio, language: 'pt', prompt });
+    await log({ status: 'SUCCESS', model: result.model });
+    return cleanTranscript(result.text);
+  } catch (error) {
+    const code = error instanceof AiProviderError ? error.code : 'UNEXPECTED';
+    await log({ status: 'ERROR', model: provider.model, errorCode: code });
+    console.error('[AI_VOICE_ERROR]', {
+      code,
+      message: error instanceof Error ? error.message : error,
+    });
+    throw new BusinessRuleError('Não deu para entender o áudio agora. Tente de novo ou digite.');
+  }
 }

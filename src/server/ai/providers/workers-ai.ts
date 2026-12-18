@@ -7,6 +7,8 @@ import {
   type AiToolCall,
   type AiTextRequest,
   type AiTextResult,
+  type AiTranscriptionRequest,
+  type AiTranscriptionResult,
 } from '@/server/ai/types';
 import {
   readProviderText,
@@ -19,6 +21,26 @@ import {
 } from './response';
 
 const TIMEOUT_MS = 20_000;
+/** Whisper turbo: rápido, barato (~47 neurons por minuto de áudio) e bom em português. */
+export const WORKERS_AI_SPEECH_MODEL = '@cf/openai/whisper-large-v3-turbo';
+const TRANSCRIBE_TIMEOUT_MS = 20_000;
+
+/** Base64 em pedaços (o áudio pode passar de 1 MB e estourar a pilha de uma vez). */
+function toBase64(bytes: Uint8Array) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
+  }
+  return btoa(binary);
+}
+
+function readTranscript(raw: unknown) {
+  if (!raw || typeof raw !== 'object') return '';
+  const value = raw as { text?: unknown; transcription_info?: { text?: unknown } };
+  if (typeof value.text === 'string') return value.text;
+  return typeof value.transcription_info?.text === 'string' ? value.transcription_info.text : '';
+}
 /** No streaming, o tempo máximo sem chegar nenhum pedaço novo. */
 const STREAM_IDLE_MS = 15_000;
 
@@ -146,6 +168,32 @@ export class WorkersAiProvider implements AiProvider {
       neurons: usage?.neurons,
       ...(toolCalls.length ? { toolCalls } : {}),
     };
+  }
+
+  async transcribe(request: AiTranscriptionRequest): Promise<AiTranscriptionResult> {
+    let raw: unknown;
+    try {
+      raw = await withTimeout(
+        (
+          this.binding.run as (model: string, input: unknown, options?: unknown) => Promise<unknown>
+        )(
+          WORKERS_AI_SPEECH_MODEL,
+          {
+            audio: toBase64(request.audio),
+            task: 'transcribe',
+            language: request.language,
+            vad_filter: true,
+            condition_on_previous_text: false,
+            ...(request.prompt ? { initial_prompt: request.prompt } : {}),
+          },
+          this.runOptions(),
+        ),
+        TRANSCRIBE_TIMEOUT_MS,
+      );
+    } catch (error) {
+      throw toProviderError(error);
+    }
+    return { text: readTranscript(raw), provider: this.name, model: WORKERS_AI_SPEECH_MODEL };
   }
 
   async generateText(request: AiTextRequest): Promise<AiTextResult> {

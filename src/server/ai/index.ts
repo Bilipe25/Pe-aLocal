@@ -14,6 +14,7 @@ export {
   type AiTextResult,
   type AiToolCall,
   type AiToolDefinition,
+  type AiTranscriptionResult,
 } from './types';
 
 /** Provedor configurado, ou `null` se a IA estiver desligada ou sem credenciais. */

@@ -1,8 +1,11 @@
 import { redirect } from 'next/navigation';
 
 import { PageHeader } from '@/components/shared/page-header';
+import { AssistantToday } from '@/features/ai/components/assistant-today';
 import { AiStoreChat } from '@/features/ai/components/ai-store-chat';
 import { AiStoreMemory } from '@/features/ai/components/ai-store-memory';
+import { getDailyOrderMetricsAction } from '@/features/orders/query-actions';
+import { getStoreLocalDate } from '@/lib/time/store-time';
 import { hasTenantPermission, Permission } from '@/server/permissions';
 import { getAiQuotaStatus, isAiAvailable } from '@/server/services/ai-assistant.service';
 import { listStoreMemories } from '@/server/services/ai-memory.service';
@@ -22,7 +25,9 @@ export default async function AssistantPage() {
   }
 
   const available = isAiAvailable();
-  const [quota, memories] = available
+  const can = (permission: Parameters<typeof hasTenantPermission>[1]) =>
+    hasTenantPermission(session.tenantRole, permission);
+  const [quota, memories, metrics] = available
     ? await Promise.all([
         getAiQuotaStatus({
           tenantId: session.tenantId,
@@ -32,8 +37,13 @@ export default async function AssistantPage() {
           entitlement: store.entitlement,
         }),
         listStoreMemories(session.tenantId, store.id),
+        can(Permission.VIEW_ORDERS)
+          ? getDailyOrderMetricsAction({
+              localDate: getStoreLocalDate(new Date(), store.timeZone),
+            }).then((result) => (result.success ? result.data : null))
+          : Promise.resolve(null),
       ])
-    : [null, []];
+    : [null, [], null];
 
   return (
     <div className="mx-auto max-w-3xl xl:max-w-6xl">
@@ -49,14 +59,25 @@ export default async function AssistantPage() {
             initialLimit={quota.limit}
             currentPath="/dashboard/assistant"
           />
-          <AiStoreMemory
-            initialItems={memories.map((item) => ({
-              id: item.id,
-              text: item.text,
-              createdAt: item.createdAt.toISOString(),
-            }))}
-            canEdit={hasTenantPermission(session.tenantRole, Permission.EDIT_STORE_GENERAL)}
-          />
+          <div className="space-y-5">
+            <AssistantToday
+              metrics={metrics}
+              shortcuts={{
+                orders: can(Permission.VIEW_ORDERS),
+                reports: can(Permission.VIEW_BASIC_REPORTS),
+                catalog: can(Permission.VIEW_CATALOG),
+                offers: can(Permission.VIEW_OFFERS),
+              }}
+            />
+            <AiStoreMemory
+              initialItems={memories.map((item) => ({
+                id: item.id,
+                text: item.text,
+                createdAt: item.createdAt.toISOString(),
+              }))}
+              canEdit={can(Permission.EDIT_STORE_GENERAL)}
+            />
+          </div>
         </div>
       ) : (
         <p className="border-border bg-surface text-text-secondary rounded-xl border p-4 text-sm">
