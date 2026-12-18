@@ -18,7 +18,8 @@ export type AssistantActionKind =
   | 'RESUME_CATEGORY'
   | 'STORE_STATUS'
   | 'DELIVERY_TIME'
-  | 'CREATE_COUPON';
+  | 'CREATE_COUPON'
+  | 'REMEMBER';
 
 export type AssistantStoreStatus = 'OPEN' | 'CLOSED' | 'PAUSED';
 
@@ -52,6 +53,7 @@ const TAG_KINDS: Record<string, AssistantActionKind> = {
   LOJA: 'STORE_STATUS',
   TEMPO: 'DELIVERY_TIME',
   CUPOM: 'CREATE_COUPON',
+  LEMBRAR: 'REMEMBER',
 };
 
 const STORE_STATUS_WORDS: Record<string, AssistantStoreStatus> = {
@@ -73,6 +75,7 @@ export const ASSISTANT_ACTION_RULES = [
   '- abrir, fechar ou pausar a loja: [[ACAO: LOJA | ABRIR]] (ou FECHAR, PAUSAR)',
   '- mudar o tempo de entrega, só com os minutos ditos pelo dono: [[ACAO: TEMPO | 40 | 60]]',
   '- criar cupom, só com o valor dito pelo dono: [[ACAO: CUPOM | CODIGO | 10%]] ou [[ACAO: CUPOM | CODIGO | 5,00]]',
+  '- guardar algo que o dono pediu AGORA, nesta mensagem, para você lembrar sobre a loja: [[ACAO: LEMBRAR | frase curta com o que lembrar]]. Nunca repita o que já está anotado.',
   'Nunca diga que já fez: o dono confirma num botão. Não use etiqueta se o dono só fez uma pergunta. Para outros pedidos, diga em qual tela do painel fazer.',
 ].join('\n');
 
@@ -125,6 +128,11 @@ function parseIntent(body: string): AssistantActionIntent | null {
     case 'CREATE_COUPON': {
       const coupon = parseCoupon(first, [second, third].filter(Boolean).join(' '));
       return coupon ? { kind, target: coupon.code, priceCents: null, coupon } : null;
+    }
+    case 'REMEMBER': {
+      // A anotação pode ter "|"? Junta o resto da etiqueta.
+      const text = [first, second, third].filter(Boolean).join(' ').trim();
+      return text.length >= 3 ? { kind, target: text.slice(0, 200), priceCents: null } : null;
     }
     case 'CHANGE_PRICE': {
       if (target.length < 2) return null;
@@ -220,4 +228,6 @@ export interface AssistantActionProposal {
   newStatus?: AssistantStoreStatus;
   previousMinutes?: { min: number; max: number };
   newMinutes?: { min: number; max: number };
+  /** Memória: texto a guardar. */
+  memoryText?: string;
 }

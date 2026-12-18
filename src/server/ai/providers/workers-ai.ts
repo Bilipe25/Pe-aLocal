@@ -1,16 +1,20 @@
 import { estimateTokens } from '@/domain/ai/models';
 import {
   AiProviderError,
-  messagesWithImages,
+  toProviderMessages,
+  toProviderTools,
   type AiProvider,
+  type AiToolCall,
   type AiTextRequest,
   type AiTextResult,
 } from '@/server/ai/types';
 import {
   readProviderText,
+  readProviderToolCalls,
   readProviderUsage,
   readSseJson,
   readStreamDelta,
+  StreamToolCallCollector,
   withTimeout,
 } from './response';
 
@@ -61,7 +65,8 @@ function buildInput(model: string, request: AiTextRequest): Record<string, unkno
   }
 
   return {
-    messages: messagesWithImages(request),
+    messages: toProviderMessages(request),
+    ...(request.tools?.length ? { tools: toProviderTools(request) } : {}),
     max_tokens: request.maxTokens,
     temperature: request.temperature,
     ...(hasThinkingMode(model) ? { chat_template_kwargs: { enable_thinking: false } } : {}),
@@ -99,6 +104,8 @@ export class WorkersAiProvider implements AiProvider {
 
     let text = '';
     let usage: ReturnType<typeof readProviderUsage> = null;
+    const tools = new StreamToolCallCollector();
+    let streamedCalls: AiToolCall[] = [];
     try {
       const raw = await withTimeout(
         this.run({ ...buildInput(this.model, request), stream: true }),
@@ -111,19 +118,24 @@ export class WorkersAiProvider implements AiProvider {
             text += delta;
             yield delta;
           }
+          tools.add(event);
           usage = readProviderUsage(event) ?? usage;
         }
       } else {
         // Alguns modelos ignoram o pedido de streaming e respondem inteiro.
         text = readProviderText(raw) ?? '';
         usage = readProviderUsage(raw);
+        streamedCalls = readProviderToolCalls(raw);
         if (text) yield text;
       }
     } catch (error) {
       throw toProviderError(error);
     }
 
-    if (!text) throw new AiProviderError('BAD_RESPONSE', 'Workers AI stream without text');
+    const toolCalls = streamedCalls.length ? streamedCalls : tools.result();
+    if (!text && toolCalls.length === 0) {
+      throw new AiProviderError('BAD_RESPONSE', 'Workers AI stream without text');
+    }
     const promptText = request.messages.map((message) => message.content).join('\n');
     return {
       text,
@@ -132,6 +144,7 @@ export class WorkersAiProvider implements AiProvider {
       inputTokens: usage?.input ?? estimateTokens(promptText),
       outputTokens: usage?.output ?? estimateTokens(text),
       neurons: usage?.neurons,
+      ...(toolCalls.length ? { toolCalls } : {}),
     };
   }
 
@@ -146,8 +159,11 @@ export class WorkersAiProvider implements AiProvider {
       throw toProviderError(error);
     }
 
-    const text = readProviderText(raw);
-    if (!text) throw new AiProviderError('BAD_RESPONSE', 'Workers AI response without text');
+    const text = readProviderText(raw) ?? '';
+    const toolCalls = readProviderToolCalls(raw);
+    if (!text && toolCalls.length === 0) {
+      throw new AiProviderError('BAD_RESPONSE', 'Workers AI response without text');
+    }
     const usage = readProviderUsage(raw);
     const promptText = request.messages.map((message) => message.content).join('\n');
     return {
@@ -157,6 +173,7 @@ export class WorkersAiProvider implements AiProvider {
       inputTokens: usage?.input ?? estimateTokens(promptText),
       outputTokens: usage?.output ?? estimateTokens(text),
       neurons: usage?.neurons,
+      ...(toolCalls.length ? { toolCalls } : {}),
     };
   }
 }

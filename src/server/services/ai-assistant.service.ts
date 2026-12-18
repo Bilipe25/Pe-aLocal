@@ -12,8 +12,11 @@ import {
   readAiConfig,
   type AiConfig,
   type AiProvider,
+  type AiChatMessage,
   type AiTextRequest,
   type AiTextResult,
+  type AiToolCall,
+  type AiToolDefinition,
 } from '@/server/ai';
 import { getDb } from '@/server/database/client';
 import { BusinessRuleError, RateLimitError } from '@/server/errors';
@@ -53,6 +56,9 @@ export interface AiTextTaskResult {
   quota: AiQuotaStatus;
 }
 
+/** Rodada extra de uma pergunta que usou ferramentas (não conta na cota da loja). */
+export const TOOL_ROUND_SUFFIX = '.tools';
+
 const UNAVAILABLE_MESSAGE =
   'O assistente de IA não respondeu agora. Tente de novo em alguns instantes.';
 
@@ -90,6 +96,8 @@ export async function getAiQuotaStatus(
       storeId: context.storeId,
       status: 'SUCCESS',
       createdAt: { gte: storeDayStart(context.timeZone, now) },
+      // As rodadas extras de ferramentas fazem parte da mesma pergunta.
+      NOT: { feature: { endsWith: TOOL_ROUND_SUFFIX } },
     },
   });
   return { used, limit, remaining: Math.max(0, limit - used) };
@@ -170,7 +178,7 @@ async function* callProviders(
   request: AiTextRequest,
   { config, candidates }: AiCandidates,
   stream: boolean,
-): AsyncGenerator<string, string> {
+): AsyncGenerator<string, AiTextResult> {
   const now = new Date();
   const promptTokens = estimateTokens(request.messages.map((m) => m.content).join('\n'));
   let blockedByBudget = false;
@@ -210,8 +218,10 @@ async function* callProviders(
         }
       } else {
         result = await provider.generateText(request);
-        sentText = true;
-        yield result.text;
+        if (result.text) {
+          sentText = true;
+          yield result.text;
+        }
       }
     } catch (error) {
       const code = error instanceof AiProviderError ? error.code : 'UNEXPECTED';
@@ -255,7 +265,7 @@ async function* callProviders(
         },
       })
       .catch((error: unknown) => console.error('[AI_USAGE_LOG_ERROR]', error));
-    return result.text;
+    return result;
   }
 
   if (blockedByBudget) {
@@ -286,7 +296,7 @@ export async function runAiTextTask(
       const iterator = callProviders(context, feature, request, prepared, false);
       while (true) {
         const step = await iterator.next();
-        if (step.done) return { text: step.value };
+        if (step.done) return { text: step.value.text };
       }
     },
     ['ai-text-v1', context.storeId, cacheKey],
@@ -298,6 +308,65 @@ export async function runAiTextTask(
   return { text, cached: !calledProvider, quota };
 }
 
+/** Ferramentas de consulta que o modelo pode pedir durante uma resposta. */
+export interface AiToolbox {
+  definitions: AiToolDefinition[];
+  /** Executa uma ferramenta e devolve o resultado em texto curto. */
+  execute(call: AiToolCall): Promise<string>;
+}
+
+/**
+ * Marca no fluxo de texto avisando que uma ferramenta está rodando (a rota
+ * transforma em aviso na tela; nunca vai para a resposta).
+ */
+export const TOOL_STATUS_PREFIX = '\u0000tool:';
+
+/** No máximo 2 rodadas de ferramentas e 4 pedidos por rodada. */
+const MAX_TOOL_ROUNDS = 2;
+const MAX_TOOL_CALLS_PER_ROUND = 4;
+
+/**
+ * Responde em streaming. Com ferramentas, o modelo pode pedir dados antes de
+ * responder: as ferramentas rodam aqui (só leitura, na loja do lojista) e o
+ * modelo responde com os resultados. Sem pedido de ferramenta, custa o mesmo
+ * de uma pergunta comum.
+ */
+async function* answerWithTools(
+  context: AiTaskContext,
+  feature: string,
+  request: AiTextRequest,
+  prepared: AiCandidates,
+  toolbox: AiToolbox | undefined,
+): AsyncGenerator<string, string> {
+  const messages: AiChatMessage[] = [...request.messages];
+  let text = '';
+  for (let round = 0; ; round += 1) {
+    const lastRound = !toolbox || round >= MAX_TOOL_ROUNDS;
+    const result: AiTextResult = yield* callProviders(
+      context,
+      round === 0 ? feature : `${feature}${TOOL_ROUND_SUFFIX}`,
+      { ...request, messages, tools: lastRound ? undefined : toolbox.definitions },
+      prepared,
+      true,
+    );
+    text += result.text;
+    const calls = (result.toolCalls ?? []).slice(0, MAX_TOOL_CALLS_PER_ROUND);
+    if (lastRound || calls.length === 0) break;
+
+    messages.push({ role: 'assistant', content: result.text, toolCalls: calls });
+    for (const call of calls) {
+      yield `${TOOL_STATUS_PREFIX}${call.name}`;
+      const output = await toolbox.execute(call).catch((error: unknown) => {
+        console.error('[AI_TOOL_ERROR]', call.name, error instanceof Error ? error.message : error);
+        return 'Erro ao consultar. Responda com o que já tem e diga que esse dado não veio.';
+      });
+      messages.push({ role: 'tool', toolCallId: call.id, content: output.slice(0, 3000) });
+    }
+  }
+  if (!text.trim()) throw new BusinessRuleError(UNAVAILABLE_MESSAGE);
+  return text;
+}
+
 /**
  * Como `runAiTextTask`, mas entrega o texto aos poucos (para o chat). A
  * resposta fica guardada por `cacheTtlSeconds`: a mesma pergunta com os
@@ -307,19 +376,25 @@ export async function* streamAiTextTask(
   context: AiTaskContext,
   feature: string,
   request: AiTextRequest,
-  options: { cacheTtlSeconds: number },
-): AsyncGenerator<string, AiTextTaskResult> {
+  options: { cacheTtlSeconds: number; tools?: AiToolbox },
+): AsyncGenerator<string, AiTextTaskResult & { cacheKey: string }> {
   const prepared = await prepareCall(context);
-  const cacheKey = `${feature}:${await requestKey(feature, prepared.candidates[0]!, request)}`;
+  const keyed = options.tools ? { ...request, tools: options.tools.definitions } : request;
+  const cacheKey = `${feature}:${await requestKey(feature, prepared.candidates[0]!, keyed)}`;
 
   const cached = await readCachedAnswer(context.storeId, cacheKey);
   if (cached) {
     yield cached.text;
-    return { text: cached.text, cached: true, quota: await getAiQuotaStatus(context) };
+    return {
+      text: cached.text,
+      cached: true,
+      quota: await getAiQuotaStatus(context),
+      cacheKey,
+    };
   }
 
   await assertQuota(context, new Date());
-  const text = yield* callProviders(context, feature, request, prepared, true);
+  const text = yield* answerWithTools(context, feature, request, prepared, options.tools);
   await saveCachedAnswer({
     tenantId: context.tenantId,
     storeId: context.storeId,
@@ -328,5 +403,5 @@ export async function* streamAiTextTask(
     text,
     ttlSeconds: options.cacheTtlSeconds,
   });
-  return { text, cached: false, quota: await getAiQuotaStatus(context) };
+  return { text, cached: false, quota: await getAiQuotaStatus(context), cacheKey };
 }

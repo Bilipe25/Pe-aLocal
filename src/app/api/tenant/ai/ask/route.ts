@@ -3,16 +3,22 @@ import { z } from 'zod';
 import { extractActionTags, type AssistantActionProposal } from '@/domain/ai/assistant-actions';
 import { visibleStreamText } from '@/domain/ai/chat-format';
 import { aiAskInputSchema, buildAskPrompt, cleanChatOutput } from '@/domain/ai/store-insights';
+import { isDuplicateMemory, normalizeMemoryText } from '@/domain/ai/store-memory';
+import { toolPromptRules, toolStatusLabel } from '@/domain/ai/store-tools';
+import { getStoreLocalDate } from '@/lib/time/store-time';
 import { AuthorizationError, DomainError, errorToResponse, ValidationError } from '@/server/errors';
-import { streamAiTextTask } from '@/server/services/ai-assistant.service';
+import { streamAiTextTask, TOOL_STATUS_PREFIX } from '@/server/services/ai-assistant.service';
 import { loadInsightContext, resolveProposal } from '@/server/services/ai-insights.service';
+import { listStoreMemories } from '@/server/services/ai-memory.service';
 import { STORE_FACTS_TTL_SECONDS } from '@/server/services/ai-store-facts.service';
+import { createStoreToolbox } from '@/server/services/ai-store-tools.service';
 
 /**
  * "Pergunte à sua loja" com a resposta aparecendo enquanto é escrita.
  *
  * Responde em NDJSON (uma linha JSON por evento):
  *  - { type: 'delta', text }  texto visível até agora (sem a etiqueta de ação);
+ *  - { type: 'status', text }  aviso enquanto uma consulta (ferramenta) roda;
  *  - { type: 'done', text, actions, quota, cached }  resposta final conferida;
  *  - { type: 'error', message }  falha depois que a resposta começou.
  * Erros antes de começar (login, cota, limite) voltam como JSON com status HTTP.
@@ -32,9 +38,15 @@ export async function POST(request: Request) {
     }
     const input = parsed.data;
 
-    const { task, facts, allowed } = await loadInsightContext();
-    const canAct = allowed.availability || allowed.catalog || allowed.promotions;
-    const prompt = buildAskPrompt(facts.text, input, { actions: canAct });
+    const { task, facts, allowed, factsContext } = await loadInsightContext();
+    const canAct = Object.values(allowed).some(Boolean);
+    const memories = await listStoreMemories(task.tenantId, task.storeId);
+    const today = getStoreLocalDate(new Date(), task.timeZone);
+    const prompt = buildAskPrompt(facts.text, input, {
+      actions: canAct,
+      toolRules: toolPromptRules(today, factsContext.advanced),
+      memories: memories.map((memory) => memory.text),
+    });
     const iterator = streamAiTextTask(
       task,
       'insights.ask',
@@ -42,9 +54,11 @@ export async function POST(request: Request) {
         messages: [{ role: 'system', content: prompt.system }, ...prompt.messages],
         maxTokens: prompt.maxTokens,
         temperature: prompt.temperature,
+        // Prompt longo + ferramentas: o modelo demora mais para começar.
+        timeoutMs: 30_000,
       },
       // A resposta vale enquanto a ficha da loja for a mesma.
-      { cacheTtlSeconds: STORE_FACTS_TTL_SECONDS },
+      { cacheTtlSeconds: STORE_FACTS_TTL_SECONDS, tools: createStoreToolbox(factsContext) },
     );
 
     // O primeiro pedaço sai antes da resposta HTTP: cota, limite e falha total
@@ -63,6 +77,14 @@ export async function POST(request: Request) {
           let raw = '';
           let step = first;
           while (!step.done) {
+            if (step.value.startsWith(TOOL_STATUS_PREFIX)) {
+              send({
+                type: 'status',
+                text: toolStatusLabel(step.value.slice(TOOL_STATUS_PREFIX.length)),
+              });
+              step = await iterator.next();
+              continue;
+            }
             raw += step.value;
             send({ type: 'delta', text: visibleStreamText(raw) });
             // Se o lojista parar, a resposta termina aqui no servidor mesmo
@@ -75,6 +97,16 @@ export async function POST(request: Request) {
           const notes: string[] = [];
           if (canAct) {
             for (const intent of intents) {
+              // Já anotado: não propõe de novo (o modelo às vezes repete a etiqueta).
+              if (
+                intent.kind === 'REMEMBER' &&
+                isDuplicateMemory(
+                  normalizeMemoryText(intent.target),
+                  memories.map((memory) => memory.text),
+                )
+              ) {
+                continue;
+              }
               const resolved = await resolveProposal(
                 intent,
                 input.question,
@@ -92,6 +124,7 @@ export async function POST(request: Request) {
             actions,
             quota: step.value.quota,
             cached: step.value.cached,
+            answerKey: step.value.cacheKey,
           });
         } catch (error) {
           if (!(error instanceof DomainError)) console.error('[AI_ASK_STREAM_ERROR]', error);

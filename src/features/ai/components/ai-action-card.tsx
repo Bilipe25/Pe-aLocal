@@ -12,6 +12,8 @@ import {
   setCategoryProductsVisibilityAction,
   updateProductPriceAction,
 } from '@/features/catalog/catalog-tools-actions';
+import { notifyStoreMemoryChange } from '@/features/ai/assistant-events';
+import { addStoreMemoryAction, removeStoreMemoryAction } from '@/features/ai/memory-actions';
 import { toggleStoreStatusAction, updateEstimatedTimeAction } from '@/features/stores/actions';
 
 /** Tempo para desfazer depois de confirmar. */
@@ -27,6 +29,7 @@ const DONE_MESSAGES: Record<AssistantActionProposal['kind'], (name: string) => s
   STORE_STATUS: () => 'Status da loja atualizado.',
   DELIVERY_TIME: () => 'Tempo de entrega atualizado.',
   CREATE_COUPON: (name) => `Cupom ${name} aberto.`,
+  REMEMBER: () => 'Guardado na memória da loja.',
 };
 
 /** Antes → depois, para o dono ver exatamente o que muda. */
@@ -43,7 +46,8 @@ function ChangePreview({ action }: { action: AssistantActionProposal }) {
 }
 
 type Outcome =
-  { success: true; configurationVersion?: number } | { success: false; message: string };
+  | { success: true; configurationVersion?: number; createdId?: string }
+  | { success: false; message: string };
 
 /** As ações do painel devolvem formatos um pouco diferentes; aqui vira um só. */
 function outcome(result: {
@@ -95,6 +99,12 @@ async function execute(action: AssistantActionProposal): Promise<Outcome> {
           action.newMinutes ?? { min: 30, max: 50 },
         ),
       );
+    case 'REMEMBER': {
+      const result = await addStoreMemoryAction(action.memoryText ?? '');
+      if (!result.success) return { success: false, message: result.error.message };
+      notifyStoreMemoryChange({ type: 'added', item: result.data });
+      return { success: true, createdId: result.data.id };
+    }
     case 'CREATE_PROMOTION':
     case 'CREATE_COUPON':
       return { success: true };
@@ -105,8 +115,15 @@ async function execute(action: AssistantActionProposal): Promise<Outcome> {
 async function revert(
   action: AssistantActionProposal,
   configurationVersion: number | undefined,
+  createdId: string | undefined,
 ): Promise<Outcome> {
   switch (action.kind) {
+    case 'REMEMBER': {
+      if (!createdId) return { success: true };
+      const result = outcome(await removeStoreMemoryAction(createdId));
+      if (result.success) notifyStoreMemoryChange({ type: 'removed', id: createdId });
+      return result;
+    }
     case 'PAUSE_PRODUCT':
     case 'RESUME_PRODUCT':
       return outcome(
@@ -153,6 +170,7 @@ export function AiActionCard({ action }: { action: AssistantActionProposal }) {
   const canUndo = action.undoable;
   // Loja: a versão muda ao confirmar; o desfazer usa a nova.
   const [version, setVersion] = useState<number | undefined>();
+  const [createdId, setCreatedId] = useState<string | undefined>();
 
   useEffect(() => {
     if (state !== 'done' || undoLeft <= 0) return;
@@ -169,13 +187,14 @@ export function AiActionCard({ action }: { action: AssistantActionProposal }) {
       return;
     }
     setVersion(result.configurationVersion);
+    setCreatedId(result.createdId);
     setState('done');
     if (canUndo) setUndoLeft(UNDO_SECONDS);
   }
 
   async function undo() {
     setState('undoing');
-    const result = await revert(action, version);
+    const result = await revert(action, version, createdId);
     if (!result.success) {
       setState('done');
       toast.error(result.message);

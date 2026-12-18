@@ -4,7 +4,7 @@ import { cleanMenuSourceText, AI_MENU_IMPORT_MAX_CHARS } from '@/domain/ai/catal
 import { aiQuotaLevel, aiQuotaUpgrade } from '@/domain/ai/limits';
 import { cleanReviewReply, firstName, buildReviewReplyPrompt } from '@/domain/ai/review-reply';
 import { buildStoreAlerts, type StoreAlertInput } from '@/domain/ai/store-alerts';
-import { messagesWithImages } from '@/server/ai/types';
+import { toProviderMessages as messagesWithImages } from '@/server/ai/types';
 
 const quiet: StoreAlertInput = {
   topProducts: [],

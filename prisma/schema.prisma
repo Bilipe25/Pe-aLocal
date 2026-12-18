@@ -746,6 +746,8 @@ model Store {
   assets                         StoreAsset[]
   aiUsageEvents                  AiUsageEvent[]
   aiCachedAnswers                AiCachedAnswer[]
+  aiStoreMemories                AiStoreMemory[]
+  aiFeedback                     AiFeedback[]
   banners                        StoreBanner[]
   domains                        StoreDomain[]
   entitlement                    StoreEntitlement?
@@ -3541,4 +3543,45 @@ model AiCachedAnswer {
   @@unique([storeId, key])
   @@index([expiresAt])
   @@map("ai_cached_answers")
+}
+
+/// O que o dono pediu para a IA lembrar sobre a loja (entra no chat).
+model AiStoreMemory {
+  id          String   @id @default(uuid())
+  tenantId    String
+  storeId     String
+  text        String
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  store Store @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@index([storeId, createdAt])
+  @@map("ai_store_memories")
+}
+
+enum AiFeedbackRating {
+  UP
+  DOWN
+}
+
+/// 👍/👎 do lojista numa resposta da IA.
+model AiFeedback {
+  id        String           @id @default(uuid())
+  tenantId  String
+  storeId   String
+  userId    String?
+  feature   String
+  answerKey String
+  rating    AiFeedbackRating
+  reason    String?
+  question  String
+  answer    String
+  createdAt DateTime         @default(now())
+
+  store Store @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([storeId, userId, answerKey])
+  @@index([createdAt])
+  @@map("ai_feedback")
 }

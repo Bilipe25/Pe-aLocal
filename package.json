@@ -43,6 +43,7 @@
     "db:consumer-identity:cleanup": "node tools/consumer-identity-cleanup.mjs",
     "db:outbox:replay": "tsx prisma/replay-order-outbox.ts",
     "db:seed": "tsx prisma/seed.ts",
+    "ai:golden": "tsx tools/ai-golden.ts",
     "db:studio": "prisma studio",
     "db:push": "prisma db push",
     "db:validate": "prisma validate",

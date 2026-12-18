@@ -1,6 +1,6 @@
 'use client';
 
-import { Building2, LayoutDashboard } from 'lucide-react';
+import { Bot, Building2, LayoutDashboard } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 const items = [
   { href: '/admin', label: 'Visão geral', icon: LayoutDashboard },
   { href: '/admin/tenants', label: 'Estabelecimentos', icon: Building2 },
+  { href: '/admin/ai', label: 'Uso de IA', icon: Bot },
 ] as const;
 
 function isCurrent(pathname: string, href: string) {

@@ -1,3 +1,5 @@
+import type { AiToolCall } from '@/server/ai/types';
+
 /**
  * Lê o texto e o uso de tokens das respostas dos provedores. Os modelos do
  * Workers AI respondem em formatos diferentes: `{ response }` (modelos antigos),
@@ -53,6 +55,74 @@ export async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T
     ]);
   } finally {
     if (timer) clearTimeout(timer);
+  }
+}
+
+/** Pedidos de ferramenta numa resposta inteira (Chat Completions ou formato antigo). */
+export function readProviderToolCalls(raw: unknown): AiToolCall[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const data = raw as Record<string, unknown>;
+  const message = (data.choices as { message?: { tool_calls?: unknown } }[] | undefined)?.[0]
+    ?.message;
+  const calls = (message?.tool_calls ?? data.tool_calls) as unknown[] | undefined;
+  if (!Array.isArray(calls)) return [];
+  return calls.flatMap((call, index) => {
+    const item = call as {
+      id?: unknown;
+      name?: unknown;
+      arguments?: unknown;
+      function?: { name?: unknown; arguments?: unknown };
+    };
+    const name = item.function?.name ?? item.name;
+    const args = item.function?.arguments ?? item.arguments ?? {};
+    if (typeof name !== 'string' || !name) return [];
+    return [
+      {
+        id: typeof item.id === 'string' && item.id ? item.id : `call_${index}`,
+        name,
+        arguments: typeof args === 'string' ? args : JSON.stringify(args),
+      },
+    ];
+  });
+}
+
+/**
+ * Junta os pedaços de ferramenta que chegam no streaming (por índice: o
+ * primeiro traz id e nome; os seguintes, partes dos argumentos).
+ */
+export class StreamToolCallCollector {
+  private readonly calls = new Map<number, AiToolCall>();
+
+  add(raw: unknown) {
+    if (!raw || typeof raw !== 'object') return;
+    const choice = (
+      (raw as { choices?: unknown[] }).choices as { delta?: { tool_calls?: unknown } }[] | undefined
+    )?.[0];
+    const deltas = choice?.delta?.tool_calls;
+    if (!Array.isArray(deltas)) return;
+    for (const delta of deltas as {
+      index?: number;
+      id?: string | null;
+      function?: { name?: string | null; arguments?: string | null };
+    }[]) {
+      const index = typeof delta.index === 'number' ? delta.index : this.calls.size;
+      const current = this.calls.get(index) ?? { id: '', name: '', arguments: '' };
+      if (delta.id) current.id = delta.id;
+      if (delta.function?.name) current.name += delta.function.name;
+      if (delta.function?.arguments) current.arguments += delta.function.arguments;
+      this.calls.set(index, current);
+    }
+  }
+
+  result(): AiToolCall[] {
+    return [...this.calls.entries()]
+      .sort(([a], [b]) => a - b)
+      .filter(([, call]) => call.name)
+      .map(([index, call]) => ({
+        id: call.id || `call_${index}`,
+        name: call.name,
+        arguments: call.arguments || '{}',
+      }));
   }
 }
 

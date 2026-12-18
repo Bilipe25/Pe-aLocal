@@ -6,7 +6,15 @@ import { WorkersAiProvider } from './providers/workers-ai';
 import type { AiProvider } from './types';
 
 export { readAiConfig, type AiConfig } from './config';
-export { AiProviderError, type AiProvider, type AiTextRequest, type AiTextResult } from './types';
+export {
+  AiProviderError,
+  type AiChatMessage,
+  type AiProvider,
+  type AiTextRequest,
+  type AiTextResult,
+  type AiToolCall,
+  type AiToolDefinition,
+} from './types';
 
 /** Provedor configurado, ou `null` se a IA estiver desligada ou sem credenciais. */
 export function getAiProvider(config: AiConfig = readAiConfig()): AiProvider | null {

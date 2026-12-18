@@ -5,6 +5,8 @@ export interface AskStreamDone {
   actions: AssistantActionProposal[];
   quota: { used: number; limit: number; remaining: number };
   cached: boolean;
+  /** Identifica a resposta guardada (para 👍/👎). */
+  answerKey?: string;
 }
 
 export class AskStreamError extends Error {
@@ -26,7 +28,12 @@ const GENERIC_ERROR = 'O assistente de IA não respondeu agora. Tente de novo em
  */
 export async function askAssistantStream(
   payload: { question: string; history: Array<{ role: 'user' | 'assistant'; content: string }> },
-  options: { signal?: AbortSignal; onDelta: (text: string) => void },
+  options: {
+    signal?: AbortSignal;
+    onDelta: (text: string) => void;
+    /** Aviso enquanto o assistente consulta dados (ferramentas). */
+    onStatus?: (text: string) => void;
+  },
 ): Promise<AskStreamDone> {
   let response: Response;
   try {
@@ -65,11 +72,14 @@ export async function askAssistantStream(
       if (!line) continue;
       const event = JSON.parse(line) as
         | { type: 'delta'; text: string }
+        | { type: 'status'; text: string }
         | ({ type: 'done' } & AskStreamDone)
         | { type: 'error'; message: string };
       if (event.type === 'delta') {
         partial = true;
         options.onDelta(event.text);
+      } else if (event.type === 'status') {
+        options.onStatus?.(event.text);
       } else if (event.type === 'done') {
         return event;
       } else {

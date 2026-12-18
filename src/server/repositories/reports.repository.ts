@@ -319,3 +319,34 @@ export async function getReportsSlaCounts(scope: ReportsQueryScope) {
   `);
   return rows[0] ?? { attentionOrders: 0, criticalOrders: 0 };
 }
+
+interface ProductSalesRow {
+  quantity: number;
+  revenueCents: bigint | number;
+  orders: number;
+}
+
+/** Quantidade e faturamento de um produto (pedidos concluídos e pagos). */
+export async function getProductSales(scope: ReportsQueryScope, productId: string) {
+  const rows = await getDb().$queryRaw<ProductSalesRow[]>(Prisma.sql`
+    SELECT
+      COALESCE(SUM(items."quantity"), 0)::integer AS "quantity",
+      COALESCE(SUM(items."itemTotal"), 0)::bigint AS "revenueCents",
+      COUNT(DISTINCT orders."id")::integer AS "orders"
+    FROM "order_items" AS items
+    INNER JOIN "orders" AS orders ON orders."id" = items."orderId"
+    WHERE orders."tenantId" = ${scope.tenantId}
+      AND orders."storeId" = ${scope.storeId}
+      AND items."productId" = ${productId}
+      AND orders."operationalStartedAt" >= ${scope.start}
+      AND orders."operationalStartedAt" < ${scope.end}
+      AND orders."status" = 'DELIVERED'
+      AND orders."paymentStatus" = 'PAID'
+  `);
+  const row = rows[0];
+  return {
+    quantity: Number(row?.quantity ?? 0),
+    revenueCents: Number(row?.revenueCents ?? 0),
+    orders: Number(row?.orders ?? 0),
+  };
+}

@@ -18,6 +18,7 @@ import type { AssistantActionProposal } from '@/domain/ai/assistant-actions';
 import { suggestionsForPath } from '@/domain/ai/chat-format';
 import { askAssistantStream, AskStreamError } from '@/features/ai/ask-stream';
 import { AiActionCard } from '@/features/ai/components/ai-action-card';
+import { AiAnswerFeedback } from '@/features/ai/components/ai-answer-feedback';
 import { AiQuotaNotice, AiQuotaPill } from '@/features/ai/components/ai-quota';
 import { AiRichText, AiScreenLinks } from '@/features/ai/components/ai-rich-text';
 import { cn } from '@/lib/utils';
@@ -29,6 +30,13 @@ interface ChatMessage {
   /** Ação sugerida pela IA e conferida pelo servidor (o dono confirma). */
   actions?: AssistantActionProposal[];
   status?: 'streaming' | 'stopped';
+  /** Aviso enquanto o assistente consulta dados (ferramentas). */
+  statusText?: string;
+  /** Identifica a resposta guardada no servidor (para 👍/👎). */
+  answerKey?: string;
+  /** A pergunta que gerou esta resposta (vai junto do 👍/👎). */
+  question?: string;
+  feedback?: 'up' | 'down';
 }
 
 interface StoredChat {
@@ -84,7 +92,15 @@ function saveChat(storeId: string, messages: ChatMessage[]) {
       savedAt: Date.now(),
       messages: messages
         .slice(-MAX_STORED_MESSAGES)
-        .map(({ id, role, content, status }) => ({ id, role, content, status })),
+        .map(({ id, role, content, status, answerKey, question, feedback }) => ({
+          id,
+          role,
+          content,
+          status,
+          answerKey,
+          question,
+          feedback,
+        })),
     };
     window.localStorage.setItem(storageKey(storeId), JSON.stringify(stored));
   } catch {
@@ -229,13 +245,18 @@ export function AiStoreChat({
         { question: trimmed, history },
         {
           signal: controller.signal,
-          onDelta: (partial) => updateAssistant(assistantId, { content: partial }),
+          onDelta: (partial) =>
+            updateAssistant(assistantId, { content: partial, statusText: undefined }),
+          onStatus: (statusText) => updateAssistant(assistantId, { statusText }),
         },
       );
       updateAssistant(assistantId, {
         content: done.text,
         actions: done.actions ?? [],
         status: undefined,
+        statusText: undefined,
+        answerKey: done.answerKey,
+        question: trimmed,
       });
       setQuotaOverride({ remaining: done.quota.remaining, limit: done.quota.limit });
     } catch (error) {
@@ -371,7 +392,7 @@ export function AiStoreChat({
                     </>
                   ) : (
                     <span className="text-text-secondary flex items-center gap-2">
-                      <TypingDots /> Olhando seus números…
+                      <TypingDots /> {message.statusText ?? 'Olhando seus números…'}
                     </span>
                   )}
                 </div>
@@ -385,6 +406,15 @@ export function AiStoreChat({
                     onNavigate={onClose}
                   />
                 )}
+                {!message.status && message.answerKey ? (
+                  <AiAnswerFeedback
+                    answerKey={message.answerKey}
+                    question={message.question ?? ''}
+                    answer={message.content}
+                    value={message.feedback}
+                    onChange={(feedback) => updateAssistant(message.id, { feedback })}
+                  />
+                ) : null}
                 {message.actions?.map((action) => (
                   <AiActionCard key={`${action.kind}-${action.targetId}`} action={action} />
                 ))}

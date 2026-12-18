@@ -1,16 +1,19 @@
 import { estimateTokens } from '@/domain/ai/models';
 import {
   AiProviderError,
-  messagesWithImages,
+  toProviderMessages,
+  toProviderTools,
   type AiProvider,
   type AiTextRequest,
   type AiTextResult,
 } from '@/server/ai/types';
 import {
   readProviderText,
+  readProviderToolCalls,
   readProviderUsage,
   readSseJson,
   readStreamDelta,
+  StreamToolCallCollector,
   withTimeout,
 } from './response';
 
@@ -44,7 +47,8 @@ export class OpenAiCompatibleProvider implements AiProvider {
           },
           body: JSON.stringify({
             model: this.model,
-            messages: messagesWithImages(request),
+            messages: toProviderMessages(request),
+            tools: toProviderTools(request),
             max_tokens: request.maxTokens,
             temperature: request.temperature,
             ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
@@ -71,6 +75,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
     if (!response.body) throw new AiProviderError('BAD_RESPONSE', 'Stream without body');
     let text = '';
     let usage: ReturnType<typeof readProviderUsage> = null;
+    const tools = new StreamToolCallCollector();
     try {
       for await (const event of readSseJson(response.body, STREAM_IDLE_MS)) {
         const delta = readStreamDelta(event);
@@ -78,13 +83,17 @@ export class OpenAiCompatibleProvider implements AiProvider {
           text += delta;
           yield delta;
         }
+        tools.add(event);
         usage = readProviderUsage(event) ?? usage;
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new AiProviderError(message === 'AI_TIMEOUT' ? 'TIMEOUT' : 'UNAVAILABLE', message);
     }
-    if (!text) throw new AiProviderError('BAD_RESPONSE', 'Stream without text');
+    const toolCalls = tools.result();
+    if (!text && toolCalls.length === 0) {
+      throw new AiProviderError('BAD_RESPONSE', 'Stream without text');
+    }
     const promptText = request.messages.map((message) => message.content).join('\n');
     return {
       text,
@@ -92,14 +101,18 @@ export class OpenAiCompatibleProvider implements AiProvider {
       model: this.model,
       inputTokens: usage?.input ?? estimateTokens(promptText),
       outputTokens: usage?.output ?? estimateTokens(text),
+      ...(toolCalls.length ? { toolCalls } : {}),
     };
   }
 
   async generateText(request: AiTextRequest): Promise<AiTextResult> {
     const response = await this.post(request, false);
     const raw: unknown = await response.json().catch(() => null);
-    const text = readProviderText(raw);
-    if (!text) throw new AiProviderError('BAD_RESPONSE', 'Response without text');
+    const text = readProviderText(raw) ?? '';
+    const toolCalls = readProviderToolCalls(raw);
+    if (!text && toolCalls.length === 0) {
+      throw new AiProviderError('BAD_RESPONSE', 'Response without text');
+    }
     const usage = readProviderUsage(raw);
     const promptText = request.messages.map((message) => message.content).join('\n');
     return {
@@ -108,6 +121,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
       model: this.model,
       inputTokens: usage?.input ?? estimateTokens(promptText),
       outputTokens: usage?.output ?? estimateTokens(text),
+      ...(toolCalls.length ? { toolCalls } : {}),
     };
   }
 }

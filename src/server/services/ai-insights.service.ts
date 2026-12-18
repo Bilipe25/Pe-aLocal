@@ -9,6 +9,7 @@ import {
   type AssistantStoreStatus,
 } from '@/domain/ai/assistant-actions';
 import { getStoreLocalDate } from '@/lib/time/store-time';
+import { normalizeMemoryText } from '@/domain/ai/store-memory';
 import { formatCurrency } from '@/lib/utils';
 import { getDb } from '@/server/database/client';
 import { hasTenantPermission, Permission, type TenantRole } from '@/server/permissions';
@@ -30,7 +31,7 @@ export async function loadInsightContext() {
     timeZone: store.timeZone,
     entitlement: store.entitlement,
   };
-  const facts = await getCachedStoreFacts({
+  const factsContext = {
     tenantId: session.tenantId,
     storeId: store.id,
     timeZone: store.timeZone,
@@ -40,9 +41,10 @@ export async function loadInsightContext() {
       store.entitlement?.advancedReportsEnabled &&
       hasTenantPermission(session.tenantRole, Permission.VIEW_REPORTS),
     ),
-  });
+  };
+  const facts = await getCachedStoreFacts(factsContext);
   const allowed = actionPermissions(session.tenantRole, store.entitlement);
-  return { task, facts, allowed };
+  return { task, facts, allowed, factsContext };
 }
 
 export type ActionPermissions = {
@@ -52,6 +54,7 @@ export type ActionPermissions = {
   storeStatus: boolean;
   operations: boolean;
   coupons: boolean;
+  memory: boolean;
 };
 
 export function actionPermissions(
@@ -67,6 +70,7 @@ export function actionPermissions(
     storeStatus: hasTenantPermission(role, Permission.CHANGE_STORE_STATUS),
     operations: hasTenantPermission(role, Permission.EDIT_STORE_OPERATIONS),
     coupons: hasTenantPermission(role, Permission.MANAGE_COUPONS),
+    memory: hasTenantPermission(role, Permission.EDIT_STORE_GENERAL),
   };
 }
 
@@ -80,6 +84,7 @@ const NEEDED_PERMISSION: Record<AssistantActionIntent['kind'], keyof ActionPermi
   STORE_STATUS: 'storeStatus',
   DELIVERY_TIME: 'operations',
   CREATE_COUPON: 'coupons',
+  REMEMBER: 'memory',
 };
 
 const STATUS_LABELS: Record<AssistantStoreStatus, string> = {
@@ -232,6 +237,22 @@ export async function resolveProposal(
   }
 
   switch (intent.kind) {
+    case 'REMEMBER': {
+      const text = normalizeMemoryText(intent.target);
+      if (text.length < 3) return refuse('Diga o que a IA deve lembrar.');
+      return {
+        proposal: {
+          kind: intent.kind,
+          targetId: scope.storeId,
+          targetName: 'Memória da loja',
+          summary: `Guardar na memória da loja: "${text}". A IA passa a considerar isso nas respostas.`,
+          confirmLabel: 'Salvar na memória',
+          undoable: true,
+          memoryText: text,
+        },
+        note: null,
+      };
+    }
     case 'PAUSE_CATEGORY':
     case 'RESUME_CATEGORY':
       return resolveCategory(intent, scope);
