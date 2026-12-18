@@ -1,6 +1,7 @@
 import { estimateTokens } from '@/domain/ai/models';
 import {
   AiProviderError,
+  messagesWithImages,
   type AiProvider,
   type AiTextRequest,
   type AiTextResult,
@@ -43,7 +44,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
           },
           body: JSON.stringify({
             model: this.model,
-            messages: request.messages,
+            messages: messagesWithImages(request),
             max_tokens: request.maxTokens,
             temperature: request.temperature,
             ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),

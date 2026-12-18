@@ -10,27 +10,69 @@ import { pricesInText } from '@/domain/ai/catalog-assist';
 // confirmar que chama as mesmas ações do painel.
 
 export type AssistantActionKind =
-  'PAUSE_PRODUCT' | 'RESUME_PRODUCT' | 'CHANGE_PRICE' | 'CREATE_PROMOTION';
+  | 'PAUSE_PRODUCT'
+  | 'RESUME_PRODUCT'
+  | 'CHANGE_PRICE'
+  | 'CREATE_PROMOTION'
+  | 'PAUSE_CATEGORY'
+  | 'RESUME_CATEGORY'
+  | 'STORE_STATUS'
+  | 'DELIVERY_TIME'
+  | 'CREATE_COUPON';
+
+export type AssistantStoreStatus = 'OPEN' | 'CLOSED' | 'PAUSED';
+
+export interface AssistantCouponDraft {
+  code: string;
+  type: 'PERCENTAGE' | 'FIXED';
+  /** Percentual (1 a 100) ou valor em centavos. */
+  value: number;
+}
 
 export interface AssistantActionIntent {
   kind: AssistantActionKind;
-  productName: string;
+  /** Produto, categoria ou código do cupom (vazio para loja e tempo). */
+  target: string;
   priceCents: number | null;
+  status?: AssistantStoreStatus;
+  minutes?: { min: number; max: number };
+  coupon?: AssistantCouponDraft;
 }
+
+/** Uma resposta pode trazer até 3 ações (ex.: pausar duas bebidas). */
+export const ASSISTANT_ACTIONS_MAX = 3;
 
 const TAG_KINDS: Record<string, AssistantActionKind> = {
   PAUSAR: 'PAUSE_PRODUCT',
   ATIVAR: 'RESUME_PRODUCT',
   PRECO: 'CHANGE_PRICE',
   PROMOCAO: 'CREATE_PROMOTION',
+  PAUSARCATEGORIA: 'PAUSE_CATEGORY',
+  ATIVARCATEGORIA: 'RESUME_CATEGORY',
+  LOJA: 'STORE_STATUS',
+  TEMPO: 'DELIVERY_TIME',
+  CUPOM: 'CREATE_COUPON',
+};
+
+const STORE_STATUS_WORDS: Record<string, AssistantStoreStatus> = {
+  ABRIR: 'OPEN',
+  ABERTA: 'OPEN',
+  FECHAR: 'CLOSED',
+  FECHADA: 'CLOSED',
+  PAUSAR: 'PAUSED',
+  PAUSADA: 'PAUSED',
 };
 
 export const ASSISTANT_ACTION_RULES = [
-  'Ações: se o dono pedir para FAZER uma destas, explique em uma frase o que será feito e termine com a etiqueta na última linha (só uma por resposta):',
+  'Ações: se o dono pedir para FAZER uma destas, explique em uma frase o que será feito e termine com a etiqueta, uma por linha (no máximo 3):',
   '- pausar ou marcar como esgotado um produto: [[ACAO: PAUSAR | nome do produto]]',
   '- voltar a vender um produto: [[ACAO: ATIVAR | nome do produto]]',
   '- mudar o preço, só se o dono disser o novo valor: [[ACAO: PRECO | nome do produto | 32,90]]',
   '- criar promoção para um produto: [[ACAO: PROMOCAO | nome do produto]]',
+  '- tirar ou voltar uma categoria inteira do cardápio: [[ACAO: PAUSAR_CATEGORIA | nome]] ou [[ACAO: ATIVAR_CATEGORIA | nome]]',
+  '- abrir, fechar ou pausar a loja: [[ACAO: LOJA | ABRIR]] (ou FECHAR, PAUSAR)',
+  '- mudar o tempo de entrega, só com os minutos ditos pelo dono: [[ACAO: TEMPO | 40 | 60]]',
+  '- criar cupom, só com o valor dito pelo dono: [[ACAO: CUPOM | CODIGO | 10%]] ou [[ACAO: CUPOM | CODIGO | 5,00]]',
   'Nunca diga que já fez: o dono confirma num botão. Não use etiqueta se o dono só fez uma pergunta. Para outros pedidos, diga em qual tela do painel fazer.',
 ].join('\n');
 
@@ -38,32 +80,86 @@ function normalizeKind(value: string) {
   return value
     .toLocaleUpperCase('pt-BR')
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^A-Z]/g, '');
 }
 
-/** Tira a etiqueta do texto e devolve a intenção (se houver uma válida). */
-export function extractActionTag(raw: string): {
+function wholeNumber(value: string | undefined) {
+  const match = /^\s*(\d{1,4})\s*(?:min(?:utos)?)?\s*$/i.exec(value ?? '');
+  return match ? Number(match[1]) : null;
+}
+
+function parseCoupon(codePart: string, valuePart: string): AssistantCouponDraft | null {
+  const code = codePart
+    .toLocaleUpperCase('pt-BR')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, '');
+  if (!/^[A-Z0-9_-]{3,32}$/.test(code)) return null;
+  const percent = /^\s*(\d{1,3})\s*%\s*$/.exec(valuePart);
+  if (percent) {
+    const value = Number(percent[1]);
+    return value >= 1 && value <= 100 ? { code, type: 'PERCENTAGE', value } : null;
+  }
+  const prices = [...pricesInText(valuePart)];
+  if (prices.length !== 1 || prices[0]! <= 0) return null;
+  return { code, type: 'FIXED', value: prices[0]! };
+}
+
+function parseIntent(body: string): AssistantActionIntent | null {
+  const [kindPart, first = '', second = '', third] = body.split('|').map((part) => part.trim());
+  const kind = TAG_KINDS[normalizeKind(kindPart ?? '')];
+  if (!kind) return null;
+  const target = first.replace(/^["“']|["”']$/g, '').trim();
+  switch (kind) {
+    case 'STORE_STATUS': {
+      const status = STORE_STATUS_WORDS[normalizeKind(first)];
+      return status ? { kind, target: '', priceCents: null, status } : null;
+    }
+    case 'DELIVERY_TIME': {
+      const min = wholeNumber(first);
+      const max = wholeNumber(second || first);
+      if (min === null || max === null || min < 1 || max > 1440 || max < min) return null;
+      return { kind, target: '', priceCents: null, minutes: { min, max } };
+    }
+    case 'CREATE_COUPON': {
+      const coupon = parseCoupon(first, [second, third].filter(Boolean).join(' '));
+      return coupon ? { kind, target: coupon.code, priceCents: null, coupon } : null;
+    }
+    case 'CHANGE_PRICE': {
+      if (target.length < 2) return null;
+      const prices = [...pricesInText(second)];
+      if (prices.length !== 1) return null;
+      return { kind, target, priceCents: prices[0]! };
+    }
+    default:
+      return target.length >= 2 ? { kind, target, priceCents: null } : null;
+  }
+}
+
+/** Tira as etiquetas do texto e devolve as intenções válidas (até 3, sem repetir). */
+export function extractActionTags(raw: string): {
   text: string;
-  intent: AssistantActionIntent | null;
+  intents: AssistantActionIntent[];
 } {
   const pattern = /\[\[\s*A[CÇ][AÃ]O\s*:([^\]]*)\]\]/gi;
-  let intent: AssistantActionIntent | null = null;
+  const intents: AssistantActionIntent[] = [];
+  const seen = new Set<string>();
   for (const match of raw.matchAll(pattern)) {
-    if (intent) break;
-    const [kindPart, namePart, pricePart] = match[1]!.split('|').map((part) => part.trim());
-    const kind = TAG_KINDS[normalizeKind(kindPart ?? '')];
-    const productName = (namePart ?? '').replace(/^["“']|["”']$/g, '').trim();
-    if (!kind || productName.length < 2) continue;
-    let priceCents: number | null = null;
-    if (kind === 'CHANGE_PRICE') {
-      const prices = [...pricesInText(pricePart ?? '')];
-      if (prices.length !== 1) continue;
-      priceCents = prices[0]!;
-    }
-    intent = { kind, productName, priceCents };
+    if (intents.length >= ASSISTANT_ACTIONS_MAX) break;
+    const intent = parseIntent(match[1]!);
+    if (!intent) continue;
+    const key = `${intent.kind}|${normalizeProductName(intent.target)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    intents.push(intent);
   }
-  return { text: raw.replace(pattern, '').trim(), intent };
+  return { text: raw.replace(pattern, '').trim(), intents };
+}
+
+/** O número precisa estar na mensagem do dono (a IA não escolhe valores). */
+export function numberMentionedByOwner(question: string, value: number) {
+  return pricesInText(question).has(Math.round(value * 100));
 }
 
 export function normalizeProductName(name: string) {
@@ -99,17 +195,29 @@ export function priceMentionedByOwner(question: string, priceCents: number) {
 
 export interface AssistantActionProposal {
   kind: AssistantActionKind;
-  productId: string;
-  productName: string;
+  /** Produto, categoria ou loja. */
+  targetId: string;
+  targetName: string;
   /** Frase do cartão de confirmação. */
   summary: string;
   /** Texto do botão. */
   confirmLabel: string;
+  /** Antes → depois, já em texto. */
+  before?: string;
+  after?: string;
+  /** Pode desfazer depois de confirmar? */
+  undoable: boolean;
   currentPriceCents?: number;
   newPriceCents?: number;
-  /** Promoção: abre o formulário já com o produto escolhido. */
+  /** Promoção e cupom: abre o formulário já preenchido. */
   href?: string;
   /** Como o produto estava, para o botão "Desfazer". */
   wasAvailable?: boolean;
   wasSoldOut?: boolean;
+  /** Loja: versão da configuração e o que muda. */
+  configurationVersion?: number;
+  previousStatus?: AssistantStoreStatus;
+  newStatus?: AssistantStoreStatus;
+  previousMinutes?: { min: number; max: number };
+  newMinutes?: { min: number; max: number };
 }

@@ -32,8 +32,17 @@ export interface CouponData {
   updatedAt: string;
 }
 
+/** Cupom pré-preenchido (sugestão do assistente). */
+export interface CouponDraft {
+  code: string;
+  type: 'PERCENTAGE' | 'FIXED';
+  /** Percentual ou valor em reais. */
+  value: number;
+}
+
 interface CouponFormProps {
   coupon?: CouponData;
+  draft?: CouponDraft;
   /** Fuso da loja: as datas do formulário valem no horário dela. */
   timeZone: string;
   onCancel?: () => void;
@@ -48,10 +57,10 @@ function normalizeDate(formData: FormData, field: 'startsAt' | 'expiresAt', time
   }
 }
 
-export function CouponForm({ coupon, timeZone, onCancel, onSaved }: CouponFormProps) {
+export function CouponForm({ coupon, draft, timeZone, onCancel, onSaved }: CouponFormProps) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
-  const [type, setType] = useState<CouponData['type']>(coupon?.type ?? 'PERCENTAGE');
+  const [type, setType] = useState<CouponData['type']>(coupon?.type ?? draft?.type ?? 'PERCENTAGE');
   const [error, setError] = useState<string | null>(null);
   const prefix = coupon ? `coupon-${coupon.id}` : 'coupon-new';
 
@@ -93,7 +102,7 @@ export function CouponForm({ coupon, timeZone, onCancel, onSaved }: CouponFormPr
             maxLength={32}
             autoCapitalize="characters"
             autoComplete="off"
-            defaultValue={coupon?.code ?? ''}
+            defaultValue={coupon?.code ?? draft?.code ?? ''}
             placeholder="BEMVINDO10"
             className="font-mono uppercase"
           />
@@ -131,7 +140,13 @@ export function CouponForm({ coupon, timeZone, onCancel, onSaved }: CouponFormPr
                 max={100}
                 step={1}
                 required
-                defaultValue={coupon?.type === 'PERCENTAGE' ? coupon.value : 10}
+                defaultValue={
+                  coupon?.type === 'PERCENTAGE'
+                    ? coupon.value
+                    : draft?.type === 'PERCENTAGE'
+                      ? draft.value
+                      : 10
+                }
                 className="pr-10"
               />
               <span
@@ -146,7 +161,13 @@ export function CouponForm({ coupon, timeZone, onCancel, onSaved }: CouponFormPr
               id={`${prefix}-value`}
               name="value"
               required
-              defaultPrice={coupon?.type === 'FIXED' ? coupon.value / 100 : 5}
+              defaultPrice={
+                coupon?.type === 'FIXED'
+                  ? coupon.value / 100
+                  : draft?.type === 'FIXED'
+                    ? draft.value
+                    : 5
+              }
             />
           )}
         </div>

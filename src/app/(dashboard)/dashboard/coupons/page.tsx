@@ -13,9 +13,26 @@ export const metadata = {
 export default async function CouponsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{
+    page?: string;
+    novo?: string;
+    codigo?: string;
+    tipo?: string;
+    valor?: string;
+  }>;
 }) {
   const query = await searchParams;
+  // Vindo do assistente: abre o formulário já preenchido para o dono conferir.
+  const draftValue = Number(query.valor);
+  const draft =
+    query.novo === '1' &&
+    query.codigo &&
+    /^[A-Z0-9_-]{3,32}$/.test(query.codigo) &&
+    (query.tipo === 'PERCENTAGE' || query.tipo === 'FIXED') &&
+    Number.isFinite(draftValue) &&
+    draftValue > 0
+      ? { code: query.codigo, type: query.tipo as 'PERCENTAGE' | 'FIXED', value: draftValue }
+      : undefined;
   const data = await listCouponsForActiveStore({ page: query.page });
   if (data.page > data.totalPages) {
     redirect(`/dashboard/coupons?page=${data.totalPages}`);
@@ -43,6 +60,7 @@ export default async function CouponsPage({
         total={data.total}
         referenceTime={data.referenceTime}
         timeZone={data.timeZone}
+        draft={canEdit ? draft : undefined}
       />
     </div>
   );

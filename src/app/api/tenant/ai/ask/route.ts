@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { extractActionTag } from '@/domain/ai/assistant-actions';
+import { extractActionTags, type AssistantActionProposal } from '@/domain/ai/assistant-actions';
 import { visibleStreamText } from '@/domain/ai/chat-format';
 import { aiAskInputSchema, buildAskPrompt, cleanChatOutput } from '@/domain/ai/store-insights';
 import { AuthorizationError, DomainError, errorToResponse, ValidationError } from '@/server/errors';
@@ -13,7 +13,7 @@ import { STORE_FACTS_TTL_SECONDS } from '@/server/services/ai-store-facts.servic
  *
  * Responde em NDJSON (uma linha JSON por evento):
  *  - { type: 'delta', text }  texto visível até agora (sem a etiqueta de ação);
- *  - { type: 'done', text, action, quota, cached }  resposta final conferida;
+ *  - { type: 'done', text, actions, quota, cached }  resposta final conferida;
  *  - { type: 'error', message }  falha depois que a resposta começou.
  * Erros antes de começar (login, cota, limite) voltam como JSON com status HTTP.
  */
@@ -70,21 +70,26 @@ export async function POST(request: Request) {
             step = await iterator.next();
           }
 
-          const { text: answer, intent } = extractActionTag(step.value.text);
-          const resolved =
-            intent && canAct
-              ? await resolveProposal(
-                  intent,
-                  input.question,
-                  { tenantId: task.tenantId, storeId: task.storeId },
-                  allowed,
-                )
-              : { proposal: null, note: null };
-          const text = cleanChatOutput(resolved.note ? `${answer}\n\n${resolved.note}` : answer);
+          const { text: answer, intents } = extractActionTags(step.value.text);
+          const actions: AssistantActionProposal[] = [];
+          const notes: string[] = [];
+          if (canAct) {
+            for (const intent of intents) {
+              const resolved = await resolveProposal(
+                intent,
+                input.question,
+                { tenantId: task.tenantId, storeId: task.storeId },
+                allowed,
+              );
+              if (resolved.proposal) actions.push(resolved.proposal);
+              if (resolved.note && !notes.includes(resolved.note)) notes.push(resolved.note);
+            }
+          }
+          const text = cleanChatOutput([answer, ...notes].filter(Boolean).join('\n\n'));
           send({
             type: 'done',
             text: text || 'A IA não trouxe uma resposta útil. Tente perguntar de outro jeito.',
-            action: resolved.proposal,
+            actions,
             quota: step.value.quota,
             cached: step.value.cached,
           });

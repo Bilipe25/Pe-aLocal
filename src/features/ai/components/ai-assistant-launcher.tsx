@@ -5,6 +5,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Sparkles } from 'lucide-react';
 
+import { ASK_ASSISTANT_EVENT } from '@/features/ai/assistant-events';
 import { AiStoreChat } from '@/features/ai/components/ai-store-chat';
 import { getAssistantQuotaAction } from '@/features/ai/insight-actions';
 import { cn } from '@/lib/utils';
@@ -69,6 +70,8 @@ export function AiAssistantLauncher({ storeId }: { storeId: string }) {
     if (open) setOpen(false);
   }
   const [quota, setQuota] = useState<{ remaining: number; limit: number } | null>(null);
+  // Pergunta vinda de outra parte da tela (ex.: um alerta): o painel abre e já pergunta.
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const sheetStyle = useMobileSheetStyle(open);
   const onAssistantPage = pathname.startsWith('/dashboard/assistant');
   const showButton = !HIDE_BUTTON_ON.some((prefix) => pathname.startsWith(prefix));
@@ -85,6 +88,22 @@ export function AiAssistantLauncher({ storeId }: { storeId: string }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onAssistantPage]);
 
+  useEffect(() => {
+    const onAsk = (event: Event) => {
+      const question = (event as CustomEvent<string>).detail;
+      if (typeof question !== 'string' || !question.trim()) return;
+      setPendingQuestion(question);
+      setOpen(true);
+    };
+    window.addEventListener(ASK_ASSISTANT_EVENT, onAsk);
+    return () => window.removeEventListener(ASK_ASSISTANT_EVENT, onAsk);
+  }, []);
+
+  function changeOpen(next: boolean) {
+    setOpen(next);
+    if (!next) setPendingQuestion(null);
+  }
+
   // A cota é buscada a cada abertura (pode ter sido usada em outra tela).
   useEffect(() => {
     if (!open) return;
@@ -100,7 +119,7 @@ export function AiAssistantLauncher({ storeId }: { storeId: string }) {
   }, [open]);
 
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Root open={open} onOpenChange={changeOpen}>
       {showButton && (
         <Dialog.Trigger asChild>
           <button
@@ -146,7 +165,8 @@ export function AiAssistantLauncher({ storeId }: { storeId: string }) {
             initialRemaining={quota?.remaining ?? null}
             initialLimit={quota?.limit}
             currentPath={pathname}
-            onClose={() => setOpen(false)}
+            autoAsk={pendingQuestion}
+            onClose={() => changeOpen(false)}
           />
         </Dialog.Content>
       </Dialog.Portal>

@@ -38,3 +38,28 @@ export function getAiFallbackProvider(config: AiConfig = readAiConfig()): AiProv
     config.fallbackModel,
   );
 }
+
+/**
+ * Texto de um PDF pela conversão do Workers AI (sem gastar neurons em PDF com
+ * texto). `null` quando o binding não existe neste ambiente.
+ */
+export async function extractPdfText(bytes: ArrayBuffer, name: string): Promise<string | null> {
+  const binding = getAiBinding();
+  if (!binding) return null;
+  const toMarkdown = (
+    binding as unknown as {
+      toMarkdown?: (
+        file: { name: string; blob: Blob },
+        options?: unknown,
+      ) => Promise<{ data?: string; format?: string } | Array<{ data?: string }>>;
+    }
+  ).toMarkdown;
+  if (!toMarkdown) return null;
+  const result = await toMarkdown.call(
+    binding,
+    { name, blob: new Blob([bytes], { type: 'application/pdf' }) },
+    { conversionOptions: { output: { format: 'text' }, pdf: { metadata: false } } },
+  );
+  const item = Array.isArray(result) ? result[0] : result;
+  return typeof item?.data === 'string' ? item.data : '';
+}

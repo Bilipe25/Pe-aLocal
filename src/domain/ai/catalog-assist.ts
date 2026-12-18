@@ -306,3 +306,51 @@ export function reviewCatalog(categories: ReviewCategory[]): CatalogReview {
       .sort((a, b) => a.priority - b.priority || b.items.length - a.items.length),
   };
 }
+
+// -----------------------------------------------------------------------------
+// Cardápio por foto
+// -----------------------------------------------------------------------------
+
+/** Tamanho máximo do arquivo enviado (a foto já chega reduzida pelo navegador). */
+export const AI_MENU_PHOTO_MAX_BYTES = 4 * 1024 * 1024;
+export const AI_MENU_PDF_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Primeiro passo da foto: só copiar o texto. O lojista confere e corrige antes
+ * de a IA organizar em planilha (o mesmo caminho do texto colado).
+ */
+export function buildMenuPhotoPrompt() {
+  return {
+    system: [
+      'Você lê fotos de cardápios de restaurante e copia o texto delas.',
+      'Responda SOMENTE com o texto do cardápio, sem comentários e sem markdown.',
+      'Mantenha os títulos das seções em linhas próprias.',
+      'Um item por linha: nome, descrição (se houver) e preço, assim: X-Bacon - pão, carne e bacon - 24,90',
+      'Copie nomes e preços exatamente como aparecem. Não invente itens nem preços; se não der para ler, pule.',
+      'Ignore telefone, endereço, horário, redes sociais e formas de pagamento.',
+    ].join('\n'),
+    user: 'Copie o cardápio desta foto.',
+    maxTokens: 2500,
+    temperature: 0,
+    timeoutMs: 90_000,
+  };
+}
+
+/** Limpa o texto lido (foto ou PDF) e corta no limite da caixa de texto. */
+export function cleanMenuSourceText(raw: string): { text: string; truncated: boolean } {
+  const text = raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/```[a-z]*\n?/gi, '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*\*/g, '')
+    .replace(/^\s*\|?\s*-{3,}.*$/gm, '')
+    .replace(/[ \t]*\|[ \t]*/g, ' - ')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/^-\s+|\s+-$/gm, '')
+    .trim();
+  if (text.length <= AI_MENU_IMPORT_MAX_CHARS) return { text, truncated: false };
+  const cut = text.slice(0, AI_MENU_IMPORT_MAX_CHARS);
+  return { text: cut.slice(0, Math.max(cut.lastIndexOf('\n'), 1)).trim(), truncated: true };
+}

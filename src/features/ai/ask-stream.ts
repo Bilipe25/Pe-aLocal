@@ -2,7 +2,7 @@ import type { AssistantActionProposal } from '@/domain/ai/assistant-actions';
 
 export interface AskStreamDone {
   text: string;
-  action: AssistantActionProposal | null;
+  actions: AssistantActionProposal[];
   quota: { used: number; limit: number; remaining: number };
   cached: boolean;
 }

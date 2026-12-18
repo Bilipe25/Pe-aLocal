@@ -9,6 +9,25 @@ export interface AiTextRequest {
   temperature: number;
   /** Tempo máximo de espera; o padrão do provedor serve para textos curtos. */
   timeoutMs?: number;
+  /** Imagens (data URI) junto da última mensagem do usuário: modelos com visão. */
+  images?: string[];
+}
+
+/** Mensagens no formato com imagens (Chat Completions), quando houver. */
+export function messagesWithImages(request: AiTextRequest): unknown[] {
+  if (!request.images?.length) return request.messages;
+  const lastUser = request.messages.map((message) => message.role).lastIndexOf('user');
+  return request.messages.map((message, index) =>
+    index === lastUser
+      ? {
+          role: message.role,
+          content: [
+            { type: 'text', text: message.content },
+            ...request.images!.map((url) => ({ type: 'image_url', image_url: { url } })),
+          ],
+        }
+      : message,
+  );
 }
 
 export interface AiTextResult {

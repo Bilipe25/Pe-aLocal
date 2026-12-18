@@ -1,6 +1,7 @@
 import { estimateTokens } from '@/domain/ai/models';
 import {
   AiProviderError,
+  messagesWithImages,
   type AiProvider,
   type AiTextRequest,
   type AiTextResult,
@@ -60,7 +61,7 @@ function buildInput(model: string, request: AiTextRequest): Record<string, unkno
   }
 
   return {
-    messages: request.messages,
+    messages: messagesWithImages(request),
     max_tokens: request.maxTokens,
     temperature: request.temperature,
     ...(hasThinkingMode(model) ? { chat_template_kwargs: { enable_thinking: false } } : {}),

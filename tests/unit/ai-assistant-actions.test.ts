@@ -1,45 +1,71 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  extractActionTag,
+  extractActionTags,
   matchProduct,
+  numberMentionedByOwner,
   priceMentionedByOwner,
 } from '@/domain/ai/assistant-actions';
 import { buildAskPrompt } from '@/domain/ai/store-insights';
 
-describe('etiqueta de ação da IA', () => {
+describe('etiquetas de ação da IA', () => {
   it('tira a etiqueta do texto e lê a intenção', () => {
-    const result = extractActionTag(
+    const result = extractActionTags(
       'Certo, vou deixar pronto para você confirmar.\n[[ACAO: PAUSAR | Batata Frita]]',
     );
     expect(result.text).toBe('Certo, vou deixar pronto para você confirmar.');
-    expect(result.intent).toEqual({
-      kind: 'PAUSE_PRODUCT',
-      productName: 'Batata Frita',
-      priceCents: null,
-    });
+    expect(result.intents).toEqual([
+      { kind: 'PAUSE_PRODUCT', target: 'Batata Frita', priceCents: null },
+    ]);
   });
 
   it('aceita acento e caixa diferentes e lê o preço', () => {
-    const result = extractActionTag('Ok. [[ação: preço | "X-Bacon" | R$ 32,90]]');
-    expect(result.intent).toEqual({
-      kind: 'CHANGE_PRICE',
-      productName: 'X-Bacon',
-      priceCents: 3290,
-    });
+    const result = extractActionTags('Ok. [[ação: preço | "X-Bacon" | R$ 32,90]]');
+    expect(result.intents).toEqual([{ kind: 'CHANGE_PRICE', target: 'X-Bacon', priceCents: 3290 }]);
   });
 
   it('ignora etiqueta desconhecida, sem produto ou preço sem valor', () => {
-    expect(extractActionTag('[[ACAO: APAGAR | X-Bacon]]').intent).toBeNull();
-    expect(extractActionTag('[[ACAO: PAUSAR | ]]').intent).toBeNull();
-    expect(extractActionTag('[[ACAO: PRECO | X-Bacon | mais barato]]').intent).toBeNull();
-    expect(extractActionTag('Texto sem ação.').intent).toBeNull();
+    expect(extractActionTags('[[ACAO: APAGAR | X-Bacon]]').intents).toEqual([]);
+    expect(extractActionTags('[[ACAO: PAUSAR | ]]').intents).toEqual([]);
+    expect(extractActionTags('[[ACAO: PRECO | X-Bacon | mais barato]]').intents).toEqual([]);
+    expect(extractActionTags('Texto sem ação.').intents).toEqual([]);
   });
 
-  it('usa só a primeira etiqueta válida', () => {
-    const result = extractActionTag('[[ACAO: ATIVAR | Coca]] [[ACAO: PAUSAR | Suco]]');
-    expect(result.intent?.kind).toBe('RESUME_PRODUCT');
+  it('lê várias ações, sem repetir, até 3', () => {
+    const result = extractActionTags(
+      '[[ACAO: PAUSAR | Coca]]\n[[ACAO: PAUSAR | coca]]\n[[ACAO: PAUSAR | Suco]]\n[[ACAO: ATIVAR | Água]]\n[[ACAO: ATIVAR | Chá]]',
+    );
+    expect(result.intents.map((intent) => intent.target)).toEqual(['Coca', 'Suco', 'Água']);
     expect(result.text).toBe('');
+  });
+
+  it('lê categoria, loja, tempo e cupom', () => {
+    const { intents } = extractActionTags(
+      [
+        '[[ACAO: PAUSAR_CATEGORIA | Bebidas]]',
+        '[[ACAO: LOJA | fechar]]',
+        '[[ACAO: TEMPO | 40 | 60 min]]',
+      ].join('\n'),
+    );
+    expect(intents).toEqual([
+      { kind: 'PAUSE_CATEGORY', target: 'Bebidas', priceCents: null },
+      { kind: 'STORE_STATUS', target: '', priceCents: null, status: 'CLOSED' },
+      { kind: 'DELIVERY_TIME', target: '', priceCents: null, minutes: { min: 40, max: 60 } },
+    ]);
+    expect(extractActionTags('[[ACAO: CUPOM | volta10 | 10%]]').intents[0]).toMatchObject({
+      kind: 'CREATE_COUPON',
+      coupon: { code: 'VOLTA10', type: 'PERCENTAGE', value: 10 },
+    });
+    expect(extractActionTags('[[ACAO: CUPOM | FRETE | 5,00]]').intents[0]).toMatchObject({
+      coupon: { code: 'FRETE', type: 'FIXED', value: 500 },
+    });
+  });
+
+  it('recusa loja, tempo e cupom inválidos', () => {
+    expect(extractActionTags('[[ACAO: LOJA | talvez]]').intents).toEqual([]);
+    expect(extractActionTags('[[ACAO: TEMPO | 60 | 40]]').intents).toEqual([]);
+    expect(extractActionTags('[[ACAO: CUPOM | X | 10%]]').intents).toEqual([]);
+    expect(extractActionTags('[[ACAO: CUPOM | DESCONTO | 150%]]').intents).toEqual([]);
   });
 });
 
@@ -66,6 +92,15 @@ describe('achar o produto pelo nome', () => {
     expect(matchProduct('coca-cola', products)).toBeNull();
     expect(matchProduct('pizza', products)).toBeNull();
     expect(matchProduct('x', products)).toBeNull();
+  });
+});
+
+describe('números ditos pelo dono', () => {
+  it('confere minutos e percentual na mensagem', () => {
+    expect(numberMentionedByOwner('muda o tempo para 40 a 60 minutos', 40)).toBe(true);
+    expect(numberMentionedByOwner('muda o tempo para 40 a 60 minutos', 60)).toBe(true);
+    expect(numberMentionedByOwner('aumenta um pouco o tempo', 50)).toBe(false);
+    expect(numberMentionedByOwner('cria um cupom de 10% de desconto', 10)).toBe(true);
   });
 });
 

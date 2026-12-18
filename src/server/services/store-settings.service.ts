@@ -1069,6 +1069,72 @@ export async function removeStoreScheduleException(
   };
 }
 
+/** Só o tempo estimado de entrega (atalho do assistente, com confirmação). */
+export async function updateStoreEstimatedTime(
+  storeId: string,
+  expectedVersion: unknown,
+  minutes: unknown,
+): Promise<StoreConfigurationMutationResult> {
+  const { session, store } = await requireTenantStoreAccess(
+    storeId,
+    Permission.EDIT_STORE_OPERATIONS,
+  );
+  const configurationVersion = parseExpectedConfigurationVersion(expectedVersion);
+  const parsed = parseInput(
+    z
+      .object({
+        min: z.number().int().min(1).max(1440),
+        max: z.number().int().min(1).max(1440),
+      })
+      .refine((value) => value.max >= value.min, {
+        message: 'O prazo máximo precisa ser maior ou igual ao mínimo.',
+      }),
+    minutes,
+    'O tempo de entrega é inválido.',
+  );
+  const nextValues = {
+    estimatedTime: `${parsed.min}-${parsed.max} min`,
+    estimatedTimeMinMinutes: parsed.min,
+    estimatedTimeMaxMinutes: parsed.max,
+  };
+
+  await getDb().$transaction(async (tx) => {
+    const current = await tx.store.findFirst({
+      where: { id: store.id, tenantId: session.tenantId, configurationVersion },
+      select: { id: true },
+    });
+    if (!current) throw new ConflictError(CONFIGURATION_CONFLICT_MESSAGE);
+    const previous = await tx.storeSettings.findUnique({
+      where: { storeId: store.id },
+      select: { estimatedTime: true, estimatedTimeMinMinutes: true, estimatedTimeMaxMinutes: true },
+    });
+    await advanceConfigurationVersion(tx, store.id, session.tenantId, configurationVersion);
+    await tx.storeSettings.upsert({
+      where: { storeId: store.id },
+      update: nextValues,
+      create: { storeId: store.id, ...nextValues },
+    });
+    await writeStoreAudit(tx, {
+      tenantId: session.tenantId,
+      storeId: store.id,
+      userId: session.userId,
+      section: 'operations',
+      expectedConfigurationVersion: configurationVersion,
+      metadata: {
+        changedFields: changedFields(previous, nextValues),
+        previousValues: previous,
+        nextValues,
+      },
+    });
+  });
+
+  return {
+    storeId: store.id,
+    configurationVersion: configurationVersion + 1,
+    storeSlug: store.slug,
+  };
+}
+
 export async function updateStoreStatus(
   storeId: string,
   expectedVersion: unknown,
