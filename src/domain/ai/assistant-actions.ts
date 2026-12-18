@@ -109,4 +109,7 @@ export interface AssistantActionProposal {
   newPriceCents?: number;
   /** Promoção: abre o formulário já com o produto escolhido. */
   href?: string;
+  /** Como o produto estava, para o botão "Desfazer". */
+  wasAvailable?: boolean;
+  wasSoldOut?: boolean;
 }

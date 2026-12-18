@@ -33,11 +33,16 @@ export default async function AssistantPage() {
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
-        title="Pergunte à sua loja"
-        description="Tire dúvidas sobre vendas, produtos, horários e cardápio. As respostas vêm dos números do seu painel."
+        title="Assistente"
+        description="Pergunte à sua loja: as respostas vêm dos números do seu painel."
       />
       {quota ? (
-        <AiStoreChat initialRemaining={quota.remaining} />
+        <AiStoreChat
+          storeId={store.id}
+          initialRemaining={quota.remaining}
+          initialLimit={quota.limit}
+          currentPath="/dashboard/assistant"
+        />
       ) : (
         <p className="border-border bg-surface text-text-secondary rounded-xl border p-4 text-sm">
           O assistente de IA não está disponível no momento.

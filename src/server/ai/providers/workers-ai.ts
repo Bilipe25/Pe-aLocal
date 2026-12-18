@@ -5,9 +5,27 @@ import {
   type AiTextRequest,
   type AiTextResult,
 } from '@/server/ai/types';
-import { readProviderText, readProviderUsage, withTimeout } from './response';
+import {
+  readProviderText,
+  readProviderUsage,
+  readSseJson,
+  readStreamDelta,
+  withTimeout,
+} from './response';
 
 const TIMEOUT_MS = 20_000;
+/** No streaming, o tempo máximo sem chegar nenhum pedaço novo. */
+const STREAM_IDLE_MS = 15_000;
+
+function toProviderError(error: unknown): AiProviderError {
+  if (error instanceof AiProviderError) return error;
+  const message = error instanceof Error ? error.message : String(error);
+  if (message === 'AI_TIMEOUT') return new AiProviderError('TIMEOUT', 'Workers AI timeout');
+  if (/neuron|quota|limit|429|capacity/i.test(message)) {
+    return new AiProviderError('PROVIDER_LIMIT', message);
+  }
+  return new AiProviderError('UNAVAILABLE', message);
+}
 
 /**
  * Modelos com "modo raciocínio" (Gemma 4, GLM, Qwen 3…): sem desligar, gastam
@@ -58,26 +76,73 @@ export class WorkersAiProvider implements AiProvider {
     private readonly gatewayId: string | null,
   ) {}
 
-  async generateText(request: AiTextRequest): Promise<AiTextResult> {
-    const options = this.gatewayId
+  private runOptions() {
+    return this.gatewayId
       ? { gateway: { id: this.gatewayId, skipCache: false, cacheTtl: 86_400 } }
       : undefined;
+  }
 
+  private run(input: Record<string, unknown>) {
+    return (
+      this.binding.run as (model: string, input: unknown, options?: unknown) => Promise<unknown>
+    )(this.model, input, this.runOptions());
+  }
+
+  async *streamText(request: AiTextRequest): AsyncGenerator<string, AiTextResult> {
+    // O formato Responses (gpt-oss) não tem streaming simples: responde de uma vez.
+    if (usesResponsesFormat(this.model)) {
+      const result = await this.generateText(request);
+      yield result.text;
+      return result;
+    }
+
+    let text = '';
+    let usage: ReturnType<typeof readProviderUsage> = null;
+    try {
+      const raw = await withTimeout(
+        this.run({ ...buildInput(this.model, request), stream: true }),
+        request.timeoutMs ?? TIMEOUT_MS,
+      );
+      if (raw instanceof ReadableStream) {
+        for await (const event of readSseJson(raw as ReadableStream<Uint8Array>, STREAM_IDLE_MS)) {
+          const delta = readStreamDelta(event);
+          if (delta) {
+            text += delta;
+            yield delta;
+          }
+          usage = readProviderUsage(event) ?? usage;
+        }
+      } else {
+        // Alguns modelos ignoram o pedido de streaming e respondem inteiro.
+        text = readProviderText(raw) ?? '';
+        usage = readProviderUsage(raw);
+        if (text) yield text;
+      }
+    } catch (error) {
+      throw toProviderError(error);
+    }
+
+    if (!text) throw new AiProviderError('BAD_RESPONSE', 'Workers AI stream without text');
+    const promptText = request.messages.map((message) => message.content).join('\n');
+    return {
+      text,
+      provider: this.name,
+      model: this.model,
+      inputTokens: usage?.input ?? estimateTokens(promptText),
+      outputTokens: usage?.output ?? estimateTokens(text),
+      neurons: usage?.neurons,
+    };
+  }
+
+  async generateText(request: AiTextRequest): Promise<AiTextResult> {
     let raw: unknown;
     try {
       raw = await withTimeout(
-        (
-          this.binding.run as (model: string, input: unknown, options?: unknown) => Promise<unknown>
-        )(this.model, buildInput(this.model, request), options),
+        this.run(buildInput(this.model, request)),
         request.timeoutMs ?? TIMEOUT_MS,
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (message === 'AI_TIMEOUT') throw new AiProviderError('TIMEOUT', 'Workers AI timeout');
-      if (/neuron|quota|limit|429|capacity/i.test(message)) {
-        throw new AiProviderError('PROVIDER_LIMIT', message);
-      }
-      throw new AiProviderError('UNAVAILABLE', message);
+      throw toProviderError(error);
     }
 
     const text = readProviderText(raw);

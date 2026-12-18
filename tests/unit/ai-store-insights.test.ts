@@ -181,9 +181,15 @@ describe('prompts do resumo e do chat', () => {
     expect(aiAskInputSchema.safeParse({ question: 'x'.repeat(301) }).success).toBe(false);
   });
 
-  it('limpa markdown e mantém listas simples', () => {
+  it('limpa markdown, mantém negrito e listas simples', () => {
     expect(
       cleanChatOutput('<think>x</think>## Resumo\n**Vendas** subiram.\n\n\n* item um\n• item dois'),
-    ).toBe('Resumo\nVendas subiram.\n\n- item um\n- item dois');
+    ).toBe('Resumo\n**Vendas** subiram.\n\n- item um\n- item dois');
+  });
+
+  it('o resumo do dia pede as três linhas com rótulo', () => {
+    const content = buildDailySummaryPrompt('FICHA').messages[0]!.content;
+    expect(content).toContain('- **Movimento:**');
+    expect(content).toContain('- **Para hoje:**');
   });
 });

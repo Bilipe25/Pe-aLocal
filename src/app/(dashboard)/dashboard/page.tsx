@@ -17,6 +17,7 @@ import { getStorefrontUrl } from '@/lib/storefront/urls';
 import { getStoreLocalDate } from '@/lib/time/store-time';
 import { hasTenantPermission, Permission } from '@/server/permissions';
 import { isAiAvailable } from '@/server/services/ai-assistant.service';
+import { readSavedDailySummary } from '@/server/services/ai-insights.service';
 import { getActiveStoreContext } from '@/server/services/store-context.service';
 import { getStoreOverview } from '@/server/services/store-settings.service';
 import { getCustomerRelationshipHomeInsights } from '@/server/services/customer-relationship.service';
@@ -60,6 +61,10 @@ export default async function DashboardPage({
     !guide &&
     hasTenantPermission(activeStore.session.tenantRole, Permission.VIEW_BASIC_REPORTS) &&
     isAiAvailable();
+  // Resumo já feito hoje aparece sozinho, sem gastar IA de novo.
+  const savedSummary = showAiSummary
+    ? await readSavedDailySummary(activeStore.store.id, activeStore.store.timeZone)
+    : null;
   return (
     <div>
       {guide ? (
@@ -115,7 +120,9 @@ export default async function DashboardPage({
         orderCounts={ordersResult.success ? ordersResult.data : undefined}
         dailyMetrics={metricsResult.success ? metricsResult.data : undefined}
       />
-      {showAiSummary ? <AiDailySummary className="mt-5 sm:mt-6" /> : null}
+      {showAiSummary ? (
+        <AiDailySummary className="mt-5 sm:mt-6" initialSummary={savedSummary} />
+      ) : null}
       {relationshipInsights &&
       (relationshipInsights.attention > 0 || relationshipInsights.nearReward > 0) ? (
         <section

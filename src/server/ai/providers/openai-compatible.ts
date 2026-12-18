@@ -5,9 +5,16 @@ import {
   type AiTextRequest,
   type AiTextResult,
 } from '@/server/ai/types';
-import { readProviderText, readProviderUsage, withTimeout } from './response';
+import {
+  readProviderText,
+  readProviderUsage,
+  readSseJson,
+  readStreamDelta,
+  withTimeout,
+} from './response';
 
 const TIMEOUT_MS = 25_000;
+const STREAM_IDLE_MS = 15_000;
 
 /**
  * Qualquer API no formato Chat Completions da OpenAI: OpenAI, Groq, OpenRouter,
@@ -24,7 +31,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
-  async generateText(request: AiTextRequest): Promise<AiTextResult> {
+  private async post(request: AiTextRequest, stream: boolean): Promise<Response> {
     let response: Response;
     try {
       response = await withTimeout(
@@ -39,6 +46,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
             messages: request.messages,
             max_tokens: request.maxTokens,
             temperature: request.temperature,
+            ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
           }),
         }),
         request.timeoutMs ?? TIMEOUT_MS,
@@ -54,6 +62,40 @@ export class OpenAiCompatibleProvider implements AiProvider {
         `HTTP ${response.status}`,
       );
     }
+    return response;
+  }
+
+  async *streamText(request: AiTextRequest): AsyncGenerator<string, AiTextResult> {
+    const response = await this.post(request, true);
+    if (!response.body) throw new AiProviderError('BAD_RESPONSE', 'Stream without body');
+    let text = '';
+    let usage: ReturnType<typeof readProviderUsage> = null;
+    try {
+      for await (const event of readSseJson(response.body, STREAM_IDLE_MS)) {
+        const delta = readStreamDelta(event);
+        if (delta) {
+          text += delta;
+          yield delta;
+        }
+        usage = readProviderUsage(event) ?? usage;
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new AiProviderError(message === 'AI_TIMEOUT' ? 'TIMEOUT' : 'UNAVAILABLE', message);
+    }
+    if (!text) throw new AiProviderError('BAD_RESPONSE', 'Stream without text');
+    const promptText = request.messages.map((message) => message.content).join('\n');
+    return {
+      text,
+      provider: this.name,
+      model: this.model,
+      inputTokens: usage?.input ?? estimateTokens(promptText),
+      outputTokens: usage?.output ?? estimateTokens(text),
+    };
+  }
+
+  async generateText(request: AiTextRequest): Promise<AiTextResult> {
+    const response = await this.post(request, false);
     const raw: unknown = await response.json().catch(() => null);
     const text = readProviderText(raw);
     if (!text) throw new AiProviderError('BAD_RESPONSE', 'Response without text');
