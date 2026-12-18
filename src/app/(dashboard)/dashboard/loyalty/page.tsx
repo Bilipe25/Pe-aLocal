@@ -74,20 +74,20 @@ export default async function LoyaltyPage() {
                 <metric.icon className="text-brand-600 size-4 shrink-0" aria-hidden="true" />
                 <span>{metric.label}</span>
               </dt>
-              <dd className="mt-2 font-mono text-2xl font-bold tabular-nums">{metric.value}</dd>
+              <dd className="mt-2 text-2xl font-semibold tracking-[-0.02em]">{metric.value}</dd>
             </div>
           ))}
         </dl>
         <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-text-secondary">Pedidos com benefício</dt>
-            <dd className="mt-1 font-mono text-xl font-bold tabular-nums">
+            <dd className="mt-1 text-xl font-semibold tracking-[-0.02em]">
               {result.metrics.ordersUsing}
             </dd>
           </div>
           <div>
             <dt className="text-text-secondary">Valor concedido</dt>
-            <dd className="mt-1 font-mono text-xl font-bold tabular-nums">
+            <dd className="mt-1 text-xl font-semibold tracking-[-0.02em]">
               {(result.metrics.benefitValueUsed / 100).toLocaleString('pt-BR', {
                 style: 'currency',
                 currency: 'BRL',

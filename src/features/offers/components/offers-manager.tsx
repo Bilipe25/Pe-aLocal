@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { scheduleLabel } from '@/domain/ai/promotion-facts';
 import { useRouter } from 'next/navigation';
-import { Archive, Eye, Pause, Pencil, Play, Plus, Tag } from 'lucide-react';
+import { Archive, Eye, Pause, Pencil, Play, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { EmptyState } from '@/components/shared/empty-state';
@@ -233,7 +233,7 @@ export function OffersManager({
       )}
       {offers.length === 0 ? (
         <EmptyState
-          icon={<Tag aria-hidden="true" />}
+          illustration="ticket"
           title="Nenhuma oferta cadastrada"
           description={
             canEdit

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Archive, Plus, UtensilsCrossed } from 'lucide-react';
+import { Archive, Plus } from 'lucide-react';
 import { PageHeader } from '@/components/shared/page-header';
 import { EmptyState } from '@/components/shared/empty-state';
 import { Button } from '@/components/ui/button';
@@ -79,7 +79,7 @@ export default async function CatalogPage() {
         <CatalogStartOptions aiAvailable={aiAvailable} />
       ) : categories.length === 0 ? (
         <EmptyState
-          icon={<UtensilsCrossed className="h-6 w-6" />}
+          illustration="plate"
           title="Nenhuma categoria"
           description={
             canManageCatalog

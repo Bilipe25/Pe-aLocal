@@ -12,14 +12,12 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
-  CalendarDays,
   Bell,
   BadgePercent,
   ChartNoAxesCombined,
   ChefHat,
   Gift,
   ChevronDown,
-  Clock3,
   CirclePlus,
   LayoutDashboard,
   LayoutGrid,
@@ -32,7 +30,6 @@ import {
   Search,
   Settings,
   ShoppingBag,
-  Sparkles,
   SlidersHorizontal,
   TicketPercent,
   UtensilsCrossed,
@@ -43,6 +40,7 @@ import {
   X,
   LockKeyhole,
 } from 'lucide-react';
+import { AiMark } from '@/features/ai/components/ai-mark';
 
 import { StoreSwitcher, type StoreSwitcherItem } from '@/components/dashboard/store-switcher';
 import { Button } from '@/components/ui/button';
@@ -249,7 +247,7 @@ function Navigation({
       href: activeStoreId ? '/dashboard/assistant' : fallbackHref,
       label: 'Assistente',
       group: 'Vendas',
-      icon: Sparkles,
+      icon: AiMark,
       hidden: !canUseAssistant,
     },
     {
@@ -281,20 +279,20 @@ function Navigation({
             aria-current={active ? 'page' : undefined}
             onClick={onNavigate}
             className={cn(
-              'relative flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-semibold transition-[background-color,color] duration-200 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none',
+              'relative flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-[background-color,color] duration-200 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none pointer-coarse:min-h-11',
               appearance === 'dark'
                 ? active
-                  ? "before:bg-brand-400 focus-visible:ring-offset-tinta text-brand-300 bg-white/[0.08] before:absolute before:top-2 before:bottom-2 before:left-0 before:w-[3px] before:rounded-r-full before:content-[''] focus-visible:ring-white/80"
-                  : 'focus-visible:ring-offset-tinta text-white/70 hover:bg-white/[0.055] hover:text-white focus-visible:ring-white/80'
+                  ? 'focus-visible:ring-offset-garrafa-900 bg-white/[0.11] text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] focus-visible:ring-white/80'
+                  : 'focus-visible:ring-offset-garrafa-900 text-white/72 hover:bg-white/[0.06] hover:text-white focus-visible:ring-white/80'
                 : active
-                  ? "before:bg-brand-500 bg-brand-50 text-brand-700 focus-visible:ring-brand-500 before:absolute before:top-2 before:bottom-2 before:left-0 before:w-[3px] before:rounded-r-full before:content-['']"
+                  ? 'bg-brand-50 text-brand-700 focus-visible:ring-brand-600'
                   : 'text-text-secondary hover:bg-surface-secondary hover:text-text-primary focus-visible:ring-brand-500',
             )}
           >
             <item.icon
               className={cn(
                 'h-[1.125rem] w-[1.125rem] shrink-0',
-                appearance === 'dark' && active && 'text-brand-300',
+                appearance === 'dark' && active && 'text-mostarda',
               )}
               aria-hidden="true"
             />
@@ -320,9 +318,9 @@ function Navigation({
             {startsGroup ? (
               <p
                 className={cn(
-                  'px-3 pb-1.5 text-[0.6875rem] font-semibold tracking-[0.08em] uppercase',
+                  'px-3 pb-1.5 text-xs font-medium',
                   index > 0 && 'pt-3',
-                  appearance === 'dark' ? 'text-white/45' : 'text-text-muted',
+                  appearance === 'dark' ? 'text-white/50' : 'text-text-muted',
                 )}
               >
                 {item.group}
@@ -388,9 +386,9 @@ function AccountMenu({ userName, tenantRole }: { userName: string; tenantRole: T
         aria-expanded={open}
         aria-controls="dashboard-account-menu"
         onClick={() => setOpen((current) => !current)}
-        className="focus-visible:ring-brand-500 hover:bg-surface-secondary flex min-h-11 max-w-[15rem] items-center gap-2.5 rounded-lg px-2 text-left transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+        className="focus-visible:ring-brand-600 hover:bg-surface-secondary flex min-h-10 max-w-[15rem] items-center gap-2.5 rounded-lg px-2 text-left transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none pointer-coarse:min-h-11"
       >
-        <span className="bg-tinta text-text-inverse flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold">
+        <span className="bg-garrafa-100 text-garrafa-900 flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold">
           {getInitials(userName)}
         </span>
         <span className="hidden min-w-0 sm:block">
@@ -411,9 +409,9 @@ function AccountMenu({ userName, tenantRole }: { userName: string; tenantRole: T
           id="dashboard-account-menu"
           role="group"
           aria-label="Ações da conta"
-          className="border-border bg-surface absolute top-[calc(100%+0.5rem)] right-0 z-50 w-60 rounded-xl border p-2 shadow-lg"
+          className="bg-surface shadow-raised animate-rise absolute top-[calc(100%+0.5rem)] right-0 z-50 w-60 rounded-xl p-1.5"
         >
-          <div className="border-border mb-1 border-b px-3 py-2">
+          <div className="border-border mb-1 border-b px-2.5 pt-2 pb-2.5">
             <p className="text-text-primary truncate text-sm font-semibold">{userName}</p>
             <p className="text-text-muted mt-0.5 text-xs">{roleLabel}</p>
           </div>
@@ -421,7 +419,7 @@ function AccountMenu({ userName, tenantRole }: { userName: string; tenantRole: T
             <button
               ref={logoutRef}
               type="submit"
-              className="text-text-secondary hover:bg-surface-secondary hover:text-text-primary focus-visible:ring-brand-500 flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none"
+              className="text-text-primary hover:bg-surface-secondary focus-visible:ring-brand-600 flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none pointer-coarse:min-h-11"
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
               Sair da conta
@@ -474,18 +472,18 @@ function StoreClock({ timeZone, initialNowIso }: { timeZone: string; initialNowI
 
   return (
     <div
-      className="text-text-secondary flex items-center gap-3 text-sm"
+      className="text-text-secondary flex items-center gap-2 text-sm"
       aria-label={`Data e hora da loja: ${dateLabel}, ${weekdayAndTime}`}
     >
-      <span className="flex items-center gap-2 whitespace-nowrap">
-        <CalendarDays className="h-4 w-4" aria-hidden="true" />
-        <time dateTime={now.toISOString()}>{dateLabel}</time>
+      <time className="whitespace-nowrap" dateTime={now.toISOString()}>
+        {weekdayAndTime}
+      </time>
+      <span className="text-text-muted" aria-hidden="true">
+        ·
       </span>
-      <span className="bg-border h-5 w-px" aria-hidden="true" />
-      <span className="flex items-center gap-2 whitespace-nowrap">
-        <Clock3 className="h-4 w-4" aria-hidden="true" />
-        <time dateTime={now.toISOString()}>{weekdayAndTime}</time>
-      </span>
+      <time className="text-text-muted whitespace-nowrap" dateTime={now.toISOString()}>
+        {dateLabel}
+      </time>
     </div>
   );
 }
@@ -501,7 +499,7 @@ function MobileOperationsPanel({
 
   return (
     <section
-      className="border-border bg-surface-secondary mb-5 rounded-xl border p-3"
+      className="bg-surface shadow-card mb-5 rounded-xl p-3"
       aria-label="Controles operacionais dos pedidos"
     >
       <div className="flex items-center justify-between gap-3">
@@ -510,7 +508,7 @@ function MobileOperationsPanel({
           <span aria-live="polite">{realtimeLabel}</span>
         </p>
         {operations.recentOrderCount > 0 ? (
-          <span className="bg-brand-600 rounded-full px-2 py-1 font-mono text-xs text-white">
+          <span className="bg-brand-600 rounded-full px-2 py-0.5 text-xs font-semibold text-white tabular-nums">
             {Math.min(operations.recentOrderCount, 9)} novo(s)
           </span>
         ) : null}
@@ -612,17 +610,17 @@ function MobileBottomNav({
   // Páginas que só existem no menu (Clientes, Cupons…) marcam o botão Mais.
   const moreActive = !items.some(isActive);
   const itemClass =
-    'focus-visible:ring-brand-500 flex min-h-14 flex-col items-center justify-center gap-0.5 text-[0.6875rem] font-semibold focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset';
+    'focus-visible:ring-brand-600 flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset';
   const iconClass = (active: boolean) =>
     cn(
-      'relative flex h-7 w-12 items-center justify-center rounded-full transition-colors',
+      'relative flex h-7 w-12 items-center justify-center rounded-full transition-colors duration-200',
       active && 'bg-brand-50',
     );
 
   return (
     <nav
       aria-label="Atalhos do painel"
-      className="border-border bg-surface fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t pb-[env(safe-area-inset-bottom)] xl:hidden"
+      className="border-border bg-surface/95 fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur-md xl:hidden"
     >
       {items.map((item) => {
         const active = isActive(item);
@@ -643,7 +641,7 @@ function MobileBottomNav({
               <item.icon className="h-5 w-5" aria-hidden="true" />
               {badge > 0 ? (
                 <span
-                  className="bg-brand-600 ring-surface absolute -top-1 right-1 min-w-[1.125rem] rounded-full px-1 text-center font-mono text-[0.625rem] leading-[1.125rem] font-bold text-white ring-2"
+                  className="bg-brand-600 ring-surface animate-rise absolute -top-1 right-1 min-w-[1.125rem] rounded-full px-1 text-center text-[0.625rem] leading-[1.125rem] font-bold text-white tabular-nums ring-2"
                   aria-hidden="true"
                 >
                   {badge > 9 ? '9+' : badge}
@@ -742,7 +740,7 @@ export function DashboardShell({
       className="dashboard-shell bg-surface-secondary min-h-dvh xl:grid xl:grid-cols-[15rem_minmax(0,1fr)]"
       data-bottom-nav={isPosWorkspace ? 'false' : 'true'}
     >
-      <aside className="bg-tinta sticky top-0 hidden h-dvh border-r border-white/8 p-4 xl:flex xl:flex-col">
+      <aside className="bg-garrafa-900 sticky top-0 hidden h-dvh p-4 xl:flex xl:flex-col">
         <div className="px-1 py-1">
           <Brand inverse />
         </div>
@@ -796,7 +794,7 @@ export function DashboardShell({
       </aside>
 
       <div className="min-w-0">
-        <header className="border-border bg-surface sticky top-0 z-30 flex min-h-16 items-center gap-2 border-b px-3 xl:hidden">
+        <header className="border-border bg-surface/95 sticky top-0 z-30 flex min-h-16 items-center gap-2 border-b px-3 backdrop-blur-md xl:hidden">
           {activeStore ? (
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
               <Link
@@ -862,7 +860,7 @@ export function DashboardShell({
                   </Button>
                 </Dialog.Trigger>
                 <Dialog.Portal>
-                  <Dialog.Overlay className="orders-mobile-search-overlay bg-tinta/50 fixed inset-0 z-40" />
+                  <Dialog.Overlay className="orders-mobile-search-overlay data-[state=open]:animate-fade fixed inset-0 z-40 bg-[rgb(20_18_15/0.45)]" />
                   <Dialog.Content
                     className="orders-mobile-search-sheet border-border bg-surface fixed top-0 right-0 left-0 z-50 mx-auto w-full max-w-xl rounded-b-2xl border border-t-0 px-4 pb-4 shadow-md focus:outline-none"
                     style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
@@ -1008,8 +1006,8 @@ export function DashboardShell({
                 </Dialog.Trigger>
               ) : null}
               <Dialog.Portal>
-                <Dialog.Overlay className="bg-tinta/50 fixed inset-0 z-40" />
-                <Dialog.Content className="bg-surface fixed inset-y-0 right-0 z-50 flex w-[min(88vw,20rem)] flex-col p-4 shadow-lg focus:outline-none">
+                <Dialog.Overlay className="data-[state=open]:animate-fade fixed inset-0 z-40 bg-[rgb(20_18_15/0.45)]" />
+                <Dialog.Content className="bg-surface shadow-overlay fixed inset-y-0 right-0 z-50 flex w-[min(88vw,20rem)] flex-col rounded-l-2xl p-4 focus:outline-none data-[state=open]:animate-[drawer-in_320ms_var(--ease-out)_both]">
                   <div className="flex min-h-11 items-center justify-between">
                     <Dialog.Title className="text-text-primary text-lg font-bold">
                       Menu do painel
@@ -1073,7 +1071,7 @@ export function DashboardShell({
           </div>
         </header>
 
-        <header className="border-border bg-surface sticky top-0 z-30 hidden h-[4.125rem] items-center gap-4 border-b px-4 xl:flex">
+        <header className="border-border bg-surface/90 sticky top-0 z-30 hidden h-16 items-center gap-4 border-b px-5 backdrop-blur-md xl:flex">
           <StoreSwitcher
             stores={stores}
             activeStore={activeStore}

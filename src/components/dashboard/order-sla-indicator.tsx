@@ -106,8 +106,9 @@ function LiveOrderSlaIndicator({
         className={cn(
           'text-sm tabular-nums',
           stage === 'NORMAL' && 'text-text-secondary',
-          stage === 'WARNING' && 'text-warning font-semibold',
-          stage === 'CRITICAL' && 'text-error font-bold',
+          // O aviso colorido fica só na faixa do cartão: o relógio apenas ganha peso.
+          stage === 'WARNING' && 'text-text-primary font-semibold',
+          stage === 'CRITICAL' && 'text-text-primary font-bold',
         )}
       >
         {clock}
@@ -146,7 +147,7 @@ function LiveOrderSlaIndicator({
     <div
       data-order-sla-stage={stage.toLowerCase()}
       className={cn(
-        'order-card-alert mt-3 flex items-start gap-2 rounded-lg px-2.5 py-2 text-sm font-semibold',
+        'order-card-alert mt-3 flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-sm font-semibold',
         stage === 'CRITICAL' ? 'bg-error-light text-error' : 'bg-warning-light text-warning',
       )}
     >

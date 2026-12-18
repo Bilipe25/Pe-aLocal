@@ -89,7 +89,7 @@ export function PaymentDecisionDialog(props: PaymentDecisionDialogProps) {
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>{props.trigger}</Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="bg-tinta/50 fixed inset-0 z-50" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgb(20_18_15/0.5)]" />
         <Dialog.Content className="bg-surface fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-xl p-5 shadow-lg focus:outline-none">
           <div className="flex items-start justify-between gap-4">
             <div>

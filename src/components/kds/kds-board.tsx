@@ -20,7 +20,9 @@ import {
   ChefHat,
   ClipboardList,
   Expand,
+  Moon,
   RefreshCw,
+  Sun,
   TriangleAlert,
   Volume2,
   VolumeX,
@@ -41,6 +43,7 @@ import {
   undoLastOrderTransitionAction,
 } from '@/features/orders/admin-actions';
 import { useKdsOrders, kdsQueryKeys } from '@/hooks/use-kds-orders';
+import { useDeviceTheme } from '@/hooks/use-device-theme';
 import { useOrderNotificationSound } from '@/hooks/use-order-notification-sound';
 import { useOrderRealtime, type OrderRealtimeState } from '@/hooks/use-order-realtime';
 import { useScreenWakeLock } from '@/hooks/use-screen-wake-lock';
@@ -92,6 +95,7 @@ export function KdsBoard({
   const [nowMs, setNowMs] = useState(() => new Date(initialSnapshot.updatedAt).getTime());
   const [pendingOrderIds, setPendingOrderIds] = useState<Set<string>>(() => new Set());
   const [fullscreen, setFullscreen] = useState(false);
+  const kdsTheme = useDeviceTheme('pedidolocal:kds-theme');
   const previousStatusesRef = useRef<Map<string, KdsOrderDTO['status']> | null>(null);
   const invalidateOperationalData = () => {
     void invalidateOperationalOrderData(queryClient, { storeId });
@@ -249,7 +253,7 @@ export function KdsBoard({
   }
 
   return (
-    <div className="kds-workspace">
+    <div className="kds-workspace" data-theme={kdsTheme.theme}>
       <header className="kds-topbar">
         <Link href="/dashboard" className="kds-brand" aria-label="PedidoLocal — voltar ao painel">
           <Image src="/pwa/cozinha-icon-v1-192.png" alt="" width={40} height={40} priority />
@@ -281,6 +285,16 @@ export function KdsBoard({
             <span>
               {sound.isActivating ? 'Ativando…' : sound.enabled ? 'Som ativo' : 'Ativar som'}
             </span>
+          </button>
+          <button
+            type="button"
+            className="kds-icon-action"
+            onClick={kdsTheme.toggle}
+            aria-pressed={kdsTheme.theme === 'dark'}
+            aria-label={kdsTheme.theme === 'dark' ? 'Usar tema claro' : 'Usar tema escuro'}
+          >
+            {kdsTheme.theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+            <span>{kdsTheme.theme === 'dark' ? 'Tema claro' : 'Modo escuro'}</span>
           </button>
           <button
             type="button"

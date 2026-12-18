@@ -35,12 +35,15 @@ export async function FeatureNotIncluded({
   return (
     <section
       aria-labelledby="feature-not-included-title"
-      className="border-border bg-surface mx-auto mt-6 max-w-xl rounded-xl border p-6 text-center shadow-sm"
+      className="bg-surface shadow-card mx-auto mt-6 max-w-xl rounded-2xl p-6 text-center sm:p-8"
     >
       <span className="bg-surface-secondary text-text-secondary mx-auto flex size-12 items-center justify-center rounded-full">
         <LockKeyhole className="size-6" aria-hidden="true" />
       </span>
-      <h1 id="feature-not-included-title" className="text-text-primary mt-4 text-xl font-bold">
+      <h1
+        id="feature-not-included-title"
+        className="font-display text-text-primary mt-4 text-2xl leading-tight font-semibold text-balance"
+      >
         {definition.label} não está no plano desta loja
       </h1>
       <p className="text-text-secondary mt-2 text-sm">{definition.description}</p>
@@ -52,7 +55,7 @@ export async function FeatureNotIncluded({
       ) : null}
       {note ? (
         <p
-          className="border-border bg-surface-secondary text-text-primary mt-4 rounded-lg border p-3 text-sm"
+          className="bg-surface-secondary text-text-primary mt-4 rounded-lg p-3 text-sm"
           role="note"
         >
           {note}

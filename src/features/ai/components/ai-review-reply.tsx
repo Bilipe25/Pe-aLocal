@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Check, Copy, Loader2, MessageCircle, RefreshCw, Sparkles } from 'lucide-react';
+import { Check, Copy, Loader2, MessageCircle, RefreshCw } from 'lucide-react';
+import { AiMark } from '@/features/ai/components/ai-mark';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -53,7 +54,7 @@ export function AiReviewReply({ orderId }: { orderId: string }) {
         {loading ? (
           <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
         ) : (
-          <Sparkles className="size-3.5" aria-hidden="true" />
+          <AiMark className="size-3.5" aria-hidden="true" />
         )}
         {loading ? 'Escrevendo…' : 'Responder com IA'}
       </button>

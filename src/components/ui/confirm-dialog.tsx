@@ -55,11 +55,11 @@ export function ConfirmDialog({
       <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>
       <Dialog.Portal container={portalContainer}>
         <Dialog.Overlay
-          className="confirm-dialog-overlay bg-tinta/50 fixed inset-0 z-40"
+          className="confirm-dialog-overlay data-[state=open]:animate-fade fixed inset-0 z-40 bg-[rgb(20_18_15/0.45)] backdrop-blur-[2px]"
           onClick={() => handleOpenChange(false)}
         />
         <Dialog.Content
-          className="confirm-dialog-content bg-surface fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl p-5 shadow-lg focus:outline-none"
+          className="confirm-dialog-content bg-surface shadow-overlay data-[state=open]:animate-rise fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl p-5 focus:outline-none sm:p-6"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             cancelRef.current?.focus();
@@ -67,7 +67,7 @@ export function ConfirmDialog({
         >
           <div className="flex items-start justify-between gap-4">
             <div>
-              <Dialog.Title className="confirm-dialog-title text-text-primary text-lg font-semibold">
+              <Dialog.Title className="confirm-dialog-title text-text-primary text-heading font-semibold">
                 {title}
               </Dialog.Title>
               <Dialog.Description className="confirm-dialog-description text-text-secondary mt-2 text-sm">

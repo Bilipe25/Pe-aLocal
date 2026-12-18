@@ -2,7 +2,7 @@ import { PageHeader } from '@/components/shared/page-header';
 import { ProductForm } from '@/features/catalog/components/product-form';
 import { ProductSetupProgress } from '@/features/catalog/components/product-setup-progress';
 import { EmptyState } from '@/components/shared/empty-state';
-import { UtensilsCrossed } from 'lucide-react';
+
 import { Permission } from '@/server/permissions';
 import * as categoryRepo from '@/server/repositories/category.repository';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
@@ -22,7 +22,7 @@ export default async function NewProductPage() {
       />
       {categories.length === 0 ? (
         <EmptyState
-          icon={<UtensilsCrossed aria-hidden="true" />}
+          illustration="plate"
           title="Crie uma categoria primeiro"
           description="Todo produto precisa pertencer a uma categoria do cardápio."
           actionLabel="Criar categoria"

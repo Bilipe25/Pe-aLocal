@@ -267,7 +267,7 @@ export function OrderFilters({
 
       <Dialog.Root open={mobileOpen} onOpenChange={onMobileOpenChange}>
         <Dialog.Portal>
-          <Dialog.Overlay className="orders-filter-sheet-overlay bg-tinta/50 fixed inset-0 z-40" />
+          <Dialog.Overlay className="orders-filter-sheet-overlay fixed inset-0 z-40 bg-[rgb(20_18_15/0.5)]" />
           <Dialog.Content
             id="orders-mobile-filter-sheet"
             className="orders-filter-sheet bg-surface border-border fixed right-0 bottom-0 left-0 z-50 mx-auto w-full max-w-xl overflow-y-auto rounded-t-2xl border border-b-0 px-4 pt-2 shadow-lg focus:outline-none"

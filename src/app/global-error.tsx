@@ -25,7 +25,7 @@ export default function GlobalError({
         <main className="flex min-h-dvh items-center justify-center px-4 py-12">
           <section
             role="alert"
-            className="border-border bg-surface w-full max-w-xl rounded-xl border p-6 shadow-sm"
+            className="bg-surface shadow-card w-full max-w-xl rounded-2xl p-6 sm:p-8"
           >
             <h1 className="text-xl font-semibold">O PedidoLocal não carregou</h1>
             <p className="text-text-secondary mt-2 text-sm">
@@ -40,7 +40,7 @@ export default function GlobalError({
               <button
                 type="button"
                 onClick={reset}
-                className="bg-brand-600 min-h-11 rounded-lg px-4 text-sm font-medium text-white"
+                className="bg-brand-600 hover:bg-brand-700 min-h-11 rounded-lg px-4 text-sm font-semibold text-white"
               >
                 Tentar novamente
               </button>

@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { AlertTriangle, ArrowRight, Info, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Info } from 'lucide-react';
+import { AiMark } from '@/features/ai/components/ai-mark';
 
 import type { StoreAlert } from '@/domain/ai/store-alerts';
 import { requestAssistantQuestion } from '@/features/ai/assistant-events';
@@ -55,7 +56,7 @@ export function StoreAlerts({
                         onClick={() => requestAssistantQuestion(alert.askAi!)}
                         className="bg-brand-50 text-brand-700 hover:bg-brand-100 focus-visible:ring-brand-500 inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none"
                       >
-                        <Sparkles className="size-3.5" aria-hidden="true" />
+                        <AiMark className="size-3.5" aria-hidden="true" />
                         Perguntar à IA
                       </button>
                     ) : null}

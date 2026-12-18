@@ -1,297 +1,130 @@
 # Design System — PedidoLocal
 
-> **Documento canônico da identidade visual do PedidoLocal.**
-> Toda decisão de cor, tipografia e classe utilitária deve seguir este guia.
-> Última atualização: Julho 2026.
+Direção visual: **bistrô contemporâneo**. Quente sem ser rústico, com
+cara de produto profissional e não de modelo pronto. A cor marca papéis,
+não fundos; a tipografia dá a personalidade; superfícies são leves, com
+anel de 1 px e sombra curta em vez de borda bege.
 
----
+Tokens em `src/app/globals.css` (bloco `@theme`). Os nomes antigos
+(`papel`, `tinta`, `kraft`, `brand-*`, `surface-*`) continuam valendo e
+apontam para os valores novos.
 
-## 1. Paleta de Cores
+## 1. Cor
 
-O sistema usa **6 cores nomeadas em português**, registradas como design tokens no Tailwind CSS v4 via `@theme` em `src/app/globals.css`.
+| Papel                     | Token                         | Valor                         | Uso                                                           |
+| ------------------------- | ----------------------------- | ----------------------------- | ------------------------------------------------------------- |
+| Canvas                    | `papel`, `surface-secondary`  | `#f8f6f1` / `#f6f3ee`         | Fundo das páginas                                             |
+| Painel                    | `surface`, `louca`            | `#ffffff`                     | Cartões, menus, diálogos                                      |
+| Embutido                  | `surface-tertiary`, `linho`   | `#efebe4`                     | Colunas do quadro, campos de número, blocos dentro de cartão  |
+| Texto                     | `tinta`, `text-primary`       | `#1c1915`                     | Texto principal                                               |
+| Texto secundário          | `text-secondary`              | `#5a534b`                     | Descrições                                                    |
+| Texto discreto            | `text-muted`                  | `#6f665c`                     | Rótulos, metadados (5:1 sobre o canvas)                       |
+| Estrutura                 | `garrafa-900` (escala 50–950) | `#173a2f`                     | Menu lateral, faixas escuras, botão `inverse`, lançador da IA |
+| Ação e marca              | `brand-600` (escala 50–950)   | `#c43d0c`                     | Botão principal, link, foco. Texto branco a 5,2:1             |
+| Marca (logo, pedido novo) | `pimenta`, `brand-500`        | `#d9480f`                     | Ilustração e marca. **Não** usar com texto branco pequeno     |
+| Realce                    | `mostarda`, `mostarda-light`  | `#e9b44c` / `#fbf0d6`         | Destaque, agendado, fidelidade                                |
+| Linhas                    | `border`, `border-strong`     | `rgb(28 25 21 / .11)` / `.20` | Divisórias e campos (translúcidas: valem em qualquer fundo)   |
 
-| Nome        | Hex       | Variável CSS      | Classe Tailwind (exemplo) | Uso Semântico                                          |
-| ----------- | --------- | ----------------- | ------------------------- | ------------------------------------------------------ |
-| **Papel**   | `#FFFDF9` | `--color-papel`   | `bg-papel`                | Fundo principal da aplicação                           |
-| **Tinta**   | `#241C15` | `--color-tinta`   | `text-tinta`              | Cor principal para textos e títulos                    |
-| **Pimenta** | `#D9480F` | `--color-pimenta` | `bg-pimenta`              | Cor primária — botões, CTAs, links de ação             |
-| **Erva**    | `#3F7D58` | `--color-erva`    | `bg-erva`                 | Estados positivos — disponível, confirmado, sucesso    |
-| **Azulejo** | `#3B6E8F` | `--color-azulejo` | `bg-azulejo`              | Informação secundária, links de apoio, alertas neutros |
-| **Kraft**   | `#EFE0C3` | `--color-kraft`   | `bg-kraft`                | Superfícies de destaque — cards especiais, comandas    |
+Status: `success #276b43`, `warning #95580a`, `error #b42318`, `info #2a5d84`,
+cada um com `-light` para fundo.
 
-### 1.1 Exemplos de Uso com Tailwind
+Regras:
 
-```html
-<!-- Fundo principal -->
-<div class="bg-papel text-tinta">...</div>
-
-<!-- Botão primário (CTA) -->
-<button
-  class="bg-pimenta hover:bg-pimenta/90 font-body rounded-lg px-4 py-2 font-medium text-white"
->
-  Fazer Pedido
-</button>
-
-<!-- Badge de sucesso -->
-<span class="bg-erva rounded-full px-2 py-0.5 text-xs font-medium text-white"> Disponível </span>
-
-<!-- Badge informativa -->
-<span class="bg-azulejo rounded-full px-2 py-0.5 text-xs font-medium text-white"> Novo </span>
-
-<!-- Card de destaque -->
-<div class="bg-kraft text-tinta border-tinta/10 rounded-xl border p-6">Comanda #42</div>
-
-<!-- Bordas e divisores -->
-<div class="border-tinta/10 border">...</div>
-<hr class="border-tinta/5" />
-
-<!-- Texto com opacidade -->
-<p class="text-tinta">Texto principal</p>
-<p class="text-tinta/70">Texto secundário</p>
-<p class="text-tinta/50">Texto desabilitado</p>
-
-<!-- Outline button -->
-<button
-  class="border-pimenta text-pimenta hover:bg-pimenta rounded-lg border px-4 py-2 hover:text-white"
->
-  Secundário
-</button>
-
-<!-- Focus ring -->
-<input class="focus-visible:ring-pimenta focus-visible:ring-2 focus-visible:ring-offset-2" />
-```
-
-### 1.2 Variações com Opacidade
-
-Todas as cores suportam modificadores de opacidade do Tailwind:
-
-| Classe            | Resultado                         |
-| ----------------- | --------------------------------- |
-| `bg-pimenta`      | Fundo 100% opaco                  |
-| `bg-pimenta/90`   | Fundo 90% opaco (hover)           |
-| `bg-pimenta/10`   | Fundo 10% opaco (highlight sutil) |
-| `text-tinta/70`   | Texto 70% opaco (secundário)      |
-| `text-tinta/50`   | Texto 50% opaco (muted)           |
-| `border-tinta/10` | Borda 10% opaca (divisor sutil)   |
-
----
+- **Uma ação principal por tela** em `brand-600`. Ações da IA, atalhos e
+  secundárias usam `outline`, `ghost` ou `inverse`.
+- Colunas, contadores e cartões são **neutros**. A etapa aparece num
+  ponto colorido, não no fundo.
+- Um pedido atrasado tem **um** sinal: a faixa de atraso no cartão.
+  Relógio, borda e título continuam neutros.
 
 ## 2. Tipografia
 
-O sistema usa **3 famílias tipográficas**, carregadas via `next/font/google` em `src/app/layout.tsx` e registradas como variáveis CSS.
+| Família             | Classe         | Uso                                                                                  |
+| ------------------- | -------------- | ------------------------------------------------------------------------------------ |
+| Newsreader          | `font-display` | Título de página (`PageHeader`), estados vazios, frase "agora" da visão geral, login |
+| Schibsted Grotesk   | `font-sans`    | Toda a interface                                                                     |
+| (a mesma Schibsted) | `font-mono`    | Preços e códigos: algarismos de caixa alta, sem fonte monoespaçada                   |
 
-| Família                 | Variável CSS        | Classe Tailwind           | Pesos Carregados            | Uso                                        |
-| ----------------------- | ------------------- | ------------------------- | --------------------------- | ------------------------------------------ |
-| **Bricolage Grotesque** | `--font-bricolage`  | `font-display`            | 700 (Bold)                  | Headlines, títulos de seção, nome da marca |
-| **Inter**               | `--font-inter`      | `font-body` / `font-sans` | 400 (Regular), 500 (Medium) | Texto corrido, labels, botões, formulários |
-| **Space Mono**          | `--font-space-mono` | `font-mono`               | 700 (Bold)                  | Número de pedido, senhas, preços           |
+Escala: `text-display` 40, `text-title` 28, `text-heading` 18, corpo 14–15,
+`text-label` 13, `text-caption` 12.
 
-### 2.1 Exemplos de Uso
+- `tabular-nums` só para **contadores inteiros e relógios que mudam a cada
+  segundo**. Na Schibsted a vírgula e os dois-pontos tabulares ficam largos:
+  preço (`R$ 24,90`) e hora (`07:45`) ficam sem `tabular-nums`.
+- Pesos: 600 para títulos de seção, 700 só para número do pedido e nome
+  da loja. Evite `font-extrabold`.
+- Rótulos de grupo em caixa normal, nunca em caixa alta com espaçamento.
 
-```html
-<!-- Título de página -->
-<h1 class="font-display text-tinta text-3xl font-bold">Cardápio Digital</h1>
+A vitrine usa a fonte que cada loja escolhe (`--store-heading-font`,
+`--store-body-font`). Inter e Bricolage continuam carregadas para isso.
 
-<!-- Subtítulo -->
-<h2 class="font-display text-tinta text-xl font-bold">Hambúrgueres</h2>
+## 3. Superfície, raio e elevação
 
-<!-- Nome da marca -->
-<span class="font-display text-pimenta text-2xl font-bold"> PedidoLocal </span>
+| Token            | Valor                                  | Uso                            |
+| ---------------- | -------------------------------------- | ------------------------------ |
+| `shadow-card`    | anel 1 px + sombra de 1–2 px           | Cartão em repouso              |
+| `shadow-raised`  | anel + sombra de 6/16 px               | Menu, popover, hover           |
+| `shadow-overlay` | anel + sombra de 18/44 px              | Diálogo, painel lateral, toast |
+| `rounded-lg` 10  | Controles (botão, campo)               |                                |
+| `rounded-xl` 14  | Cartões                                |                                |
+| `rounded-2xl` 20 | Folhas: diálogo, gaveta, bloco "agora" |                                |
 
-<!-- Texto corrido (padrão do body, não precisa de classe extra) -->
-<p class="text-tinta text-base">Monte sua loja virtual própria...</p>
+Cartão novo: `bg-surface shadow-card rounded-xl` (o componente `Card` já faz
+isso). Não use mais `border border-border rounded-xl` à mão.
 
-<!-- Label de formulário -->
-<label class="font-body text-tinta text-sm font-medium"> Nome do produto </label>
+## 4. Densidade e toque
 
-<!-- Preço -->
-<span class="text-pimenta font-mono text-lg font-bold"> R$ 25,00 </span>
+- Controles com 40 px no computador. Em tela de toque sobem para 44 px
+  sozinhos (`pointer-coarse:min-h-11` no `Button`, `Input` e `Switch`).
+- No celular o texto de campo vai a 16 px para o iOS não dar zoom.
 
-<!-- Número de pedido -->
-<span class="text-tinta font-mono text-sm font-bold"> #00042 </span>
+## 5. Movimento
 
-<!-- Senha de retirada -->
-<span class="text-tinta font-mono text-4xl font-bold"> A-17 </span>
-```
+| Token / classe       | Duração                    | Uso                                     |
+| -------------------- | -------------------------- | --------------------------------------- |
+| `--ease-out`         | `cubic-bezier(.2,.8,.2,1)` | Padrão de entrada                       |
+| `animate-rise`       | 320 ms                     | Entrada de cartão, pedido novo, diálogo |
+| `animate-fade`       | 200 ms                     | Overlay, conteúdo de aba                |
+| `active:scale-[.98]` | 150 ms                     | Resposta ao toque do botão              |
 
-### 2.2 Hierarquia Recomendada
+Tudo para com `prefers-reduced-motion`.
 
-| Elemento         | Classe                    | Tamanho Sugerido        |
-| ---------------- | ------------------------- | ----------------------- |
-| Hero / Display   | `font-display font-bold`  | `text-4xl` a `text-6xl` |
-| Título de página | `font-display font-bold`  | `text-2xl` a `text-3xl` |
-| Título de seção  | `font-display font-bold`  | `text-xl`               |
-| Título de card   | `font-body font-semibold` | `text-base` a `text-lg` |
-| Corpo de texto   | `font-body` (implícito)   | `text-sm` a `text-base` |
-| Label            | `font-body font-medium`   | `text-sm`               |
-| Caption / Helper | `font-body`               | `text-xs`               |
-| Preço / Código   | `font-mono font-bold`     | variável                |
+## 6. Componentes
 
----
+- `Button`: `default` (ação), `outline`, `secondary`, `ghost`, `link`,
+  `destructive`, `inverse` (garrafa).
+- `Badge`: `default` (pimenta clara), `solid`, `secondary`, `success`,
+  `warning`, `destructive`, `info`, `highlight` (mostarda), `outline`.
+- `Tabs`: sublinhado, sem pílula.
+- `Switch`: ligado em garrafa.
+- `DropdownMenu`, `Popover`, `Tooltip` (Radix) em `components/ui`.
+- `PageHeader` (título em Newsreader, `eyebrow` opcional), `SectionHeader`
+  (sem ícone), `Stat` (número grande com rótulo, dentro de `<dl>`).
+- `EmptyState` com `Illustration` (`ticket`, `pot`, `bag`, `plate`, `table`,
+  `spill`) em vez de ícone num círculo.
+- Marca da IA: `AiMark` (`features/ai/components/ai-mark.tsx`). Não use
+  `Sparkles` no painel.
+- Toasts (sonner) seguem os tokens: superfície branca, ícone na cor do
+  status, sem `richColors`.
 
-## 3. Tokens de Suporte
+## 7. Tema escuro
 
-### 3.1 Raios de Borda
+`.theme-dark` redefine os tokens dentro de um trecho da tela; as classes do
+Tailwind mudam sozinhas. A tela da cozinha (KDS) tem o botão "Modo escuro",
+salvo por aparelho (`useDeviceTheme`).
 
-| Token           | Valor      | Classe Tailwind |
-| --------------- | ---------- | --------------- |
-| `--radius-sm`   | `0.375rem` | `rounded-sm`    |
-| `--radius-md`   | `0.5rem`   | `rounded-md`    |
-| `--radius-lg`   | `0.75rem`  | `rounded-lg`    |
-| `--radius-xl`   | `1rem`     | `rounded-xl`    |
-| `--radius-full` | `9999px`   | `rounded-full`  |
+## 8. Guia rápido para IA
 
-### 3.2 Sombras
-
-| Token         | Classe Tailwind | Uso                 |
-| ------------- | --------------- | ------------------- |
-| `--shadow-sm` | `shadow-sm`     | Cards, inputs       |
-| `--shadow-md` | `shadow-md`     | Dropdowns, popovers |
-| `--shadow-lg` | `shadow-lg`     | Modais, dialogs     |
-
-> As sombras usam `rgb(36 28 21 / ...)` (derivado da cor Tinta) para manter coesão visual.
-
----
-
-## 4. Uso em Componentes shadcn/ui
-
-Os componentes shadcn/ui do projeto devem seguir este mapeamento de cores:
-
-### 4.1 Button
-
-```tsx
-// Variante default (primária) → pimenta
-'bg-pimenta text-white hover:bg-pimenta/90 shadow-sm';
-
-// Variante outline → borda pimenta
-'border border-pimenta text-pimenta bg-transparent hover:bg-pimenta hover:text-white';
-
-// Variante secondary → kraft
-'bg-kraft text-tinta hover:bg-kraft/80 shadow-sm';
-
-// Variante ghost → sem fundo
-'text-tinta hover:bg-tinta/5';
-
-// Variante destructive → vermelho (error)
-'bg-error text-white hover:bg-error/90';
-
-// Variante link → pimenta
-'text-pimenta underline-offset-4 hover:underline';
-```
-
-### 4.2 Card
-
-```tsx
-// Card padrão
-'bg-papel border border-tinta/10 rounded-xl shadow-sm';
-
-// Card de destaque (comanda, bloco especial)
-'bg-kraft border border-tinta/10 rounded-xl';
-
-// Card de informação
-'bg-azulejo/10 border border-azulejo/20 rounded-xl';
-```
-
-### 4.3 Badge
-
-```tsx
-// Padrão
-'bg-pimenta text-white';
-
-// Sucesso (disponível, ativo)
-'bg-erva text-white';
-
-// Info
-'bg-azulejo text-white';
-
-// Neutro
-'bg-kraft text-tinta';
-
-// Outline
-'border border-tinta/20 text-tinta';
-```
-
-### 4.4 Input / Textarea
-
-```tsx
-"bg-papel border border-tinta/15 text-tinta
- placeholder:text-tinta/40
- focus-visible:ring-2 focus-visible:ring-pimenta focus-visible:ring-offset-2
- focus-visible:ring-offset-papel"
-```
-
-### 4.5 Tabs
-
-```tsx
-// TabsList
-'bg-kraft/50 rounded-lg p-1';
-
-// TabsTrigger (ativo)
-'data-[state=active]:bg-papel data-[state=active]:text-tinta data-[state=active]:shadow-sm';
-
-// TabsTrigger (inativo)
-'text-tinta/60 hover:text-tinta';
-```
-
----
-
-## 5. Aliases de Compatibilidade
-
-Para não quebrar componentes existentes que usam os tokens antigos, `globals.css` mantém aliases:
-
-| Token Antigo                | Mapeado Para                    |
-| --------------------------- | ------------------------------- |
-| `--color-surface`           | `#FFFDF9` (= papel)             |
-| `--color-surface-secondary` | `#f5f0e8` (tom quente derivado) |
-| `--color-surface-tertiary`  | `#EFE0C3` (= kraft)             |
-| `--color-text-primary`      | `#241C15` (= tinta)             |
-| `--color-text-secondary`    | `#5c4f42` (tinta claro)         |
-| `--color-text-muted`        | `#8a7e72`                       |
-| `--color-brand-500`         | `#D9480F` (= pimenta)           |
-| `--color-success`           | `#3F7D58` (= erva)              |
-| `--color-info`              | `#3B6E8F` (= azulejo)           |
-
-> **Importante:** Em componentes novos, use SEMPRE os nomes canônicos (`papel`, `tinta`, `pimenta`, `erva`, `azulejo`, `kraft`). Os aliases existem apenas para retrocompatibilidade e serão removidos no futuro.
-
----
-
-## 6. Guia Rápido para IA
-
-Ao gerar código para o PedidoLocal, siga estas regras:
-
-### Cores
-
-| Contexto           | Classe                                      |
-| ------------------ | ------------------------------------------- |
-| Fundo da página    | `bg-papel`                                  |
-| Texto principal    | `text-tinta`                                |
-| Texto secundário   | `text-tinta/70`                             |
-| Texto desabilitado | `text-tinta/50`                             |
-| Botão primário     | `bg-pimenta text-white hover:bg-pimenta/90` |
-| Link de ação       | `text-pimenta hover:text-pimenta/80`        |
-| Sucesso / Ativo    | `bg-erva text-white` ou `text-erva`         |
-| Informação         | `bg-azulejo text-white` ou `text-azulejo`   |
-| Card especial      | `bg-kraft text-tinta`                       |
-| Borda padrão       | `border-tinta/10`                           |
-| Focus ring         | `focus-visible:ring-pimenta`                |
-
-### Tipografia
-
-| Contexto         | Classe                          |
-| ---------------- | ------------------------------- |
-| Títulos (h1-h3)  | `font-display font-bold`        |
-| Texto corrido    | (padrão, `font-body` implícito) |
-| Labels           | `font-body text-sm font-medium` |
-| Botões           | `font-body font-medium`         |
-| Preços           | `font-mono font-bold`           |
-| Códigos / Senhas | `font-mono font-bold`           |
-
-### Regras Gerais
-
-1. **Nunca** use cores genéricas do Tailwind (`blue-500`, `gray-100`, etc.) — use os tokens do design system.
-2. **Sempre** use `font-display` para headings e `font-mono` para valores numéricos/monetários.
-3. **Bordas** devem usar `border-tinta/10` ou `border-tinta/15`, nunca `border-gray-*`.
-4. **Sombras** usar os tokens `shadow-sm`, `shadow-md`, `shadow-lg` (já calibrados com a cor tinta).
-5. **Focus** usar `focus-visible:ring-pimenta` como padrão.
-6. Para **hover** em fundos claros, use `hover:bg-tinta/5`.
-7. Para **hover** em botões coloridos, use `/90` de opacidade (ex: `hover:bg-pimenta/90`).
+- Superfície: `bg-surface shadow-card rounded-xl`. Fundo de página:
+  `bg-surface-secondary`. Bloco embutido: `bg-surface-secondary rounded-lg`.
+- Ação principal: `<Button>` (uma por tela). O resto: `variant="outline"`
+  ou `"ghost"`.
+- Título de página: `<PageHeader>`. Título de seção: `<SectionHeader>` ou
+  `text-heading font-semibold`.
+- Números: `<Stat>` ou `font-semibold tracking-[-0.02em]`. Preço sem
+  `tabular-nums`.
+- Estado vazio: `<EmptyState illustration="…">`.
+- Nada de quadradinho colorido com ícone ao lado de título, nem de fundo
+  colorido em coluna ou contador.
+- Ícones lucide com traço 1,75 (global). Tamanho 16 px em botão, 20 px em
+  navegação.

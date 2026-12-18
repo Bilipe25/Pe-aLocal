@@ -13,11 +13,13 @@ import {
   Loader2,
   Maximize2,
   Minus,
+  Moon,
   PackageOpen,
   Plus,
   Search,
   Settings2,
   Star,
+  Sun,
   ShoppingBag,
   Trash2,
   Truck,
@@ -37,6 +39,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { useDeviceTheme } from '@/hooks/use-device-theme';
 import { formatCurrency } from '@/lib/utils';
 import type {
   PosDraftIntentInput,
@@ -219,7 +222,7 @@ function ProductDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="bg-tinta/55 fixed inset-0 z-50" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgb(20_18_15/0.55)]" />
         <Dialog.Content className="bg-surface fixed inset-x-3 top-1/2 z-50 max-h-[90dvh] -translate-y-1/2 overflow-y-auto rounded-2xl p-5 shadow-xl sm:inset-x-auto sm:left-1/2 sm:w-[38rem] sm:-translate-x-1/2">
           <div className="flex items-start justify-between gap-4">
             <div>
@@ -418,7 +421,7 @@ function OfferDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="bg-tinta/55 fixed inset-0 z-50" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgb(20_18_15/0.55)]" />
         <Dialog.Content className="bg-surface fixed inset-x-3 top-1/2 z-50 max-h-[92dvh] -translate-y-1/2 overflow-y-auto rounded-2xl p-5 shadow-xl sm:inset-x-auto sm:left-1/2 sm:w-[42rem] sm:-translate-x-1/2">
           <div className="flex items-start justify-between gap-4">
             <div>
@@ -585,6 +588,16 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
   const [operationState, setOperationState] = useState<'idle' | 'loading'>('idle');
   const [operationError, setOperationError] = useState<string | null>(null);
   const [focusMode, setFocusMode] = useState(false);
+  const posTheme = useDeviceTheme('pedidolocal:pos-theme');
+
+  // O PDV abre diálogos em portal (fora deste <main>) e divide a tela com o
+  // cabeçalho do painel: o tema escuro vai na raiz e sai ao deixar o PDV.
+  useEffect(() => {
+    if (posTheme.theme !== 'dark') return;
+    const root = document.documentElement;
+    root.classList.add('theme-dark');
+    return () => root.classList.remove('theme-dark');
+  }, [posTheme.theme]);
   const [selectedTerminalId, setSelectedTerminalId] = useState('');
   const [operations, setOperations] = useState(initialData.operations);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1160,12 +1173,12 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
   if (success) {
     return (
       <main className="mx-auto flex min-h-[calc(100dvh-5rem)] max-w-3xl items-center justify-center p-4 sm:p-8">
-        <section className="border-border bg-surface w-full rounded-2xl border p-6 text-center sm:p-10">
-          <div className="bg-success-light text-success mx-auto flex h-16 w-16 items-center justify-center rounded-full">
+        <section className="bg-surface shadow-card animate-rise w-full rounded-2xl p-6 text-center sm:p-10">
+          <div className="bg-success-light text-success pos-success-check mx-auto flex h-16 w-16 items-center justify-center rounded-full">
             <Check className="h-8 w-8" aria-hidden="true" />
           </div>
-          <h1 className="text-text-primary mt-5 text-2xl font-bold">
-            Pedido <span className="font-mono">#{success.orderNumber}</span> criado
+          <h1 className="font-display text-text-primary mt-5 text-[2rem] leading-tight font-semibold">
+            Pedido <span className="tabular-nums">#{success.orderNumber}</span> criado
           </h1>
           <p className="text-text-secondary mt-2">
             Já está confirmado e entrou na fila operacional da cozinha.
@@ -1202,9 +1215,11 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
       )}
     >
       <div className="border-border bg-surface sticky top-0 z-20 border-b px-4 py-3 sm:px-6">
-        <div className="mx-auto flex max-w-[96rem] items-center justify-between gap-4">
+        <div className="mx-auto flex max-w-[96rem] flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <div>
-            <h1 className="text-text-primary text-xl font-bold sm:text-2xl">Novo pedido</h1>
+            <h1 className="font-display text-text-primary sm:text-title text-[1.75rem] leading-[1.1] font-semibold tracking-[-0.01em]">
+              Novo pedido
+            </h1>
             <p className="text-text-secondary text-sm">{initialData.store.name} · PDV</p>
           </div>
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
@@ -1245,6 +1260,16 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
             >
               {operationState === 'loading' ? <Loader2 className="animate-spin" /> : <Clock3 />}
               Em espera
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-pressed={posTheme.theme === 'dark'}
+              aria-label={posTheme.theme === 'dark' ? 'Usar tema claro' : 'Usar tema escuro'}
+              title={posTheme.theme === 'dark' ? 'Tema claro' : 'Modo escuro'}
+              onClick={posTheme.toggle}
+            >
+              {posTheme.theme === 'dark' ? <Sun /> : <Moon />}
             </Button>
             <Button
               variant="ghost"
@@ -2258,7 +2283,7 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
 
       <Dialog.Root open={settingsOpen} onOpenChange={setSettingsOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="bg-tinta/55 fixed inset-0 z-50" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgb(20_18_15/0.55)]" />
           <Dialog.Content className="bg-surface fixed inset-x-3 top-1/2 z-50 max-h-[90dvh] -translate-y-1/2 overflow-y-auto rounded-2xl p-5 shadow-xl sm:inset-x-auto sm:left-1/2 sm:w-[42rem] sm:-translate-x-1/2">
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -2397,7 +2422,7 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
 
       <Dialog.Root open={draftsOpen} onOpenChange={setDraftsOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="bg-tinta/55 fixed inset-0 z-50" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgb(20_18_15/0.55)]" />
           <Dialog.Content className="bg-surface fixed inset-y-0 right-0 z-50 w-full max-w-md overflow-y-auto p-5 shadow-xl">
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -2463,7 +2488,7 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
 
       <Dialog.Root open={recentsOpen} onOpenChange={setRecentsOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="bg-tinta/55 fixed inset-0 z-50" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgb(20_18_15/0.55)]" />
           <Dialog.Content className="bg-surface fixed inset-y-0 right-0 z-50 w-full max-w-md overflow-y-auto p-5 shadow-xl">
             <div className="flex items-start justify-between gap-4">
               <div>

@@ -1,26 +1,36 @@
 import type { Metadata, Viewport } from 'next';
-import { Bricolage_Grotesque, Inter, Space_Mono } from 'next/font/google';
+import { Bricolage_Grotesque, Inter, Newsreader, Schibsted_Grotesk } from 'next/font/google';
 import { Toaster } from 'sonner';
 import { ServiceWorkerRegistration } from '@/components/pwa/service-worker-registration';
 import './globals.css';
 
+// Interface da plataforma (painel, PDV, cozinha, login e marketing).
+const schibsted = Schibsted_Grotesk({
+  subsets: ['latin'],
+  variable: '--font-schibsted',
+  display: 'swap',
+});
+
+// Títulos de página, nome da loja e marketing.
+const newsreader = Newsreader({
+  subsets: ['latin'],
+  variable: '--font-newsreader',
+  axes: ['opsz'],
+  display: 'swap',
+});
+
+// Inter e Bricolage continuam disponíveis para o tema de cada loja na vitrine.
 const bricolage = Bricolage_Grotesque({
   subsets: ['latin'],
   variable: '--font-bricolage',
   weight: ['700'],
   display: 'swap',
+  preload: false,
 });
 
 const inter = Inter({
   subsets: ['latin'],
   variable: '--font-inter',
-  display: 'swap',
-});
-
-const spaceMono = Space_Mono({
-  subsets: ['latin'],
-  variable: '--font-space-mono',
-  weight: ['700'],
   display: 'swap',
   preload: false,
 });
@@ -75,16 +85,27 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="pt-BR" className={`${bricolage.variable} ${inter.variable} ${spaceMono.variable}`}>
+    <html
+      lang="pt-BR"
+      className={`${schibsted.variable} ${newsreader.variable} ${bricolage.variable} ${inter.variable}`}
+    >
       <body className="bg-papel font-body text-tinta min-h-screen antialiased">
         {children}
         <ServiceWorkerRegistration />
         <Toaster
           position="top-right"
-          richColors
           closeButton
           toastOptions={{
             duration: 4000,
+            classNames: {
+              toast: 'pl-toast',
+              title: 'pl-toast-title',
+              description: 'pl-toast-description',
+              success: 'pl-toast-success',
+              error: 'pl-toast-error',
+              warning: 'pl-toast-warning',
+              info: 'pl-toast-info',
+            },
           }}
         />
       </body>

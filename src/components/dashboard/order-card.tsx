@@ -227,7 +227,9 @@ function LiveElapsedStageTime({ order }: { order: OrderCardData }) {
   return (
     <span
       className={
-        alerts.length ? 'text-warning text-sm font-semibold' : 'text-text-secondary text-sm'
+        alerts.length
+          ? 'text-text-primary text-sm font-semibold tabular-nums'
+          : 'text-text-secondary text-sm tabular-nums'
       }
     >
       {formatElapsedMinutes(elapsedMinutes)}
@@ -249,7 +251,7 @@ function LivePrimaryAlert({ order }: { order: OrderCardData }) {
         alert.severity === 'critical'
           ? 'bg-error-light text-error'
           : 'bg-warning-light text-warning'
-      } mt-3 flex items-start gap-2 rounded-lg px-2.5 py-2 text-sm font-semibold`}
+      } mt-3 flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-sm font-semibold`}
     >
       <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <span className="line-clamp-2 sm:line-clamp-none">{alert.label}</span>
@@ -321,12 +323,10 @@ export function OrderCard({
         if (window.getSelection()?.toString()) return;
         onClick();
       }}
-      className={`order-card-operational bg-surface group w-full cursor-pointer rounded-xl border p-3 shadow-sm transition-[border-color,box-shadow,transform] duration-150 motion-reduce:transition-none ${
+      className={`order-card-operational bg-surface group animate-rise w-full cursor-pointer rounded-xl p-3 transition-[box-shadow,transform] duration-150 motion-reduce:transition-none ${
         selected
-          ? 'border-brand-500 ring-brand-500/20 ring-2'
-          : order.hasOperationalAlert
-            ? 'border-warning/60'
-            : 'border-border hover:border-brand-300 hover:shadow-md'
+          ? 'shadow-[0_0_0_2px_var(--color-brand-600),0_6px_16px_-4px_rgb(28_25_21/0.14)]'
+          : 'shadow-card hover:shadow-raised'
       }`}
     >
       <div className="order-card-header flex items-start justify-between gap-2">
@@ -334,7 +334,7 @@ export function OrderCard({
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h3
               id={`order-card-title-${order.id}`}
-              className="text-text-primary font-mono text-base font-extrabold"
+              className="text-text-primary text-base font-bold tabular-nums"
             >
               {order.modality === 'DINE_IN'
                 ? (order.diningTableLabel ?? 'Salão')
@@ -346,13 +346,13 @@ export function OrderCard({
               </span>
             ) : null}
             {order.origin === 'POS' ? (
-              <span className="bg-kraft text-text-primary rounded-full px-2 py-0.5 text-xs font-bold">
+              <span className="bg-mostarda-light rounded-full px-2 py-0.5 text-xs font-semibold text-[#6b4a07]">
                 PDV
               </span>
             ) : null}
             {order.scheduledFor ? (
               <span
-                className="bg-info-light text-info rounded-full px-2 py-0.5 text-xs font-bold"
+                className="bg-info-light text-info rounded-full px-2 py-0.5 text-xs font-semibold"
                 data-order-scheduled-for={order.scheduledFor}
               >
                 Agendado ·{' '}
@@ -406,7 +406,7 @@ export function OrderCard({
                 index >= 2 ? 'order-card-item-mobile-hidden' : ''
               }`}
             >
-              <span className="text-text-primary shrink-0 font-mono font-semibold">
+              <span className="text-text-primary shrink-0 font-semibold tabular-nums">
                 {item.quantity}×
               </span>
               <span className="line-clamp-1">{item.productName}</span>
@@ -430,7 +430,7 @@ export function OrderCard({
       )}
 
       {importantNote || order.hasCustomerNotes ? (
-        <p className="order-card-note bg-brand-50 text-brand-800 mt-3 flex items-start gap-2 rounded-lg px-2.5 py-2 text-sm">
+        <p className="order-card-note bg-surface-secondary text-text-primary mt-3 flex items-start gap-2 rounded-lg px-2.5 py-2 text-sm">
           <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="line-clamp-1 sm:line-clamp-2">
             <span className="font-semibold sm:hidden">Obs: </span>
@@ -463,7 +463,7 @@ export function OrderCard({
         </div>
         <div className="order-card-meta-total min-w-0 text-right">
           <dt className="sr-only">Total</dt>
-          <dd className="text-text-primary flex items-center justify-end gap-2 font-mono font-bold">
+          <dd className="text-text-primary flex items-center justify-end gap-2 font-semibold">
             <span className="order-card-mobile-total-label text-text-secondary font-sans text-xs font-medium">
               Total
             </span>

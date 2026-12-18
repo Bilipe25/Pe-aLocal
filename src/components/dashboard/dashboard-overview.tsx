@@ -2,11 +2,8 @@ import Link from 'next/link';
 import {
   ArrowRight,
   CalendarClock,
-  CheckCircle2,
   CircleAlert,
-  Clock3,
   Settings,
-  Store,
   Truck,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -39,43 +36,35 @@ interface DashboardOverviewProps {
 const AVAILABILITY = {
   OPEN: {
     label: 'Aceitando pedidos',
-    badge: 'success' as const,
-    iconClass: 'bg-success-light text-success',
+    dot: 'bg-success',
   },
   CLOSED_BY_SCHEDULE: {
     label: 'Fechada pelo horário',
-    badge: 'secondary' as const,
-    iconClass: 'bg-surface-tertiary text-text-secondary',
+    dot: 'bg-text-muted',
   },
   MANUALLY_CLOSED: {
     label: 'Fechada manualmente',
-    badge: 'destructive' as const,
-    iconClass: 'bg-error-light text-error',
+    dot: 'bg-error',
   },
   PAUSED: {
     label: 'Pedidos pausados',
-    badge: 'warning' as const,
-    iconClass: 'bg-warning-light text-warning',
+    dot: 'bg-warning',
   },
   TENANT_SUSPENDED: {
     label: 'Estabelecimento suspenso',
-    badge: 'destructive' as const,
-    iconClass: 'bg-error-light text-error',
+    dot: 'bg-error',
   },
   BILLING_LOCKED: {
     label: 'Mensalidade vencida',
-    badge: 'destructive' as const,
-    iconClass: 'bg-error-light text-error',
+    dot: 'bg-error',
   },
   STORE_INACTIVE: {
     label: 'Unidade inativa',
-    badge: 'destructive' as const,
-    iconClass: 'bg-error-light text-error',
+    dot: 'bg-error',
   },
   NOT_READY: {
     label: 'Configuração incompleta',
-    badge: 'warning' as const,
-    iconClass: 'bg-warning-light text-warning',
+    dot: 'bg-warning',
   },
 };
 
@@ -83,9 +72,11 @@ function plural(value: number, singular: string, pluralLabel: string) {
   return `${value} ${value === 1 ? singular : pluralLabel}`;
 }
 
-function MetricValue({ children }: { children: React.ReactNode }) {
+function MetricValue({ children, large = false }: { children: React.ReactNode; large?: boolean }) {
   return (
-    <dd className="text-text-primary mt-1 truncate font-mono text-lg font-bold sm:text-xl">
+    <dd
+      className={`text-text-primary mt-1 truncate font-semibold tracking-[-0.02em] ${large ? 'text-[2rem] leading-none sm:text-[2.5rem]' : 'text-xl leading-tight sm:text-2xl'}`}
+    >
       {children}
     </dd>
   );
@@ -178,34 +169,34 @@ export function DashboardOverview({
   return (
     <div className="space-y-5 sm:space-y-6">
       <section
-        className="border-border bg-surface overflow-hidden rounded-xl border"
+        className="bg-surface shadow-card overflow-hidden rounded-2xl"
         aria-labelledby="operation-now-heading"
       >
-        <div className="p-4 sm:flex sm:items-start sm:justify-between sm:gap-6 sm:p-5">
-          <div className="flex min-w-0 items-start gap-3">
-            <span
-              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${availabilityPresentation.iconClass}`}
-            >
-              <Store className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 id="operation-now-heading" className="text-text-primary text-lg font-bold">
-                  Operação agora
-                </h2>
-                <Badge variant={availabilityPresentation.badge}>
-                  {availabilityPresentation.label}
-                </Badge>
-              </div>
-              <p className="text-text-secondary mt-1 text-sm">{availability.reason}</p>
-              <p className="text-text-primary mt-2 text-sm font-medium">
-                {activeOrders === null
-                  ? 'Não foi possível atualizar a fila neste momento.'
-                  : activeOrders === 0
-                    ? 'Tudo em dia: nenhum pedido exige acompanhamento.'
-                    : plural(activeOrders, 'pedido exige', 'pedidos exigem') + ' acompanhamento.'}
-              </p>
+        <div className="p-4 sm:flex sm:items-start sm:justify-between sm:gap-6 sm:p-6">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h2
+                id="operation-now-heading"
+                className="text-text-primary text-heading font-semibold"
+              >
+                Operação agora
+              </h2>
+              <span className="text-text-secondary inline-flex items-center gap-1.5 text-sm font-medium">
+                <span
+                  className={`size-2 shrink-0 rounded-full ${availabilityPresentation.dot}`}
+                  aria-hidden="true"
+                />
+                {availabilityPresentation.label}
+              </span>
             </div>
+            <p className="text-text-secondary mt-1 text-sm">{availability.reason}</p>
+            <p className="font-display text-text-primary mt-3 text-[1.375rem] leading-snug text-balance sm:text-2xl">
+              {activeOrders === null
+                ? 'Não foi possível atualizar a fila neste momento.'
+                : activeOrders === 0
+                  ? 'Tudo em dia: nenhum pedido exige acompanhamento.'
+                  : plural(activeOrders, 'pedido exige', 'pedidos exigem') + ' acompanhamento.'}
+            </p>
           </div>
           <Button asChild className="mt-4 w-full sm:mt-0 sm:w-auto sm:shrink-0">
             <Link href="/dashboard/orders">
@@ -214,18 +205,25 @@ export function DashboardOverview({
           </Button>
         </div>
 
-        <dl className="border-border bg-surface-secondary/45 grid grid-cols-3 border-t">
-          {orderQueue.map(([label, value], index) => (
-            <div
-              key={label}
-              className={`min-w-0 px-3 py-3 sm:px-5 ${index > 0 ? 'border-border border-l' : ''} ${index === 0 && (value ?? 0) > 0 ? 'bg-brand-50 text-brand-800' : ''}`}
-            >
-              <dt className="text-text-secondary line-clamp-2 text-xs leading-4 font-medium sm:text-sm">
-                {label}
-              </dt>
-              <MetricValue>{value ?? '—'}</MetricValue>
-            </div>
-          ))}
+        <dl className="grid grid-cols-3 gap-2 px-4 pb-4 sm:gap-3 sm:px-6 sm:pb-6">
+          {orderQueue.map(([label, value], index) => {
+            const waiting = index === 0 && (value ?? 0) > 0;
+            return (
+              <div
+                key={label}
+                className={`min-w-0 rounded-xl px-3 py-3 sm:px-4 sm:py-4 ${waiting ? 'bg-brand-50' : 'bg-surface-secondary'}`}
+              >
+                <dt
+                  className={`line-clamp-2 text-xs leading-4 font-medium sm:text-sm ${waiting ? 'text-brand-800' : 'text-text-secondary'}`}
+                >
+                  {label}
+                </dt>
+                <MetricValue large>
+                  <span className={waiting ? 'text-brand-700' : undefined}>{value ?? '—'}</span>
+                </MetricValue>
+              </div>
+            );
+          })}
         </dl>
 
         {staleOrders > 0 || scheduledOrders > 0 ? (
@@ -233,7 +231,7 @@ export function DashboardOverview({
             {staleOrders > 0 ? (
               <Link
                 href="/dashboard/orders"
-                className="hover:bg-surface-secondary focus-visible:ring-brand-500 flex min-h-12 items-center gap-2 px-4 py-2.5 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset sm:px-5"
+                className="hover:bg-surface-secondary focus-visible:ring-brand-600 flex min-h-12 items-center gap-2 px-4 py-2.5 transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset sm:px-6"
               >
                 <CircleAlert className="text-warning h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="text-text-primary min-w-0 flex-1">
@@ -244,7 +242,7 @@ export function DashboardOverview({
               </Link>
             ) : null}
             {scheduledOrders > 0 ? (
-              <p className="text-text-secondary flex min-h-12 items-center gap-2 px-4 py-2.5 sm:px-5">
+              <p className="text-text-secondary flex min-h-12 items-center gap-2 px-4 py-2.5 sm:px-6">
                 <CalendarClock className="text-info h-4 w-4 shrink-0" aria-hidden="true" />
                 {plural(scheduledOrders, 'pedido agendado', 'pedidos agendados')} para mais tarde
               </p>
@@ -256,28 +254,22 @@ export function DashboardOverview({
       <div
         className={`grid items-start gap-5 lg:gap-6 ${showSetup ? 'lg:grid-cols-[minmax(0,1.35fr)_minmax(19rem,0.85fr)]' : ''}`}
       >
-        <section
-          className="border-border bg-surface rounded-xl border"
-          aria-labelledby="today-heading"
-        >
-          <header className="flex items-start justify-between gap-4 px-4 pt-4 sm:px-5 sm:pt-5">
-            <div>
-              <h2 id="today-heading" className="text-text-primary text-lg font-bold">
-                Resultado de hoje
-              </h2>
-              <p className="text-text-secondary mt-0.5 hidden text-sm sm:block">
-                Pedidos criados no dia local desta unidade.
-              </p>
-            </div>
-            <Clock3 className="text-text-muted mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+        <section className="bg-surface shadow-card rounded-xl" aria-labelledby="today-heading">
+          <header className="px-4 pt-4 sm:px-5 sm:pt-5">
+            <h2 id="today-heading" className="text-text-primary text-heading font-semibold">
+              Resultado de hoje
+            </h2>
+            <p className="text-text-secondary mt-0.5 hidden text-sm sm:block">
+              Pedidos criados no dia local desta unidade.
+            </p>
           </header>
 
           {todayValues ? (
-            <dl className="border-border mt-3 grid grid-cols-2 border-t sm:mt-4 sm:grid-cols-4">
+            <dl className="mt-1 grid grid-cols-2 sm:grid-cols-4">
               {todayValues.map((item, index) => (
                 <div
                   key={item.label}
-                  className={`min-w-0 px-4 py-3 sm:px-5 sm:py-3.5 ${index % 2 === 1 ? 'border-border border-l' : ''} ${index >= 2 ? 'border-border border-t sm:border-t-0' : ''} ${index >= 1 ? 'sm:border-border sm:border-l' : ''}`}
+                  className={`min-w-0 px-4 py-3 sm:px-5 sm:py-4 ${index % 2 === 1 ? 'border-border border-l' : ''} ${index >= 2 ? 'border-border border-t sm:border-t-0' : ''} ${index >= 1 ? 'sm:border-border sm:border-l' : ''}`}
                 >
                   <dt className="text-text-secondary text-xs font-medium sm:text-sm">
                     {item.label}
@@ -287,7 +279,7 @@ export function DashboardOverview({
               ))}
             </dl>
           ) : (
-            <div className="border-warning/25 bg-warning-light text-warning mt-4 border-t px-4 py-4 text-sm sm:px-5">
+            <div className="bg-warning-light text-warning mx-4 mt-3 mb-4 rounded-lg px-4 py-3 text-sm sm:mx-5 sm:mb-5">
               O resumo de hoje está temporariamente indisponível. A Central de Pedidos continua
               acessível.
             </div>
@@ -296,33 +288,25 @@ export function DashboardOverview({
 
         {showSetup ? (
           <section
-            className="border-border bg-surface overflow-hidden rounded-xl border"
+            className="bg-surface shadow-card overflow-hidden rounded-xl"
             aria-labelledby="setup-heading"
           >
-            <header className="flex items-start gap-3 px-4 py-4 sm:px-5">
-              <span
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${readiness.isReady ? 'bg-success-light text-success' : 'bg-warning-light text-warning'}`}
+            <header className="px-4 py-4 sm:px-5">
+              <h2 id="setup-heading" className="text-text-primary text-heading font-semibold">
+                Pronta para vender
+              </h2>
+              <p
+                className={`mt-0.5 flex items-center gap-1.5 text-sm ${readiness.isReady ? 'text-text-secondary' : 'text-warning font-medium'}`}
               >
-                {readiness.isReady ? (
-                  <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-                ) : (
-                  <CircleAlert className="h-5 w-5" aria-hidden="true" />
-                )}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 id="setup-heading" className="text-text-primary font-bold">
-                    Pronta para vender
-                  </h2>
-                </div>
-                <p className="text-text-secondary mt-1 text-sm">
-                  {readiness.isReady
-                    ? readiness.warnings.length > 0
-                      ? `${plural(readiness.warnings.length, 'recomendação pendente', 'recomendações pendentes')}.`
-                      : 'Configurações essenciais revisadas.'
-                    : `${plural(readiness.blockers.length, 'bloqueador exige', 'bloqueadores exigem')} correção.`}
-                </p>
-              </div>
+                {!readiness.isReady ? (
+                  <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+                ) : null}
+                {readiness.isReady
+                  ? readiness.warnings.length > 0
+                    ? `${plural(readiness.warnings.length, 'recomendação pendente', 'recomendações pendentes')}.`
+                    : 'Configurações essenciais revisadas.'
+                  : `${plural(readiness.blockers.length, 'bloqueador exige', 'bloqueadores exigem')} correção.`}
+              </p>
             </header>
 
             <nav
@@ -333,9 +317,9 @@ export function DashboardOverview({
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="group hover:bg-surface-secondary focus-visible:ring-brand-500 flex min-h-16 items-center gap-3 px-4 py-3 transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset sm:px-5"
+                  className="group hover:bg-surface-secondary focus-visible:ring-brand-600 flex min-h-14 items-center gap-3 px-4 py-3 transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset sm:px-5"
                 >
-                  <item.icon className="text-brand-600 h-5 w-5 shrink-0" aria-hidden="true" />
+                  <item.icon className="text-text-secondary size-5 shrink-0" aria-hidden="true" />
                   <span className="min-w-0 flex-1">
                     <span className="text-text-primary block text-sm font-semibold">
                       {item.title}
@@ -344,11 +328,12 @@ export function DashboardOverview({
                       {item.detail}
                     </span>
                   </span>
-                  <span
-                    className={`hidden text-xs font-semibold min-[380px]:inline ${item.complete ? 'text-success' : 'text-warning'}`}
+                  <Badge
+                    variant={item.complete ? 'success' : 'warning'}
+                    className="hidden min-[380px]:inline-flex"
                   >
                     {item.complete ? 'Configurado' : 'Revisar'}
-                  </span>
+                  </Badge>
                   <ArrowRight
                     className="text-text-muted h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5"
                     aria-hidden="true"
@@ -357,7 +342,7 @@ export function DashboardOverview({
               ))}
             </nav>
 
-            <div className="border-border bg-surface-secondary/45 border-t p-3 sm:px-4">
+            <div className="border-border border-t p-2 sm:px-3">
               <Button asChild variant="ghost" size="sm" className="w-full justify-center">
                 <Link href={`/dashboard/stores/${store.id}`}>
                   Revisar Minha Loja <ArrowRight aria-hidden="true" />

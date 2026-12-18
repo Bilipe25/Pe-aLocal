@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CalendarClock, Eye, Pencil, Plus, TicketPercent, Trash2 } from 'lucide-react';
+import { CalendarClock, Eye, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { EmptyState } from '@/components/shared/empty-state';
@@ -130,7 +130,7 @@ export function CouponsManager({
 
       {coupons.length === 0 && !creating ? (
         <EmptyState
-          icon={<TicketPercent aria-hidden="true" />}
+          illustration="ticket"
           title="Nenhum cupom cadastrado"
           description={
             canEdit

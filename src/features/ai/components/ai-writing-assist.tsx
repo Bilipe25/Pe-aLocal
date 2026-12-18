@@ -2,7 +2,8 @@
 
 import { useAiScope } from '../scope';
 import { useId, useState } from 'react';
-import { Check, Loader2, RefreshCw, Sparkles, X } from 'lucide-react';
+import { Check, Loader2, RefreshCw, X } from 'lucide-react';
+import { AiMark } from '@/features/ai/components/ai-mark';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -103,7 +104,7 @@ export function AiWritingAssist({
           {loading ? (
             <Loader2 className="animate-spin" aria-hidden="true" />
           ) : (
-            <Sparkles aria-hidden="true" />
+            <AiMark aria-hidden="true" />
           )}
           {loading ? 'Escrevendo…' : 'Escrever com IA'}
         </Button>
@@ -113,7 +114,7 @@ export function AiWritingAssist({
         {suggestion && (
           <div className="border-brand-200 bg-brand-50 space-y-3 rounded-lg border p-3">
             <p className="text-text-secondary flex items-center gap-1.5 text-xs font-medium">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> Sugestão da IA
+              <AiMark className="h-3.5 w-3.5" aria-hidden="true" /> Sugestão da IA
             </p>
             <p className="text-text-primary text-sm">{suggestion}</p>
             <div className="flex flex-wrap gap-2">
