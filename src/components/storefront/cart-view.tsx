@@ -173,7 +173,8 @@ export function CartView({
   const getTotal = useCartStore((state) => state.getTotal);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [cartAnnouncement, setCartAnnouncement] = useState('');
-  const [couponExpanded, setCouponExpanded] = useState(false);
+  // null = automático: abre sozinho quando o cupom salvo tem erro, mas o cliente pode fechar.
+  const [couponExpanded, setCouponExpanded] = useState<boolean | null>(null);
   const [couponDraft, setCouponDraft] = useState(couponCode ?? '');
   const [couponInputError, setCouponInputError] = useState<string | null>(null);
   const shellState = useOptionalStorefrontClientState();
@@ -251,7 +252,7 @@ export function CartView({
       : null;
   const couponPending =
     Boolean(couponCode) && (quoteState.status === 'waiting' || quoteState.status === 'loading');
-  const couponPanelOpen = couponExpanded || Boolean(couponCode && couponIssue);
+  const couponPanelOpen = couponExpanded ?? Boolean(couponCode && couponIssue);
   const subtotal = quoteState.quote?.subtotal ?? localTotal;
   const automaticDiscount =
     quoteState.quote?.automaticDiscount ??
@@ -376,6 +377,11 @@ export function CartView({
 
     const normalizedCoupon = couponDraft.trim().toUpperCase();
     if (!normalizedCoupon) {
+      // Campo apagado com um cupom salvo: o cliente quer tirar o cupom.
+      if (couponCode) {
+        handleRemoveCoupon();
+        return;
+      }
       setCouponInputError('Informe o código do cupom.');
       return;
     }
@@ -405,7 +411,7 @@ export function CartView({
     setCouponCode(null);
     setCouponDraft('');
     setCouponInputError(null);
-    setCouponExpanded(false);
+    setCouponExpanded(null);
     setCartAnnouncement(removedCoupon ? `Cupom ${removedCoupon} removido.` : 'Cupom removido.');
   }
 
@@ -630,9 +636,20 @@ export function CartView({
                     {couponPending ? (
                       <span className="is-loading">Validando o cupom…</span>
                     ) : couponInputError || couponIssue ? (
-                      <span id={couponErrorId} className="is-error" role="alert">
-                        {couponInputError ?? couponIssue?.message}
-                      </span>
+                      <>
+                        <span id={couponErrorId} className="is-error" role="alert">
+                          {couponInputError ?? couponIssue?.message}
+                        </span>
+                        {couponCode && couponIssue && !couponInputError ? (
+                          <button
+                            type="button"
+                            className="storefront-cart-coupon-remove"
+                            onClick={handleRemoveCoupon}
+                          >
+                            Remover cupom
+                          </button>
+                        ) : null}
+                      </>
                     ) : (
                       <span>O desconto será confirmado nos valores da sacola.</span>
                     )}

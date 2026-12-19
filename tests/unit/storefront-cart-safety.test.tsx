@@ -315,6 +315,44 @@ describe('segurança e clareza do carrinho público', () => {
     expect(await screen.findByText('Cupom BEMVINDO10 aplicado')).toBeVisible();
   });
 
+  it('permite remover um cupom inválido e volta a liberar o fechamento do pedido', async () => {
+    renderCart();
+    fireEvent.click(await screen.findByRole('button', { name: /Tem um cupom\?/ }));
+    fireEvent.change(screen.getByLabelText('Código do cupom'), { target: { value: 'invalido' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    await screen.findByText('Este cupom não está disponível para este pedido.');
+    expect(screen.getByRole('button', { name: 'Revise a sacola' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover cupom' }));
+    expect(await screen.findByRole('link', { name: /Fechar pedido|Agendar pedido/ })).toBeVisible();
+    expect(screen.queryByText('Este cupom não está disponível para este pedido.')).toBeNull();
+  });
+
+  it('remove o cupom inválido quando o campo é apagado e enviado', async () => {
+    renderCart();
+    fireEvent.click(await screen.findByRole('button', { name: /Tem um cupom\?/ }));
+    const couponInput = screen.getByLabelText('Código do cupom');
+    fireEvent.change(couponInput, { target: { value: 'invalido' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    await screen.findByText('Este cupom não está disponível para este pedido.');
+
+    fireEvent.change(couponInput, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    expect(await screen.findByRole('link', { name: /Fechar pedido|Agendar pedido/ })).toBeVisible();
+  });
+
+  it('deixa fechar o painel de um cupom inválido', async () => {
+    renderCart();
+    const trigger = await screen.findByRole('button', { name: /Tem um cupom\?/ });
+    fireEvent.click(trigger);
+    fireEvent.change(screen.getByLabelText('Código do cupom'), { target: { value: 'invalido' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    await screen.findByText('Este cupom não está disponível para este pedido.');
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('mantém cabeçalho leve, fallback de logo e nome longo sem seletor frágil', async () => {
     renderCart('Restaurante e Hamburgueria Artesanal do Bairro com Nome Muito Longo');
 
