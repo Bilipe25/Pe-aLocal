@@ -65,9 +65,9 @@ describe('OrderCard operacional', () => {
     expect(screen.getByRole('article')).toBeInTheDocument();
     expect(screen.getByText('Brasa Burger')).toBeInTheDocument();
     expect(screen.getByText('Batata rústica')).toBeInTheDocument();
-    expect(screen.getByText('Coca-Cola')).toBeInTheDocument();
+    expect(screen.queryByText('Coca-Cola')).not.toBeInTheDocument();
     expect(screen.queryByText('Sobremesa')).not.toBeInTheDocument();
-    expect(screen.getByText('+ mais itens no pedido')).toBeInTheDocument();
+    expect(screen.getByText('+ 2 itens')).toBeInTheDocument();
     expect(screen.getByText('Sem cebola')).toBeInTheDocument();
     expect(screen.getByText('17 min')).toBeInTheDocument();
     expect(screen.getByText(/^Previsão \d/)).toBeInTheDocument();
@@ -78,12 +78,11 @@ describe('OrderCard operacional', () => {
     fireEvent.click(detailTrigger);
     expect(onClick).toHaveBeenCalledOnce();
 
-    // No celular, tocar em qualquer parte do card também abre o pedido.
-    fireEvent.click(screen.getByText('Sem cebola'));
-    expect(onClick).toHaveBeenCalledTimes(2);
+    // O botão cobre o cartão inteiro: tocar em qualquer parte abre o pedido.
+    expect(detailTrigger).toHaveClass('absolute', 'inset-0');
   });
 
-  it('oferece uma hierarquia mobile compacta sem remover os detalhes do desktop', () => {
+  it('mostra dois itens, o resto como "+ N itens", e o selo de pagamento', () => {
     render(
       <OrderCard
         order={order}
@@ -96,10 +95,8 @@ describe('OrderCard operacional', () => {
     const preview = screen.getByRole('list', { name: 'Prévia dos itens' });
     const previewItems = preview.querySelectorAll('.order-card-item');
 
-    expect(previewItems).toHaveLength(3);
-    expect(previewItems[2]).toHaveClass('order-card-item-mobile-hidden');
-    expect(screen.getByText('+ 2 itens')).toHaveClass('order-card-more-mobile');
-    expect(screen.getByText('+ mais itens no pedido')).toHaveClass('order-card-more-desktop');
+    expect(previewItems).toHaveLength(2);
+    expect(screen.getByText('+ 2 itens')).toHaveClass('order-card-more');
     expect(screen.getByText('Obs:')).toHaveClass('sm:hidden');
     expect(screen.getByText(/Pix/).closest('.order-card-meta-payment')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Aceitar pedido' })).toBeInTheDocument();

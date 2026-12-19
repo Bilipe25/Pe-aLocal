@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Check, Loader2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
@@ -182,10 +182,21 @@ export function OrderCardPrimaryAction({
       disabled={loading}
       aria-label={loading ? undefined : `${presentation.label} #${order.orderNumber}`}
       onClick={needsConfirmation(action) ? undefined : () => void execute()}
-      className={`min-h-11 flex-1 text-sm ${presentation.className}`}
+      className={`h-12 min-h-12 w-full rounded-[0.625rem] text-[0.9375rem] font-bold xl:h-11 xl:min-h-11 xl:text-sm ${presentation.className}`}
     >
-      {loading && <Loader2 className="animate-spin" aria-hidden="true" />}
-      {loading ? 'Atualizando…' : presentation.label}
+      {loading ? (
+        <Loader2 className="animate-spin" aria-hidden="true" />
+      ) : (
+        <Check className="size-[1.125rem] xl:hidden" aria-hidden="true" />
+      )}
+      {loading ? (
+        'Atualizando…'
+      ) : (
+        <>
+          <span className="xl:hidden">{presentation.label}</span>
+          <span className="hidden xl:inline">{presentation.compactLabel}</span>
+        </>
+      )}
     </Button>
   );
 

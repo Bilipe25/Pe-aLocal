@@ -115,24 +115,30 @@ export function StaleOrdersSection({
     <details
       open={expanded || undefined}
       id="orders-stale-section"
-      className="border-border bg-surface group rounded-xl border"
+      className="border-border bg-surface group max-w-[45rem] rounded-[0.875rem] border"
       data-testid="orders-stale-section"
     >
-      <summary className="hover:bg-surface-secondary flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-xl px-4 py-3 [&::-webkit-details-marker]:hidden">
-        <Archive className="text-text-secondary size-5 shrink-0" aria-hidden="true" />
+      <summary className="hover:bg-surface-secondary flex min-h-[4.25rem] cursor-pointer list-none items-center gap-3 rounded-xl px-4 py-3 [&::-webkit-details-marker]:hidden">
+        <span className="bg-warning-light text-warning flex size-10 shrink-0 items-center justify-center rounded-[0.625rem]">
+          <Archive className="size-5" aria-hidden="true" />
+        </span>
         <span className="min-w-0 flex-1 text-sm">
-          <strong className="text-text-primary block font-semibold">
+          <strong className="text-text-primary block text-[0.9375rem] font-semibold">
             {pedidos(stale.total)} {stale.total === 1 ? 'aberto' : 'abertos'} há mais de{' '}
             {STALE_ACTIVE_ORDER_HOURS} h
           </strong>
           <span className="text-text-secondary">
-            Fora das colunas para não esconder os pedidos de hoje. Revise e conclua.
+            Fora das colunas para não esconder os pedidos de hoje.
           </span>
         </span>
-        <ChevronDown
-          className="text-text-secondary size-4 shrink-0 transition-transform group-open:rotate-180"
-          aria-hidden="true"
-        />
+        <span className="border-border text-text-primary inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[0.625rem] border px-3.5 text-sm font-semibold">
+          <span className="group-open:hidden">Revisar</span>
+          <span className="hidden group-open:inline">Fechar</span>
+          <ChevronDown
+            className="text-text-secondary size-4 transition-transform group-open:rotate-180"
+            aria-hidden="true"
+          />
+        </span>
       </summary>
       <div className="border-border border-t p-3">
         {completable.length > 0 ? (
