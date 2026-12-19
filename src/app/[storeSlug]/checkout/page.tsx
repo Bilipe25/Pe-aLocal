@@ -88,11 +88,12 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
 
   const logoUrl = store.customization.assets.logo?.url ?? store.logoUrl;
   const logoAssetId = store.customization.assets.logo?.id ?? null;
-  const deliveryZones = store.settings.deliveryEnabled
-    ? await getPublicDeliveryZones(store.id)
-    : [];
+  // Áreas de entrega e conta do cliente não dependem uma da outra.
+  const [deliveryZones, consumerScope] = await Promise.all([
+    store.settings.deliveryEnabled ? getPublicDeliveryZones(store.id) : Promise.resolve([]),
+    getConsumerStoreScope(store.slug),
+  ]);
   const deliveryEnabled = storefrontDeliveryOffer(store.settings, deliveryZones).deliveryEnabled;
-  const consumerScope = await getConsumerStoreScope(store.slug);
   const consumer = consumerScope?.entitlement?.consumerIdentityEnabled
     ? await getCurrentConsumer({
         sessionToken: (await cookies()).get(CONSUMER_SESSION_COOKIE)?.value,

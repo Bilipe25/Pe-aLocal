@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import { type FormEvent, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import {
   type FieldPath,
@@ -956,7 +956,7 @@ export function CheckoutForm({
   scheduling = null,
   schedulingRequired = false,
 }: CheckoutFormProps) {
-  const router = useRouter();
+  const { navigate } = useNavigationTransition();
   const schedulingAvailable = Boolean(scheduling?.available && scheduling.slots.length > 0);
   const [scheduledFor, setScheduledFor] = useState<string | null>(() =>
     schedulingRequired && schedulingAvailable ? (scheduling?.slots[0]?.startsAt ?? null) : null,
@@ -1286,12 +1286,12 @@ export function CheckoutForm({
   useEffect(() => {
     if (!orderConfirmed) return;
     successNavTimerRef.current = setTimeout(() => {
-      router.push(`/${storeSlug}/order/${orderConfirmed.token}`);
+      navigate(`/${storeSlug}/order/${orderConfirmed.token}`);
     }, 1400);
     return () => {
       if (successNavTimerRef.current) clearTimeout(successNavTimerRef.current);
     };
-  }, [orderConfirmed, router, storeSlug]);
+  }, [navigate, orderConfirmed, storeSlug]);
 
   useEffect(() => {
     if (activeStoreId !== storeId || restoredRef.current) return;

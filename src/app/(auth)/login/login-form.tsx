@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import Link from 'next/link';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -19,10 +20,12 @@ interface DemoCredentials {
 }
 
 export function LoginForm({ demoCredentials }: { demoCredentials?: DemoCredentials }) {
-  const router = useRouter();
+  const { navigate, isNavigating } = useNavigationTransition();
   const searchParams = useSearchParams();
   const redirectTo = searchParams.get('redirect');
-  const [isLoading, setIsLoading] = useState(false);
+  const [submitting, setIsLoading] = useState(false);
+  // Continua "Entrando…" até o painel aparecer.
+  const isLoading = submitting || isNavigating;
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -90,8 +93,7 @@ export function LoginForm({ demoCredentials }: { demoCredentials?: DemoCredentia
       }
 
       toast.success(`Bem-vindo, ${userName}!`);
-      router.push(destination);
-      router.refresh();
+      navigate(destination, { refresh: true });
     } catch {
       setFormError('Não foi possível conectar. Verifique sua conexão e tente novamente.');
     } finally {

@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
@@ -44,6 +43,7 @@ import {
 } from '@/domain/catalog/product-availability';
 import { PRODUCT_TAGS, PRODUCT_TAG_LABELS, type ProductTag } from '@/domain/catalog/product-tags';
 import { cn } from '@/lib/utils';
+import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 
 interface Category {
   id: string;
@@ -246,7 +246,7 @@ export function ProductForm({
   backHref = '/dashboard/catalog',
   initialTab = 'dados',
 }: ProductFormProps) {
-  const router = useRouter();
+  const { navigate, isNavigating, router } = useNavigationTransition();
   const formId = useId();
   const isEditing = !!product;
   const initialAvailability: ProductAvailabilityState = product
@@ -335,8 +335,7 @@ export function ProductForm({
       return;
     }
     toast.success('Cópia criada. Ela fica oculta até você revisar e mostrar no cardápio.');
-    router.push(`/dashboard/catalog/products/${result.data.id}/edit`);
-    router.refresh();
+    navigate(`/dashboard/catalog/products/${result.data.id}/edit`, { refresh: true });
   }
 
   async function handleArchive() {
@@ -347,8 +346,7 @@ export function ProductForm({
       return false;
     }
     toast.success('Produto arquivado!');
-    router.push('/dashboard/catalog');
-    router.refresh();
+    navigate('/dashboard/catalog', { refresh: true });
     return true;
   }
 
@@ -432,9 +430,13 @@ export function ProductForm({
       toast.success(isEditing ? 'Produto salvo.' : 'Produto criado');
       setDirty(false);
       // Produto novo: segue para os adicionais, que só existem depois de criar.
-      if (createdProduct)
-        router.push(`/dashboard/catalog/products/${createdProduct.id}/edit?aba=adicionais`);
-      router.refresh();
+      if (createdProduct) {
+        navigate(`/dashboard/catalog/products/${createdProduct.id}/edit?aba=adicionais`, {
+          refresh: true,
+        });
+      } else {
+        router.refresh();
+      }
     } finally {
       setSaving(false);
     }
@@ -442,10 +444,12 @@ export function ProductForm({
 
   const errorCount = (fieldErrors.name ? 1 : 0) + (fieldErrors.price ? 1 : 0);
   const saveLabel = isEditing ? 'Salvar produto' : 'Criar produto';
+  // Continua "Criando…" até a próxima tela aparecer, sem voltar ao normal no meio.
+  const busy = saving || isNavigating;
   const saveButton = (className?: string) => (
-    <Button type="submit" form={formId} disabled={saving} className={className}>
-      {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-      {saving && !isEditing ? 'Criando…' : saveLabel}
+    <Button type="submit" form={formId} disabled={busy} className={className}>
+      {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+      {busy && !isEditing ? 'Criando…' : saveLabel}
     </Button>
   );
 
@@ -750,7 +754,7 @@ export function ProductForm({
               aria-label="Mais ações do produto: duplicar, arquivar"
               className="text-text-secondary hover:bg-surface-secondary focus-visible:ring-brand-500 xl:border-border xl:bg-surface flex size-11 shrink-0 items-center justify-center rounded-[0.625rem] focus-visible:ring-2 focus-visible:outline-none xl:border"
             >
-              {duplicating ? (
+              {duplicating || isNavigating ? (
                 <Loader2 className="size-5 animate-spin" aria-hidden="true" />
               ) : (
                 <MoreHorizontal className="size-5" aria-hidden="true" />
@@ -813,7 +817,7 @@ export function ProductForm({
             destructive
             onConfirm={() => {
               setDirty(false);
-              router.push(backHref);
+              navigate(backHref);
               return true;
             }}
           />

@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import { Minus, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -62,7 +62,7 @@ export function ComboForm({
   combo?: ComboEditorData;
   initialProductIds?: string[];
 }) {
-  const router = useRouter();
+  const { navigate, isNavigating } = useNavigationTransition();
   const formRef = useRef<HTMLFormElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [specialPrice, setSpecialPrice] = useState(combo?.specialPrice ?? 0);
@@ -104,8 +104,7 @@ export function ComboForm({
       return;
     }
     toast.success(combo ? 'Combo atualizado.' : 'Combo publicado.');
-    router.push('/dashboard/offers');
-    router.refresh();
+    navigate('/dashboard/offers', { refresh: true });
   }
 
   return (
@@ -291,10 +290,13 @@ export function ComboForm({
         />
       </div>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button type="button" variant="ghost" onClick={() => router.push('/dashboard/offers')}>
+        <Button type="button" variant="ghost" onClick={() => navigate('/dashboard/offers')}>
           Cancelar
         </Button>
-        <FormSubmitButton pendingLabel={combo ? 'Salvando combo…' : 'Publicando combo…'}>
+        <FormSubmitButton
+          pending={isNavigating}
+          pendingLabel={combo ? 'Salvando combo…' : 'Publicando combo…'}
+        >
           {combo ? 'Salvar alterações' : 'Publicar combo'}
         </FormSubmitButton>
       </div>

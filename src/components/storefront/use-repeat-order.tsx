@@ -1,7 +1,7 @@
 'use client';
 
 import * as Dialog from '@radix-ui/react-dialog';
-import { useRouter } from 'next/navigation';
+import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
@@ -34,8 +34,9 @@ interface PendingChoice {
  * aviso do que ficou de fora e leva o cliente até ela.
  */
 export function useRepeatOrder({ storeId, storeSlug }: { storeId?: string; storeSlug: string }) {
-  const router = useRouter();
+  const { navigate, isNavigating } = useNavigationTransition();
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [navigatingKey, setNavigatingKey] = useState<string | null>(null);
   const [choice, setChoice] = useState<PendingChoice | null>(null);
   const busyRef = useRef(false);
 
@@ -73,7 +74,8 @@ export function useRepeatOrder({ storeId, storeSlug }: { storeId?: string; store
             ? `${unitsLabel(result.addedQuantity)} na sacola. ${result.issues.length === 1 ? '1 ficou' : `${result.issues.length} ficaram`} de fora.`
             : `${unitsLabel(result.addedQuantity)} na sacola.`,
         );
-        router.push(`/${encodeURIComponent(storeSlug)}/cart`);
+        setNavigatingKey(key);
+        navigate(`/${encodeURIComponent(storeSlug)}/cart`);
       } catch {
         toast.error('Não foi possível montar a sacola agora. Tente de novo.');
       } finally {
@@ -81,7 +83,7 @@ export function useRepeatOrder({ storeId, storeSlug }: { storeId?: string; store
         setBusyKey(null);
       }
     },
-    [router, storeId, storeSlug],
+    [navigate, storeId, storeSlug],
   );
 
   const dialog: ReactNode = (
@@ -92,7 +94,8 @@ export function useRepeatOrder({ storeId, storeSlug }: { storeId?: string; store
     />
   );
 
-  return { repeat, busyKey, dialog };
+  // Continua girando no botão tocado até a sacola aparecer.
+  return { repeat, busyKey: busyKey ?? (isNavigating ? navigatingKey : null), dialog };
 }
 
 function RepeatOrderChoiceDialog({

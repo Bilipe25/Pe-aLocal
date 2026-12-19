@@ -1,3 +1,5 @@
+import { cache } from 'react';
+
 import { loginSchema, type LoginInput } from '@/schemas/auth';
 import { createClient as createServerSupabaseClient } from '@/lib/supabase/server';
 import * as userRepo from '@/server/repositories/user.repository';
@@ -198,7 +200,14 @@ export async function logout(): Promise<void> {
   if (error) throw new AuthenticationError('Não foi possível encerrar a sessão.');
 }
 
-export async function validateCurrentSession(): Promise<SessionContext | null> {
+/**
+ * Sessão atual, conferida uma vez por requisição: o layout, a página e as
+ * verificações de permissão de uma mesma tela reaproveitam o resultado em vez
+ * de repetir a consulta ao Supabase e ao banco a cada chamada.
+ */
+export const validateCurrentSession = cache(readCurrentSession);
+
+async function readCurrentSession(): Promise<SessionContext | null> {
   const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase.auth.getClaims();
   const authUserId = data?.claims?.sub;

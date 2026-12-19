@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Bricolage_Grotesque, Inter, Newsreader, Schibsted_Grotesk } from 'next/font/google';
 import { Toaster } from 'sonner';
+import { NavigationProgress } from '@/components/navigation/navigation-progress';
 import { ServiceWorkerRegistration } from '@/components/pwa/service-worker-registration';
 import './globals.css';
 
@@ -90,6 +91,7 @@ export default function RootLayout({
       className={`${schibsted.variable} ${newsreader.variable} ${bricolage.variable} ${inter.variable}`}
     >
       <body className="bg-papel font-body text-tinta min-h-screen antialiased">
+        <NavigationProgress />
         {children}
         <ServiceWorkerRegistration />
         <Toaster

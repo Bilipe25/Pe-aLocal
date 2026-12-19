@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Fragment, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import {
   Archive,
   Clock,
@@ -160,7 +161,9 @@ function SheetEntry({ entry, onDone }: { entry: MenuEntry; onDone: () => void })
   );
   const content = (
     <>
-      <span className={cn('flex shrink-0', entry.destructive ? 'text-error' : 'text-text-secondary')}>
+      <span
+        className={cn('flex shrink-0', entry.destructive ? 'text-error' : 'text-text-secondary')}
+      >
         <entry.icon className="size-5" aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1 text-[0.9375rem] font-semibold">{entry.label}</span>
@@ -220,7 +223,7 @@ export function CategoryMenu({
   /** Botão com borda, como no topo da página da categoria. */
   bordered?: boolean;
 }) {
-  const router = useRouter();
+  const { navigate, isNavigating, router } = useNavigationTransition();
   const isMobile = useMediaQuery('(max-width: 79.98rem)');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [dialog, setDialog] = useState<CategoryMenuDialog>(null);
@@ -240,8 +243,7 @@ export function CategoryMenu({
         return;
       }
       toast.success('Categoria duplicada. A cópia está oculta até você revisar.');
-      router.push(categoryHref(result.data.id));
-      router.refresh();
+      navigate(categoryHref(result.data.id), { refresh: true });
     } finally {
       setBusy(false);
     }
@@ -275,8 +277,8 @@ export function CategoryMenu({
       return false;
     }
     toast.success('Categoria arquivada.');
-    if (onCategoryPage) router.push('/dashboard/catalog/categories');
-    router.refresh();
+    if (onCategoryPage) navigate('/dashboard/catalog/categories', { refresh: true });
+    else router.refresh();
     return true;
   }
 
@@ -373,7 +375,11 @@ export function CategoryMenu({
       {isMobile ? (
         // Celular: folha de baixo, com o nome e a contagem no topo.
         <Dialog.Root open={sheetOpen} onOpenChange={setSheetOpen}>
-          <Dialog.Trigger aria-label={label} disabled={busy} className={triggerClass}>
+          <Dialog.Trigger
+            aria-label={label}
+            disabled={busy || isNavigating}
+            className={triggerClass}
+          >
             {triggerIcon}
           </Dialog.Trigger>
           <Dialog.Portal>
@@ -382,7 +388,10 @@ export function CategoryMenu({
               aria-describedby={undefined}
               className="bg-surface fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[88dvh] w-full max-w-xl overflow-y-auto rounded-t-[0.875rem] pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-[0_-8px_30px_rgb(0_0_0/0.2)] focus:outline-none data-[state=open]:animate-[order-details-sheet-in_260ms_var(--ease-out)_both]"
             >
-              <div className="bg-border mx-auto mb-1 h-[5px] w-10 rounded-full" aria-hidden="true" />
+              <div
+                className="bg-border mx-auto mb-1 h-[5px] w-10 rounded-full"
+                aria-hidden="true"
+              />
               <div className="flex items-center gap-2 py-1 pr-2 pl-4">
                 <Dialog.Title className="text-text-primary min-w-0 flex-1 text-[1.0625rem] font-bold break-words">
                   {categoryName} · {plural(productCount, 'produto', 'produtos')}
@@ -404,7 +413,11 @@ export function CategoryMenu({
                       Todos os produtos da categoria
                     </h3>
                     {bulkEntries.map((entry) => (
-                      <SheetEntry key={entry.key} entry={entry} onDone={() => setSheetOpen(false)} />
+                      <SheetEntry
+                        key={entry.key}
+                        entry={entry}
+                        onDone={() => setSheetOpen(false)}
+                      />
                     ))}
                   </>
                 ) : null}
@@ -412,7 +425,11 @@ export function CategoryMenu({
                   <>
                     <div className="my-1 h-px bg-[rgb(28_25_21/0.07)] dark:bg-white/[0.07]" />
                     {endEntries.map((entry) => (
-                      <SheetEntry key={entry.key} entry={entry} onDone={() => setSheetOpen(false)} />
+                      <SheetEntry
+                        key={entry.key}
+                        entry={entry}
+                        onDone={() => setSheetOpen(false)}
+                      />
                     ))}
                   </>
                 ) : null}
@@ -422,7 +439,11 @@ export function CategoryMenu({
         </Dialog.Root>
       ) : (
         <DropdownMenu>
-          <DropdownMenuTrigger aria-label={label} disabled={busy} className={triggerClass}>
+          <DropdownMenuTrigger
+            aria-label={label}
+            disabled={busy || isNavigating}
+            className={triggerClass}
+          >
             {triggerIcon}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-72">

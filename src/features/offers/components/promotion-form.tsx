@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import { toast } from 'sonner';
 
 import { FormMessage } from '@/components/shared/form-message';
@@ -37,7 +37,7 @@ export function PromotionForm({
   products: OfferEditorProduct[];
   promotion?: PromotionEditorData;
 }) {
-  const router = useRouter();
+  const { navigate, isNavigating } = useNavigationTransition();
   const [error, setError] = useState<string | null>(null);
   const [productId, setProductId] = useState(promotion?.productId ?? '');
   const [promotionalPrice, setPromotionalPrice] = useState(promotion?.promotionalPrice ?? 0);
@@ -59,8 +59,7 @@ export function PromotionForm({
       return;
     }
     toast.success(promotion ? 'Promoção atualizada.' : 'Promoção publicada.');
-    router.push('/dashboard/offers');
-    router.refresh();
+    navigate('/dashboard/offers', { refresh: true });
   }
 
   return (
@@ -147,10 +146,13 @@ export function PromotionForm({
         />
       </div>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button type="button" variant="ghost" onClick={() => router.push('/dashboard/offers')}>
+        <Button type="button" variant="ghost" onClick={() => navigate('/dashboard/offers')}>
           Cancelar
         </Button>
-        <FormSubmitButton pendingLabel={promotion ? 'Salvando promoção…' : 'Publicando promoção…'}>
+        <FormSubmitButton
+          pending={isNavigating}
+          pendingLabel={promotion ? 'Salvando promoção…' : 'Publicando promoção…'}
+        >
           {promotion ? 'Salvar alterações' : 'Publicar promoção'}
         </FormSubmitButton>
       </div>

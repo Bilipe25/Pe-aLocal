@@ -354,3 +354,93 @@ export function StorefrontAccountLoading() {
     </LoadingStatus>
   );
 }
+
+/** Finalizar pedido: cabeçalho real e os blocos do formulário no lugar certo. */
+export function StorefrontCheckoutLoading() {
+  return (
+    <LoadingStatus
+      label="Abrindo a finalização do pedido…"
+      className="storefront-checkout-page storefront-route-loading"
+    >
+      <div className="storefront-checkout-shell" data-loading-layout="checkout">
+        <StorefrontSkeletonHeader title="Finalizar pedido" />
+        <main className="storefront-checkout-main">
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+            <div className="storefront-checkout-summary rounded-2xl p-4 sm:p-6">
+              <StorefrontSkeletonLine width="9rem" />
+              <StorefrontSkeletonBlock className="mt-6 block" height="3rem" />
+              <StorefrontSkeletonBlock className="mt-4 block" height="3rem" />
+              <StorefrontSkeletonLine className="mt-8 block" width="7rem" />
+              <StorefrontSkeletonBlock className="mt-4 block" height="3rem" />
+              <StorefrontSkeletonBlock className="mt-8 block" height="2.75rem" />
+            </div>
+            <div className="storefront-checkout-summary hidden h-56 rounded-2xl p-4 lg:block">
+              <StorefrontSkeletonLine width="8rem" />
+              <StorefrontSkeletonBlock className="mt-5 block" height="6rem" />
+            </div>
+          </div>
+        </main>
+      </div>
+    </LoadingStatus>
+  );
+}
+
+/** Acompanhamento do pedido: status, itens e pagamento, na ordem da tela. */
+export function StorefrontTrackingLoading() {
+  return (
+    <LoadingStatus
+      label="Carregando o acompanhamento do pedido…"
+      className="storefront-page-bottom-safe storefront-route-loading"
+    >
+      <StorefrontSkeletonHeader title="Seu pedido" />
+      <main className="storefront-tracking-main" data-loading-layout="tracking">
+        <section className="storefront-tracking-card">
+          <StorefrontSkeletonCircle size="3rem" />
+          <StorefrontSkeletonLine className="mt-4 block" width="min(14rem, 70%)" />
+          <StorefrontSkeletonLine className="mt-2 block" width="min(18rem, 90%)" />
+          <div className="mt-5 grid grid-cols-4 gap-2">
+            {Array.from({ length: 4 }, (_, index) => (
+              <StorefrontSkeletonBlock key={index} className="block" height="0.375rem" />
+            ))}
+          </div>
+        </section>
+        <section className="storefront-tracking-card">
+          <StorefrontSkeletonLine width="8rem" />
+          {Array.from({ length: 3 }, (_, index) => (
+            <div key={index} className="mt-4 flex items-center justify-between gap-4">
+              <StorefrontSkeletonLine width="min(12rem, 60%)" />
+              <StorefrontSkeletonLine width="4rem" />
+            </div>
+          ))}
+        </section>
+        <div className="storefront-tracking-info-grid">
+          {[0, 1].map((card) => (
+            <section key={card} className="storefront-tracking-card">
+              <StorefrontSkeletonLine width="6rem" />
+              <StorefrontSkeletonLine className="mt-3 block" width="90%" />
+            </section>
+          ))}
+        </div>
+      </main>
+    </LoadingStatus>
+  );
+}
+
+/** Subpáginas da conta e da fidelidade: cabeçalho com o nome e linhas da lista. */
+export function StorefrontSubpageLoading({ title, rows = 3 }: { title: string; rows?: number }) {
+  return (
+    <LoadingStatus
+      label={`Carregando ${title.toLocaleLowerCase('pt-BR')}…`}
+      className="storefront-page-bottom-safe storefront-route-loading"
+    >
+      <div className="storefront-loading-page-shell">
+        <StorefrontSkeletonHeader title={title} />
+        <main className="storefront-orders-main" data-loading-layout="subpage">
+          {Array.from({ length: rows }, (_, index) => (
+            <MoreLoadingRow key={index} />
+          ))}
+        </main>
+      </div>
+    </LoadingStatus>
+  );
+}

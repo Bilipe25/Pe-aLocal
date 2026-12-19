@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { reportCheckoutConversionEvent } from '@/lib/checkout/telemetry';
 import type { CartSnapshot } from '@/stores/cart-store';
+import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import { useCartStore } from '@/stores/cart-store';
 
 interface PixPresentation {
@@ -86,6 +87,7 @@ export function OnlinePixPayment({
   const [completed, setCompleted] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
+  const { navigate } = useNavigationTransition();
   const rebuildCart = () => {
     try {
       const serialized = window.sessionStorage.getItem(`online-order-cart:${publicToken}`);
@@ -94,9 +96,9 @@ export function OnlinePixPayment({
       const cart = useCartStore.getState();
       cart.setStore(backup.storeId, storeSlug);
       cart.restoreSnapshot(backup.snapshot, useCartStore.getState().revision);
-      window.location.assign(`/${encodeURIComponent(storeSlug)}/cart`);
+      navigate(`/${encodeURIComponent(storeSlug)}/cart`);
     } catch {
-      window.location.assign(`/${encodeURIComponent(storeSlug)}`);
+      navigate(`/${encodeURIComponent(storeSlug)}`);
     }
   };
 

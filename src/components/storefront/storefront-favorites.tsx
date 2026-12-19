@@ -2,7 +2,7 @@
 
 import { Heart } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 
 import { ProductCard } from '@/components/storefront/product-card';
@@ -32,7 +32,7 @@ export function StorefrontFavorites({
   customization,
   offers: initialOffers,
 }: StorefrontFavoritesProps) {
-  const router = useRouter();
+  const { navigate } = useNavigationTransition();
   const offers = useLiveOffers(storeSlug, initialOffers);
   const promotionalPrices = productPromotionPrices(offers);
   const shellState = useOptionalStorefrontClientState();
@@ -107,7 +107,7 @@ export function StorefrontFavorites({
           servesPeople={product.servesPeople}
           imageUrl={product.imageUrl}
           imageAssetId={product.imageAssetId}
-          onClick={() => router.push(`/${storeSlug}#product-${product.id}`)}
+          onClick={() => navigate(`/${storeSlug}#product-${product.id}`)}
           disabled={product.isSoldOut}
           showImage={customization.layout.showProductImages}
           showBadges={customization.layout.showProductBadges}
