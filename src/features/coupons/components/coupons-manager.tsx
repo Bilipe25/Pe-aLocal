@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CalendarClock, Eye, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CalendarClock, Eye, Link2, Pause, Pencil, Play, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { EmptyState } from '@/components/shared/empty-state';
@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { AiPromoText } from '@/features/ai/components/ai-promo-text';
-import { deleteCouponAction } from '@/features/coupons/actions';
+import { deleteCouponAction, setCouponActiveAction } from '@/features/coupons/actions';
 import {
   CouponForm,
   type CouponData,
@@ -37,13 +37,26 @@ function formatCouponValue(coupon: CouponData) {
   return coupon.type === 'PERCENTAGE' ? `${coupon.value}%` : formatCurrency(coupon.value);
 }
 
-function formatDate(value: string | null) {
+/** Datas no horário da loja, o mesmo usado no formulário. */
+function formatDate(value: string | null, timeZone: string) {
   if (!value) return null;
   return new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'short',
     timeStyle: 'short',
+    timeZone,
   }).format(new Date(value));
 }
+
+const STATUS_FILTERS = [
+  ['ALL', 'Todos'],
+  ['ACTIVE', 'Ativos'],
+  ['SCHEDULED', 'Agendados'],
+  ['EXPIRED', 'Expirados'],
+  ['SOLD_OUT', 'Esgotados'],
+  ['INACTIVE', 'Inativos'],
+] as const;
+
+type CouponWithResults = CouponData & { results?: { orderCount: number; discount: number } };
 
 export function CouponsManager({
   coupons,
@@ -55,13 +68,19 @@ export function CouponsManager({
   timeZone,
   draft,
   aiEnabled = false,
+  storeSlug,
+  status: statusFilter = 'ALL',
+  search = '',
 }: {
+  storeSlug: string;
+  status?: string;
+  search?: string;
   /** Mostra o "Divulgar com IA" nos cupons que estão valendo. */
   aiEnabled?: boolean;
   timeZone: string;
   /** Cupom sugerido pelo assistente (abre o formulário preenchido). */
   draft?: CouponDraft;
-  coupons: CouponData[];
+  coupons: CouponWithResults[];
   canEdit: boolean;
   page: number;
   totalPages: number;
@@ -69,8 +88,56 @@ export function CouponsManager({
   referenceTime: number;
 }) {
   const router = useRouter();
-  const [creating, setCreating] = useState(canEdit && (total === 0 || Boolean(draft)));
+  const [creating, setCreating] = useState(
+    canEdit && ((total === 0 && statusFilter === 'ALL' && !search) || Boolean(draft)),
+  );
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  // Ativar/desativar muda na hora e volta atrás se o servidor recusar.
+  const [optimisticActive, setOptimisticActive] = useState<Record<string, boolean>>({});
+  const filtered = statusFilter !== 'ALL' || Boolean(search);
+
+  function pageHref(nextPage: number) {
+    const params = new URLSearchParams({ page: String(nextPage) });
+    if (statusFilter !== 'ALL') params.set('status', statusFilter);
+    if (search) params.set('busca', search);
+    return `/dashboard/coupons?${params}`;
+  }
+
+  async function toggle(coupon: CouponData) {
+    if (pendingId) return;
+    const next = !coupon.isActive;
+    setPendingId(coupon.id);
+    setOptimisticActive((current) => ({ ...current, [coupon.id]: next }));
+    try {
+      const result = await setCouponActiveAction(coupon.id, next);
+      if (!result.success) {
+        toast.error(result.error.message);
+        return;
+      }
+      toast.success(next ? `Cupom “${coupon.code}” ativado.` : `Cupom “${coupon.code}” desativado.`);
+      router.refresh();
+    } catch {
+      toast.error('Não foi possível atualizar. Tente novamente.');
+    } finally {
+      setOptimisticActive((current) => {
+        const rest = { ...current };
+        delete rest[coupon.id];
+        return rest;
+      });
+      setPendingId(null);
+    }
+  }
+
+  async function copyLink(coupon: CouponData) {
+    const url = `${window.location.origin}/${storeSlug}?coupon=${encodeURIComponent(coupon.code)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success('Link copiado. Quem abrir já entra com o cupom na sacola.');
+    } catch {
+      toast.error(`Não foi possível copiar. Link: ${url}`);
+    }
+  }
 
   async function remove(coupon: CouponData) {
     const result = await deleteCouponAction(coupon.id);
@@ -87,7 +154,9 @@ export function CouponsManager({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-text-secondary text-sm">
-          {total} {total === 1 ? 'cupom cadastrado' : 'cupons cadastrados'} nesta loja.
+          {filtered
+            ? `${total} ${total === 1 ? 'cupom encontrado' : 'cupons encontrados'}.`
+            : `${total} ${total === 1 ? 'cupom cadastrado' : 'cupons cadastrados'} nesta loja.`}
         </p>
         {canEdit && !creating && (
           <Button type="button" onClick={() => setCreating(true)}>
@@ -122,28 +191,82 @@ export function CouponsManager({
           <CouponForm
             timeZone={timeZone}
             draft={draft}
-            onCancel={total > 0 || draft ? () => setCreating(false) : undefined}
+            onCancel={total > 0 || draft || statusFilter !== 'ALL' || search ? () => setCreating(false) : undefined}
             onSaved={() => setCreating(false)}
           />
         </section>
       )}
 
+      {(total > 0 || filtered) && (
+        <form
+          action="/dashboard/coupons"
+          className="flex flex-wrap items-end gap-3"
+          aria-label="Filtrar cupons"
+        >
+          <label className="space-y-1 text-sm">
+            Buscar código
+            <input
+              name="busca"
+              defaultValue={search}
+              maxLength={32}
+              autoCapitalize="characters"
+              placeholder="Ex.: BEMVINDO"
+              className="border-border bg-surface block min-h-11 rounded-lg border px-3 font-mono text-base uppercase"
+            />
+          </label>
+          <label className="space-y-1 text-sm">
+            Status
+            <select
+              name="status"
+              defaultValue={statusFilter}
+              className="border-border bg-surface block min-h-11 rounded-lg border px-3 text-base"
+            >
+              {STATUS_FILTERS.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button type="submit" variant="outline">
+            Filtrar
+          </Button>
+          {filtered && (
+            <Button asChild variant="ghost">
+              <Link href="/dashboard/coupons">Limpar filtros</Link>
+            </Button>
+          )}
+        </form>
+      )}
+
       {coupons.length === 0 && !creating ? (
-        <EmptyState
-          illustration="ticket"
-          title="Nenhum cupom cadastrado"
-          description={
-            canEdit
-              ? 'Crie uma condição promocional exclusiva para esta loja.'
-              : 'Ainda não há condições promocionais para consultar.'
-          }
-        />
+        filtered ? (
+          <EmptyState
+            illustration="ticket"
+            title="Nenhum cupom encontrado"
+            description="Mude a busca ou o status para ver outros cupons."
+          />
+        ) : (
+          <EmptyState
+            illustration="ticket"
+            title="Nenhum cupom cadastrado"
+            description={
+              canEdit
+                ? 'Crie uma condição promocional exclusiva para esta loja.'
+                : 'Ainda não há condições promocionais para consultar.'
+            }
+          />
+        )
       ) : (
         <div className="space-y-3">
-          {coupons.map((coupon) => {
+          {coupons.map((serverCoupon) => {
+            const coupon =
+              serverCoupon.id in optimisticActive
+                ? { ...serverCoupon, isActive: optimisticActive[serverCoupon.id] }
+                : serverCoupon;
             const status = couponStatus(coupon, referenceTime);
-            const start = formatDate(coupon.startsAt);
-            const end = formatDate(coupon.expiresAt);
+            const start = formatDate(coupon.startsAt, timeZone);
+            const end = formatDate(coupon.expiresAt, timeZone);
             return (
               <section key={coupon.id} className="border-border bg-surface rounded-xl border">
                 <div className="flex flex-col gap-4 p-4 sm:p-5">
@@ -171,6 +294,25 @@ export function CouponsManager({
                             key={coupon.updatedAt}
                           />
                         ) : null}
+                        <Button type="button" variant="outline" onClick={() => copyLink(coupon)}>
+                          <Link2 aria-hidden="true" /> Copiar link
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={pendingId !== null}
+                          onClick={() => toggle(coupon)}
+                        >
+                          {coupon.isActive ? (
+                            <>
+                              <Pause aria-hidden="true" /> Desativar
+                            </>
+                          ) : (
+                            <>
+                              <Play aria-hidden="true" /> Ativar
+                            </>
+                          )}
+                        </Button>
                         <Button
                           type="button"
                           variant="outline"
@@ -215,6 +357,16 @@ export function CouponsManager({
                         {coupon.usageCount}
                         {coupon.maxUsages === null ? ' · sem limite' : ` de ${coupon.maxUsages}`}
                       </dd>
+                      {coupon.maxUsesPerCustomer ? (
+                        <dd className="text-text-secondary mt-0.5 text-xs">
+                          Até {coupon.maxUsesPerCustomer} por cliente
+                        </dd>
+                      ) : null}
+                      {serverCoupon.results && serverCoupon.results.orderCount > 0 ? (
+                        <dd className="text-text-secondary mt-0.5 text-xs">
+                          {formatCurrency(serverCoupon.results.discount)} em descontos dados
+                        </dd>
+                      ) : null}
                     </div>
                     <div>
                       <dt className="text-text-secondary">Desconto máximo</dt>
@@ -271,7 +423,7 @@ export function CouponsManager({
         >
           {page > 1 ? (
             <Button asChild variant="outline">
-              <Link href={`/dashboard/coupons?page=${page - 1}`}>Anterior</Link>
+              <Link href={pageHref(page - 1)}>Anterior</Link>
             </Button>
           ) : (
             <Button type="button" variant="outline" disabled>
@@ -283,7 +435,7 @@ export function CouponsManager({
           </p>
           {page < totalPages ? (
             <Button asChild variant="outline">
-              <Link href={`/dashboard/coupons?page=${page + 1}`}>Próxima</Link>
+              <Link href={pageHref(page + 1)}>Próxima</Link>
             </Button>
           ) : (
             <Button type="button" variant="outline" disabled>

@@ -1,5 +1,6 @@
 'use client';
 
+import { freeDeliveryAmount, summarizeAdjustments } from '@/lib/checkout/adjustment-summary';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   AlertTriangle,
@@ -654,6 +655,17 @@ function CheckoutOrderPeek({
 }
 
 function QuoteSummary({ quote }: { quote: CheckoutQuoteDto }) {
+  // Cada oferta aparece pelo nome; a entrega grátis vira "Grátis" na linha da entrega.
+  const offerRows = summarizeAdjustments(quote.adjustments, {
+    exclude: ['COUPON', 'LOYALTY', 'MANUAL_DISCOUNT', 'FREE_DELIVERY'],
+  });
+  const freeDelivery = freeDeliveryAmount(quote.adjustments);
+  const unlabeledAutomaticDiscount = Math.max(
+    0,
+    (quote.automaticDiscount ?? 0) -
+      freeDelivery -
+      offerRows.reduce((total, row) => total + row.amount, 0),
+  );
   return (
     <div className="storefront-checkout-summary rounded-2xl p-4">
       <div className="flex items-center gap-2">
@@ -705,11 +717,17 @@ function QuoteSummary({ quote }: { quote: CheckoutQuoteDto }) {
           <dt className="text-text-muted">Subtotal</dt>
           <dd className="text-tinta font-mono">{formatCurrency(quote.subtotal)}</dd>
         </div>
-        {(quote.automaticDiscount ?? 0) > 0 && (
+        {offerRows.map((row) => (
+          <div key={row.key} className="flex justify-between gap-3">
+            <dt className="text-success">{row.label}</dt>
+            <dd className="text-success font-mono">− {formatCurrency(row.amount)}</dd>
+          </div>
+        ))}
+        {unlabeledAutomaticDiscount > 0 && (
           <div className="flex justify-between gap-3">
             <dt className="text-success">Economia automática</dt>
             <dd className="text-success font-mono">
-              − {formatCurrency(quote.automaticDiscount ?? 0)}
+              − {formatCurrency(unlabeledAutomaticDiscount)}
             </dd>
           </div>
         )}
@@ -729,12 +747,23 @@ function QuoteSummary({ quote }: { quote: CheckoutQuoteDto }) {
             </dd>
           </div>
         )}
-        {quote.deliveryFee > 0 && (
-          <div className="flex justify-between gap-3">
-            <dt className="text-text-muted">Entrega</dt>
-            <dd className="text-tinta font-mono">{formatCurrency(quote.deliveryFee)}</dd>
-          </div>
-        )}
+        {quote.deliveryFee > 0 &&
+          (freeDelivery >= quote.deliveryFee ? (
+            <div className="flex justify-between gap-3">
+              <dt className="text-text-muted">Entrega</dt>
+              <dd className="text-success font-mono">
+                <span className="text-text-muted mr-2 line-through">
+                  {formatCurrency(quote.deliveryFee)}
+                </span>
+                Grátis
+              </dd>
+            </div>
+          ) : (
+            <div className="flex justify-between gap-3">
+              <dt className="text-text-muted">Entrega</dt>
+              <dd className="text-tinta font-mono">{formatCurrency(quote.deliveryFee)}</dd>
+            </div>
+          ))}
         <div className="border-tinta/10 flex justify-between gap-3 border-t pt-3 text-base">
           <dt className="text-tinta font-bold">Total</dt>
           <dd className="storefront-action-text font-mono font-bold">
@@ -2786,11 +2815,25 @@ export function CheckoutForm({
                   className="border-error/20 bg-error-light text-tinta rounded-xl border p-4 text-sm"
                   role="alert"
                 >
-                  <p className="font-semibold">O cupom precisa ser corrigido na sacola.</p>
+                  <p className="font-semibold">Não foi possível usar o cupom.</p>
                   <p className="text-text-muted mt-1">{couponCorrectionMessage}</p>
-                  <Button asChild variant="outline" className="mt-3 min-h-11">
-                    <Link href={`/${storeSlug}/cart`}>Corrigir na sacola</Link>
-                  </Button>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-11"
+                      onClick={() => {
+                        setValue('couponCode', '', { shouldDirty: true });
+                        setCartCouponCode(null);
+                        setCouponReviewError(null);
+                      }}
+                    >
+                      Continuar sem o cupom
+                    </Button>
+                    <Button asChild variant="ghost" className="min-h-11">
+                      <Link href={`/${storeSlug}/cart`}>Trocar na sacola</Link>
+                    </Button>
+                  </div>
                 </div>
               )}
 

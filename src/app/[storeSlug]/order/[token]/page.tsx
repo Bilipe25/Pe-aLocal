@@ -1,4 +1,5 @@
 import { notFound, redirect } from 'next/navigation';
+import { summarizeAdjustments } from '@/lib/checkout/adjustment-summary';
 import { MapPin, MessageCircle, Receipt } from 'lucide-react';
 import {
   getOrderByPublicToken,
@@ -156,6 +157,15 @@ export default async function OrderPage({ params }: OrderPageProps) {
     estimatedTimeMaxMinutes: order.store.settings?.estimatedTimeMaxMinutes ?? 50,
   });
   const trackingChannel = await privateCustomerOrderChannel(order.publicToken);
+  // Cada cupom e oferta aparece pelo nome; somas iguais às gravadas no pedido.
+  const discountRows = summarizeAdjustments(
+    (order.priceAdjustments ?? []).map((adjustment) => ({
+      type: adjustment.adjustmentType,
+      label: adjustment.labelSnapshot,
+      amount: adjustment.amount,
+      sourceId: adjustment.sourceIdSnapshot,
+    })),
+  );
   const pickupAddress =
     order.modality === 'PICKUP' ? formatPickupAddress(order.store.address) : null;
   const pixPayload =
@@ -288,14 +298,24 @@ export default async function OrderPage({ params }: OrderPageProps) {
                   </span>
                 </div>
               )}
-              {order.discount > 0 && (
-                <div className="storefront-tracking-total-row">
-                  <span>Descontos</span>
-                  <span className="storefront-tracking-total-value">
-                    −{formatCurrency(order.discount)}
-                  </span>
-                </div>
-              )}
+              {order.discount > 0 &&
+                (discountRows.length > 0 ? (
+                  discountRows.map((row) => (
+                    <div key={row.key} className="storefront-tracking-total-row">
+                      <span>{row.type === 'FREE_DELIVERY' ? 'Entrega grátis' : row.label}</span>
+                      <span className="storefront-tracking-total-value">
+                        −{formatCurrency(row.amount)}
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="storefront-tracking-total-row">
+                    <span>Descontos</span>
+                    <span className="storefront-tracking-total-value">
+                      −{formatCurrency(order.discount)}
+                    </span>
+                  </div>
+                ))}
               <div className="storefront-tracking-total-row is-grand-total">
                 <span>Total</span>
                 <span className="storefront-tracking-grand-total">

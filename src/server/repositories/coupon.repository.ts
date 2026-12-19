@@ -32,13 +32,89 @@ export type CouponAdminRecord = Prisma.CouponGetPayload<{
 
 type CouponClient = Pick<Prisma.TransactionClient, 'coupon'>;
 
+export type CouponListStatus = 'ALL' | 'ACTIVE' | 'SCHEDULED' | 'EXPIRED' | 'SOLD_OUT' | 'INACTIVE';
+
+export interface CouponListFilter {
+  status?: CouponListStatus;
+  search?: string;
+  now?: Date;
+}
+
+/** Mesmas regras do selo de status da lista. */
+function couponFilterWhere(
+  tenantId: string,
+  storeId: string,
+  filter: CouponListFilter = {},
+): Prisma.CouponWhereInput {
+  const now = filter.now ?? new Date();
+  const soldOut: Prisma.CouponWhereInput = {
+    maxUsages: { not: null },
+    usageCount: { gte: getDb().coupon.fields.maxUsages },
+  };
+  const where: Prisma.CouponWhereInput = {
+    tenantId,
+    storeId,
+    ...(filter.search ? { code: { contains: filter.search, mode: 'insensitive' } } : {}),
+  };
+  switch (filter.status) {
+    case 'INACTIVE':
+      return { ...where, isActive: false };
+    case 'SOLD_OUT':
+      return { ...where, isActive: true, ...soldOut };
+    case 'EXPIRED':
+      return { ...where, isActive: true, NOT: soldOut, expiresAt: { lte: now } };
+    case 'SCHEDULED':
+      return {
+        ...where,
+        isActive: true,
+        NOT: soldOut,
+        startsAt: { gt: now },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      };
+    case 'ACTIVE':
+      return {
+        ...where,
+        isActive: true,
+        NOT: soldOut,
+        AND: [
+          { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+          { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+        ],
+      };
+    default:
+      return where;
+  }
+}
+
+/** Pedidos e desconto dado por cupom (usos confirmados). */
+export async function summarizeScopedCouponUsage(
+  tenantId: string,
+  storeId: string,
+  couponIds: string[],
+) {
+  if (couponIds.length === 0) return new Map<string, { orderCount: number; discount: number }>();
+  const rows = await getDb().couponUsage.groupBy({
+    by: ['couponId'],
+    where: { couponId: { in: couponIds }, coupon: { tenantId, storeId } },
+    _count: { _all: true },
+    _sum: { discount: true },
+  });
+  return new Map(
+    rows.map((row) => [
+      row.couponId,
+      { orderCount: row._count._all, discount: row._sum.discount ?? 0 },
+    ]),
+  );
+}
+
 export function listScopedCoupons(
   tenantId: string,
   storeId: string,
   options: { skip: number; take: number },
+  filter?: CouponListFilter,
 ) {
   return getDb().coupon.findMany({
-    where: { tenantId, storeId },
+    where: couponFilterWhere(tenantId, storeId, filter),
     orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }],
     skip: options.skip,
     take: options.take,
@@ -46,8 +122,8 @@ export function listScopedCoupons(
   });
 }
 
-export function countScopedCoupons(tenantId: string, storeId: string) {
-  return getDb().coupon.count({ where: { tenantId, storeId } });
+export function countScopedCoupons(tenantId: string, storeId: string, filter?: CouponListFilter) {
+  return getDb().coupon.count({ where: couponFilterWhere(tenantId, storeId, filter) });
 }
 
 export function findScopedCoupon(

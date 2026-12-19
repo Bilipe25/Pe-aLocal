@@ -428,7 +428,7 @@ describe('cotação autoritativa do checkout', () => {
     ]);
   });
 
-  it('falha fechado quando existem promoções ativas duplicadas para o mesmo produto', async () => {
+  it('ignora promoções duplicadas do mesmo produto sem travar a venda', async () => {
     const client = createClient();
     client.store.findUnique.mockResolvedValueOnce({
       ...(await client.store.findUnique()),
@@ -454,16 +454,10 @@ describe('cotação autoritativa do checkout', () => {
       now,
     });
 
-    expect(quote?.canCheckout).toBe(false);
+    // Conflito não trava a venda: nenhuma das promoções duplicadas é aplicada.
+    expect(quote?.canCheckout).toBe(true);
     expect(quote?.automaticDiscount).toBe(0);
-    expect(quote?.issues).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          code: 'CART_INVALID',
-          message: expect.stringContaining('conflitante'),
-        }),
-      ]),
-    );
+    expect(quote?.issues).toEqual([]);
   });
 
   it('aplica promoção por quantidade e desconto de carrinho na ordem canônica V2', async () => {

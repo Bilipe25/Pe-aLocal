@@ -62,10 +62,31 @@ export function CouponForm({ coupon, draft, timeZone, onCancel, onSaved }: Coupo
   const formRef = useRef<HTMLFormElement>(null);
   const [type, setType] = useState<CouponData['type']>(coupon?.type ?? draft?.type ?? 'PERCENTAGE');
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [percent, setPercent] = useState<number>(
+    coupon?.type === 'PERCENTAGE' ? coupon.value : draft?.type === 'PERCENTAGE' ? draft.value : 10,
+  );
   const prefix = coupon ? `coupon-${coupon.id}` : 'coupon-new';
+
+  function fieldError(field: string) {
+    const message = fieldErrors[field];
+    if (!message) return null;
+    return (
+      <p id={`${prefix}-${field}-error`} className="text-error text-sm font-medium" role="alert">
+        {message}
+      </p>
+    );
+  }
+
+  function describedBy(field: string, hint?: string) {
+    return [hint, fieldErrors[field] ? `${prefix}-${field}-error` : null]
+      .filter(Boolean)
+      .join(' ') || undefined;
+  }
 
   async function handleSubmit(formData: FormData) {
     setError(null);
+    setFieldErrors({});
     normalizeDate(formData, 'startsAt', timeZone);
     normalizeDate(formData, 'expiresAt', timeZone);
     const result = coupon
@@ -73,8 +94,19 @@ export function CouponForm({ coupon, draft, timeZone, onCancel, onSaved }: Coupo
       : await createCouponAction(formData);
 
     if (!result.success) {
-      setError(result.error.message);
-      toast.error(result.error.message);
+      // O servidor devolve a mensagem de cada campo; mostramos embaixo dele.
+      const details = Array.isArray(result.error.details) ? result.error.details : [];
+      const byField: Record<string, string> = {};
+      for (const detail of details as Array<{ path?: unknown; message?: unknown }>) {
+        if (typeof detail?.path === 'string' && typeof detail.message === 'string') {
+          byField[detail.path] ??= detail.message;
+        }
+      }
+      setFieldErrors(byField);
+      const first = Object.values(byField)[0];
+      const message = first ? `${result.error.message} ${first}` : result.error.message;
+      setError(message);
+      toast.error(message);
       return;
     }
 
@@ -82,6 +114,7 @@ export function CouponForm({ coupon, draft, timeZone, onCancel, onSaved }: Coupo
     if (!coupon) {
       formRef.current?.reset();
       setType('PERCENTAGE');
+      setPercent(10);
     }
     onSaved?.();
     router.refresh();
@@ -105,10 +138,13 @@ export function CouponForm({ coupon, draft, timeZone, onCancel, onSaved }: Coupo
             defaultValue={coupon?.code ?? draft?.code ?? ''}
             placeholder="BEMVINDO10"
             className="font-mono uppercase"
+            aria-invalid={Boolean(fieldErrors.code)}
+            aria-describedby={describedBy('code', `${prefix}-code-hint`)}
           />
-          <p className="text-text-secondary text-sm">
+          <p id={`${prefix}-code-hint`} className="text-text-secondary text-sm">
             Letras sem acento, números, hífen ou sublinhado.
           </p>
+          {fieldError('code')}
         </div>
 
         <div className="space-y-2">
@@ -123,6 +159,12 @@ export function CouponForm({ coupon, draft, timeZone, onCancel, onSaved }: Coupo
             <option value="PERCENTAGE">Percentual</option>
             <option value="FIXED">Valor fixo</option>
           </select>
+          {coupon && coupon.usageCount > 0 ? (
+            <p className="text-text-secondary text-sm">
+              Este cupom já foi usado. Mudar o tipo ou o valor vale só para os próximos pedidos; os
+              pedidos já feitos mantêm o desconto que tiveram.
+            </p>
+          ) : null}
         </div>
 
         <div className="space-y-2">
@@ -140,13 +182,10 @@ export function CouponForm({ coupon, draft, timeZone, onCancel, onSaved }: Coupo
                 max={100}
                 step={1}
                 required
-                defaultValue={
-                  coupon?.type === 'PERCENTAGE'
-                    ? coupon.value
-                    : draft?.type === 'PERCENTAGE'
-                      ? draft.value
-                      : 10
-                }
+                value={Number.isFinite(percent) ? percent : ''}
+                onChange={(event) => setPercent(event.target.valueAsNumber)}
+                aria-invalid={Boolean(fieldErrors.value)}
+                aria-describedby={describedBy('value')}
                 className="pr-10"
               />
               <span
@@ -170,6 +209,12 @@ export function CouponForm({ coupon, draft, timeZone, onCancel, onSaved }: Coupo
               }
             />
           )}
+          {type === 'PERCENTAGE' && percent >= 100 ? (
+            <p className="text-warning text-sm font-medium" role="status">
+              Com 100% os itens saem de graça. Use o desconto máximo para limitar o valor.
+            </p>
+          ) : null}
+          {fieldError('value')}
         </div>
 
         <div className="space-y-2">
@@ -178,7 +223,12 @@ export function CouponForm({ coupon, draft, timeZone, onCancel, onSaved }: Coupo
             id={`${prefix}-minimum`}
             name="minOrderValue"
             defaultPrice={(coupon?.minOrderValue ?? 0) / 100}
+            aria-describedby={`${prefix}-minimum-hint`}
           />
+          <p id={`${prefix}-minimum-hint`} className="text-text-secondary text-sm">
+            Conta o valor dos itens já com as promoções automáticas, sem a entrega.
+          </p>
+          {fieldError('minOrderValue')}
         </div>
 
         {type === 'PERCENTAGE' ? (
@@ -190,6 +240,7 @@ export function CouponForm({ coupon, draft, timeZone, onCancel, onSaved }: Coupo
               defaultPrice={(coupon?.maxDiscount ?? 0) / 100}
             />
             <p className="text-text-secondary text-sm">Use R$ 0,00 para não limitar.</p>
+            {fieldError('maxDiscount')}
           </div>
         ) : (
           <input type="hidden" name="maxDiscount" value="" />
@@ -206,7 +257,10 @@ export function CouponForm({ coupon, draft, timeZone, onCancel, onSaved }: Coupo
             step={1}
             defaultValue={coupon?.maxUsages ?? ''}
             placeholder="Sem limite"
+            aria-invalid={Boolean(fieldErrors.maxUsages)}
+            aria-describedby={describedBy('maxUsages')}
           />
+          {fieldError('maxUsages')}
           {coupon && coupon.usageCount > 0 && (
             <p className="text-text-secondary text-sm">
               O cupom já foi usado {coupon.usageCount} {coupon.usageCount === 1 ? 'vez' : 'vezes'}.
@@ -225,11 +279,13 @@ export function CouponForm({ coupon, draft, timeZone, onCancel, onSaved }: Coupo
             step={1}
             defaultValue={coupon?.maxUsesPerCustomer ?? ''}
             placeholder="Sem limite"
-            aria-describedby={`${prefix}-per-customer-hint`}
+            aria-invalid={Boolean(fieldErrors.maxUsesPerCustomer)}
+            aria-describedby={describedBy('maxUsesPerCustomer', `${prefix}-per-customer-hint`)}
           />
           <p id={`${prefix}-per-customer-hint`} className="text-text-secondary text-sm">
-            Contado pelo telefone do pedido. Use 1 para cupom de primeira compra.
+            Contado pelo telefone informado no pedido. Use 1 para cupom de primeira compra. Não impede quem informa outro número.
           </p>
+          {fieldError('maxUsesPerCustomer')}
         </div>
 
         <div className="space-y-2">
@@ -239,7 +295,10 @@ export function CouponForm({ coupon, draft, timeZone, onCancel, onSaved }: Coupo
             name="startsAt"
             type="datetime-local"
             defaultValue={isoToStoreLocalInput(coupon?.startsAt, timeZone)}
+            aria-invalid={Boolean(fieldErrors.startsAt)}
+            aria-describedby={describedBy('startsAt')}
           />
+          {fieldError('startsAt')}
         </div>
 
         <div className="space-y-2">
@@ -249,7 +308,10 @@ export function CouponForm({ coupon, draft, timeZone, onCancel, onSaved }: Coupo
             name="expiresAt"
             type="datetime-local"
             defaultValue={isoToStoreLocalInput(coupon?.expiresAt, timeZone)}
+            aria-invalid={Boolean(fieldErrors.expiresAt)}
+            aria-describedby={describedBy('expiresAt')}
           />
+          {fieldError('expiresAt')}
         </div>
       </div>
 

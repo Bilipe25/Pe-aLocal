@@ -32,6 +32,7 @@ import {
   calculateCheckoutQuote,
   attachAuthorizedLoyaltyBenefits,
   applyAuthorizedPosManualDiscount,
+  merchandiseAutomaticDiscount,
   toPublicCheckoutQuote,
 } from '@/server/services/checkout-quote.service';
 import { getCheckoutLoyaltyRewards } from '@/server/services/loyalty.service';
@@ -1291,7 +1292,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
           );
           if (!manualRow) throw new OrderPaymentConsistencyError();
           const eligibleBase =
-            quote.subtotal - (quote.automaticDiscount ?? 0) - (quote.couponDiscount ?? 0);
+            quote.subtotal - merchandiseAutomaticDiscount(quote) - (quote.couponDiscount ?? 0);
           await tx.posManualDiscountLedger.create({
             data: {
               tenantId: store.tenantId,
@@ -1580,6 +1581,10 @@ export async function getOrderByPublicToken(publicToken: string) {
       subtotal: true,
       deliveryFee: true,
       discount: true,
+      priceAdjustments: {
+        orderBy: { position: 'asc' },
+        select: { adjustmentType: true, labelSnapshot: true, amount: true, sourceIdSnapshot: true },
+      },
       total: true,
       paymentMethod: true,
       changeFor: true,

@@ -15,7 +15,10 @@ import {
 import { FeatureNotIncluded } from '@/components/dashboard/feature-not-included';
 import { isActiveStoreFeatureIncluded } from '@/server/services/store-feature-gate';
 
-export const metadata = { title: 'Ofertas', description: 'Combos e promoções da loja.' };
+export const metadata = {
+  title: 'Ofertas',
+  description: 'Combos, promoções, descontos no carrinho e entrega grátis da loja.',
+};
 
 function dateOnly(value: Date | null) {
   return value?.toISOString().slice(0, 10) ?? null;
@@ -89,7 +92,7 @@ export default async function OffersPage({
     <div className="space-y-7">
       <PageHeader
         title="Ofertas"
-        description="Combos e preços promocionais com economia verificável no checkout."
+        description="Combos, preços promocionais, descontos no carrinho e entrega grátis, recalculados pelo servidor em cada pedido."
       />
       <section aria-labelledby="offer-performance-title" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">

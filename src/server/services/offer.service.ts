@@ -602,7 +602,7 @@ async function writeCanonicalOffer(
         select: { kind: true, version: true },
       });
       if (!previous) throw new NotFoundError('Oferta');
-      if (previous.version !== editing.version) throw new ConcurrencyError('Oferta');
+      if (previous.version !== editing.version) throw new ConcurrencyError('Oferta', 'feminine');
       if (previous.kind !== input.kind)
         throw new BusinessRuleError('O tipo da oferta não pode ser alterado. Crie outra oferta.');
     }
@@ -774,7 +774,7 @@ async function writeCanonicalOffer(
         },
         data: { ...data, version: { increment: 1 } },
       });
-      if (updated.count !== 1) throw new ConcurrencyError('Oferta');
+      if (updated.count !== 1) throw new ConcurrencyError('Oferta', 'feminine');
       const where = { offerId: editing.id, tenantId: session.tenantId, storeId: store.id };
       if (input.kind.startsWith('COMBO_')) await tx.storeOfferCombo.deleteMany({ where });
       else if (input.kind === 'PRODUCT_FIXED_PRICE')
@@ -1053,7 +1053,7 @@ export async function updateProductPromotionForActiveStore(
   const promotion = await serializableTransaction(async (tx) => {
     const previous = await offerRepo.findScopedPromotion(tx, session.tenantId, store.id, id);
     if (!previous) throw new NotFoundError('Promoção');
-    if (previous.version !== expectedVersion) throw new ConcurrencyError('Promoção');
+    if (previous.version !== expectedVersion) throw new ConcurrencyError('Promoção', 'feminine');
     await validatePromotionProduct(tx, session.tenantId, store.id, input);
     await assertPromotionWindowAvailable(tx, session.tenantId, store.id, input, id);
     const updated = await offerRepo.updateScopedPromotion(tx, id, {
@@ -1102,7 +1102,7 @@ export async function archiveProductPromotionForActiveStore(rawId: unknown, rawV
   await serializableTransaction(async (tx) => {
     const previous = await offerRepo.findScopedPromotion(tx, session.tenantId, store.id, id);
     if (!previous) throw new NotFoundError('Promoção');
-    if (previous.version !== expectedVersion) throw new ConcurrencyError('Promoção');
+    if (previous.version !== expectedVersion) throw new ConcurrencyError('Promoção', 'feminine');
     await tx.storeProductPromotion.update({
       where: { id },
       data: { archivedAt: new Date(), isActive: false, version: { increment: 1 } },
@@ -1176,7 +1176,7 @@ export async function setProductPromotionActiveForActiveStore(
   await serializableTransaction(async (tx) => {
     const previous = await offerRepo.findScopedPromotion(tx, session.tenantId, store.id, id);
     if (!previous || previous.archivedAt) throw new NotFoundError('Promoção');
-    if (previous.version !== expectedVersion) throw new ConcurrencyError('Promoção');
+    if (previous.version !== expectedVersion) throw new ConcurrencyError('Promoção', 'feminine');
     if (isActive) {
       await assertOfferWindowAvailable(
         tx,
@@ -1245,7 +1245,7 @@ export async function setCanonicalOfferActiveForActiveStore(
       },
     });
     if (!previous) throw new NotFoundError('Oferta');
-    if (previous.version !== expectedVersion) throw new ConcurrencyError('Oferta');
+    if (previous.version !== expectedVersion) throw new ConcurrencyError('Oferta', 'feminine');
     if (isActive)
       await assertOfferWindowAvailable(
         tx,
@@ -1264,7 +1264,7 @@ export async function setCanonicalOfferActiveForActiveStore(
       where: { id, tenantId: session.tenantId, storeId: store.id, version: expectedVersion },
       data: { isActive, version: { increment: 1 } },
     });
-    if (updated.count !== 1) throw new ConcurrencyError('Oferta');
+    if (updated.count !== 1) throw new ConcurrencyError('Oferta', 'feminine');
     await createAuditLog(
       {
         tenantId: session.tenantId,
@@ -1289,16 +1289,18 @@ export async function archiveCanonicalOfferForActiveStore(rawId: unknown, rawVer
   await serializableTransaction(async (tx) => {
     const previous = await tx.storeOffer.findFirst({
       where: { id, tenantId: session.tenantId, storeId: store.id },
-      select: { id: true, kind: true, name: true, version: true },
+      select: { id: true, kind: true, name: true, version: true, archivedAt: true },
     });
     if (!previous) throw new NotFoundError('Oferta');
-    if (previous.version !== expectedVersion) throw new ConcurrencyError('Oferta');
+    // Já arquivada: nada muda, e a data original de arquivamento é preservada.
+    if (previous.archivedAt) return;
+    if (previous.version !== expectedVersion) throw new ConcurrencyError('Oferta', 'feminine');
     const archivedAt = new Date();
     const updated = await tx.storeOffer.updateMany({
       where: { id, tenantId: session.tenantId, storeId: store.id, version: expectedVersion },
       data: { archivedAt, isActive: false, version: { increment: 1 } },
     });
-    if (updated.count !== 1) throw new ConcurrencyError('Oferta');
+    if (updated.count !== 1) throw new ConcurrencyError('Oferta', 'feminine');
     await createAuditLog(
       {
         tenantId: session.tenantId,

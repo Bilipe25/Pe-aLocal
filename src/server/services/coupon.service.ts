@@ -95,29 +95,51 @@ async function assertCodeAvailable(
   }
 }
 
-export async function listCouponsForActiveStore(rawQuery: { page?: unknown } = {}) {
+export async function listCouponsForActiveStore(
+  rawQuery: { page?: unknown; status?: unknown; search?: unknown } = {},
+) {
   const { session, store } = await requireActiveStoreContext(Permission.VIEW_COUPONS);
-  const parsed = couponListQuerySchema.safeParse({ page: rawQuery.page ?? 1 });
+  const parsed = couponListQuerySchema.safeParse({
+    page: rawQuery.page ?? 1,
+    status: rawQuery.status ?? undefined,
+    search: rawQuery.search ?? undefined,
+  });
   if (!parsed.success) {
     throw new ValidationError('A página solicitada é inválida.', issues(parsed.error));
   }
   const pageSize = 25;
+  const filtered = parsed.data.status !== 'ALL' || Boolean(parsed.data.search);
+  const filter = filtered
+    ? { status: parsed.data.status, search: parsed.data.search || undefined }
+    : undefined;
+  const pagination = { skip: (parsed.data.page - 1) * pageSize, take: pageSize };
   const [coupons, total, storeTime] = await Promise.all([
-    couponRepo.listScopedCoupons(session.tenantId, store.id, {
-      skip: (parsed.data.page - 1) * pageSize,
-      take: pageSize,
-    }),
-    couponRepo.countScopedCoupons(session.tenantId, store.id),
+    filter
+      ? couponRepo.listScopedCoupons(session.tenantId, store.id, pagination, filter)
+      : couponRepo.listScopedCoupons(session.tenantId, store.id, pagination),
+    filter
+      ? couponRepo.countScopedCoupons(session.tenantId, store.id, filter)
+      : couponRepo.countScopedCoupons(session.tenantId, store.id),
     getDb().store.findFirst({
       where: { id: store.id, tenantId: session.tenantId },
       select: { timeZone: true },
     }),
   ]);
+  const usage = await couponRepo.summarizeScopedCouponUsage(
+    session.tenantId,
+    store.id,
+    coupons.map((coupon) => coupon.id),
+  );
   return {
     session,
     store,
     timeZone: storeTime?.timeZone ?? 'America/Sao_Paulo',
-    coupons,
+    coupons: coupons.map((coupon) => ({
+      ...coupon,
+      results: usage.get(coupon.id) ?? { orderCount: 0, discount: 0 },
+    })),
+    status: parsed.data.status,
+    search: parsed.data.search,
     total,
     page: parsed.data.page,
     totalPages: Math.max(1, Math.ceil(total / pageSize)),
@@ -235,6 +257,33 @@ export async function deleteCouponForActiveStore(couponId: unknown) {
         entity: 'Coupon',
         entityId: id,
         metadata: { code: coupon.code, usageCount: recordedUsages },
+      },
+      tx,
+    );
+  });
+
+  return { storeId: store.id, storeSlug: store.slug };
+}
+
+export async function setCouponActiveForActiveStore(couponId: unknown, isActive: boolean) {
+  const { session, store } = await requireActiveStoreContext(Permission.MANAGE_COUPONS);
+  const id = parseCouponId(couponId);
+  if (typeof isActive !== 'boolean') throw new ValidationError('Informe se o cupom fica ativo.');
+
+  await serializableTransaction(async (tx) => {
+    const previous = await couponRepo.findScopedCoupon(tx, session.tenantId, store.id, id);
+    if (!previous) throw new NotFoundError('Cupom');
+    if (previous.isActive === isActive) return;
+    await couponRepo.updateScopedCoupon(tx, id, { isActive });
+    await createAuditLog(
+      {
+        tenantId: session.tenantId,
+        storeId: store.id,
+        userId: session.userId,
+        action: 'COUPON_UPDATED',
+        entity: 'Coupon',
+        entityId: id,
+        metadata: { code: previous.code, activeBefore: previous.isActive, activeAfter: isActive },
       },
       tx,
     );

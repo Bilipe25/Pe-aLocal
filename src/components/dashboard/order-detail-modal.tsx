@@ -1,5 +1,6 @@
 'use client';
 
+import { summarizeAdjustments } from '@/lib/checkout/adjustment-summary';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useState } from 'react';
 import {
@@ -461,9 +462,9 @@ function OrderDetails({
                   </div>
                 ) : null}
                 {order.totals.adjustments.length > 0 ? (
-                  order.totals.adjustments.map((adjustment) => (
+                  summarizeAdjustments(order.totals.adjustments).map((adjustment) => (
                     <div
-                      key={adjustment.id}
+                      key={adjustment.key}
                       className="text-success col-span-2 flex justify-between gap-2"
                     >
                       <dt>{adjustment.label}</dt>

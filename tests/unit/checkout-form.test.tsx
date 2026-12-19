@@ -819,8 +819,9 @@ describe('checkout público v2', () => {
     });
     renderCheckout({ initialStep: 'review', initialCouponCode: 'INVALIDO' });
 
-    const correction = await screen.findByRole('link', { name: 'Corrigir na sacola' });
+    const correction = await screen.findByRole('link', { name: 'Trocar na sacola' });
     expect(correction).toHaveAttribute('href', '/loja-1/cart');
+    expect(screen.getByRole('button', { name: 'Continuar sem o cupom' })).toBeVisible();
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Este cupom não está disponível para este pedido.',
     );
