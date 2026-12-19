@@ -17,6 +17,8 @@ interface ConfirmDialogProps {
   onConfirm: () => Promise<boolean | void> | boolean | void;
   destructive?: boolean;
   pendingLabel?: string;
+  /** Texto do botão que fecha sem confirmar. */
+  cancelLabel?: string;
   portalToStorefrontTheme?: boolean;
 }
 
@@ -28,6 +30,7 @@ export function ConfirmDialog({
   onConfirm,
   destructive = false,
   pendingLabel = 'Processando…',
+  cancelLabel = 'Cancelar',
   portalToStorefrontTheme = false,
   open: controlledOpen,
   onOpenChange,
@@ -104,7 +107,7 @@ export function ConfirmDialog({
                 className="confirm-dialog-cancel"
                 disabled={pending}
               >
-                Cancelar
+                {cancelLabel}
               </Button>
             </Dialog.Close>
             <Button
