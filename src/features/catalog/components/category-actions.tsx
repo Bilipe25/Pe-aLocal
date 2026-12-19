@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Archive,
@@ -14,7 +14,10 @@ import {
   Percent,
   PlayCircle,
   Plus,
+  X,
+  type LucideIcon,
 } from 'lucide-react';
+import * as Dialog from '@radix-ui/react-dialog';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -34,6 +37,8 @@ import {
   setCategoryProductsSoldOutAction,
 } from '@/features/catalog/catalog-tools-actions';
 import { BulkPriceTool } from '@/features/catalog/components/catalog-tools';
+import { useMediaQuery } from '@/hooks/use-media-query';
+import { cn } from '@/lib/utils';
 
 export function categoryHref(categoryId: string, tab?: 'disponibilidade' | 'produtos') {
   return `/dashboard/catalog/categories/${categoryId}${tab ? `?aba=${tab}` : ''}`;
@@ -114,6 +119,79 @@ export interface CategoryMenuProduct {
 
 type CategoryMenuDialog = 'archive' | 'price' | 'soldOut' | null;
 
+interface MenuEntry {
+  key: string;
+  label: string;
+  icon: LucideIcon;
+  href?: string;
+  onSelect?: () => void;
+  badge?: string;
+  destructive?: boolean;
+  section?: 'bulk' | 'end';
+}
+
+function MenuEntryItem({ entry }: { entry: MenuEntry }) {
+  const content = (
+    <>
+      <entry.icon aria-hidden="true" /> {entry.label}
+      {entry.badge ? (
+        <span className="text-warning ml-auto text-xs font-semibold">{entry.badge}</span>
+      ) : null}
+    </>
+  );
+  if (entry.href) {
+    return (
+      <DropdownMenuItem asChild>
+        <Link href={entry.href}>{content}</Link>
+      </DropdownMenuItem>
+    );
+  }
+  return (
+    <DropdownMenuItem destructive={entry.destructive} onSelect={entry.onSelect}>
+      {content}
+    </DropdownMenuItem>
+  );
+}
+
+function SheetEntry({ entry, onDone }: { entry: MenuEntry; onDone: () => void }) {
+  const className = cn(
+    'hover:bg-surface-secondary focus-visible:bg-surface-secondary flex min-h-[3.25rem] w-full items-center gap-3.5 px-4 py-2 text-left focus-visible:outline-none',
+    entry.destructive ? 'text-error' : 'text-text-primary',
+  );
+  const content = (
+    <>
+      <span className={cn('flex shrink-0', entry.destructive ? 'text-error' : 'text-text-secondary')}>
+        <entry.icon className="size-5" aria-hidden="true" />
+      </span>
+      <span className="min-w-0 flex-1 text-[0.9375rem] font-semibold">{entry.label}</span>
+      {entry.badge ? (
+        <span className="bg-warning-light text-warning inline-flex h-6 shrink-0 items-center rounded-full px-2 text-xs font-semibold">
+          {entry.badge}
+        </span>
+      ) : null}
+    </>
+  );
+  if (entry.href) {
+    return (
+      <Link href={entry.href} onClick={onDone} className={className}>
+        {content}
+      </Link>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={className}
+      onClick={() => {
+        onDone();
+        entry.onSelect?.();
+      }}
+    >
+      {content}
+    </button>
+  );
+}
+
 /**
  * Menu ⋯ da categoria: abrir, horário, reajustar preços, esgotar ou voltar a vender
  * tudo, duplicar e arquivar. Na própria página da categoria (`onCategoryPage`) os
@@ -127,6 +205,8 @@ export function CategoryMenu({
   canManageAvailability = false,
   canArchiveCatalog,
   onCategoryPage = false,
+  triggerLabel,
+  bordered = false,
 }: {
   categoryId: string;
   categoryName: string;
@@ -135,8 +215,14 @@ export function CategoryMenu({
   canManageAvailability?: boolean;
   canArchiveCatalog: boolean;
   onCategoryPage?: boolean;
+  /** Nome acessível do botão ⋯ (padrão: "Ações da categoria X"). */
+  triggerLabel?: string;
+  /** Botão com borda, como no topo da página da categoria. */
+  bordered?: boolean;
 }) {
   const router = useRouter();
+  const isMobile = useMediaQuery('(max-width: 79.98rem)');
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [dialog, setDialog] = useState<CategoryMenuDialog>(null);
   const [busy, setBusy] = useState(false);
 
@@ -204,82 +290,165 @@ export function CategoryMenu({
     window.setTimeout(() => setDialog(next), 0);
   }
 
+  const plural = (count: number, one: string, many: string) =>
+    `${count} ${count === 1 ? one : many}`;
+  const entries: MenuEntry[] = [];
+  if (canManageCatalog && !onCategoryPage) {
+    entries.push(
+      { key: 'edit', label: 'Editar categoria', icon: Pencil, href: categoryHref(categoryId) },
+      {
+        key: 'schedule',
+        label: 'Dias e horários',
+        icon: Clock,
+        href: categoryHref(categoryId, 'disponibilidade'),
+      },
+    );
+  }
+  if (hasBulkGroup) {
+    if (showPrice) {
+      entries.push({
+        key: 'price',
+        label: 'Reajustar preços',
+        icon: Percent,
+        section: 'bulk',
+        onSelect: () => openDialog('price'),
+      });
+    }
+    if (showSoldOut) {
+      entries.push({
+        key: 'sold-out',
+        label: 'Marcar todos como esgotados',
+        icon: PauseCircle,
+        section: 'bulk',
+        onSelect: () => openDialog('soldOut'),
+      });
+    }
+    if (showResume) {
+      entries.push({
+        key: 'resume',
+        label: 'Voltar a vender',
+        icon: PlayCircle,
+        section: 'bulk',
+        badge: plural(soldOutCount, 'esgotado', 'esgotados'),
+        onSelect: () => void setAllSoldOut(false),
+      });
+    }
+  }
+  if (canManageCatalog) {
+    entries.push({
+      key: 'duplicate',
+      label: 'Duplicar com os produtos',
+      icon: Copy,
+      section: 'end',
+      onSelect: () => void handleDuplicate(),
+    });
+  }
+  if (canArchiveCatalog) {
+    entries.push({
+      key: 'archive',
+      label: 'Arquivar categoria',
+      icon: Archive,
+      section: 'end',
+      destructive: true,
+      onSelect: () => openDialog('archive'),
+    });
+  }
+
+  const label = triggerLabel ?? `Ações da categoria ${categoryName}`;
+  const triggerClass = cn(
+    'text-text-secondary hover:bg-surface-secondary focus-visible:ring-brand-500 flex size-11 shrink-0 items-center justify-center rounded-[0.625rem] focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50',
+    bordered && 'xl:border-border xl:bg-surface xl:border',
+  );
+  const triggerIcon = busy ? (
+    <Loader2 className="size-5 animate-spin" aria-hidden="true" />
+  ) : (
+    <MoreHorizontal className="size-5" aria-hidden="true" />
+  );
+  const mainEntries = entries.filter((entry) => !entry.section);
+  const bulkEntries = entries.filter((entry) => entry.section === 'bulk');
+  const endEntries = entries.filter((entry) => entry.section === 'end');
+
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            disabled={busy}
-            aria-label={`Mais ações da categoria ${categoryName}`}
-          >
-            {busy ? (
-              <Loader2 className="animate-spin" aria-hidden="true" />
-            ) : (
-              <MoreHorizontal aria-hidden="true" />
-            )}
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-64">
-          {canManageCatalog && !onCategoryPage ? (
-            <>
-              <DropdownMenuItem asChild>
-                <Link href={categoryHref(categoryId)}>
-                  <Pencil aria-hidden="true" /> Editar categoria
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link href={categoryHref(categoryId, 'disponibilidade')}>
-                  <Clock aria-hidden="true" /> Dias e horários
-                </Link>
-              </DropdownMenuItem>
-            </>
-          ) : null}
-          {hasBulkGroup ? (
-            <>
-              {canManageCatalog && !onCategoryPage ? <DropdownMenuSeparator /> : null}
-              <DropdownMenuLabel className="text-text-muted text-xs font-medium">
-                Todos os produtos da categoria
-              </DropdownMenuLabel>
-              {showPrice ? (
-                <DropdownMenuItem onSelect={() => openDialog('price')}>
-                  <Percent aria-hidden="true" /> Reajustar preços
-                </DropdownMenuItem>
-              ) : null}
-              {showSoldOut ? (
-                <DropdownMenuItem onSelect={() => openDialog('soldOut')}>
-                  <PauseCircle aria-hidden="true" /> Marcar como esgotados
-                </DropdownMenuItem>
-              ) : null}
-              {showResume ? (
-                <DropdownMenuItem onSelect={() => void setAllSoldOut(false)}>
-                  <PlayCircle aria-hidden="true" />
-                  Voltar a vender
-                  <span className="text-text-muted ml-auto font-mono text-xs">{soldOutCount}</span>
-                </DropdownMenuItem>
-              ) : null}
-            </>
-          ) : null}
-          {canManageCatalog ? (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => void handleDuplicate()}>
-                <Copy aria-hidden="true" /> Duplicar com os produtos
-              </DropdownMenuItem>
-            </>
-          ) : null}
-          {canArchiveCatalog ? (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem destructive onSelect={() => openDialog('archive')}>
-                <Archive aria-hidden="true" /> Arquivar categoria
-              </DropdownMenuItem>
-            </>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {isMobile ? (
+        // Celular: folha de baixo, com o nome e a contagem no topo.
+        <Dialog.Root open={sheetOpen} onOpenChange={setSheetOpen}>
+          <Dialog.Trigger aria-label={label} disabled={busy} className={triggerClass}>
+            {triggerIcon}
+          </Dialog.Trigger>
+          <Dialog.Portal>
+            <Dialog.Overlay className="data-[state=open]:animate-fade fixed inset-0 z-40 bg-[rgb(28_25_21/0.5)] dark:bg-black/60" />
+            <Dialog.Content
+              aria-describedby={undefined}
+              className="bg-surface fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[88dvh] w-full max-w-xl overflow-y-auto rounded-t-[0.875rem] pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-[0_-8px_30px_rgb(0_0_0/0.2)] focus:outline-none data-[state=open]:animate-[order-details-sheet-in_260ms_var(--ease-out)_both]"
+            >
+              <div className="bg-border mx-auto mb-1 h-[5px] w-10 rounded-full" aria-hidden="true" />
+              <div className="flex items-center gap-2 py-1 pr-2 pl-4">
+                <Dialog.Title className="text-text-primary min-w-0 flex-1 text-[1.0625rem] font-bold break-words">
+                  {categoryName} · {plural(productCount, 'produto', 'produtos')}
+                </Dialog.Title>
+                <Dialog.Close
+                  aria-label="Fechar"
+                  className="bg-surface-tertiary text-text-secondary focus-visible:ring-brand-500 flex size-11 shrink-0 items-center justify-center rounded-[0.625rem] focus-visible:ring-2 focus-visible:outline-none"
+                >
+                  <X className="size-5" aria-hidden="true" />
+                </Dialog.Close>
+              </div>
+              <nav aria-label={`Ações da categoria ${categoryName}`}>
+                {mainEntries.map((entry) => (
+                  <SheetEntry key={entry.key} entry={entry} onDone={() => setSheetOpen(false)} />
+                ))}
+                {bulkEntries.length > 0 ? (
+                  <>
+                    <h3 className="text-text-muted px-4 pt-3.5 pb-1 text-xs font-bold">
+                      Todos os produtos da categoria
+                    </h3>
+                    {bulkEntries.map((entry) => (
+                      <SheetEntry key={entry.key} entry={entry} onDone={() => setSheetOpen(false)} />
+                    ))}
+                  </>
+                ) : null}
+                {endEntries.length > 0 ? (
+                  <>
+                    <div className="my-1 h-px bg-[rgb(28_25_21/0.07)] dark:bg-white/[0.07]" />
+                    {endEntries.map((entry) => (
+                      <SheetEntry key={entry.key} entry={entry} onDone={() => setSheetOpen(false)} />
+                    ))}
+                  </>
+                ) : null}
+              </nav>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      ) : (
+        <DropdownMenu>
+          <DropdownMenuTrigger aria-label={label} disabled={busy} className={triggerClass}>
+            {triggerIcon}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-72">
+            {mainEntries.map((entry) => (
+              <MenuEntryItem key={entry.key} entry={entry} />
+            ))}
+            {bulkEntries.length > 0 ? (
+              <>
+                {mainEntries.length > 0 ? <DropdownMenuSeparator /> : null}
+                <DropdownMenuLabel className="text-text-muted text-xs font-medium">
+                  Todos os produtos da categoria
+                </DropdownMenuLabel>
+                {bulkEntries.map((entry) => (
+                  <MenuEntryItem key={entry.key} entry={entry} />
+                ))}
+              </>
+            ) : null}
+            {endEntries.map((entry) => (
+              <Fragment key={entry.key}>
+                <DropdownMenuSeparator />
+                <MenuEntryItem entry={entry} />
+              </Fragment>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
 
       {showPrice ? (
         <BulkPriceTool

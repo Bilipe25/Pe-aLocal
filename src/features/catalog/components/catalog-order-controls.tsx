@@ -28,12 +28,15 @@ export function CatalogOrderControls({
   label,
   canMoveUp,
   canMoveDown,
+  bordered = false,
 }: {
   id: string;
   kind: OrderedItem;
   label: string;
   canMoveUp: boolean;
   canMoveDown: boolean;
+  /** Setas com borda, como no modo "Organizar". */
+  bordered?: boolean;
 }) {
   const router = useRouter();
   const [moving, setMoving] = useState<'up' | 'down' | null>(null);
@@ -53,11 +56,12 @@ export function CatalogOrderControls({
   }
 
   return (
-    <div className="flex items-center gap-1" role="group" aria-label={`Ordenar ${label}`}>
+    <div className={bordered ? 'flex items-center gap-1.5' : 'flex items-center gap-1'} role="group" aria-label={`Ordenar ${label}`}>
       <Button
         type="button"
-        variant="ghost"
+        variant={bordered ? 'outline' : 'ghost'}
         size="icon"
+        className={bordered ? 'bg-surface size-11 disabled:opacity-45' : undefined}
         disabled={!canMoveUp || moving !== null}
         aria-label={`Mover ${label} para cima`}
         aria-busy={moving === 'up'}
@@ -71,8 +75,9 @@ export function CatalogOrderControls({
       </Button>
       <Button
         type="button"
-        variant="ghost"
+        variant={bordered ? 'outline' : 'ghost'}
         size="icon"
+        className={bordered ? 'bg-surface size-11 disabled:opacity-45' : undefined}
         disabled={!canMoveDown || moving !== null}
         aria-label={`Mover ${label} para baixo`}
         aria-busy={moving === 'down'}

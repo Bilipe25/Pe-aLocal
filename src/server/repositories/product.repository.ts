@@ -47,6 +47,7 @@ export async function listProductsByCategory(
       tenantId,
       archivedAt: options.includeArchived ? undefined : null,
     },
+    include: { _count: { select: { optionGroups: { where: { archivedAt: null } } } } },
     orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
   });
 }

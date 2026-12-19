@@ -1,25 +1,18 @@
-import Link from 'next/link';
-import { PageHeader } from '@/components/shared/page-header';
-import { Button } from '@/components/ui/button';
 import { listArchivedCatalogAction } from '@/features/catalog/actions';
 import { ArchivedCatalogPanel } from '@/features/catalog/components/archived-catalog-panel';
+import { CatalogPageHeading } from '@/features/catalog/components/category-preset-picker';
 
-export const metadata = { title: 'Itens Arquivados — Catálogo' };
+export const metadata = { title: 'Arquivados — Catálogo' };
 
 export default async function ArchivedCatalogPage() {
   const { categories, products } = await listArchivedCatalogAction();
 
   return (
     <div>
-      <PageHeader
-        title="Itens Arquivados"
-        description="Restaure categorias ou produtos arquivados para o catálogo."
+      <CatalogPageHeading
+        title="Arquivados"
+        description="Categorias e produtos fora do cardápio. Restaure o que quiser de volta."
         backHref="/dashboard/catalog"
-        actions={
-          <Button asChild variant="outline" size="sm">
-            <Link href="/dashboard/catalog">← Voltar ao catálogo</Link>
-          </Button>
-        }
       />
       <ArchivedCatalogPanel categories={categories} products={products} />
     </div>

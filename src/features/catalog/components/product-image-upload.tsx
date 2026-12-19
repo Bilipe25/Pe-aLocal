@@ -88,79 +88,112 @@ export function ProductImageUpload({
     }
   }
 
-  return (
-    <div className="space-y-3">
-      <p className="text-text-primary text-sm font-medium">Foto do produto</p>
+  const hasImage = Boolean(preview) && !imageLoadFailed;
+  const removeButton = (
+    <ConfirmDialog
+      title="Remover foto do produto?"
+      description="A foto sai do produto. Você pode enviar outra quando quiser."
+      confirmLabel="Remover"
+      destructive
+      onConfirm={handleRemove}
+      trigger={
+        <Button
+          type="button"
+          variant="ghost"
+          className="text-error hover:bg-error-light hover:text-error h-11"
+        >
+          <Trash2 aria-hidden="true" /> Remover
+        </Button>
+      }
+    />
+  );
 
-      {/* Área de preview / upload */}
-      <div className="relative">
-        {preview && !imageLoadFailed ? (
-          <div className="group border-border bg-surface-secondary relative h-48 w-full overflow-hidden rounded-xl border">
-            {/* A prévia autenticada deve ser carregada diretamente pelo navegador. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={preview}
-              alt={`Imagem de ${productName}`}
-              className="h-full w-full object-cover"
-              onError={() => !uploading && setImageLoadFailed(true)}
-            />
-            {uploading && (
-              <div className="absolute inset-0 flex items-center justify-center bg-black/40">
-                <Loader2 className="h-8 w-8 animate-spin text-white" />
-              </div>
-            )}
-            {!uploading && (
-              <div className="absolute inset-x-0 bottom-0 flex items-center justify-end gap-2 bg-gradient-to-t from-black/70 to-transparent p-3 pt-10 opacity-100 transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => inputRef.current?.click()}
-                >
-                  <ImagePlus className="h-4 w-4" />
-                  Trocar
-                </Button>
-                <ConfirmDialog
-                  title="Remover foto do produto?"
-                  description="A imagem será desvinculada do produto. Esta ação pode ser desfeita fazendo upload novamente."
-                  confirmLabel="Remover"
-                  destructive
-                  onConfirm={handleRemove}
-                  trigger={
-                    <Button type="button" size="sm" variant="destructive">
-                      <Trash2 className="h-4 w-4" />
-                      Remover
-                    </Button>
-                  }
-                />
-              </div>
-            )}
-          </div>
-        ) : (
-          <button
+  return (
+    <section
+      aria-label="Foto do produto"
+      className="border-border bg-surface relative overflow-hidden rounded-[0.875rem] border"
+    >
+      {hasImage ? (
+        <div className="bg-surface-secondary relative h-[11.875rem] w-full xl:h-60">
+          {/* A prévia autenticada deve ser carregada diretamente pelo navegador. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={preview ?? undefined}
+            alt={`Imagem de ${productName}`}
+            className="h-full w-full object-cover"
+            onError={() => !uploading && setImageLoadFailed(true)}
+          />
+          {uploading ? (
+            <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+              <Loader2 className="h-8 w-8 animate-spin text-white" aria-label="Enviando foto" />
+            </div>
+          ) : (
+            // Celular: botão por cima da foto, onde o polegar alcança.
+            <div className="absolute bottom-2.5 left-2.5 flex gap-2 xl:hidden">
+              <Button
+                type="button"
+                variant="outline"
+                className="bg-surface h-11 shadow-[0_1px_4px_rgb(0_0_0/0.2)]"
+                onClick={() => inputRef.current?.click()}
+              >
+                <ImagePlus aria-hidden="true" /> Trocar foto
+              </Button>
+              <ConfirmDialog
+                title="Remover foto do produto?"
+                description="A foto sai do produto. Você pode enviar outra quando quiser."
+                confirmLabel="Remover"
+                destructive
+                onConfirm={handleRemove}
+                trigger={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Remover foto"
+                    className="bg-surface text-error size-11 shadow-[0_1px_4px_rgb(0_0_0/0.2)]"
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                }
+              />
+            </div>
+          )}
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          disabled={uploading}
+          className="text-text-secondary hover:bg-surface-secondary hover:text-brand-700 focus-visible:ring-brand-500 flex h-[11.875rem] w-full flex-col items-center justify-center gap-2 transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-50 xl:h-60"
+        >
+          {uploading ? (
+            <Loader2 className="h-8 w-8 animate-spin" aria-label="Enviando foto" />
+          ) : (
+            <>
+              <ImagePlus className="h-8 w-8" aria-hidden="true" />
+              <span className="text-text-primary text-[0.9375rem] font-semibold">
+                {imageLoadFailed ? 'Foto indisponível — enviar de novo' : 'Adicionar foto'}
+              </span>
+              <span className="text-[0.8125rem]">Fotos do celular são reduzidas sozinhas.</span>
+            </>
+          )}
+        </button>
+      )}
+
+      {/* Computador: ações embaixo da foto. */}
+      {hasImage && !uploading ? (
+        <div className="hidden gap-2 px-4 py-3 xl:flex">
+          <Button
             type="button"
+            variant="outline"
+            className="h-11"
             onClick={() => inputRef.current?.click()}
-            disabled={uploading}
-            className="border-border text-text-secondary hover:bg-surface-secondary hover:border-brand-400 hover:text-brand-600 flex h-48 w-full flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed transition-colors disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {uploading ? (
-              <Loader2 className="h-8 w-8 animate-spin" />
-            ) : (
-              <>
-                <ImagePlus className="h-8 w-8" />
-                <span className="text-sm font-medium">
-                  {imageLoadFailed
-                    ? 'Imagem indisponível — enviar novamente'
-                    : 'Adicionar foto do produto'}
-                </span>
-                <span className="text-xs">
-                  PNG, JPEG, WebP ou AVIF. Fotos do celular são reduzidas sozinhas.
-                </span>
-              </>
-            )}
-          </button>
-        )}
-      </div>
+            <ImagePlus aria-hidden="true" /> Trocar foto
+          </Button>
+          {removeButton}
+        </div>
+      ) : null}
 
       {/* Input oculto */}
       <input
@@ -172,6 +205,6 @@ export function ProductImageUpload({
         aria-label="Selecionar imagem do produto"
         onChange={handleFileChange}
       />
-    </div>
+    </section>
   );
 }

@@ -1,8 +1,6 @@
 import { notFound } from 'next/navigation';
-import { PageHeader } from '@/components/shared/page-header';
 import { ProductForm } from '@/features/catalog/components/product-form';
 import { ProductOptionGroupsEditor } from '@/features/catalog/components/product-option-groups-editor';
-import { ProductSetupProgress } from '@/features/catalog/components/product-setup-progress';
 import { ProductImageUpload } from '@/features/catalog/components/product-image-upload';
 import { tenantStoreAssetUrl } from '@/features/assets/urls';
 import { Permission } from '@/server/permissions';
@@ -52,50 +50,37 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
   }
 
   return (
-    <div>
-      <PageHeader
-        title={product.name}
-        description="Edite os dados, configure os adicionais e volte ao catálogo quando terminar."
-        backHref="/dashboard/catalog"
-      />
-      <ProductSetupProgress currentStep={2} />
-      <section
-        className="border-border bg-surface max-w-3xl rounded-xl border p-4 sm:p-6"
-        aria-labelledby="product-data-heading"
-      >
-        <h2 id="product-data-heading" className="text-text-primary mb-5 text-lg font-semibold">
-          Dados do produto
-        </h2>
-
-        {/* Imagem do produto — Fase 6 */}
-        <div className="mb-6">
-          <ProductImageUpload
-            productId={product.id}
-            productName={product.name}
-            currentImageUrl={
-              product.imageAssetId
-                ? tenantStoreAssetUrl(product.imageAssetId, 768)
-                : product.imageUrl
-            }
-          />
-        </div>
-
-        <ProductForm categories={categories} product={product} />
-      </section>
-      <ProductOptionGroupsEditor
-        productId={product.id}
-        groups={product.optionGroups}
-        copySources={otherProducts.map((other) => ({
-          productId: other.id,
-          productName: other.name,
-          groups: other.optionGroups.map((group) => ({
-            id: group.id,
-            title: group.title,
-            kind: group.kind,
-            optionCount: group._count.options,
-          })),
-        }))}
-      />
-    </div>
+    <ProductForm
+      categories={categories}
+      product={product}
+      addonsCount={product.optionGroups.length}
+      imageSlot={
+        <ProductImageUpload
+          key="foto"
+          productId={product.id}
+          productName={product.name}
+          currentImageUrl={
+            product.imageAssetId ? tenantStoreAssetUrl(product.imageAssetId, 768) : product.imageUrl
+          }
+        />
+      }
+      addons={
+        <ProductOptionGroupsEditor
+          key="adicionais"
+          productId={product.id}
+          groups={product.optionGroups}
+          copySources={otherProducts.map((other) => ({
+            productId: other.id,
+            productName: other.name,
+            groups: other.optionGroups.map((group) => ({
+              id: group.id,
+              title: group.title,
+              kind: group.kind,
+              optionCount: group._count.options,
+            })),
+          }))}
+        />
+      }
+    />
   );
 }

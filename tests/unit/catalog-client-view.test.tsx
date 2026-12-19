@@ -5,10 +5,13 @@ import { CatalogClientView } from '@/features/catalog/components/catalog-client-
 
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
+  desktop: false,
   moveCategoryAction: vi.fn(),
   moveProductAction: vi.fn(),
   setProductAvailabilityAction: vi.fn(),
   setCategoryActiveAction: vi.fn(),
+  updateProductPriceAction: vi.fn(),
+  setCategoryProductsSoldOutAction: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
@@ -29,72 +32,92 @@ vi.mock('@/features/catalog/actions', () => ({
   archiveCategoryAction: vi.fn(),
 }));
 
+vi.mock('@/features/catalog/catalog-tools-actions', () => ({
+  applyCatalogTemplateAction: vi.fn(),
+  bulkAdjustPricesAction: vi.fn(),
+  importCatalogAction: vi.fn(),
+  listStoreOptionsByNameAction: vi.fn(async () => ({ success: true, data: [] })),
+  setOptionAvailabilityByNameAction: vi.fn(),
+  updateProductPriceAction: mocks.updateProductPriceAction,
+  setCategoryProductsSoldOutAction: mocks.setCategoryProductsSoldOutAction,
+}));
+
+vi.mock('@/features/ai/components/ai-menu-import', () => ({
+  AiMenuImportTool: () => null,
+}));
+
 const categories = [
-  { id: 'category-1', name: 'Hambúrgueres', isActive: true, _count: { products: 2 } },
+  { id: 'category-1', name: 'Hambúrgueres', isActive: true, _count: { products: 3 } },
   { id: 'category-2', name: 'Bebidas', isActive: true, _count: { products: 1 } },
 ];
 
+function product(overrides: Record<string, unknown>) {
+  return {
+    imageUrl: null,
+    imageAssetId: null,
+    isAvailable: true,
+    isFeatured: false,
+    isSoldOut: false,
+    allowNotes: true,
+    sortOrder: 1_000,
+    _count: { optionGroups: 0 },
+    category: { id: 'category-1', name: 'Hambúrgueres' },
+    ...overrides,
+  } as {
+    id: string;
+    name: string;
+    basePrice: number;
+    imageUrl: string | null;
+    imageAssetId: string | null;
+    isAvailable: boolean;
+    isFeatured: boolean;
+    isSoldOut: boolean;
+    allowNotes: boolean;
+    sortOrder: number;
+    _count: { optionGroups: number };
+    category: { id: string; name: string };
+  };
+}
+
 const products = [
-  {
+  product({
     id: 'product-1',
     name: 'X-Burguer Clássico',
-    imageUrl: null,
     imageAssetId: 'asset-product-1',
     basePrice: 2_490,
-    isAvailable: true,
     isFeatured: true,
-    isSoldOut: false,
-    allowNotes: true,
-    sortOrder: 1_000,
-    _count: { optionGroups: 1 },
-    category: { id: 'category-1', name: 'Hambúrgueres' },
-  },
-  {
-    id: 'product-2',
-    name: 'X-Salada',
-    imageUrl: 'https://cdn.example.com/x-salada.webp',
-    imageAssetId: null,
-    basePrice: 2_690,
-    isAvailable: true,
-    isFeatured: false,
-    isSoldOut: false,
-    allowNotes: true,
-    sortOrder: 2_000,
-    _count: { optionGroups: 0 },
-    category: { id: 'category-1', name: 'Hambúrgueres' },
-  },
-  {
+    _count: { optionGroups: 2 },
+  }),
+  product({ id: 'product-2', name: 'X-Salada', basePrice: 2_690, sortOrder: 2_000 }),
+  product({
+    id: 'product-4',
+    name: 'X-Bacon',
+    basePrice: 2_990,
+    isAvailable: false,
+    sortOrder: 3_000,
+  }),
+  product({
     id: 'product-3',
     name: 'Suco Natural',
-    imageUrl: null,
-    imageAssetId: null,
     basePrice: 900,
-    isAvailable: true,
-    isFeatured: false,
     isSoldOut: true,
-    allowNotes: false,
-    sortOrder: 1_000,
-    _count: { optionGroups: 0 },
     category: { id: 'category-2', name: 'Bebidas' },
-  },
+  }),
 ];
 
-function renderCatalog() {
+type Props = Partial<React.ComponentProps<typeof CatalogClientView>>;
+
+function renderCatalog(props: Props = {}) {
   return render(
     <CatalogClientView
       categories={categories}
       products={products}
-      readinessIssues={[
-        {
-          type: 'product_no_required_group_options',
-          entityId: 'product-1',
-          entityName: 'X-Burguer Clássico',
-          message: 'Produto possui um grupo obrigatório sem opções disponíveis.',
-        },
-      ]}
+      readinessIssues={[]}
       canManageCatalog
       canReorderCatalog
       canManageAvailability
+      canArchiveCatalog
+      {...props}
     />,
   );
 }
@@ -102,7 +125,14 @@ function renderCatalog() {
 describe('CatalogClientView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.useRealTimers();
+    mocks.desktop = false;
+    mocks.setProductAvailabilityAction.mockResolvedValue({ success: true, data: {} });
+    mocks.updateProductPriceAction.mockResolvedValue({ success: true, data: {} });
+    mocks.setCategoryProductsSoldOutAction.mockResolvedValue({
+      success: true,
+      data: { updated: 1 },
+    });
+    mocks.setCategoryActiveAction.mockResolvedValue({ success: true, data: {} });
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -111,123 +141,248 @@ describe('CatalogClientView', () => {
         unobserve() {}
       },
     );
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: mocks.desktop,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    vi.stubGlobal('scrollTo', () => {});
   });
 
-  it('mantém ordenação fora da interface até o operador ativar o modo', () => {
+  it('mostra o resumo, o atalho de categorias e um interruptor por produto', () => {
     renderCatalog();
 
-    expect(
-      screen.queryByRole('button', { name: 'Mover categoria Hambúrgueres para baixo' }),
-    ).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Organizar' }));
-
-    expect(screen.getByRole('button', { name: 'Organizar' })).toHaveAttribute(
-      'aria-pressed',
+    expect(screen.getByRole('heading', { level: 1, name: 'Produtos' })).toBeInTheDocument();
+    expect(screen.getByText('1 esgotado')).toBeInTheDocument();
+    expect(screen.getByText('Pronto para vender')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Categorias' })).toHaveAttribute(
+      'href',
+      '/dashboard/catalog/categories',
+    );
+    expect(screen.getByRole('switch', { name: 'À venda: X-Burguer Clássico' })).toHaveAttribute(
+      'aria-checked',
       'true',
     );
-    expect(
-      screen.getByRole('button', { name: 'Mover categoria Hambúrgueres para baixo' }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Mover produto X-Burguer Clássico para baixo' }),
-    ).toBeInTheDocument();
-  });
-
-  it('usa ações explícitas e acessíveis para disponibilidade e edição', () => {
-    renderCatalog();
-
-    expect(
-      screen.getByRole('button', { name: 'Marcar X-Burguer Clássico como esgotado' }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Editar produto X-Burguer Clássico' })).toHaveAttribute(
-      'href',
-      '/dashboard/catalog/products/product-1/edit',
+    expect(screen.getByRole('switch', { name: 'À venda: Suco Natural' })).toHaveAttribute(
+      'aria-checked',
+      'false',
     );
-    expect(screen.getByRole('link', { name: 'Hambúrgueres' })).toHaveAttribute(
-      'href',
-      '/dashboard/catalog/categories/category-1',
-    );
-    expect(screen.getByRole('link', { name: 'Adicionar produto em Hambúrgueres' })).toHaveAttribute(
+    expect(screen.getByText('2 grupos de adicionais')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Adicionar em Hambúrgueres' })).toHaveAttribute(
       'href',
       '/dashboard/catalog/products/new?categoryId=category-1',
     );
-    expect(
-      screen.getByRole('button', { name: 'Mais ações da categoria Hambúrgueres' }),
-    ).toBeInTheDocument();
   });
 
-  it('filtra pela coluna de categorias e volta para todas', () => {
-    renderCatalog();
-    const rail = screen.getByRole('navigation', { name: 'Categorias do catálogo' });
-
-    fireEvent.click(within(rail).getByRole('button', { name: /Bebidas/ }));
-
-    expect(within(rail).getByRole('button', { name: /Bebidas/ })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    expect(screen.getByRole('heading', { name: 'Bebidas' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Hambúrgueres' })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /ver todas/ }));
-    expect(screen.getByRole('heading', { name: 'Hambúrgueres' })).toBeInTheDocument();
-  });
-
-  it('oculta a categoria pela chave sem abrir a edição', async () => {
-    mocks.setCategoryActiveAction.mockResolvedValue({ success: true });
+  it('marca como esgotado pelo interruptor', async () => {
     renderCatalog();
 
-    const toggle = screen.getByRole('switch', { name: 'Mostrar Bebidas no cardápio' });
-    expect(toggle).toHaveAttribute('aria-checked', 'true');
     await act(async () => {
-      fireEvent.click(toggle);
+      fireEvent.click(screen.getByRole('switch', { name: 'À venda: X-Burguer Clássico' }));
     });
 
-    expect(mocks.setCategoryActiveAction).toHaveBeenCalledWith('category-2', false);
-    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(mocks.setProductAvailabilityAction).toHaveBeenCalledWith('product-1', {
+      isSoldOut: true,
+    });
     expect(mocks.refresh).toHaveBeenCalled();
   });
 
-  it('exibe miniaturas redimensionadas e fallback para produtos sem imagem', () => {
-    const { container } = renderCatalog();
+  it('pausado não é interruptor: abre a edição rápida', () => {
+    renderCatalog();
 
-    expect(
-      container.querySelector('img[src="/api/tenant/assets/asset-product-1?width=192"]'),
-    ).toBeInTheDocument();
-    expect(
-      container.querySelector('img[src="https://cdn.example.com/x-salada.webp"]'),
-    ).toBeInTheDocument();
-    expect(screen.getByTitle('Suco Natural está sem imagem')).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'À venda: X-Bacon' })).not.toBeInTheDocument();
+    expect(screen.getByText('fora do cardápio', { exact: false })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Pausado: X-Bacon. Abrir disponibilidade' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'X-Bacon' });
+    expect(within(dialog).getByRole('radio', { name: /Pausado/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
   });
 
-  it('filtra sem acentos e remove o modo de organização durante a busca', async () => {
+  it('edita preço e disponibilidade na folha de baixo', async () => {
+    renderCatalog();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Editar X-Burguer Clássico: preço e disponibilidade' }),
+    );
+    const dialog = screen.getByRole('dialog', { name: 'X-Burguer Clássico' });
+    expect(within(dialog).getByText('Hambúrgueres · 2 grupos de adicionais')).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Página do produto' })).toHaveAttribute(
+      'href',
+      '/dashboard/catalog/products/product-1/edit',
+    );
+
+    fireEvent.change(within(dialog).getByLabelText('Preço'), { target: { value: '27,50' } });
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Esgotado/ }));
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+    });
+
+    expect(mocks.updateProductPriceAction).toHaveBeenCalledWith('product-1', 27.5);
+    expect(mocks.setProductAvailabilityAction).toHaveBeenCalledWith('product-1', {
+      isAvailable: true,
+      isSoldOut: true,
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('não salva preço inválido', async () => {
+    renderCatalog();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Editar X-Salada: preço e disponibilidade' }));
+    const dialog = screen.getByRole('dialog', { name: 'X-Salada' });
+    fireEvent.change(within(dialog).getByLabelText('Preço'), { target: { value: 'abc' } });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+    });
+
+    expect(within(dialog).getByText('Preço inválido. Use o formato 29,90.')).toBeInTheDocument();
+    expect(mocks.updateProductPriceAction).not.toHaveBeenCalled();
+  });
+
+  it('filtro Esgotados explica o estado e volta a vender a categoria', async () => {
+    renderCatalog();
+
+    const chips = screen.getByRole('group', { name: 'Filtrar produtos' });
+    fireEvent.click(within(chips).getByRole('button', { name: /Esgotados/ }));
+
+    expect(
+      screen.getByText('Esgotado continua no cardápio com o aviso, mas o cliente não consegue pedir.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('· 1 de 1 esgotado')).toBeInTheDocument();
+    expect(screen.queryByText('X-Salada')).not.toBeInTheDocument();
+    expect(screen.getByText(/Os outros 3 produtos estão à venda/)).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Voltar a vender' }));
+    });
+    expect(mocks.setCategoryProductsSoldOutAction).toHaveBeenCalledWith('category-2', false);
+  });
+
+  it('busca em todas as categorias, destaca o trecho e mostra a categoria', () => {
+    renderCatalog();
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar produto' }), {
+      target: { value: 'x-b' },
+    });
+
+    expect(screen.getByText('Buscando em todas as categorias')).toBeInTheDocument();
+    expect(screen.getByText('2 resultados para “x-b”')).toBeInTheDocument();
+    expect(document.querySelectorAll('mark')).toHaveLength(2);
+    expect(screen.queryByRole('group', { name: 'Filtrar produtos' })).not.toBeInTheDocument();
+  });
+
+  it('busca vazia oferece criar o produto e ver arquivados', () => {
+    renderCatalog();
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar produto' }), {
+      target: { value: 'pizza' },
+    });
+
+    expect(screen.getByRole('heading', { name: 'Nenhum produto com “pizza”' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Criar produto “pizza”/ })).toHaveAttribute(
+      'href',
+      '/dashboard/catalog/products/new?nome=pizza',
+    );
+    expect(screen.getByRole('link', { name: /Ver arquivados/ })).toHaveAttribute(
+      'href',
+      '/dashboard/catalog/archived',
+    );
+  });
+
+  it('menu ⋯ reúne ações raras e liga o modo de organizar', () => {
     vi.useFakeTimers();
     renderCatalog();
-    fireEvent.click(screen.getByRole('button', { name: 'Organizar' }));
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar no catálogo' }), {
-      target: { value: 'suco' },
+    fireEvent.click(screen.getByRole('button', { name: 'Mais ações do catálogo' }));
+    const sheet = screen.getByRole('dialog', { name: 'Catálogo' });
+    expect(within(sheet).getByRole('link', { name: 'Nova categoria' })).toHaveAttribute(
+      'href',
+      '/dashboard/catalog/categories/new',
+    );
+    expect(within(sheet).getByRole('heading', { name: 'Ferramentas' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: /Reajustar preços/ })).toBeInTheDocument();
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Organizar ordem' }));
+    act(() => {
+      vi.runAllTimers();
     });
-    await act(async () => vi.advanceTimersByTime(250));
+    vi.useRealTimers();
 
-    expect(screen.getByRole('heading', { name: 'Bebidas' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Hambúrgueres' })).not.toBeInTheDocument();
-    expect(screen.getByText('Suco Natural')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Organizar' })).toBeDisabled();
     expect(
-      screen.queryByRole('button', { name: 'Mover produto Suco Natural para cima' }),
-    ).not.toBeInTheDocument();
+      screen.getByRole('button', { name: 'Mover categoria Hambúrgueres para baixo' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
   });
 
-  it('apresenta pendências em um disclosure compacto e acionável', () => {
+  it('categoria oculta avisa e volta ao cardápio com Mostrar', async () => {
+    renderCatalog({
+      categories: [categories[0]!, { ...categories[1]!, isActive: false }],
+    });
+
+    expect(screen.getByText('Oculta')).toBeInTheDocument();
+    expect(screen.getByText('Os clientes não veem esta categoria.')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Mostrar' }));
+    });
+    expect(mocks.setCategoryActiveAction).toHaveBeenCalledWith('category-2', true);
+  });
+
+  it('ajustes pendentes aparecem numa faixa com Ver', () => {
+    renderCatalog({
+      readinessIssues: [
+        {
+          type: 'product_missing_image',
+          entityId: 'product-3',
+          entityName: 'Suco Natural',
+          message: 'Suco Natural está sem foto.',
+        },
+      ],
+    });
+
+    expect(screen.getByText('1 ajuste necessário:')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ver' }));
+    expect(screen.getByRole('link', { name: 'Suco Natural está sem foto.' })).toHaveAttribute(
+      'href',
+      '/dashboard/catalog/products/product-3/edit',
+    );
+  });
+
+  it('equipe que só cuida da disponibilidade não vê cadastro nem preço', () => {
+    renderCatalog({ canManageCatalog: false, canReorderCatalog: false, canArchiveCatalog: false });
+
+    expect(
+      screen.getByText('Seu acesso: mudar a disponibilidade. Preço e cadastro ficam com o dono.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Categorias' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Produto/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Editar X-Salada: preço e disponibilidade' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'À venda: X-Salada' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pausado: X-Bacon. Abrir disponibilidade' }));
+    const dialog = screen.getByRole('dialog', { name: 'X-Bacon' });
+    expect(within(dialog).queryByLabelText('Preço')).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('link', { name: 'Página do produto' })).not.toBeInTheDocument();
+  });
+
+  it('no computador o preço abre o painel ao lado e a coluna de filtros sai', () => {
+    mocks.desktop = true;
     renderCatalog();
 
-    expect(screen.getByText('1 ajuste necessário')).toBeInTheDocument();
-    expect(
-      screen.getByRole('link', {
-        name: 'Produto possui um grupo obrigatório sem opções disponíveis.',
-      }),
-    ).toHaveAttribute('href', '/dashboard/catalog/products/product-1/edit');
+    expect(screen.getByRole('navigation', { name: 'Filtrar produtos' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mudar preço de X-Salada' }));
+
+    const panel = screen.getByRole('region', { name: 'X-Salada' });
+    expect(within(panel).getByText('Edição rápida')).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Filtrar produtos' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Fechar edição rápida' }));
+    expect(screen.getByRole('navigation', { name: 'Filtrar produtos' })).toBeInTheDocument();
   });
 });

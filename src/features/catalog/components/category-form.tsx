@@ -1,58 +1,33 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ImagePlus, Trash2 } from 'lucide-react';
+import { ImagePlus, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { AiWritingAssist } from '@/features/ai/components/ai-writing-assist';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-  createCategoryAction,
-  updateCategoryAction,
-  archiveCategoryAction,
-} from '@/features/catalog/actions';
+import { createCategoryAction } from '@/features/catalog/actions';
 import { IMAGE_ACCEPT, uploadTenantImage } from '@/features/assets/prepare-image';
 import { categoryHref } from '@/features/catalog/components/category-actions';
+import {
+  CategoryCard,
+  CategoryInfoFields,
+  CategoryScheduleFields,
+  CheckRow,
+  categoryDivider,
+} from '@/features/catalog/components/category-fields';
 import { createCategoryFromPresetAction } from '@/features/catalog/catalog-tools-actions';
-import { formatCurrency } from '@/lib/utils';
+import { cn, formatCurrency } from '@/lib/utils';
 import { FormMessage } from '@/components/shared/form-message';
 import { FormSubmitButton } from '@/components/shared/form-submit-button';
 import { PreservingForm } from '@/components/shared/preserving-form';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import {
-  CATEGORY_WEEKDAYS,
-  minuteToTime,
-  type CategoryWeekday,
-} from '@/domain/catalog/category-schedule';
-
-export type CategoryTab = 'informacoes' | 'disponibilidade' | 'produtos';
+import type { CategoryWeekday } from '@/domain/catalog/category-schedule';
 
 interface CategoryFormProps {
-  category?: {
-    id: string;
-    name: string;
-    description: string | null;
-    sortOrder: number;
-    isActive: boolean;
-    availableWeekdays?: CategoryWeekday[];
-    availableStartMinute?: number | null;
-    availableEndMinuteExclusive?: number | null;
-    version: number;
-    archivedAt: Date | null;
-  };
-  /** Foto da categoria já salva (só na edição). */
-  imageSlot?: ReactNode;
-  /** Conteúdo da aba Produtos (só na edição). */
-  productsPanel?: ReactNode;
-  productCount?: number;
-  initialTab?: CategoryTab;
   /** Modelo escolhido na criação: preenche os campos e oferece produtos de exemplo. */
   preset?: CategoryFormPreset;
+  /** Para onde "Cancelar" volta. */
+  cancelHref?: string;
 }
 
 export interface CategoryFormPreset {
@@ -65,34 +40,20 @@ export interface CategoryFormPreset {
   sampleProducts: { name: string; price: number }[];
 }
 
+/** Criação de categoria. A edição fica em `CategoryEditor`, na página da categoria. */
 export function CategoryForm({
-  category,
-  imageSlot,
-  productsPanel,
-  productCount = 0,
-  initialTab = 'informacoes',
   preset,
+  cancelHref = '/dashboard/catalog/categories/new',
 }: CategoryFormProps) {
   const router = useRouter();
-  const isEditing = !!category;
-  const [tab, setTab] = useState<CategoryTab>(initialTab);
   const [error, setError] = useState<string | null>(null);
-  const isConcurrencyError = error?.includes('foi alterado por outro usuário');
-  const initial = category
-    ? {
-        name: category.name,
-        description: category.description ?? '',
-        weekdays: category.availableWeekdays ?? [],
-        startMinute: category.availableStartMinute ?? null,
-        endMinute: category.availableEndMinuteExclusive ?? null,
-      }
-    : {
-        name: preset?.name ?? '',
-        description: preset?.description ?? '',
-        weekdays: preset?.weekdays ?? [],
-        startMinute: preset?.startMinute ?? null,
-        endMinute: preset?.endMinuteExclusive ?? null,
-      };
+  const initial = {
+    name: preset?.name ?? '',
+    description: preset?.description ?? '',
+    weekdays: preset?.weekdays ?? [],
+    startMinute: preset?.startMinute ?? null,
+    endMinute: preset?.endMinuteExclusive ?? null,
+  };
   const [weekdays, setWeekdays] = useState<CategoryWeekday[]>(initial.weekdays);
   const [hasHours, setHasHours] = useState(
     initial.startMinute != null && initial.endMinute != null,
@@ -100,6 +61,7 @@ export function CategoryForm({
   const sampleProducts = preset?.sampleProducts ?? [];
   const [includeSamples, setIncludeSamples] = useState(sampleProducts.length > 0);
   const [pendingImage, setPendingImage] = useState<File | null>(null);
+  const [isActive, setIsActive] = useState(true);
 
   function toggleWeekday(day: CategoryWeekday) {
     setWeekdays((current) =>
@@ -109,22 +71,6 @@ export function CategoryForm({
 
   async function handleSubmit(formData: FormData) {
     setError(null);
-    if (isEditing) {
-      const result = await updateCategoryAction(category.id, formData);
-      if (result.success) {
-        toast.success('Categoria salva.');
-        router.refresh();
-        return;
-      }
-      setError(result.error.message);
-      if (result.error.code === 'CONCURRENCY_CONFLICT') {
-        toast.error('Conflito de edição simultânea. Recarregue a página.');
-      } else {
-        toast.error(result.error.message);
-      }
-      return;
-    }
-
     const result = preset
       ? await createCategoryFromPresetAction(formData)
       : await createCategoryAction(formData);
@@ -154,267 +100,104 @@ export function CategoryForm({
         : 0;
     toast.success(
       samples > 0
-        ? `Categoria criada com ${samples === 1 ? '1 produto de exemplo' : `${samples} produtos de exemplo`}. Eles estão ocultos: ajuste os preços e mostre no cardápio.`
+        ? `Categoria criada com ${samples === 1 ? '1 produto de exemplo' : `${samples} produtos de exemplo`}. Eles estão pausados: ajuste os preços e mostre no cardápio.`
         : 'Categoria criada! Agora cadastre os produtos dela.',
     );
     router.push(categoryHref(result.data.id, 'produtos'));
     router.refresh();
   }
 
-  async function handleArchive() {
-    if (!category) return false;
-    const result = await archiveCategoryAction(category.id);
-    if (result.success) {
-      toast.success('Categoria arquivada!');
-      router.push('/dashboard/catalog/categories');
-      router.refresh();
-      return true;
-    } else {
-      toast.error(result.error.message);
-      return false;
-    }
-  }
-
-  const infoFields = (
-    <div className="space-y-4">
-      {isEditing ? (
-        imageSlot
-      ) : (
-        <PendingCategoryImage file={pendingImage} onChange={setPendingImage} />
-      )}
-
-      <div className="space-y-2">
-        <Label htmlFor="name">Nome</Label>
-        <Input
-          id="name"
-          name="name"
-          defaultValue={initial.name}
-          required
-          placeholder="Ex: Hambúrgueres"
-        />
-      </div>
-
-      <div className="space-y-2">
-        <Label htmlFor="description">Descrição (opcional)</Label>
-        <Textarea
-          id="description"
-          name="description"
-          defaultValue={initial.description}
-          rows={2}
-          placeholder="Breve descrição desta categoria"
-        />
-        <AiWritingAssist kind="CATEGORY_DESCRIPTION" targetId="description" nameId="name" />
-      </div>
-
-      <input type="hidden" name="sortOrder" value={category?.sortOrder ?? 0} />
-      <div className="border-border flex items-center justify-between rounded-lg border p-3">
-        <div className="space-y-0.5">
-          <Label htmlFor="isActive">Visível no cardápio</Label>
-          <p className="text-text-secondary text-xs">
-            Desligada, a categoria e os produtos dela somem do cardápio público.
-          </p>
-        </div>
-        <input type="hidden" name="isActive" value="false" />
-        <Switch
-          id="isActive"
-          name="isActive"
-          defaultChecked={category?.isActive ?? true}
-          value="true"
-        />
-      </div>
-    </div>
-  );
-
-  const scheduleFields = (
-    <fieldset className="border-border space-y-3 rounded-lg border p-3">
-      <legend className="text-text-primary px-1 text-sm font-medium">
-        Quando a categoria aparece
-      </legend>
-      <p className="text-text-secondary text-xs">
-        Útil para café da manhã, almoço ou happy hour. Sem dias e sem horário, ela aparece sempre
-        que a loja está aberta.
-      </p>
-      <input type="hidden" name="availableWeekdays" value={weekdays.join(',')} />
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Dias da semana">
-        {CATEGORY_WEEKDAYS.map((day) => {
-          const active = weekdays.includes(day.value);
-          return (
-            <button
-              key={day.value}
-              type="button"
-              aria-pressed={active}
-              onClick={() => toggleWeekday(day.value)}
-              className={`min-h-11 min-w-11 rounded-full border px-3 text-sm font-medium transition-colors ${
-                active
-                  ? 'border-brand-600 bg-brand-600 text-white'
-                  : 'border-border text-text-secondary hover:bg-surface-secondary'
-              }`}
-            >
-              {day.short}
-            </button>
-          );
-        })}
-      </div>
-      <label className="flex min-h-11 items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={hasHours}
-          onChange={(event) => setHasHours(event.target.checked)}
-          className="h-4 w-4"
-        />
-        Só em um horário
-      </label>
-      {hasHours ? (
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="space-y-1">
-            <Label htmlFor="availableStart">Das</Label>
-            <Input
-              id="availableStart"
-              name="availableStart"
-              type="time"
-              required
-              defaultValue={minuteToTime(initial.startMinute) || '06:00'}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="availableEnd">Até</Label>
-            <Input
-              id="availableEnd"
-              name="availableEnd"
-              type="time"
-              required
-              defaultValue={minuteToTime(initial.endMinute) || '11:00'}
-            />
-          </div>
-        </div>
-      ) : null}
-    </fieldset>
-  );
-
-  const footer = (
-    <div className="flex items-center justify-between pt-4">
-      {isEditing ? (
-        <ConfirmDialog
-          title={`Arquivar "${category.name}"?`}
-          description="A categoria ficará oculta do cardápio. Os produtos não serão excluídos e você poderá restaurar depois."
-          confirmLabel="Arquivar categoria"
-          destructive
-          onConfirm={handleArchive}
-          trigger={
-            <Button
-              type="button"
-              variant="ghost"
-              className="text-error hover:bg-error-light hover:text-error"
-            >
-              Arquivar
-            </Button>
-          }
-        />
-      ) : (
-        <div />
-      )}
-      <FormSubmitButton>{isEditing ? 'Salvar categoria' : 'Criar categoria'}</FormSubmitButton>
-    </div>
-  );
-
-  const message = (
-    <FormMessage
-      message={error}
-      action={
-        isConcurrencyError ? (
-          <Button type="button" variant="outline" size="sm" onClick={() => router.refresh()}>
-            Recarregar página
-          </Button>
-        ) : undefined
-      }
-    />
-  );
-
-  if (!isEditing) {
-    return (
-      <PreservingForm action={handleSubmit} className="space-y-4">
-        {message}
-        {preset ? <input type="hidden" name="presetKey" value={preset.key} /> : null}
-        {infoFields}
-        {scheduleFields}
-        {sampleProducts.length > 0 ? (
-          <fieldset className="border-border space-y-3 rounded-lg border p-3">
-            <legend className="text-text-primary px-1 text-sm font-medium">
-              Produtos de exemplo
-            </legend>
-            <input type="hidden" name="includeSamples" value={includeSamples ? 'true' : 'false'} />
-            <label className="flex min-h-11 items-start gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={includeSamples}
-                onChange={(event) => setIncludeSamples(event.target.checked)}
-                className="mt-0.5 h-4 w-4 shrink-0"
-              />
-              <span>
-                <span className="text-text-primary font-medium">
-                  Já criar{' '}
-                  {sampleProducts.length === 1
-                    ? 'este produto'
-                    : `estes ${sampleProducts.length} produtos`}
-                </span>
-                <span className="text-text-secondary block text-xs">
-                  Entram ocultos, com preço de referência. Você ajusta e mostra quando quiser.
-                </span>
-              </span>
-            </label>
-            <ul
-              className={`divide-border divide-y rounded-md text-sm transition-opacity ${includeSamples ? '' : 'opacity-50'}`}
-              aria-label="Produtos de exemplo do modelo"
-            >
-              {sampleProducts.map((product) => (
-                <li key={product.name} className="flex items-center justify-between gap-3 py-1.5">
-                  <span className="text-text-primary truncate">{product.name}</span>
-                  <span className="text-text-secondary font-mono text-xs">
-                    {formatCurrency(product.price)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </fieldset>
-        ) : null}
-        {footer}
-      </PreservingForm>
-    );
-  }
-
-  // As abas de dados ficam montadas (só escondidas) para irem juntas no "Salvar".
-  const keptPanel = 'mt-5 data-[state=inactive]:hidden';
   return (
-    <Tabs value={tab} onValueChange={(value) => setTab(value as CategoryTab)}>
-      <TabsList className="w-full justify-start overflow-x-auto">
-        <TabsTrigger value="informacoes">Informações</TabsTrigger>
-        <TabsTrigger value="disponibilidade">Disponibilidade</TabsTrigger>
-        {productsPanel ? (
-          <TabsTrigger value="produtos">
-            Produtos
-            <span className="bg-surface-secondary text-text-secondary rounded-full px-1.5 font-mono text-xs">
-              {productCount}
-            </span>
-          </TabsTrigger>
+    <PreservingForm action={handleSubmit} className="pb-24 xl:pb-0">
+      {preset ? <input type="hidden" name="presetKey" value={preset.key} /> : null}
+      <input type="hidden" name="sortOrder" value={0} />
+      <FormMessage message={error} />
+
+      <div className="flex max-w-[68.75rem] flex-col gap-3 xl:flex-row xl:flex-wrap xl:items-start xl:gap-6">
+        <div className="flex min-w-0 flex-col gap-3 xl:flex-[1.3_1_27.5rem] xl:gap-4">
+          <CategoryCard title="Dados da categoria">
+            <CategoryInfoFields
+              imageSlot={<PendingCategoryImage file={pendingImage} onChange={setPendingImage} />}
+              defaultName={initial.name}
+              defaultDescription={initial.description}
+            />
+          </CategoryCard>
+          <CategoryCard title="Quando aparece">
+            <CategoryScheduleFields
+              isActive={isActive}
+              onActiveChange={setIsActive}
+              weekdays={weekdays}
+              onToggleWeekday={toggleWeekday}
+              hasHours={hasHours}
+              onHasHoursChange={setHasHours}
+              startMinute={initial.startMinute}
+              endMinute={initial.endMinute}
+            />
+          </CategoryCard>
+        </div>
+
+        {sampleProducts.length > 0 ? (
+          <div className="flex min-w-0 flex-col gap-3 xl:flex-[1_1_20rem] xl:gap-4">
+            <CategoryCard title="Produtos de exemplo">
+              <input
+                type="hidden"
+                name="includeSamples"
+                value={includeSamples ? 'true' : 'false'}
+              />
+              <CheckRow
+                checked={includeSamples}
+                onChange={setIncludeSamples}
+                label={
+                  sampleProducts.length === 1
+                    ? 'Já criar este produto'
+                    : `Já criar estes ${sampleProducts.length} produtos`
+                }
+                description="Entram pausados, com preço de referência. Você ajusta e mostra quando quiser."
+              />
+              <ul
+                aria-label="Produtos de exemplo do modelo"
+                className={cn('transition-opacity', !includeSamples && 'opacity-50')}
+              >
+                {sampleProducts.map((product) => (
+                  <li
+                    key={product.name}
+                    className={cn(
+                      categoryDivider,
+                      'flex min-h-11 items-center justify-between gap-3 text-[0.9375rem]',
+                    )}
+                  >
+                    <span className="text-text-primary truncate">{product.name}</span>
+                    <span className="text-text-secondary shrink-0">
+                      {formatCurrency(product.price)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </CategoryCard>
+          </div>
         ) : null}
-      </TabsList>
-      <PreservingForm action={handleSubmit} className={tab === 'produtos' ? 'hidden' : 'space-y-4'}>
-        {message}
-        <input type="hidden" name="version" value={category.version} />
-        <TabsContent value="informacoes" forceMount className={keptPanel}>
-          {infoFields}
-        </TabsContent>
-        <TabsContent value="disponibilidade" forceMount className={keptPanel}>
-          {scheduleFields}
-        </TabsContent>
-        {footer}
-      </PreservingForm>
-      {productsPanel ? (
-        <TabsContent value="produtos" className="mt-5">
-          {productsPanel}
-        </TabsContent>
-      ) : null}
-    </Tabs>
+      </div>
+
+      {/* Celular: barra fixa embaixo. Computador: Cancelar e Criar no fim do formulário. */}
+      <div
+        data-catalog-bottom-bar
+        className="bg-surface-secondary fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 border-t border-[rgb(28_25_21/0.07)]! px-4 py-2.5 xl:static xl:z-auto xl:flex xl:max-w-[68.75rem] xl:justify-end xl:gap-2 xl:border-0! xl:bg-transparent xl:px-0 xl:pt-5 xl:pb-0 dark:border-white/[0.07]!"
+      >
+        <Button
+          asChild
+          variant="ghost"
+          className="hidden h-11 px-3 text-[0.9375rem] xl:inline-flex"
+        >
+          <Link href={cancelHref}>Cancelar</Link>
+        </Button>
+        <FormSubmitButton
+          pendingLabel="Criando…"
+          className="h-12 w-full text-[0.9375rem] xl:h-11 xl:w-auto xl:px-4"
+        >
+          <Plus aria-hidden="true" /> Criar categoria
+        </FormSubmitButton>
+      </div>
+    </PreservingForm>
   );
 }
 
@@ -446,29 +229,36 @@ function PendingCategoryImage({
   );
 
   return (
-    <div className="space-y-2">
-      <p className="text-text-primary text-sm font-medium">Foto da categoria (opcional)</p>
+    <div className="flex flex-col gap-1.5">
+      <p className="text-text-primary text-sm font-semibold">
+        Foto <span className="text-text-secondary font-normal">(opcional)</span>
+      </p>
       <div className="flex items-center gap-3">
-        <div className="border-border bg-surface-secondary flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border">
+        <div className="bg-surface-tertiary text-text-muted flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-[0.625rem]">
           {preview ? (
             // Prévia local (blob:), antes do envio.
             // eslint-disable-next-line @next/next/no-img-element
             <img src={preview} alt="" className="h-full w-full object-cover" />
           ) : (
-            <ImagePlus className="text-text-muted h-5 w-5" aria-hidden="true" />
+            <ImagePlus className="size-5" aria-hidden="true" />
           )}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             variant="outline"
-            size="sm"
+            className="h-11"
             onClick={() => inputRef.current?.click()}
           >
             <ImagePlus aria-hidden="true" /> {file ? 'Trocar foto' : 'Adicionar foto'}
           </Button>
           {file ? (
-            <Button type="button" variant="ghost" size="sm" onClick={() => choose(null)}>
+            <Button
+              type="button"
+              variant="ghost"
+              className="text-error hover:bg-error-light hover:text-error h-11"
+              onClick={() => choose(null)}
+            >
               <Trash2 aria-hidden="true" /> Remover
             </Button>
           ) : null}

@@ -2,8 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { RotateCcw } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import type { ComponentProps, ReactNode } from 'react';
+import { Archive, FolderOpen, Package, RotateCcw } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { restoreCategoryAction, restoreProductAction } from '@/features/catalog/actions';
 import { formatCurrency } from '@/lib/utils';
@@ -75,107 +75,144 @@ export function ArchivedCatalogPanel({ categories, products }: ArchivedCatalogPa
 
   if (!hasItems) {
     return (
-      <div className="text-text-secondary border-border flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed py-16 text-center">
-        <RotateCcw className="h-8 w-8 opacity-30" />
-        <p className="text-sm font-medium">Nenhum item arquivado</p>
-        <p className="text-xs">Categorias e produtos arquivados aparecem aqui.</p>
+      <div className="border-border bg-surface flex max-w-[68.75rem] flex-col items-center gap-2 rounded-[0.875rem] border px-6 py-14 text-center">
+        <span className="bg-surface-tertiary text-text-secondary flex size-12 items-center justify-center rounded-full">
+          <Archive className="size-6" aria-hidden="true" />
+        </span>
+        <p className="text-text-primary text-[0.9375rem] font-semibold">Nada arquivado</p>
+        <p className="text-text-secondary max-w-xs text-[0.8125rem]">
+          Quando você arquivar uma categoria ou um produto, ele fica guardado aqui para restaurar
+          depois.
+        </p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      {/* Categorias Arquivadas */}
-      {categories.length > 0 && (
-        <section>
-          <h2 className="text-text-secondary mb-3 text-sm font-semibold tracking-wide uppercase">
-            Categorias ({categories.length})
-          </h2>
-          <div className="divide-border bg-surface divide-y rounded-xl border">
-            {categories.map((category) => (
-              <div
-                key={category.id}
-                className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-text-primary font-medium">{category.name}</p>
-                  <div className="text-text-secondary flex flex-wrap gap-x-3 text-xs">
-                    <span>
-                      {category._count.products}{' '}
-                      {category._count.products === 1 ? 'produto' : 'produtos'}
-                    </span>
-                    {category.archivedAt && (
-                      <span>Arquivada {relativeTime(category.archivedAt)}</span>
-                    )}
-                    {category.archiveReason && (
-                      <span className="text-text-tertiary italic">
-                        &ldquo;{category.archiveReason}&rdquo;
-                      </span>
-                    )}
-                  </div>
-                </div>
+    <div className="flex max-w-[68.75rem] flex-col gap-5 xl:gap-6">
+      {categories.length > 0 ? (
+        <ArchivedSection title="Categorias" count={categories.length}>
+          {categories.map((category) => (
+            <ArchivedRow
+              key={category.id}
+              icon={<FolderOpen className="size-[1.125rem]" aria-hidden="true" />}
+              name={category.name}
+              meta={[
+                category._count.products === 1
+                  ? '1 produto'
+                  : `${category._count.products} produtos`,
+                category.archivedAt ? `arquivada ${relativeTime(category.archivedAt)}` : null,
+              ]}
+              reason={category.archiveReason}
+              restore={
                 <ConfirmDialog
                   title={`Restaurar "${category.name}"?`}
                   description="A categoria voltará ao catálogo como inativa. Verifique e ative quando estiver pronta."
                   confirmLabel="Restaurar categoria"
                   onConfirm={() => handleRestoreCategory(category.id)}
-                  trigger={
-                    <Button variant="outline" size="sm">
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Restaurar
-                    </Button>
-                  }
+                  trigger={<RestoreButton label={`Restaurar categoria ${category.name}`} />}
                 />
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+              }
+            />
+          ))}
+        </ArchivedSection>
+      ) : null}
 
-      {/* Produtos Arquivados */}
-      {products.length > 0 && (
-        <section>
-          <h2 className="text-text-secondary mb-3 text-sm font-semibold tracking-wide uppercase">
-            Produtos ({products.length})
-          </h2>
-          <div className="divide-border bg-surface divide-y rounded-xl border">
-            {products.map((product) => (
-              <div
-                key={product.id}
-                className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-text-primary font-medium">{product.name}</p>
-                  <div className="text-text-secondary flex flex-wrap gap-x-3 text-xs">
-                    <span className="font-mono">{formatCurrency(product.basePrice)}</span>
-                    {product.category && <span>em {product.category.name}</span>}
-                    {product.archivedAt && (
-                      <span>Arquivado {relativeTime(product.archivedAt)}</span>
-                    )}
-                    {product.archiveReason && (
-                      <span className="text-text-tertiary italic">
-                        &ldquo;{product.archiveReason}&rdquo;
-                      </span>
-                    )}
-                  </div>
-                </div>
+      {products.length > 0 ? (
+        <ArchivedSection title="Produtos" count={products.length}>
+          {products.map((product) => (
+            <ArchivedRow
+              key={product.id}
+              icon={<Package className="size-[1.125rem]" aria-hidden="true" />}
+              name={product.name}
+              meta={[
+                formatCurrency(product.basePrice),
+                product.category ? `em ${product.category.name}` : null,
+                product.archivedAt ? `arquivado ${relativeTime(product.archivedAt)}` : null,
+              ]}
+              reason={product.archiveReason}
+              restore={
                 <ConfirmDialog
                   title={`Restaurar "${product.name}"?`}
                   description="O produto voltará ao catálogo como indisponível. Configure e ative quando estiver pronto."
                   confirmLabel="Restaurar produto"
                   onConfirm={() => handleRestoreProduct(product.id)}
-                  trigger={
-                    <Button variant="outline" size="sm">
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Restaurar
-                    </Button>
-                  }
+                  trigger={<RestoreButton label={`Restaurar produto ${product.name}`} />}
                 />
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+              }
+            />
+          ))}
+        </ArchivedSection>
+      ) : null}
     </div>
+  );
+}
+
+function ArchivedSection({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count: number;
+  children: ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-2.5">
+      <h2 className="text-text-secondary text-sm font-bold xl:text-[0.9375rem]">
+        {title} <span className="font-semibold">· {count}</span>
+      </h2>
+      <ul className="border-border bg-surface rounded-[0.875rem] border">{children}</ul>
+    </section>
+  );
+}
+
+function ArchivedRow({
+  icon,
+  name,
+  meta,
+  reason,
+  restore,
+}: {
+  icon: ReactNode;
+  name: string;
+  meta: Array<string | null>;
+  reason: string | null;
+  restore: ReactNode;
+}) {
+  return (
+    <li className="flex min-h-[3.75rem] items-center gap-3 py-2 pr-1.5 pl-3.5 [&+&]:border-t [&+&]:border-[rgb(28_25_21/0.07)]! dark:[&+&]:border-white/[0.07]!">
+      <span className="bg-surface-tertiary text-text-secondary flex size-9 shrink-0 items-center justify-center rounded-[0.625rem]">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="text-text-primary block truncate text-[0.9375rem] font-semibold">
+          {name}
+        </span>
+        <span className="text-text-secondary block text-[0.8125rem]">
+          {meta.filter(Boolean).join(' · ')}
+        </span>
+        {reason ? (
+          <span className="text-text-muted block truncate text-[0.8125rem] italic">
+            &ldquo;{reason}&rdquo;
+          </span>
+        ) : null}
+      </span>
+      {restore}
+    </li>
+  );
+}
+
+function RestoreButton({ label, ...props }: { label: string } & ComponentProps<'button'>) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      className="text-brand-700 hover:bg-brand-50 focus-visible:ring-brand-500 inline-flex h-11 shrink-0 items-center gap-1.5 rounded-[0.625rem] px-3 text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none"
+      {...props}
+    >
+      <RotateCcw className="size-4" aria-hidden="true" />
+      Restaurar
+    </button>
   );
 }
