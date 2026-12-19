@@ -4,6 +4,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   ChevronDown,
   Clock3,
   ExternalLink,
@@ -25,6 +26,7 @@ import {
   formatOperationalDuration,
   formatPromisedFulfillment,
 } from '@/domain/orders/order-time';
+import { useMediaQuery } from '@/hooks/use-media-query';
 import { useOrderDetails, useOrderHistory } from '@/hooks/use-orders';
 import { normalizePhone } from '@/lib/brazil';
 import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
@@ -306,10 +308,20 @@ function OrderDetails({
         [data-order-print-scroll] { overflow: visible !important; }
         [data-order-print-hide] { display: none !important; }
       }`}</style>
-      <header className="order-detail-header border-border bg-surface sticky top-0 z-10 flex shrink-0 items-start justify-between gap-3 border-b p-3 sm:p-4 print:static">
-        <div className="min-w-0">
+      <header className="order-detail-header border-border bg-surface sticky top-0 z-10 flex shrink-0 items-start justify-between gap-2 border-b p-3 sm:p-4 print:static">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Voltar para a lista de pedidos"
+          onClick={onClose}
+          data-order-print-hide
+          className="-ml-1 shrink-0 xl:hidden"
+        >
+          <ArrowLeft aria-hidden="true" />
+        </Button>
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Dialog.Title className="text-text-primary text-lg font-bold sm:text-xl">
+            <Dialog.Title className="font-display text-text-primary text-[1.625rem] leading-8 font-semibold">
               Pedido #{order.orderNumber}
             </Dialog.Title>
             {order.origin === 'POS' ? (
@@ -346,6 +358,7 @@ function OrderDetails({
             size="icon"
             aria-label={`Fechar pedido ${order.orderNumber}`}
             onClick={onClose}
+            className="max-xl:hidden"
           >
             <X aria-hidden="true" />
           </Button>
@@ -797,6 +810,8 @@ export function OrderDetailModal({
   onOrderChanged,
 }: OrderDetailModalProps) {
   const detailsQuery = useOrderDetails(storeId, authorizationScope, orderId);
+  // No computador o pedido abre num painel ao lado e o quadro continua à vista e clicável.
+  const sidePanel = useMediaQuery('(min-width: 80rem)');
 
   if (!orderId) return null;
 
@@ -832,10 +847,13 @@ export function OrderDetailModal({
   );
 
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root open={open} onOpenChange={onOpenChange} modal={!sidePanel}>
       <Dialog.Portal>
-        <Dialog.Overlay className="order-details-overlay fixed inset-0 z-40" />
+        {sidePanel ? null : <Dialog.Overlay className="order-details-overlay fixed inset-0 z-40" />}
         <Dialog.Content
+          onInteractOutside={(event) => {
+            if (sidePanel) event.preventDefault();
+          }}
           id="order-details-panel"
           className="order-details-drawer bg-surface fixed z-50 flex flex-col overflow-hidden focus:outline-none print:static print:max-h-none print:overflow-visible print:shadow-none"
           data-order-print-root

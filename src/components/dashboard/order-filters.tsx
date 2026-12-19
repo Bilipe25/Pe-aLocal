@@ -1,7 +1,7 @@
 'use client';
 
 import * as Dialog from '@radix-ui/react-dialog';
-import { CalendarDays, ChevronDown, History, ListChecks, SlidersHorizontal, X } from 'lucide-react';
+import { CalendarDays, X } from 'lucide-react';
 import { useEffect } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,8 @@ interface OrderFiltersProps {
   timeZone: string;
   historyMode: boolean;
   mobileOpen: boolean;
+  /** Computador: mostra o painel de filtros avançados (o botão fica no cabeçalho do quadro). */
+  desktopOpen?: boolean;
   onMobileOpenChange: (open: boolean) => void;
   onChange: (filters: OrderBoardFilters) => void;
 }
@@ -36,45 +38,6 @@ export function getAdvancedFilterCount(
     !historyMode && filters.delayedOnly,
     historyMode && filters.localDate !== localDate,
   ].filter(Boolean).length;
-}
-
-export function OrderBoardViewTabs({
-  historyMode,
-  activeOrderCount,
-  onChange,
-}: {
-  historyMode: boolean;
-  activeOrderCount: number;
-  onChange: (historyMode: boolean) => void;
-}) {
-  return (
-    <nav className="orders-view-tabs" aria-label="Visualização dos pedidos">
-      <button
-        type="button"
-        className="orders-view-tab"
-        aria-current={!historyMode ? 'page' : undefined}
-        onClick={() => onChange(false)}
-      >
-        <ListChecks aria-hidden="true" />
-        Em andamento
-        <span
-          className="orders-view-tab-count"
-          aria-label={`${activeOrderCount} ${activeOrderCount === 1 ? 'pedido ativo' : 'pedidos ativos'}`}
-        >
-          {activeOrderCount}
-        </span>
-      </button>
-      <button
-        type="button"
-        className="orders-view-tab"
-        aria-current={historyMode ? 'page' : undefined}
-        onClick={() => onChange(true)}
-      >
-        <History aria-hidden="true" />
-        Histórico
-      </button>
-    </nav>
-  );
 }
 
 interface OrderFilterFieldsProps {
@@ -203,6 +166,7 @@ export function OrderFilters({
   timeZone,
   historyMode,
   mobileOpen,
+  desktopOpen = false,
   onMobileOpenChange,
   onChange,
 }: OrderFiltersProps) {
@@ -233,37 +197,24 @@ export function OrderFilters({
 
   return (
     <>
-      <details
-        className="orders-toolbar hidden xl:block"
-        aria-label="Filtros da central de pedidos"
-      >
-        <summary className="orders-toolbar-summary">
-          <span className="flex min-w-0 items-center gap-2">
-            <SlidersHorizontal aria-hidden="true" />
-            <span>Filtros avançados</span>
-            {filterCount > 0 ? (
-              <span
-                className="orders-filter-count"
-                aria-label={`${filterCount} ${filterCount === 1 ? 'filtro ativo' : 'filtros ativos'}`}
-              >
-                {filterCount}
-              </span>
-            ) : null}
-          </span>
-          <ChevronDown className="orders-toolbar-chevron" aria-hidden="true" />
-        </summary>
-        <OrderFilterFields
-          idPrefix="orders-inline-filter"
-          filters={filters}
-          localDate={localDate}
-          historyMode={historyMode}
-          filterCount={filterCount}
-          onUpdate={update}
-          onClear={clearFilters}
-          className="orders-toolbar-fields"
-        />
-        <p className="sr-only">Datas e métricas usam o fuso {timeZone}.</p>
-      </details>
+      {desktopOpen ? (
+        <section
+          aria-label="Filtros da central de pedidos"
+          className="border-border bg-surface hidden rounded-[0.875rem] border p-3.5 xl:block"
+        >
+          <OrderFilterFields
+            idPrefix="orders-inline-filter"
+            filters={filters}
+            localDate={localDate}
+            historyMode={historyMode}
+            filterCount={filterCount}
+            onUpdate={update}
+            onClear={clearFilters}
+            className="flex flex-wrap items-end gap-3"
+          />
+          <p className="sr-only">Datas e métricas usam o fuso {timeZone}.</p>
+        </section>
+      ) : null}
 
       <Dialog.Root open={mobileOpen} onOpenChange={onMobileOpenChange}>
         <Dialog.Portal>

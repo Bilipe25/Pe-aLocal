@@ -4,18 +4,19 @@ import type { OrderStatus, PaymentStatus } from '@prisma/client';
 import type { LucideIcon } from 'lucide-react';
 import {
   Banknote,
+  Bike,
+  Check,
   CheckCircle2,
   Clock,
-  Eye,
-  MapPin,
-  MessageSquareText,
   Package,
   Receipt,
+  ShoppingBag,
   TriangleAlert,
+  Utensils,
+  MessageSquareText,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-import { Button } from '@/components/ui/button';
 import {
   formatElapsedMinutes,
   formatPromisedFulfillment,
@@ -24,7 +25,7 @@ import {
 import { formatPaymentCollection, getPaymentCollection } from '@/domain/orders/payment-collection';
 import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
 import { useMinuteClock } from '@/hooks/use-minute-clock';
-import { formatCurrency } from '@/lib/utils';
+import { cn, formatCurrency } from '@/lib/utils';
 import type {
   OrderBoardItemDTO,
   OrderOperationalAlertDTO,
@@ -80,6 +81,8 @@ export interface OrderCardProps {
   timeZone?: string;
   /** A real status-transition control supplied by the board. */
   footer?: ReactNode;
+  /** Menu "⋯" ao lado da ação principal. */
+  menu?: ReactNode;
   operationalSla?: OrderOperationalSlaConfigDTO;
 }
 
@@ -224,14 +227,20 @@ function LiveElapsedStageTime({ order }: { order: OrderCardData }) {
   );
   const alerts = deriveLiveStageAlerts(order, effectiveNow);
 
+  const late = alerts.some((alert) => alert.severity === 'critical');
+
   return (
     <span
-      className={
-        alerts.length
-          ? 'text-text-primary text-sm font-semibold tabular-nums'
-          : 'text-text-secondary text-sm tabular-nums'
-      }
+      className={cn(
+        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.8125rem] font-semibold tabular-nums',
+        late
+          ? 'bg-error-light text-error'
+          : alerts.length
+            ? 'bg-warning-light text-warning'
+            : 'bg-surface-tertiary text-text-secondary',
+      )}
     >
+      <Clock className="size-3.5 shrink-0" aria-hidden="true" />
       {formatElapsedMinutes(elapsedMinutes)}
     </span>
   );
@@ -251,7 +260,7 @@ function LivePrimaryAlert({ order }: { order: OrderCardData }) {
         alert.severity === 'critical'
           ? 'bg-error-light text-error'
           : 'bg-warning-light text-warning'
-      } mt-3 flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-sm font-semibold`}
+      } mt-3 flex items-start gap-2 rounded-[0.625rem] px-2.5 py-2 text-[0.8125rem] font-semibold`}
     >
       <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <span className="line-clamp-2 sm:line-clamp-none">{alert.label}</span>
@@ -273,7 +282,7 @@ function LivePromisedFulfillment({ order, timeZone }: { order: OrderCardData; ti
   if (!promised) return null;
 
   return (
-    <div className="col-span-2 min-w-0">
+    <div className="mt-2 min-w-0">
       <dt className="sr-only">Previsão de conclusão</dt>
       <dd
         data-order-promised-overdue={promised.isOverdue ? 'true' : 'false'}
@@ -288,63 +297,122 @@ function LivePromisedFulfillment({ order, timeZone }: { order: OrderCardData; ti
   );
 }
 
+const MODALITY_LABEL = { DELIVERY: 'Entrega', DINE_IN: 'Salão', PICKUP: 'Retirada' } as const;
+
+/** Selo de pagamento: diz o que fazer, não só o status. */
+function paymentBadge(order: OrderCardData) {
+  const method =
+    order.paymentMethod === 'PIX' ? 'Pix' : order.paymentMethod === 'CASH' ? 'Dinheiro' : 'Cartão';
+  if (order.paymentStatus === 'PAID') {
+    const text = `${method} · Pago`;
+    return { text, short: text, tone: 'bg-success-light text-success', paid: true };
+  }
+  if (order.paymentStatus === 'PENDING' && order.paymentMethod !== 'PIX') {
+    const action =
+      order.modality === 'DELIVERY'
+        ? `Cobrar ${formatCurrency(order.total)}`
+        : order.modality === 'DINE_IN'
+          ? 'Receber na mesa'
+          : 'Receber no balcão';
+    // Nas colunas estreitas do computador o selo encurta para "A cobrar".
+    return {
+      text: `${method} · ${action}`,
+      short: `${method} · A cobrar`,
+      tone: 'bg-warning-light text-warning',
+      paid: false,
+    };
+  }
+  const info = paymentStatusMap[order.paymentStatus as PaymentStatus];
+  const text = `${method} · ${info.label}`;
+  return { text, short: text, tone: info.color, paid: false };
+}
+
 export function OrderCard({
   order,
   onClick,
   selected = false,
   timeZone,
   footer,
+  menu,
   operationalSla,
 }: OrderCardProps) {
-  const statusInfo = statusMap[order.status as OrderStatus];
-  const paymentInfo = paymentStatusMap[order.paymentStatus as PaymentStatus];
   // Quem leva ou entrega o pedido precisa saber quanto cobrar e quanto de troco levar.
   const collection =
     order.status === 'READY' || order.status === 'OUT_FOR_DELIVERY'
       ? getPaymentCollection(order)
       : null;
-  const StatusIcon = statusInfo.icon;
   const preview = order.itemPreview?.slice(0, 3) ?? [];
-  const mobilePreviewCount = Math.min(preview.length, 2);
-  const mobileRemainingItems = Math.max(order.itemCount - mobilePreviewCount, 0);
+  const shownCount = Math.min(preview.length, 2);
+  const shown = preview.slice(0, shownCount);
+  const remainingItems = Math.max(order.itemCount - shownCount, 0);
   const importantNote = preview.find((item) => item.notes?.trim())?.notes?.trim() ?? null;
+  const payment = paymentBadge(order);
+  const ModalityIcon =
+    order.modality === 'DELIVERY' ? Bike : order.modality === 'DINE_IN' ? Utensils : ShoppingBag;
+  const modalityLabel =
+    order.modality === 'DINE_IN'
+      ? (order.diningTableLabel ?? MODALITY_LABEL.DINE_IN)
+      : MODALITY_LABEL[order.modality as keyof typeof MODALITY_LABEL];
+  const needsAttention = order.hasOperationalAlert || order.stageAlerts.length > 0;
 
   return (
-    // O card inteiro abre o pedido (no celular o olho era pequeno demais). Teclado
-    // e leitor de tela continuam no botão "Abrir pedido", que é o controle real.
+    // O cartão inteiro abre o pedido: o botão "Abrir pedido" cobre a área toda e é o
+    // controle real para teclado e leitor de tela. Ações ficam acima dele.
     <article
       aria-labelledby={`order-card-title-${order.id}`}
       data-selected={selected ? 'true' : 'false'}
-      onClick={(event) => {
-        const target = event.target as HTMLElement;
-        // Cliques em diálogos abertos pelo card (portais) também sobem até aqui.
-        if (!event.currentTarget.contains(target)) return;
-        if (target.closest('button, a, input, select, textarea, label, [role="dialog"]')) return;
-        if (window.getSelection()?.toString()) return;
-        onClick();
-      }}
-      className={`order-card-operational bg-surface group animate-rise w-full cursor-pointer rounded-xl p-3 transition-[box-shadow,transform] duration-150 motion-reduce:transition-none ${
+      data-attention={needsAttention ? 'true' : undefined}
+      className={cn(
+        'order-card-operational bg-surface animate-rise group relative w-full rounded-[0.875rem] border transition-[box-shadow,border-color] duration-150 motion-reduce:transition-none',
+        'p-3.5 xl:p-3',
         selected
-          ? 'shadow-[0_0_0_2px_var(--color-brand-600),0_6px_16px_-4px_rgb(28_25_21/0.14)]'
-          : 'shadow-card hover:shadow-raised'
-      }`}
+          ? 'border-brand-600! shadow-[0_0_0_1px_var(--color-brand-600),0_6px_16px_-4px_rgb(28_25_21/0.14)]'
+          : 'border-border shadow-card hover:shadow-raised',
+      )}
     >
-      <div className="order-card-header flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <h3
-              id={`order-card-title-${order.id}`}
-              className="text-text-primary text-base font-bold tabular-nums"
-            >
-              {order.modality === 'DINE_IN'
-                ? (order.diningTableLabel ?? 'Salão')
-                : `#${order.orderNumber}`}
-            </h3>
-            {order.modality === 'DINE_IN' ? (
-              <span className="text-text-secondary text-xs font-semibold">
-                #{order.orderNumber}
-              </span>
-            ) : null}
+      <button
+        id={`order-card-trigger-${order.id}`}
+        type="button"
+        onClick={onClick}
+        aria-expanded={selected}
+        aria-controls="order-details-panel"
+        aria-label={`Abrir pedido ${order.orderNumber}`}
+        className="focus-visible:ring-brand-500 absolute inset-0 rounded-[inherit] focus-visible:ring-2 focus-visible:outline-none"
+      />
+
+      <div className="pointer-events-none relative">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h3
+            id={`order-card-title-${order.id}`}
+            className="text-text-primary text-[1.1875rem] leading-none font-bold tabular-nums xl:text-[1.0625rem]"
+          >
+            {order.modality === 'DINE_IN'
+              ? (order.diningTableLabel ?? 'Salão')
+              : `#${order.orderNumber}`}
+          </h3>
+          {order.modality === 'DINE_IN' ? (
+            <span className="text-text-secondary text-xs font-semibold">#{order.orderNumber}</span>
+          ) : null}
+          {order.status === 'PENDING' ? (
+            <OrderSlaIndicator
+              config={operationalSla}
+              statusChangedAt={order.scheduledFor ? order.stageStartedAt : order.statusChangedAt}
+              fallbackElapsedMinutes={order.stageElapsedMinutes}
+            />
+          ) : (
+            <LiveElapsedStageTime order={order} />
+          )}
+          <span className="text-text-primary ml-auto hidden text-[0.9375rem] font-bold xl:inline">
+            {formatCurrency(order.total)}
+          </span>
+          <span className="text-text-secondary order-card-mobile-modality ml-auto inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold xl:hidden">
+            <ModalityIcon className="size-4" aria-hidden="true" />
+            {modalityLabel}
+          </span>
+        </div>
+
+        {order.origin === 'POS' || order.scheduledFor ? (
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
             {order.origin === 'POS' ? (
               <span className="bg-mostarda-light rounded-full px-2 py-0.5 text-xs font-semibold text-[#6b4a07]">
                 PDV
@@ -363,157 +431,116 @@ export function OrderCard({
                 )}
               </span>
             ) : null}
-            {order.status === 'PENDING' ? (
-              <OrderSlaIndicator
-                config={operationalSla}
-                statusChangedAt={order.scheduledFor ? order.stageStartedAt : order.statusChangedAt}
-                fallbackElapsedMinutes={order.stageElapsedMinutes}
-              />
-            ) : (
-              <LiveElapsedStageTime order={order} />
-            )}
-          </div>
-          <div className="order-card-customer-row mt-1 flex min-w-0 items-center gap-2">
-            <p className="text-text-primary line-clamp-2 min-w-0 text-sm leading-snug font-semibold break-words">
-              {order.customerDisplayName}
-            </p>
-            <span className="order-card-mobile-modality text-text-secondary shrink-0 text-xs">
-              {order.modality === 'DELIVERY'
-                ? 'Entrega'
-                : order.modality === 'DINE_IN'
-                  ? 'Salão'
-                  : 'Retirada'}
-            </span>
-          </div>
-        </div>
-        <span
-          className={`order-card-status inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-sm font-semibold ${statusInfo.color}`}
-        >
-          <StatusIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          {statusInfo.label}
-        </span>
-      </div>
-
-      {preview.length > 0 ? (
-        <ul
-          className="order-card-items text-text-secondary mt-3 space-y-1 text-sm"
-          aria-label="Prévia dos itens"
-        >
-          {preview.map((item, index) => (
-            <li
-              key={item.id}
-              className={`order-card-item flex min-w-0 items-baseline gap-1.5 ${
-                index >= 2 ? 'order-card-item-mobile-hidden' : ''
-              }`}
-            >
-              <span className="text-text-primary shrink-0 font-semibold tabular-nums">
-                {item.quantity}×
-              </span>
-              <span className="line-clamp-1">{item.productName}</span>
-            </li>
-          ))}
-          {order.itemCount > preview.length ? (
-            <li className="order-card-more-desktop text-text-muted text-xs">
-              + mais itens no pedido
-            </li>
-          ) : null}
-          {mobileRemainingItems > 0 ? (
-            <li className="order-card-more-mobile text-text-muted text-xs">
-              + {mobileRemainingItems} {mobileRemainingItems === 1 ? 'item' : 'itens'}
-            </li>
-          ) : null}
-        </ul>
-      ) : (
-        <p className="text-text-secondary mt-3 text-sm">
-          {order.itemCount} {order.itemCount === 1 ? 'item' : 'itens'}
-        </p>
-      )}
-
-      {importantNote || order.hasCustomerNotes ? (
-        <p className="order-card-note bg-surface-secondary text-text-primary mt-3 flex items-start gap-2 rounded-lg px-2.5 py-2 text-sm">
-          <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span className="line-clamp-1 sm:line-clamp-2">
-            <span className="font-semibold sm:hidden">Obs: </span>
-            {importantNote ?? 'Este pedido possui observações do cliente.'}
-          </span>
-        </p>
-      ) : null}
-
-      <LivePrimaryAlert order={order} />
-      {order.status === 'PENDING' ? (
-        <OrderSlaIndicator
-          config={operationalSla}
-          statusChangedAt={order.scheduledFor ? order.stageStartedAt : order.statusChangedAt}
-          fallbackElapsedMinutes={order.stageElapsedMinutes}
-          variant="alert"
-        />
-      ) : null}
-
-      <dl className="order-card-meta border-border mt-3 grid grid-cols-2 gap-2 border-t pt-3 text-sm">
-        <div className="order-card-meta-modality min-w-0">
-          <dt className="sr-only">Modalidade</dt>
-          <dd className="text-text-secondary flex items-center gap-1.5">
-            <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {order.modality === 'DELIVERY'
-              ? 'Entrega'
-              : order.modality === 'DINE_IN'
-                ? (order.diningTableLabel ?? 'Salão')
-                : 'Retirada'}
-          </dd>
-        </div>
-        <div className="order-card-meta-total min-w-0 text-right">
-          <dt className="sr-only">Total</dt>
-          <dd className="text-text-primary flex items-center justify-end gap-2 font-semibold">
-            <span className="order-card-mobile-total-label text-text-secondary font-sans text-xs font-medium">
-              Total
-            </span>
-            {formatCurrency(order.total)}
-          </dd>
-        </div>
-        <div className="order-card-meta-payment col-span-2 min-w-0">
-          <dt className="sr-only">Pagamento</dt>
-          <dd className="text-text-secondary flex items-center gap-1.5">
-            <Receipt className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span
-              className={`inline-flex max-w-full flex-wrap rounded px-1.5 py-0.5 leading-tight ${paymentInfo.color}`}
-            >
-              {order.paymentMethod === 'PIX'
-                ? 'Pix'
-                : order.paymentMethod === 'CASH'
-                  ? 'Dinheiro'
-                  : 'Cartão'}{' '}
-              · {paymentInfo.label}
-            </span>
-          </dd>
-        </div>
-        {collection ? (
-          <div className="order-card-meta-collection col-span-2 min-w-0">
-            <dt className="sr-only">Cobrança na entrega</dt>
-            <dd className="bg-warning-light text-text-primary flex items-center gap-1.5 rounded-md px-2 py-1 font-semibold">
-              <Banknote className="text-warning h-4 w-4 shrink-0" aria-hidden="true" />
-              {formatPaymentCollection(collection)}
-            </dd>
           </div>
         ) : null}
-        <LivePromisedFulfillment order={order} timeZone={timeZone} />
-      </dl>
 
-      <div className="order-card-actions border-border mt-3 flex items-center gap-2 border-t pt-3">
-        {footer ? <div className="order-card-primary-action min-w-0 flex-1">{footer}</div> : null}
-        <Button
-          id={`order-card-trigger-${order.id}`}
-          type="button"
-          variant="outline"
-          size="icon"
-          onClick={onClick}
-          aria-expanded={selected}
-          aria-controls="order-details-panel"
-          aria-label={`Abrir pedido ${order.orderNumber}`}
-          className="order-card-details-trigger ml-auto shrink-0"
-        >
-          <Eye aria-hidden="true" />
-        </Button>
+        <p className="text-text-primary mt-2 line-clamp-2 min-w-0 text-[0.9375rem] leading-snug font-semibold break-words">
+          {order.customerDisplayName}
+        </p>
+
+        {shown.length > 0 ? (
+          <ul
+            className="order-card-items text-text-primary mt-2 space-y-0.5 text-sm"
+            aria-label="Prévia dos itens"
+          >
+            {shown.map((item) => (
+              <li key={item.id} className="order-card-item flex min-w-0 items-baseline gap-2">
+                <span className="shrink-0 font-bold tabular-nums">{item.quantity}×</span>
+                <span className="line-clamp-1">{item.productName}</span>
+              </li>
+            ))}
+            {remainingItems > 0 ? (
+              <li className="order-card-more text-text-secondary text-[0.8125rem]">
+                + {remainingItems} {remainingItems === 1 ? 'item' : 'itens'}
+              </li>
+            ) : null}
+          </ul>
+        ) : (
+          <p className="text-text-secondary mt-2 text-sm">
+            {order.itemCount} {order.itemCount === 1 ? 'item' : 'itens'}
+          </p>
+        )}
+
+        {importantNote || order.hasCustomerNotes ? (
+          <p className="order-card-note bg-surface-secondary text-text-primary mt-2.5 flex items-start gap-2 rounded-[0.625rem] px-2.5 py-2 text-[0.8125rem]">
+            <MessageSquareText className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span className="line-clamp-2">
+              <span className="font-semibold sm:hidden">Obs: </span>
+              {importantNote ?? 'Este pedido possui observações do cliente.'}
+            </span>
+          </p>
+        ) : null}
+
+        <LivePrimaryAlert order={order} />
+        {order.status === 'PENDING' ? (
+          <OrderSlaIndicator
+            config={operationalSla}
+            statusChangedAt={order.scheduledFor ? order.stageStartedAt : order.statusChangedAt}
+            fallbackElapsedMinutes={order.stageElapsedMinutes}
+            variant="alert"
+          />
+        ) : null}
+
+        <dl className="order-card-meta mt-3 border-t border-[rgb(28_25_21/0.07)]! pt-3 text-sm dark:border-white/[0.07]!">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+            <div className="order-card-meta-payment min-w-0">
+              <dt className="sr-only">Pagamento</dt>
+              <dd>
+                <span
+                  className={cn(
+                    'inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-[0.8125rem] leading-tight font-semibold',
+                    payment.tone,
+                  )}
+                >
+                  {payment.paid ? (
+                    <Check className="size-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Banknote className="size-3.5 shrink-0" aria-hidden="true" />
+                  )}
+                  {payment.short === payment.text ? (
+                    <span className="min-w-0">{payment.text}</span>
+                  ) : (
+                    <>
+                      <span className="min-w-0 xl:hidden">{payment.text}</span>
+                      <span className="hidden min-w-0 xl:inline">{payment.short}</span>
+                    </>
+                  )}
+                </span>
+              </dd>
+            </div>
+            <div className="text-text-secondary hidden items-center gap-1.5 text-[0.8125rem] font-semibold xl:inline-flex">
+              <dt className="sr-only">Modalidade</dt>
+              <dd className="inline-flex items-center gap-1.5">
+                <ModalityIcon className="size-4" aria-hidden="true" />
+                {modalityLabel}
+              </dd>
+            </div>
+            <div className="order-card-meta-total xl:hidden">
+              <dt className="sr-only">Total</dt>
+              <dd className="text-text-primary text-[1.0625rem] font-bold">
+                {formatCurrency(order.total)}
+              </dd>
+            </div>
+          </div>
+          {collection ? (
+            <div className="order-card-meta-collection mt-2 min-w-0">
+              <dt className="sr-only">Cobrança na entrega</dt>
+              <dd className="bg-warning-light text-text-primary flex items-center gap-1.5 rounded-[0.625rem] px-2.5 py-1.5 text-[0.8125rem] font-semibold">
+                <Banknote className="text-warning size-4 shrink-0" aria-hidden="true" />
+                {formatPaymentCollection(collection)}
+              </dd>
+            </div>
+          ) : null}
+          <LivePromisedFulfillment order={order} timeZone={timeZone} />
+        </dl>
       </div>
+
+      {footer || menu ? (
+        <div className="relative z-10 mt-3 flex items-center gap-2">
+          {footer ? <div className="order-card-primary-action min-w-0 flex-1">{footer}</div> : null}
+          {menu}
+        </div>
+      ) : null}
     </article>
   );
 }

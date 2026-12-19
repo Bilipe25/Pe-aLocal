@@ -2,12 +2,16 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  OrderBoardMetrics,
-  OrderMobileStageSelector,
-} from '@/components/dashboard/order-board-metrics';
-import { OrderBoardViewTabs, OrderFilters } from '@/components/dashboard/order-filters';
+import { OrderFilters } from '@/components/dashboard/order-filters';
 import { OrderLaneLoadMoreButton } from '@/components/dashboard/order-lane-load-more-button';
+import {
+  OrdersEmptyState,
+  OrdersLiveLine,
+  OrdersQuickFilters,
+  OrdersSoundNotice,
+  OrdersStageTabs,
+  OrdersViewSwitch,
+} from '@/components/dashboard/orders-board-parts';
 
 function MobileOrderFiltersHarness() {
   const [open, setOpen] = useState(false);
@@ -33,6 +37,7 @@ function MobileOrderFiltersHarness() {
         timeZone="America/Fortaleza"
         historyMode={false}
         mobileOpen={open}
+        desktopOpen
         onMobileOpenChange={setOpen}
         onChange={vi.fn()}
       />
@@ -49,26 +54,54 @@ describe('controles do board operacional', () => {
     delayedCount: 3,
   };
 
-  it('expõe os cinco KPIs reais como resumo compacto e com pluralização correta', () => {
-    render(<OrderBoardMetrics summary={summary} />);
+  it('mostra "Ao vivo" com a contagem e troca por "atrasado" quando há pedido atrasado', () => {
+    const { rerender } = render(<OrdersLiveLine activeCount={6} delayedCount={0} />);
+    expect(screen.getByText('Ao vivo')).toBeInTheDocument();
+    expect(screen.getByText(/6 em andamento/)).toBeInTheDocument();
 
-    expect(screen.getByRole('region', { name: 'Resumo operacional' })).toBeInTheDocument();
-    expect(screen.getByLabelText('1 pedido novo')).toHaveTextContent('1');
-    expect(screen.getByLabelText('12 pedidos em preparo')).toHaveTextContent('12');
-    expect(screen.getByLabelText('6 pedidos prontos')).toHaveTextContent('6');
-    expect(screen.getByLabelText('5 pedidos em entrega')).toHaveTextContent('5');
-    expect(screen.getByLabelText('3 pedidos com atenção')).toHaveTextContent('3');
-    expect(screen.queryByRole('button', { name: /Novos/ })).not.toBeInTheDocument();
+    rerender(<OrdersLiveLine activeCount={6} delayedCount={2} />);
+    expect(screen.queryByText('Ao vivo')).not.toBeInTheDocument();
+    expect(screen.getByText('2 atrasados')).toBeInTheDocument();
+
+    rerender(<OrdersLiveLine activeCount={1} delayedCount={1} />);
+    expect(screen.getByText('1 atrasado')).toBeInTheDocument();
   });
 
-  it('usa um único seletor de etapa no mobile e combina prontos com entregas', () => {
+  it('usa abas Novos, Preparo e Saída no celular e junta prontos com entregas', () => {
     const onChange = vi.fn();
-    render(<OrderMobileStageSelector summary={summary} value="NEW" onChange={onChange} />);
+    render(<OrdersStageTabs summary={summary} value="NEW" onChange={onChange} />);
 
-    expect(screen.getByRole('button', { name: /Novos/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('tab', { name: /Novos/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /Preparo/ })).toHaveAttribute('aria-selected', 'false');
     expect(screen.getByLabelText('11 pedidos')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Saída/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Saída/ }));
     expect(onChange).toHaveBeenCalledWith('READY_AND_DELIVERY');
+  });
+
+  it('filtros rápidos usam os filtros do servidor e "Todos" limpa os dois', () => {
+    const onChange = vi.fn((update: (filters: Record<string, unknown>) => unknown) =>
+      update({ localDate: '2026-07-31', modality: 'DELIVERY', paymentStatus: 'PENDING' }),
+    );
+    render(
+      <OrdersQuickFilters
+        filters={{ localDate: '2026-07-31', modality: 'DELIVERY' }}
+        totalCount={6}
+        onChange={onChange as never}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Entrega' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /^Todos/ })).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retirada' }));
+    expect(onChange.mock.results[0]?.value).toMatchObject({ modality: 'PICKUP' });
+    fireEvent.click(screen.getByRole('button', { name: 'Pagamento pendente' }));
+    expect(onChange.mock.results[1]?.value).toMatchObject({ paymentStatus: undefined });
+    fireEvent.click(screen.getByRole('button', { name: /^Todos/ }));
+    expect(onChange.mock.results[2]?.value).toMatchObject({
+      modality: undefined,
+      paymentStatus: undefined,
+    });
   });
 
   it('agrupa pagamento, modalidade e atraso em filtros avançados', () => {
@@ -84,20 +117,42 @@ describe('controles do board operacional', () => {
         timeZone="America/Fortaleza"
         historyMode={false}
         mobileOpen={false}
+        desktopOpen
         onMobileOpenChange={vi.fn()}
         onChange={onChange}
       />,
     );
 
-    expect(screen.getByText('Filtros avançados')).toBeInTheDocument();
-    expect(screen.getByLabelText('1 filtro ativo')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Novos' })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('region', { name: 'Filtros da central de pedidos' }),
+    ).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole('switch', {
         name: 'Mostrar somente pedidos que precisam de atenção',
       }),
     );
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ delayedOnly: undefined }));
+  });
+
+  it('avisa que o som está desligado e liga com um toque', () => {
+    const onEnable = vi.fn();
+    render(<OrdersSoundNotice activating={false} onEnable={onEnable} />);
+
+    expect(screen.getByText(/Som de novos pedidos desligado/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ativar' }));
+    expect(onEnable).toHaveBeenCalledOnce();
+  });
+
+  it('sem pedidos: convida a testar o som e a ver o histórico', () => {
+    const onTestSound = vi.fn();
+    const onShowHistory = vi.fn();
+    render(<OrdersEmptyState onTestSound={onTestSound} onShowHistory={onShowHistory} />);
+
+    expect(screen.getByRole('heading', { name: 'Nenhum pedido agora' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Testar o som' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ver histórico de hoje' }));
+    expect(onTestSound).toHaveBeenCalledOnce();
+    expect(onShowHistory).toHaveBeenCalledOnce();
   });
 
   it('abre e fecha o bottom sheet mobile restaurando o foco no gatilho', async () => {
@@ -124,14 +179,13 @@ describe('controles do board operacional', () => {
 
   it('separa a operação do histórico sem misturar finalizados no kanban ativo', () => {
     const onChange = vi.fn();
-    render(<OrderBoardViewTabs historyMode={false} activeOrderCount={1} onChange={onChange} />);
+    render(<OrdersViewSwitch historyMode={false} onChange={onChange} />);
 
-    expect(screen.getByLabelText('1 pedido ativo')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Em andamento/ })).toHaveAttribute(
-      'aria-current',
-      'page',
+    expect(screen.getByRole('tab', { name: 'Em andamento' })).toHaveAttribute(
+      'aria-selected',
+      'true',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Histórico' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Histórico' }));
     expect(onChange).toHaveBeenCalledWith(true);
   });
 

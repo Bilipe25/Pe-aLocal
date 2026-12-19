@@ -7,10 +7,11 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   BellRing,
   CalendarClock,
+  Check,
   ChevronRight,
   ExternalLink,
-  PackageOpen,
   RefreshCw,
+  SlidersHorizontal,
 } from 'lucide-react';
 import type { OrderStatus, PaymentStatus } from '@prisma/client';
 import { useQueryClient } from '@tanstack/react-query';
@@ -44,6 +45,7 @@ import type {
   OrderQueueItemDTO,
 } from '@/types/order-query';
 import { OrderCard } from './order-card';
+import { OrderCardMenu } from './order-card-menu';
 import { OrderCardPrimaryAction } from './order-card-primary-action';
 import {
   FirstOrderCelebration,
@@ -61,17 +63,18 @@ import {
   resetChangedLanePages,
   type LanePaginationState,
 } from './order-board-pagination';
+import { getAdvancedFilterCount, initialOrderBoardFilters, OrderFilters } from './order-filters';
 import {
-  getAdvancedFilterCount,
-  initialOrderBoardFilters,
-  OrderBoardViewTabs,
-  OrderFilters,
-} from './order-filters';
-import {
-  OrderBoardMetrics,
-  OrderMobileStageSelector,
   type ActiveOrderBoardLaneKey,
-} from './order-board-metrics';
+  orderCountLabel,
+  OrdersEmptyState,
+  OrdersHistoryButton,
+  OrdersLiveLine,
+  OrdersQuickFilters,
+  OrdersSoundNotice,
+  OrdersStageTabs,
+  OrdersViewSwitch,
+} from './orders-board-parts';
 import { useDashboardOperations } from './dashboard-operations-context';
 import { requestMerchantPushReconciliation } from './store-push-subscription';
 
@@ -124,6 +127,57 @@ const ACTIVE_LANE_DEFINITIONS: Array<{
   },
 ];
 
+/**
+ * No computador o quadro tem quatro colunas. O servidor entrega "Prontos" e "Em entrega"
+ * na mesma faixa (paginação única), então a tela separa os dois pelo status do pedido.
+ */
+interface BoardColumn {
+  key: string;
+  lane: OrderBoardLaneKey;
+  title: string;
+  description: string;
+  dot: string;
+  count: (summary: OrderBoardSnapshotDTO['summary']) => number;
+  only?: OrderStatus;
+}
+
+const BOARD_COLUMNS: BoardColumn[] = [
+  {
+    key: 'NEW',
+    lane: 'NEW',
+    title: 'Novos',
+    description: 'Aguardando aceite',
+    dot: 'bg-brand-600',
+    count: (summary) => summary.newCount,
+  },
+  {
+    key: 'PREPARATION',
+    lane: 'PREPARATION',
+    title: 'Em preparo',
+    description: 'Confirmados e na cozinha',
+    dot: 'bg-mostarda',
+    count: (summary) => summary.preparingCount,
+  },
+  {
+    key: 'READY',
+    lane: 'READY_AND_DELIVERY',
+    title: 'Prontos',
+    description: 'Esperando sair',
+    dot: 'bg-success',
+    count: (summary) => summary.readyCount,
+    only: 'READY',
+  },
+  {
+    key: 'DELIVERY',
+    lane: 'READY_AND_DELIVERY',
+    title: 'Em entrega',
+    description: 'A caminho do cliente',
+    dot: 'bg-info',
+    count: (summary) => summary.deliveryCount,
+    only: 'OUT_FOR_DELIVERY',
+  },
+];
+
 const FINISHED_LANE_DEFINITION = {
   key: 'FINISHED' as const,
   title: 'Histórico do dia',
@@ -153,10 +207,6 @@ function laneFromStatuses(statuses: OrderStatus[] | undefined): ActiveOrderBoard
     return 'READY_AND_DELIVERY';
   }
   return null;
-}
-
-function orderCountLabel(count: number) {
-  return `${count} ${count === 1 ? 'pedido' : 'pedidos'}`;
 }
 
 function validLocalDate(value: string | null) {
@@ -218,20 +268,24 @@ function isOrderId(value: string | null) {
 }
 
 function OrdersBoardSkeleton({ historyMode }: { historyMode: boolean }) {
-  const definitions = historyMode ? [FINISHED_LANE_DEFINITION] : ACTIVE_LANE_DEFINITIONS;
+  const columns = historyMode ? 1 : 4;
   return (
-    <div className="orders-board-scroll" aria-label="Carregando quadro de pedidos" role="status">
-      <div className={cn('orders-board-grid', historyMode && 'orders-board-grid-history')}>
-        {definitions.map((lane) => (
-          <section key={lane.key} className={cn('orders-lane', lane.tone)}>
-            <div className="bg-surface-tertiary h-12 animate-pulse rounded-lg" />
-            <div className="mt-3 space-y-3">
-              <div className="bg-surface h-44 animate-pulse rounded-xl" />
-              <div className="bg-surface h-36 animate-pulse rounded-xl" />
-            </div>
-          </section>
-        ))}
-      </div>
+    <div aria-label="Carregando quadro de pedidos" role="status" className="flex gap-3.5">
+      {Array.from({ length: columns }, (_, index) => (
+        <section
+          key={index}
+          className={cn(
+            'bg-surface-tertiary min-w-0 flex-1 rounded-[0.875rem] p-2.5',
+            index > 0 && 'hidden xl:block',
+          )}
+        >
+          <div className="bg-surface h-10 animate-pulse rounded-lg" />
+          <div className="mt-3 space-y-3">
+            <div className="bg-surface h-44 animate-pulse rounded-[0.875rem]" />
+            <div className="bg-surface h-36 animate-pulse rounded-[0.875rem]" />
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
@@ -247,7 +301,6 @@ function uniqueOrders(first: OrderQueueItemDTO[], extra: OrderQueueItemDTO[]) {
 
 export function OrdersPanel({
   storeId,
-  storeName,
   storeSlug,
   timeZone,
   initialLocalDate,
@@ -653,28 +706,68 @@ export function OrdersPanel({
     requestMerchantPushReconciliation();
   }, [boardQuery.dataUpdatedAt, boardQuery.data?.summary.newCount]);
 
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const summary = boardQuery.data?.summary;
+  const delayedCount =
+    temporalSummaryQuery.data &&
+    boardQuery.data &&
+    temporalSummaryQuery.dataUpdatedAt > boardQuery.dataUpdatedAt
+      ? temporalSummaryQuery.data.delayedCount
+      : (summary?.delayedCount ?? 0);
+  const staleTotal = boardQuery.data?.stale?.total ?? 0;
+  const boardIsEmpty =
+    Boolean(boardQuery.data) &&
+    !historyMode &&
+    !staleOnly &&
+    activeOrderCount === 0 &&
+    activeFilterCount === 0 &&
+    !filters.query &&
+    staleTotal === 0 &&
+    !(boardQuery.data?.scheduled && boardQuery.data.scheduled.total > 0);
+  const detailsOpen = Boolean(selectedOrderId);
+
+  function enableSound() {
+    void sound.toggle();
+  }
+
+  function testSound() {
+    void (sound.enabled ? sound.play() : sound.toggle());
+  }
+
   return (
     <div className="orders-workspace">
-      <div className="orders-workspace-main">
-        <header className="orders-page-heading">
-          <div>
-            <h1 className="font-display text-text-primary sm:text-title text-[1.75rem] leading-[1.1] font-semibold tracking-[-0.01em]">
-              Central de Pedidos
+      <div className={cn('orders-workspace-main', detailsOpen && 'xl:pr-[27.5rem]')}>
+        <header className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="font-display text-text-primary text-[1.875rem] leading-9 font-semibold tracking-[-0.01em] xl:text-4xl xl:leading-11">
+              <span className="xl:hidden">Pedidos</span>
+              <span className="hidden xl:inline">Central de Pedidos</span>
             </h1>
-            <p className="text-text-secondary mt-1 text-sm">
-              Acompanhe a operação de {storeName} em tempo real.
-            </p>
+            <OrdersLiveLine
+              activeCount={activeOrderCount}
+              delayedCount={delayedCount}
+              historyLabel={historyMode ? 'Histórico · concluídos e cancelados do dia' : undefined}
+            />
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button variant="ghost" size="sm" asChild className="orders-storefront-link shrink-0">
+          <div className="flex shrink-0 items-center gap-3">
+            <OrdersHistoryButton historyMode={historyMode} onChange={changeBoardView} />
+            <div className="hidden xl:block">
+              <OrdersViewSwitch historyMode={historyMode} onChange={changeBoardView} />
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              asChild
+              className="orders-storefront-link hidden h-11 shrink-0 text-[0.9375rem] font-semibold xl:inline-flex"
+            >
               <Link
                 href={`/${storeSlug}`}
                 target="_blank"
                 rel="noreferrer"
                 aria-label="Abrir cardápio em nova aba"
               >
-                <span className="orders-storefront-link-label">Ver cardápio</span>
                 <ExternalLink aria-hidden="true" />
+                <span>Ver cardápio</span>
               </Link>
             </Button>
           </div>
@@ -693,36 +786,46 @@ export function OrdersPanel({
               Ver todos os pedidos
             </Button>
           </div>
-        ) : (
-          <OrderBoardViewTabs
-            historyMode={historyMode}
-            activeOrderCount={activeOrderCount}
-            onChange={changeBoardView}
-          />
-        )}
+        ) : null}
 
-        {!staleOnly &&
-          (boardQuery.data && !historyMode ? (
-            <>
-              <OrderBoardMetrics
-                summary={{
-                  ...boardQuery.data.summary,
-                  delayedCount:
-                    temporalSummaryQuery.data &&
-                    temporalSummaryQuery.dataUpdatedAt > boardQuery.dataUpdatedAt
-                      ? temporalSummaryQuery.data.delayedCount
-                      : boardQuery.data.summary.delayedCount,
-                }}
-              />
-              <OrderMobileStageSelector
-                summary={boardQuery.data.summary}
-                value={mobileLane}
-                onChange={setMobileLane}
-              />
-            </>
-          ) : !historyMode ? (
-            <div className="bg-surface-tertiary h-16 animate-pulse rounded-xl" />
-          ) : null)}
+        {!staleOnly && !historyMode ? (
+          summary ? (
+            <OrdersStageTabs summary={summary} value={mobileLane} onChange={setMobileLane} />
+          ) : (
+            <div className="bg-surface-tertiary h-14 animate-pulse rounded-2xl xl:hidden" />
+          )
+        ) : null}
+
+        {!staleOnly && !historyMode && !sound.enabled && !boardIsEmpty ? (
+          <OrdersSoundNotice activating={sound.isActivating} onEnable={enableSound} />
+        ) : null}
+
+        {!staleOnly && !historyMode ? (
+          <div className="hidden items-center justify-between gap-3 xl:flex">
+            <OrdersQuickFilters
+              filters={filters}
+              totalCount={activeOrderCount}
+              onChange={updateFilters}
+            />
+            <button
+              type="button"
+              aria-expanded={advancedOpen}
+              onClick={() => setAdvancedOpen((open) => !open)}
+              className="text-text-primary hover:bg-surface-tertiary focus-visible:ring-brand-500 inline-flex h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-[0.9375rem] font-semibold focus-visible:ring-2 focus-visible:outline-none"
+            >
+              <SlidersHorizontal className="size-[1.125rem]" aria-hidden="true" />
+              Filtros avançados
+              {activeFilterCount > 0 ? (
+                <span
+                  className="bg-brand-600 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs leading-5 font-bold text-white"
+                  aria-label={`${activeFilterCount} ${activeFilterCount === 1 ? 'filtro ativo' : 'filtros ativos'}`}
+                >
+                  {activeFilterCount}
+                </span>
+              ) : null}
+            </button>
+          </div>
+        ) : null}
 
         {!staleOnly && (
           <OrderFilters
@@ -731,6 +834,7 @@ export function OrdersPanel({
             timeZone={timeZone}
             historyMode={historyMode}
             mobileOpen={mobileFiltersOpen}
+            desktopOpen={historyMode || advancedOpen}
             onMobileOpenChange={setMobileFiltersOpen}
             onChange={updateFilters}
           />
@@ -823,6 +927,12 @@ export function OrdersPanel({
                         onOrderChanged={handleOrderChanged}
                       />
                     }
+                    menu={
+                      <OrderCardMenu
+                        orderNumber={order.orderNumber}
+                        onOpen={() => setSelectedOrderId(order.id)}
+                      />
+                    }
                   />
                 </div>
               ))}
@@ -860,117 +970,172 @@ export function OrdersPanel({
                 <RefreshCw aria-hidden="true" /> Tentar novamente
               </Button>
             </div>
+          ) : boardIsEmpty ? (
+            <OrdersEmptyState onTestSound={testSound} onShowHistory={() => changeBoardView(true)} />
           ) : boardQuery.data && !staleOnly ? (
             <div
               id="orders-board-region"
-              className="orders-board-scroll"
               role="region"
               aria-label="Quadro operacional de pedidos"
               tabIndex={0}
+              className="focus-visible:ring-brand-500 -mx-1 overflow-x-auto px-1 pb-2 focus-visible:ring-2 focus-visible:outline-none"
             >
-              <div className={cn('orders-board-grid', historyMode && 'orders-board-grid-history')}>
-                {(historyMode ? [FINISHED_LANE_DEFINITION] : ACTIVE_LANE_DEFINITIONS).map(
-                  (definition) => {
-                    const lane = boardQuery.data.lanes[definition.key];
-                    const paginationIsCurrent = lanePagination.revision === filterRevision;
-                    const items = uniqueOrders(
-                      lane.items,
-                      paginationIsCurrent ? (lanePagination.items[definition.key] ?? []) : [],
-                    );
-                    const nextCursor = laneCursorForPagination(
-                      lanePagination,
-                      filterRevision,
-                      definition.key,
-                      lane.nextCursor,
-                    );
-                    const laneIsLoading = Boolean(
-                      paginationIsCurrent && lanePagination.loadingLanes[definition.key],
-                    );
-                    const laneHasError = Boolean(
-                      paginationIsCurrent && lanePagination.errorLanes[definition.key],
-                    );
-                    return (
-                      <section
-                        key={definition.key}
-                        id={`orders-lane-section-${definition.key}`}
-                        data-order-lane={definition.key}
+              <div
+                className={cn(
+                  'flex flex-col gap-3 xl:flex-row xl:gap-3.5',
+                  historyMode && 'xl:max-w-3xl',
+                )}
+              >
+                {(historyMode
+                  ? [
+                      {
+                        key: 'FINISHED',
+                        lane: 'FINISHED' as OrderBoardLaneKey,
+                        title: FINISHED_LANE_DEFINITION.title,
+                        description: FINISHED_LANE_DEFINITION.description,
+                        dot: 'bg-text-muted',
+                        count: () => boardQuery.data.lanes.FINISHED.total,
+                        only: undefined,
+                      } satisfies BoardColumn,
+                    ]
+                  : BOARD_COLUMNS
+                ).map((column) => {
+                  const lane = boardQuery.data.lanes[column.lane];
+                  const paginationIsCurrent = lanePagination.revision === filterRevision;
+                  const allItems = uniqueOrders(
+                    lane.items,
+                    paginationIsCurrent ? (lanePagination.items[column.lane] ?? []) : [],
+                  );
+                  const items = column.only
+                    ? allItems.filter((order) => order.status === column.only)
+                    : allItems;
+                  const total = historyMode ? lane.total : column.count(boardQuery.data.summary);
+                  const nextCursor = laneCursorForPagination(
+                    lanePagination,
+                    filterRevision,
+                    column.lane,
+                    lane.nextCursor,
+                  );
+                  const laneIsLoading = Boolean(
+                    paginationIsCurrent && lanePagination.loadingLanes[column.lane],
+                  );
+                  const laneHasError = Boolean(
+                    paginationIsCurrent && lanePagination.errorLanes[column.lane],
+                  );
+                  // Só a última coluna da faixa mostra "Mais pedidos", que serve à faixa toda.
+                  const ownsLoadMore =
+                    column.key === 'DELIVERY' ||
+                    (!column.only && column.lane !== 'READY_AND_DELIVERY');
+                  const splitOnMobile = column.lane === 'READY_AND_DELIVERY' && !historyMode;
+                  const hiddenOnMobile =
+                    !historyMode &&
+                    column.lane !== mobileLane &&
+                    !(column.lane === 'READY_AND_DELIVERY' && mobileLane === 'READY_AND_DELIVERY');
+                  return (
+                    <section
+                      key={column.key}
+                      id={column.key === 'READY' ? undefined : `orders-lane-section-${column.lane}`}
+                      data-order-lane={column.lane}
+                      data-order-column={column.key}
+                      className={cn(
+                        'bg-surface-tertiary flex min-w-0 flex-col rounded-[0.875rem] p-2.5 xl:flex-[1_0_16.875rem]',
+                        hiddenOnMobile && 'hidden xl:flex',
+                        !splitOnMobile && 'max-xl:bg-transparent max-xl:p-0',
+                        historyMode && 'xl:flex-1',
+                      )}
+                      aria-label={column.title}
+                    >
+                      <header
                         className={cn(
-                          'orders-lane',
-                          definition.tone,
-                          !historyMode &&
-                            definition.key !== mobileLane &&
-                            'orders-lane-mobile-hidden',
+                          'items-center justify-between gap-2.5 px-1.5 pt-1 pb-2.5',
+                          splitOnMobile ? 'flex' : 'hidden xl:flex',
                         )}
-                        aria-labelledby={`orders-lane-${definition.key}`}
                       >
-                        <header className="orders-lane-header">
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          <span
+                            className={cn('mt-1.5 size-2.5 shrink-0 rounded-full', column.dot)}
+                            aria-hidden="true"
+                          />
                           <div className="min-w-0">
                             <h2
-                              id={`orders-lane-${definition.key}`}
-                              className="text-text-primary truncate text-sm font-bold"
+                              id={`orders-lane-${column.key}`}
+                              className="text-text-primary truncate text-base leading-5 font-bold"
                             >
-                              {definition.title}
+                              {column.title}
                             </h2>
-                            <p className="text-text-secondary truncate text-sm">
-                              {definition.description}
+                            <p className="text-text-secondary truncate text-[0.8125rem]">
+                              {column.description}
                             </p>
                           </div>
-                          <span
-                            className="orders-lane-count"
-                            aria-label={orderCountLabel(lane.total)}
-                          >
-                            {lane.total}
-                          </span>
-                        </header>
-
-                        <div className="orders-lane-list">
-                          {items.length ? (
-                            items.map((order) => (
-                              <OrderCard
-                                key={order.id}
-                                order={order}
-                                operationalSla={operationalSla}
-                                timeZone={timeZone}
-                                onClick={() => setSelectedOrderId(order.id)}
-                                selected={selectedOrderId === order.id}
-                                footer={
-                                  <OrderCardPrimaryAction
-                                    order={order}
-                                    storeId={storeId}
-                                    authorizationScope={authorizationScope}
-                                    onOrderChanged={handleOrderChanged}
-                                    onStatusChanged={handleOrderStatusChanged}
-                                  />
-                                }
-                              />
-                            ))
-                          ) : (
-                            <div className="orders-lane-empty">
-                              <PackageOpen aria-hidden="true" />
-                              <span>Tudo em dia nesta etapa.</span>
-                            </div>
-                          )}
                         </div>
+                        <span
+                          className={cn(
+                            'inline-flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full px-2 text-sm font-bold tabular-nums',
+                            column.key === 'NEW' && total > 0
+                              ? 'bg-brand-600 text-white'
+                              : 'bg-surface text-text-primary',
+                          )}
+                          aria-label={orderCountLabel(total)}
+                        >
+                          {total}
+                        </span>
+                      </header>
 
-                        {laneHasError && (
-                          <p className="text-error mt-2 text-center text-sm" role="status">
-                            Não foi possível carregar mais pedidos.
-                          </p>
+                      <div className="space-y-3 md:grid md:grid-cols-2 md:items-start md:gap-3 md:space-y-0 xl:block xl:space-y-3">
+                        {items.length ? (
+                          items.map((order) => (
+                            <OrderCard
+                              key={order.id}
+                              order={order}
+                              operationalSla={operationalSla}
+                              timeZone={timeZone}
+                              onClick={() => setSelectedOrderId(order.id)}
+                              selected={selectedOrderId === order.id}
+                              footer={
+                                <OrderCardPrimaryAction
+                                  order={order}
+                                  storeId={storeId}
+                                  authorizationScope={authorizationScope}
+                                  onOrderChanged={handleOrderChanged}
+                                  onStatusChanged={handleOrderStatusChanged}
+                                />
+                              }
+                              menu={
+                                order.nextActionLabel ? (
+                                  <OrderCardMenu
+                                    orderNumber={order.orderNumber}
+                                    onOpen={() => setSelectedOrderId(order.id)}
+                                  />
+                                ) : null
+                              }
+                            />
+                          ))
+                        ) : (
+                          <div className="border-border text-text-secondary flex items-center justify-center gap-2 rounded-xl border border-dashed px-3 py-8 text-sm md:col-span-2">
+                            <Check className="size-4" aria-hidden="true" />
+                            <span>Tudo em dia nesta etapa.</span>
+                          </div>
                         )}
-                        {nextCursor && (
-                          <OrderLaneLoadMoreButton
-                            laneTitle={definition.title}
-                            loadedCount={items.length}
-                            totalCount={lane.total}
-                            isLoading={laneIsLoading}
-                            disabled={laneIsLoading}
-                            onLoadMore={() => void loadMore(definition.key)}
-                          />
-                        )}
-                      </section>
-                    );
-                  },
-                )}
+                      </div>
+
+                      {laneHasError && ownsLoadMore && (
+                        <p className="text-error mt-2 text-center text-sm" role="status">
+                          Não foi possível carregar mais pedidos.
+                        </p>
+                      )}
+                      {nextCursor && ownsLoadMore && (
+                        <OrderLaneLoadMoreButton
+                          laneTitle={column.title}
+                          loadedCount={allItems.length}
+                          totalCount={lane.total}
+                          isLoading={laneIsLoading}
+                          disabled={laneIsLoading}
+                          onLoadMore={() => void loadMore(column.lane)}
+                        />
+                      )}
+                    </section>
+                  );
+                })}
               </div>
             </div>
           ) : null}
