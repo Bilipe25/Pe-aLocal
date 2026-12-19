@@ -12,11 +12,13 @@ export const metadata = { title: 'Novo produto' };
 export default async function NewProductPage({
   searchParams,
 }: {
-  searchParams: Promise<{ categoryId?: string | string[] }>;
+  searchParams: Promise<{ categoryId?: string | string[]; nome?: string | string[] }>;
 }) {
   const { session, store } = await requireActiveStoreContext(Permission.MANAGE_CATALOG);
   const categories = await categoryRepo.listCategories(session.tenantId, store.id);
-  const { categoryId } = await searchParams;
+  const { categoryId, nome } = await searchParams;
+  // Vem da busca vazia do catálogo: "Criar produto “pizza”".
+  const requestedName = (Array.isArray(nome) ? nome[0] : nome)?.trim().slice(0, 120) || undefined;
   const requestedCategory = categories.find(
     (category) => category.id === (Array.isArray(categoryId) ? categoryId[0] : categoryId),
   );
@@ -50,7 +52,11 @@ export default async function NewProductPage({
             <h2 id="product-data-heading" className="text-text-primary mb-5 text-lg font-semibold">
               Dados do produto
             </h2>
-            <ProductForm categories={categories} defaultCategoryId={requestedCategory?.id} />
+            <ProductForm
+              categories={categories}
+              defaultCategoryId={requestedCategory?.id}
+              defaultName={requestedName}
+            />
           </section>
         </div>
       )}

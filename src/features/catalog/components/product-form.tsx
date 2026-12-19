@@ -50,9 +50,16 @@ interface ProductFormProps {
   };
   /** Categoria já escolhida ao criar a partir de uma categoria. */
   defaultCategoryId?: string;
+  /** Nome sugerido para um produto novo. */
+  defaultName?: string;
 }
 
-export function ProductForm({ categories, product, defaultCategoryId }: ProductFormProps) {
+export function ProductForm({
+  categories,
+  product,
+  defaultCategoryId,
+  defaultName,
+}: ProductFormProps) {
   const router = useRouter();
   const isEditing = !!product;
   const [error, setError] = useState<string | null>(null);
@@ -313,7 +320,7 @@ export function ProductForm({ categories, product, defaultCategoryId }: ProductF
         <Input
           id="name"
           name="name"
-          defaultValue={product?.name ?? ''}
+          defaultValue={product?.name ?? defaultName ?? ''}
           required
           placeholder="Ex: X-Burguer Clássico"
         />

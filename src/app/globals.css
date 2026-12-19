@@ -13215,6 +13215,14 @@ button.storefront-more-row:active {
   animation: ai-launcher-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+/* Lista de produtos no celular: a barra de busca e "+ Produto" ocupa o canto;
+   a IA fica no menu ⋯ do catálogo. */
+@media (max-width: 79.99rem) {
+  body:has([data-catalog-bottom-bar]) .ai-launcher {
+    display: none;
+  }
+}
+
 @keyframes ai-launcher-in {
   from {
     opacity: 0;

@@ -2,7 +2,10 @@ import { test, expect } from '@playwright/test';
 import { credentialsFromEnv, loginAs } from './helpers';
 
 test.describe('Gerenciamento do Catálogo no Painel', () => {
-  test('navega pelo catálogo, realiza busca e acessa itens arquivados', async ({ page }) => {
+  test('navega pelo catálogo, realiza busca e acessa itens arquivados', async ({
+    page,
+    isMobile,
+  }) => {
     const credentials = credentialsFromEnv('OWNER');
     test.skip(!credentials, 'Credenciais E2E_OWNER_EMAIL / E2E_OWNER_PASSWORD não configuradas.');
 
@@ -11,31 +14,37 @@ test.describe('Gerenciamento do Catálogo no Painel', () => {
     await loginAs(page, credentials);
     await page.goto('/dashboard/catalog');
 
-    // Verifica elementos fundamentais da Fase 7 e 4 na página do catálogo
     await expect(page.getByRole('heading', { name: 'Produtos', level: 1 })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Categorias', exact: true })).toBeVisible();
 
-    // Presença dos botões de ação principais
-    await expect(page.getByRole('link', { name: /Arquivados/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Nova categoria', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Novo produto', exact: true })).toBeVisible();
-
-    // Campo de busca com debounce
-    const searchInput = page.getByPlaceholder('Buscar produto ou categoria…');
+    // Celular: busca e "+ Produto" na barra de baixo. Computador: busca no topo da lista.
+    const searchInput = page.getByPlaceholder(
+      isMobile ? 'Buscar produto' : 'Buscar produto pelo nome',
+      { exact: true },
+    );
     await expect(searchInput).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: isMobile ? 'Produto' : 'Novo produto', exact: true }),
+    ).toBeVisible();
 
-    // Teste de digitação na busca
     await searchInput.fill('ItemInexistenteParaTeste999');
-    await expect(page.getByText(/Nenhum resultado para/i)).toBeVisible();
-
-    // Limpar a busca
+    await expect(page.getByText(/Nenhum produto com/i)).toBeVisible();
     await searchInput.fill('');
 
-    // Navegar para a página de itens arquivados
-    await page.getByRole('link', { name: /Arquivados/i }).click();
+    // Arquivados fica no ⋯: folha de baixo no celular, menu no computador.
+    if (isMobile) {
+      await page.getByRole('button', { name: 'Mais ações do catálogo' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Catálogo' });
+      await expect(sheet.getByRole('link', { name: 'Nova categoria' })).toBeVisible();
+      await sheet.getByRole('link', { name: 'Arquivados' }).click();
+    } else {
+      await expect(page.getByRole('link', { name: 'Nova categoria', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Mais ações: organizar ordem, arquivados' }).click();
+      await page.getByRole('menuitem', { name: 'Arquivados' }).click();
+    }
     await expect(page).toHaveURL(/\/dashboard\/catalog\/archived/);
     await expect(page.getByRole('heading', { name: 'Itens Arquivados' })).toBeVisible();
 
-    // Voltar para o catálogo
     await page.getByRole('link', { name: /Voltar ao catálogo/i }).click();
     await expect(page).toHaveURL(/\/dashboard\/catalog/);
   });

@@ -622,23 +622,28 @@ export function TemplateTool({
 
 type ToolKey = 'prices' | 'pause' | 'import' | 'ai-import' | 'template';
 
-export function CatalogToolsBar({
-  categories,
-  products,
-  canManageCatalog,
-  canManageAvailability,
-  aiAvailable = false,
-}: {
+interface CatalogToolsOptions {
   categories: ToolCategory[];
   products: ToolProduct[];
   canManageCatalog: boolean;
   canManageAvailability: boolean;
   /** Assistente de IA configurado (importar de texto). */
   aiAvailable?: boolean;
-}) {
+}
+
+/**
+ * Itens de Ferramentas e IA, mais as janelas que eles abrem. Usado pela barra
+ * do computador e pelo menu ⋯ do celular, que mostram os mesmos itens.
+ */
+export function useCatalogTools({
+  categories,
+  products,
+  canManageCatalog,
+  canManageAvailability,
+  aiAvailable = false,
+}: CatalogToolsOptions) {
   const [openTool, setOpenTool] = useState<ToolKey | null>(null);
   const setOpen = (key: ToolKey) => (open: boolean) => setOpenTool(open ? key : null);
-  if (!canManageCatalog && !canManageAvailability) return null;
 
   const tools = (
     [
@@ -709,21 +714,8 @@ export function CatalogToolsBar({
         ]
       : [];
 
-  return (
-    <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Ações rápidas">
-      <ToolMenu
-        label="Ferramentas"
-        icon={<Wrench aria-hidden="true" />}
-        items={tools}
-        triggerClassName="text-text-primary hover:bg-surface-secondary"
-      />
-      <ToolMenu
-        label="IA"
-        icon={<AiMark aria-hidden="true" />}
-        items={aiTools}
-        triggerClassName="border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100 border"
-      />
-
+  const dialogs = (
+    <>
       <BulkPriceTool
         open={openTool === 'prices'}
         onOpenChange={setOpen('prices')}
@@ -736,6 +728,31 @@ export function CatalogToolsBar({
         <AiMenuImportTool open={openTool === 'ai-import'} onOpenChange={setOpen('ai-import')} />
       ) : null}
       <TemplateTool open={openTool === 'template'} onOpenChange={setOpen('template')} />
+    </>
+  );
+
+  return { tools, aiTools, dialogs };
+}
+
+export function CatalogToolsBar(props: CatalogToolsOptions) {
+  const { tools, aiTools, dialogs } = useCatalogTools(props);
+  if (!props.canManageCatalog && !props.canManageAvailability) return null;
+
+  return (
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Ações rápidas">
+      <ToolMenu
+        label="Ferramentas"
+        icon={<Wrench aria-hidden="true" />}
+        items={tools}
+        triggerClassName="text-text-primary hover:bg-surface-secondary"
+      />
+      <ToolMenu
+        label="IA"
+        icon={<AiMark aria-hidden="true" />}
+        items={aiTools}
+        triggerClassName="border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100 border"
+      />
+      {dialogs}
     </div>
   );
 }
