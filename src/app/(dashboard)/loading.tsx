@@ -1,4 +1,11 @@
+'use client';
+
+import { usePathname } from 'next/navigation';
+import { OverviewSkeleton } from '@/components/dashboard/overview-skeleton';
+
 export default function DashboardLoading() {
+  const pathname = usePathname();
+  if (pathname === '/dashboard') return <OverviewSkeleton />;
   return (
     <div className="space-y-6" role="status" aria-label="Carregando painel">
       <div className="space-y-2">

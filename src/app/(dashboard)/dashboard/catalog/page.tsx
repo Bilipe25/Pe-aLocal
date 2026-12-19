@@ -11,8 +11,13 @@ import { isAiAvailable } from '@/server/services/ai-assistant.service';
 
 export const metadata = { title: 'Produtos' };
 
-export default async function CatalogPage() {
+export default async function CatalogPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { session, store } = await requireActiveStoreContext(Permission.VIEW_CATALOG);
+  const initialFilter = (await searchParams).filter === 'sold-out' ? 'sold-out' : 'all';
   const [categories, products, readinessIssues] = await Promise.all([
     categoryRepo.listCategories(session.tenantId, store.id),
     productRepo.listProducts(session.tenantId, store.id),
@@ -58,6 +63,8 @@ export default async function CatalogPage() {
         />
       ) : (
         <CatalogClientView
+          key={initialFilter}
+          initialFilter={initialFilter}
           categories={categories}
           products={products}
           readinessIssues={readinessIssues}

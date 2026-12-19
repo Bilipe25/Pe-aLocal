@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useState, type ReactElement } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowRight, ChevronDown, X } from 'lucide-react';
 
@@ -19,7 +19,7 @@ export interface DashboardStoreStatus {
   canChange: boolean;
 }
 
-const STATE_PRESENTATION: Record<
+export const STATE_PRESENTATION: Record<
   EffectiveStoreAvailabilityState,
   { label: string; pill: string; dot: string }
 > = {
@@ -72,9 +72,11 @@ const STATE_PRESENTATION: Record<
 export function MobileStoreStatus({
   storeStatus,
   share,
+  trigger,
 }: {
   storeStatus: DashboardStoreStatus;
   share?: { storeName: string; storeUrl: string };
+  trigger?: ReactElement;
 }) {
   const [open, setOpen] = useState(false);
   const presentation = STATE_PRESENTATION[storeStatus.state];
@@ -82,18 +84,20 @@ export function MobileStoreStatus({
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>
-        <button
-          type="button"
-          aria-label={`Status da loja: ${presentation.label}. Alterar status`}
-          className={cn(
-            'focus-visible:ring-brand-500 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border pr-2 pl-2.5 text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none',
-            presentation.pill,
-          )}
-        >
-          <span className={cn('h-2 w-2 rounded-full', presentation.dot)} aria-hidden="true" />
-          {presentation.label}
-          <ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
-        </button>
+        {trigger ?? (
+          <button
+            type="button"
+            aria-label={`Status da loja: ${presentation.label}. Alterar status`}
+            className={cn(
+              'dashboard-status-pill focus-visible:ring-brand-500 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border pr-2 pl-2.5 text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none',
+              presentation.pill,
+            )}
+          >
+            <span className={cn('h-2 w-2 rounded-full', presentation.dot)} aria-hidden="true" />
+            {presentation.label}
+            <ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
+          </button>
+        )}
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="order-details-overlay fixed inset-0 z-40" />

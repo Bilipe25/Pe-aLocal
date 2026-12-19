@@ -60,9 +60,11 @@ function SummaryBody({ text }: { text: string }) {
 export function AiDailySummary({
   className,
   initialSummary = null,
+  overview = false,
 }: {
   className?: string;
   initialSummary?: { text: string; generatedAt: string } | null;
+  overview?: boolean;
 }) {
   const { storeId } = useAiScope();
   const [loading, setLoading] = useState(false);
@@ -86,23 +88,45 @@ export function AiDailySummary({
 
   return (
     <section
-      className={cn('bg-surface shadow-card rounded-xl p-4 sm:p-5', className)}
+      className={cn(
+        overview
+          ? 'overview-ai-summary border-t px-4 py-3'
+          : 'bg-surface shadow-card rounded-xl p-4 sm:p-5',
+        className,
+      )}
       aria-labelledby="ai-daily-summary-title"
       aria-busy={loading}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div
+        className={
+          overview ? 'flex items-center gap-3' : 'flex flex-wrap items-start justify-between gap-3'
+        }
+      >
+        {overview && <AiMark className="text-brand-700 size-[22px] shrink-0" aria-hidden="true" />}
+        <div className={overview ? 'min-w-0 flex-1' : 'min-w-0'}>
           <h2
             id="ai-daily-summary-title"
-            className="text-heading flex items-center gap-2 font-semibold"
+            className={
+              overview
+                ? 'text-[13px] leading-[18px] font-semibold'
+                : 'text-heading flex items-center gap-2 font-semibold'
+            }
           >
-            <AiMark className="text-garrafa-700 size-5" aria-hidden="true" />
-            Resumo do dia
+            {!overview && <AiMark className="text-garrafa-700 size-5" aria-hidden="true" />}
+            {overview ? 'Resumo do dia com IA' : 'Resumo do dia'}
           </h2>
-          <p className="text-text-secondary mt-1 text-sm">
+          <p
+            className={
+              overview
+                ? 'text-text-secondary text-[13px] leading-[18px]'
+                : 'text-text-secondary mt-1 text-sm'
+            }
+          >
             {summary
               ? `Feito às ${timeLabel(summary.generatedAt)} com os números do painel.`
-              : 'A IA lê seus números de hoje e da semana e mostra o que importa em 3 pontos.'}
+              : overview
+                ? 'Lê seus números de hoje e da semana e mostra o que importa em 3 pontos.'
+                : 'A IA lê seus números de hoje e da semana e mostra o que importa em 3 pontos.'}
           </p>
         </div>
         {!summary ? (
@@ -110,15 +134,16 @@ export function AiDailySummary({
             type="button"
             size="sm"
             variant="outline"
+            className={overview ? 'overview-button overview-soft-button shrink-0' : undefined}
             onClick={() => generate(false)}
             disabled={loading}
           >
             {loading ? (
               <Loader2 className="animate-spin" aria-hidden="true" />
-            ) : (
+            ) : !overview ? (
               <AiMark aria-hidden="true" />
-            )}
-            {loading ? 'Analisando…' : 'Resumir meu dia'}
+            ) : null}
+            {loading ? 'Analisando…' : overview ? 'Resumir' : 'Resumir meu dia'}
           </Button>
         ) : (
           <Button

@@ -275,6 +275,7 @@ export function OrdersPanel({
     [initialLocalDate, searchParams],
   );
   const [localDate, setLocalDate] = useState(initialLocalDate);
+  const [staleOnly, setStaleOnly] = useState(() => searchParams.get('stale') === '1');
   const [filterState, setFilterState] = useState(() => ({
     filters: initialFilters,
     searchToken: 'none',
@@ -469,10 +470,10 @@ export function OrdersPanel({
       return latest ? current.filter((item) => item.orderId !== latest.orderId) : current;
     });
   }, [setRecentNewOrders, setSelectedOrderId]);
-  const openFiltersFromShell = useCallback(
-    () => setMobileFiltersOpen(true),
-    [setMobileFiltersOpen],
-  );
+  const openFiltersFromShell = useCallback(() => {
+    setStaleOnly(false);
+    setMobileFiltersOpen(true);
+  }, [setMobileFiltersOpen]);
   const activeFilterCount = getAdvancedFilterCount(filters, localDate, historyMode);
 
   useEffect(() => {
@@ -521,9 +522,11 @@ export function OrdersPanel({
 
   useEffect(() => {
     selectedOrderRef.current = selectedOrderId;
-    const query = filtersToUrl(filters, selectedOrderId);
+    const params = new URLSearchParams(filtersToUrl(filters, selectedOrderId));
+    if (staleOnly) params.set('stale', '1');
+    const query = params.toString();
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
-  }, [filters, pathname, router, selectedOrderId]);
+  }, [filters, pathname, router, selectedOrderId, staleOnly]);
 
   useEffect(() => {
     let timeout: number;
@@ -617,6 +620,7 @@ export function OrdersPanel({
   }
 
   function changeBoardView(showHistory: boolean) {
+    setStaleOnly(false);
     updateFilters((current) => ({
       ...current,
       statuses: showHistory ? [...ORDER_FINISHED_STATUSES] : [...ORDER_ACTIVE_STATUSES],
@@ -682,43 +686,55 @@ export function OrdersPanel({
           </p>
         )}
 
-        <OrderBoardViewTabs
-          historyMode={historyMode}
-          activeOrderCount={activeOrderCount}
-          onChange={changeBoardView}
-        />
+        {staleOnly ? (
+          <div className="border-border bg-surface flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3">
+            <strong>Pedidos abertos há mais de 24 h</strong>
+            <Button type="button" variant="outline" onClick={() => setStaleOnly(false)}>
+              Ver todos os pedidos
+            </Button>
+          </div>
+        ) : (
+          <OrderBoardViewTabs
+            historyMode={historyMode}
+            activeOrderCount={activeOrderCount}
+            onChange={changeBoardView}
+          />
+        )}
 
-        {boardQuery.data && !historyMode ? (
-          <>
-            <OrderBoardMetrics
-              summary={{
-                ...boardQuery.data.summary,
-                delayedCount:
-                  temporalSummaryQuery.data &&
-                  temporalSummaryQuery.dataUpdatedAt > boardQuery.dataUpdatedAt
-                    ? temporalSummaryQuery.data.delayedCount
-                    : boardQuery.data.summary.delayedCount,
-              }}
-            />
-            <OrderMobileStageSelector
-              summary={boardQuery.data.summary}
-              value={mobileLane}
-              onChange={setMobileLane}
-            />
-          </>
-        ) : !historyMode ? (
-          <div className="bg-surface-tertiary h-16 animate-pulse rounded-xl" />
-        ) : null}
+        {!staleOnly &&
+          (boardQuery.data && !historyMode ? (
+            <>
+              <OrderBoardMetrics
+                summary={{
+                  ...boardQuery.data.summary,
+                  delayedCount:
+                    temporalSummaryQuery.data &&
+                    temporalSummaryQuery.dataUpdatedAt > boardQuery.dataUpdatedAt
+                      ? temporalSummaryQuery.data.delayedCount
+                      : boardQuery.data.summary.delayedCount,
+                }}
+              />
+              <OrderMobileStageSelector
+                summary={boardQuery.data.summary}
+                value={mobileLane}
+                onChange={setMobileLane}
+              />
+            </>
+          ) : !historyMode ? (
+            <div className="bg-surface-tertiary h-16 animate-pulse rounded-xl" />
+          ) : null)}
 
-        <OrderFilters
-          filters={filters}
-          localDate={localDate}
-          timeZone={timeZone}
-          historyMode={historyMode}
-          mobileOpen={mobileFiltersOpen}
-          onMobileOpenChange={setMobileFiltersOpen}
-          onChange={updateFilters}
-        />
+        {!staleOnly && (
+          <OrderFilters
+            filters={filters}
+            localDate={localDate}
+            timeZone={timeZone}
+            historyMode={historyMode}
+            mobileOpen={mobileFiltersOpen}
+            onMobileOpenChange={setMobileFiltersOpen}
+            onChange={updateFilters}
+          />
+        )}
 
         <p className="sr-only" aria-live="polite" aria-atomic="true">
           {boardQuery.isFetching
@@ -766,7 +782,10 @@ export function OrdersPanel({
           </p>
         )}
 
-        {!historyMode && boardQuery.data?.scheduled && boardQuery.data.scheduled.total > 0 ? (
+        {!staleOnly &&
+        !historyMode &&
+        boardQuery.data?.scheduled &&
+        boardQuery.data.scheduled.total > 0 ? (
           <section
             className="border-info/30 bg-info-light/40 rounded-xl border p-3"
             aria-labelledby="orders-scheduled-heading"
@@ -813,6 +832,7 @@ export function OrdersPanel({
 
         {!historyMode && boardQuery.data?.stale && boardQuery.data.stale.total > 0 ? (
           <StaleOrdersSection
+            expanded={staleOnly}
             stale={boardQuery.data.stale}
             storeId={storeId}
             authorizationScope={authorizationScope}
@@ -824,6 +844,11 @@ export function OrdersPanel({
           />
         ) : null}
 
+        {staleOnly && boardQuery.data?.stale?.total === 0 && (
+          <p className="bg-surface text-text-secondary rounded-xl border p-4">
+            Nenhum pedido aberto há mais de 24 h.
+          </p>
+        )}
         <div className="min-w-0">
           {boardQuery.isLoading ? (
             <OrdersBoardSkeleton historyMode={historyMode} />
@@ -835,7 +860,7 @@ export function OrdersPanel({
                 <RefreshCw aria-hidden="true" /> Tentar novamente
               </Button>
             </div>
-          ) : boardQuery.data ? (
+          ) : boardQuery.data && !staleOnly ? (
             <div
               id="orders-board-region"
               className="orders-board-scroll"

@@ -1,22 +1,57 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Check, Copy, Loader2, MessageCircle, RefreshCw } from 'lucide-react';
 import { AiMark } from '@/features/ai/components/ai-mark';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { generateReviewReplyAction, type ReviewReplyResult } from '@/features/ai/insight-actions';
+import {
+  confirmReviewReplyAction,
+  generateReviewReplyAction,
+  type ReviewReplyResult,
+} from '@/features/ai/insight-actions';
 
 /**
  * "Responder com IA" numa avaliação: a IA sugere a mensagem, o dono pode
  * editar e envia pelo WhatsApp do cliente (ou copia). Nada é enviado sozinho.
  */
-export function AiReviewReply({ orderId }: { orderId: string }) {
+export function AiReviewReply({
+  orderId,
+  overview = false,
+  answered = false,
+  aiEnabled = true,
+}: {
+  orderId: string;
+  overview?: boolean;
+  answered?: boolean;
+  aiEnabled?: boolean;
+}) {
+  const router = useRouter();
   const [reply, setReply] = useState<ReviewReplyResult | null>(null);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+
+  async function confirmReply() {
+    setConfirming(true);
+    try {
+      const result = await confirmReviewReplyAction(orderId);
+      if (!result.success) {
+        toast.error(result.error.message);
+        return;
+      }
+      toast.success('Avaliação marcada como respondida.');
+      setReply(null);
+      router.refresh();
+    } catch {
+      toast.error('Não foi possível confirmar a resposta.');
+    } finally {
+      setConfirming(false);
+    }
+  }
 
   async function generate(previous?: string) {
     setLoading(true);
@@ -43,21 +78,43 @@ export function AiReviewReply({ orderId }: { orderId: string }) {
     }
   }
 
+  if (answered)
+    return <p className="text-success mt-2 text-sm font-semibold">Resposta confirmada</p>;
+
   if (!reply) {
     return (
-      <button
-        type="button"
-        onClick={() => generate()}
-        disabled={loading}
-        className="text-brand-700 hover:bg-brand-50 focus-visible:ring-brand-500 mt-1.5 inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60"
-      >
-        {loading ? (
-          <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-        ) : (
-          <AiMark className="size-3.5" aria-hidden="true" />
+      <div className="flex flex-wrap items-center gap-2">
+        {aiEnabled && (
+          <button
+            type="button"
+            onClick={() => generate()}
+            disabled={loading}
+            className={
+              overview
+                ? 'overview-text-action mt-1.5'
+                : 'text-brand-700 hover:bg-brand-50 focus-visible:ring-brand-500 mt-1.5 inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60'
+            }
+          >
+            {loading ? (
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <AiMark className={overview ? 'size-[18px]' : 'size-3.5'} aria-hidden="true" />
+            )}
+            {loading ? 'Escrevendo…' : 'Responder com IA'}
+          </button>
         )}
-        {loading ? 'Escrevendo…' : 'Responder com IA'}
-      </button>
+        {!overview && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={confirming}
+            onClick={confirmReply}
+          >
+            Marcar como respondida
+          </Button>
+        )}
+      </div>
     );
   }
 
@@ -104,6 +161,15 @@ export function AiReviewReply({ orderId }: { orderId: string }) {
             <RefreshCw aria-hidden="true" />
           )}
           Outra versão
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={confirming}
+          onClick={confirmReply}
+        >
+          <Check aria-hidden="true" /> Marcar como respondida
         </Button>
       </div>
       {!reply.whatsappUrl ? (
