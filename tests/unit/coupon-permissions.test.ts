@@ -8,9 +8,9 @@ describe('permissões administrativas de cupons', () => {
     expect(hasTenantPermission(TenantRole.OWNER, Permission.MANAGE_COUPONS)).toBe(true);
   });
 
-  it('mantém o MANAGER somente leitura', () => {
+  it('permite ao MANAGER consultar e editar, como nas ofertas', () => {
     expect(hasTenantPermission(TenantRole.MANAGER, Permission.VIEW_COUPONS)).toBe(true);
-    expect(hasTenantPermission(TenantRole.MANAGER, Permission.MANAGE_COUPONS)).toBe(false);
+    expect(hasTenantPermission(TenantRole.MANAGER, Permission.MANAGE_COUPONS)).toBe(true);
   });
 
   it('não concede acesso ao ATTENDANT', () => {

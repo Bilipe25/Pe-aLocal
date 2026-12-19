@@ -27,7 +27,7 @@ const coupon = {
 };
 
 describe('CouponsManager', () => {
-  it('mantém o MANAGER em uma experiência somente leitura', () => {
+  it('mantém quem não pode editar em uma experiência somente leitura', () => {
     render(
       <CouponsManager
         coupons={[coupon]}
@@ -41,13 +41,13 @@ describe('CouponsManager', () => {
       />,
     );
 
-    expect(screen.getByText(/somente o proprietário/i)).toBeInTheDocument();
+    expect(screen.getByText(/proprietários e gerentes podem criar/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /novo cupom/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /editar/i })).not.toBeInTheDocument();
     expect(screen.getByText('BEMVINDO10')).toBeInTheDocument();
   });
 
-  it('oferece criação, edição e exclusão ao OWNER', () => {
+  it('oferece criação, edição e exclusão a quem pode editar', () => {
     render(
       <CouponsManager
         coupons={[coupon]}

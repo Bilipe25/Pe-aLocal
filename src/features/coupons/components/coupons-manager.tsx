@@ -169,8 +169,8 @@ export function CouponsManager({
         <div className="border-info/25 bg-info-light text-text-primary flex items-start gap-3 rounded-lg border p-3 text-sm">
           <Eye className="text-info mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <p>
-            Seu perfil pode consultar regras e resultados. Somente o proprietário pode criar, editar
-            ou excluir cupons.
+            Seu perfil pode consultar regras e resultados. Proprietários e gerentes podem criar,
+            editar ou excluir cupons.
           </p>
         </div>
       )}
