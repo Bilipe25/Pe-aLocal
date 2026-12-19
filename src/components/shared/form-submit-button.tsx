@@ -8,17 +8,21 @@ import { usePreservingFormPending } from '@/components/shared/preserving-form';
 
 interface FormSubmitButtonProps extends ButtonProps {
   pendingLabel?: string;
+  /** Mantém o botão ocupado enquanto a próxima tela carrega. */
+  pending?: boolean;
 }
 
 export function FormSubmitButton({
   children,
   pendingLabel = 'Salvando…',
   disabled,
+  pending: pendingProp = false,
   ...props
 }: FormSubmitButtonProps) {
   const { pending: actionPending } = useFormStatus();
   const preservingFormPending = usePreservingFormPending();
-  const pending = actionPending || preservingFormPending;
+  // `pending` de fora cobre a troca de tela que vem depois de salvar.
+  const pending = actionPending || preservingFormPending || pendingProp;
 
   return (
     <Button type="submit" disabled={disabled || pending} aria-busy={pending} {...props}>

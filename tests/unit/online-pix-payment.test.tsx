@@ -5,6 +5,9 @@ import { OnlinePixPayment } from '@/components/storefront/online-pix-payment';
 
 const mocks = vi.hoisted(() => ({ reportCheckoutConversionEvent: vi.fn() }));
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+}));
 vi.mock('@/lib/checkout/telemetry', () => ({
   reportCheckoutConversionEvent: mocks.reportCheckoutConversionEvent,
 }));

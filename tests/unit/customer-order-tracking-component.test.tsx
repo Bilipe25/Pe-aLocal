@@ -6,6 +6,9 @@ const mocks = vi.hoisted(() => ({
   useCustomerOrderTracking: vi.fn(),
 }));
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+}));
 vi.mock('@/hooks/use-customer-order-tracking', () => ({
   useCustomerOrderTracking: mocks.useCustomerOrderTracking,
 }));

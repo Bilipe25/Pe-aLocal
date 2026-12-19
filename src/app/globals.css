@@ -13451,3 +13451,28 @@ button.storefront-more-row:active {
 .overview-shell.dark .dashboard-sidebar {
   background: var(--overview-side);
 }
+
+/* Barra de troca de tela: aparece no clique e some quando a tela nova chega. */
+.navigation-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 70;
+  height: 3px;
+  pointer-events: none;
+}
+
+.navigation-progress-bar {
+  height: 100%;
+  opacity: 0;
+  transform: scaleX(0);
+  transform-origin: left center;
+  background: var(--nav-progress-color, var(--color-brand-600));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--nav-progress-color, var(--color-brand-600)) 45%, transparent);
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navigation-progress-bar {
+    transform: none;
+  }
+}

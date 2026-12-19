@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import { ImagePlus, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -45,7 +45,7 @@ export function CategoryForm({
   preset,
   cancelHref = '/dashboard/catalog/categories/new',
 }: CategoryFormProps) {
-  const router = useRouter();
+  const { navigate, isNavigating } = useNavigationTransition();
   const [error, setError] = useState<string | null>(null);
   const initial = {
     name: preset?.name ?? '',
@@ -103,8 +103,7 @@ export function CategoryForm({
         ? `Categoria criada com ${samples === 1 ? '1 produto de exemplo' : `${samples} produtos de exemplo`}. Eles estão pausados: ajuste os preços e mostre no cardápio.`
         : 'Categoria criada! Agora cadastre os produtos dela.',
     );
-    router.push(categoryHref(result.data.id, 'produtos'));
-    router.refresh();
+    navigate(categoryHref(result.data.id, 'produtos'), { refresh: true });
   }
 
   return (
@@ -191,6 +190,7 @@ export function CategoryForm({
           <Link href={cancelHref}>Cancelar</Link>
         </Button>
         <FormSubmitButton
+          pending={isNavigating}
           pendingLabel="Criando…"
           className="h-12 w-full text-[0.9375rem] xl:h-11 xl:w-auto xl:px-4"
         >

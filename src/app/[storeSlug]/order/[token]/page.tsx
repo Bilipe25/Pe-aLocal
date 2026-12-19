@@ -42,8 +42,11 @@ interface OrderPageProps {
 
 export async function generateMetadata({ params }: OrderPageProps) {
   const { storeSlug, token } = await params;
-  const store = await getPublicStoreShellBySlug(storeSlug);
-  const order = await getTrackedOrder(token);
+  // Loja e pedido não dependem um do outro: busca os dois ao mesmo tempo.
+  const [store, order] = await Promise.all([
+    getPublicStoreShellBySlug(storeSlug),
+    getTrackedOrder(token),
+  ]);
 
   if (!order || !store || order.store.slug !== storeSlug) {
     return {
@@ -126,8 +129,11 @@ const paymentMap = {
 
 export default async function OrderPage({ params }: OrderPageProps) {
   const { storeSlug, token } = await params;
-  const store = await getPublicStoreShellBySlug(storeSlug);
-  const order = await getTrackedOrder(token);
+  // Loja e pedido não dependem um do outro: busca os dois ao mesmo tempo.
+  const [store, order] = await Promise.all([
+    getPublicStoreShellBySlug(storeSlug),
+    getTrackedOrder(token),
+  ]);
 
   if (!order || !store) {
     if (await isPublicOrderTokenExpired(token, storeSlug)) {

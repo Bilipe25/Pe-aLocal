@@ -1,13 +1,13 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
 export function ResetPasswordForm() {
-  const router = useRouter();
+  const { navigate } = useNavigationTransition();
   const [message, setMessage] = useState<string>();
   const [loading, setLoading] = useState(false);
 
@@ -28,7 +28,7 @@ export function ResetPasswordForm() {
     const result = (await response.json()) as { message: string };
     setMessage(result.message);
     setLoading(false);
-    if (response.ok) setTimeout(() => router.replace('/dashboard'), 800);
+    if (response.ok) setTimeout(() => navigate('/dashboard', { replace: true }), 800);
   }
 
   return (

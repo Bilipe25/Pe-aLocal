@@ -36,6 +36,7 @@ import { cn } from '@/lib/utils';
 import type { CustomerOrderTrackingStateDTO } from '@/types/order-tracking';
 import { OrderPushSubscription } from '@/components/pwa/order-push-subscription';
 import type { CartSnapshot } from '@/stores/cart-store';
+import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import { useCartStore } from '@/stores/cart-store';
 import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
 
@@ -185,6 +186,7 @@ export function CustomerOrderTracking({
     onExpired: expireCustomerOrderAccess,
   });
   const now = useMinuteClock();
+  const { navigate } = useNavigationTransition();
 
   if (tracking.expired || !tracking.state) {
     return <ExpiredOrderAccess storeSlug={storeSlug} />;
@@ -250,9 +252,9 @@ export function CustomerOrderTracking({
       const cart = useCartStore.getState();
       cart.setStore(backup.storeId, storeSlug);
       cart.restoreSnapshot(backup.snapshot, useCartStore.getState().revision);
-      window.location.assign(`/${encodeURIComponent(storeSlug)}/cart`);
+      navigate(`/${encodeURIComponent(storeSlug)}/cart`);
     } catch {
-      window.location.assign(`/${encodeURIComponent(storeSlug)}`);
+      navigate(`/${encodeURIComponent(storeSlug)}`);
     }
   };
 

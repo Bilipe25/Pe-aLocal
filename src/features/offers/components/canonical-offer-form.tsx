@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import { Minus, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -77,7 +77,7 @@ export function CanonicalOfferForm({
   offer?: CanonicalOfferEditorData;
   initialProductIds?: string[];
 }) {
-  const router = useRouter();
+  const { navigate, isNavigating } = useNavigationTransition();
   const [kind, setKind] = useState<CanonicalKind>(offer?.kind ?? initialKind);
   const [error, setError] = useState<string | null>(null);
   const [fixedPrice, setFixedPrice] = useState(offer?.fixedPrice ?? 0);
@@ -102,6 +102,8 @@ export function CanonicalOfferForm({
   const [imageAssetId, setImageAssetId] = useState(offer?.imageAssetId ?? null);
   const [uploading, setUploading] = useState(false);
   const savingRef = useRef(false);
+  // Continua "Salvando…" até a lista de ofertas aparecer.
+  const busy = saving || isNavigating;
   const byId = useMemo(() => new Map(products.map((product) => [product.id, product])), [products]);
   const productOffer = ['PRODUCT_FIXED_PRICE', 'QUANTITY_FIXED_PRICE', 'BOGO'].includes(kind);
   const flexibleCombo = kind === 'COMBO_FLEXIBLE' || kind === 'COMBO_FIXED';
@@ -176,8 +178,7 @@ export function CanonicalOfferForm({
         return;
       }
       toast.success(offer ? 'Oferta atualizada.' : 'Oferta salva.');
-      router.push('/dashboard/offers');
-      router.refresh();
+      navigate('/dashboard/offers', { refresh: true });
     } catch {
       setError('Não foi possível salvar. Seus dados foram mantidos; tente novamente.');
     } finally {
@@ -204,7 +205,7 @@ export function CanonicalOfferForm({
               id="offer-kind"
               name="kind"
               value={kind}
-              disabled={Boolean(offer) || saving}
+              disabled={Boolean(offer) || busy}
               onChange={(event) => {
                 const next = event.target.value as CanonicalKind;
                 setKind(next);
@@ -658,12 +659,12 @@ export function CanonicalOfferForm({
         <Button
           type="button"
           variant="ghost"
-          disabled={saving || uploading}
-          onClick={() => router.push('/dashboard/offers')}
+          disabled={busy || uploading}
+          onClick={() => navigate('/dashboard/offers')}
         >
           Cancelar
         </Button>
-        <FormSubmitButton disabled={saving || uploading} pendingLabel="Preparando revisão…">
+        <FormSubmitButton disabled={busy || uploading} pendingLabel="Preparando revisão…">
           Revisar oferta
         </FormSubmitButton>
       </div>
@@ -767,8 +768,8 @@ export function CanonicalOfferForm({
               ))}
             </ul>
           )}
-          <Button type="button" disabled={saving || uploading} onClick={saveReviewed}>
-            {saving ? 'Salvando…' : offer ? 'Confirmar alterações' : 'Confirmar publicação'}
+          <Button type="button" disabled={busy || uploading} onClick={saveReviewed}>
+            {busy ? 'Salvando…' : offer ? 'Confirmar alterações' : 'Confirmar publicação'}
           </Button>
         </section>
       )}

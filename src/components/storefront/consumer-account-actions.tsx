@@ -4,6 +4,8 @@ import { LogOut } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 
+import { startNavigationProgress } from '@/lib/navigation/navigation-progress';
+
 import { Button } from '@/components/ui/button';
 
 export function ConsumerLogoutButton({ storeSlug }: { storeSlug: string }) {
@@ -23,8 +25,13 @@ export function ConsumerLogoutButton({ storeSlug }: { storeSlug: string }) {
             headers: { 'Content-Type': 'application/json' },
             body: '{}',
           });
-          router.replace(`/${storeSlug}/orders`);
-          router.refresh();
+          const href = `/${storeSlug}/orders`;
+          startNavigationProgress(href);
+          // Depois do await a troca de tela precisa de outra transição para manter "Saindo…".
+          startTransition(() => {
+            router.replace(href);
+            router.refresh();
+          });
         })
       }
     >

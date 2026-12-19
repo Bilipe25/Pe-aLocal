@@ -60,6 +60,7 @@ import { useNewOrderBadge } from '@/components/dashboard/use-new-order-badge';
 import { InstallAppButton } from '@/components/pwa/install-app-button';
 import { AiAssistantLauncher } from '@/features/ai/components/ai-assistant-launcher';
 import { useDeviceTheme } from '@/hooks/use-device-theme';
+import { useOptimisticPathname } from '@/lib/navigation/navigation-progress';
 import {
   StorePushSubscription,
   StorePushSubscriptionProvider,
@@ -166,6 +167,7 @@ function Navigation({
   onNavigate?: () => void;
 }) {
   const fallbackHref = '/dashboard/stores';
+  const activePath = useOptimisticPathname(pathname);
   const navItems = [
     {
       href: activeStoreId ? '/dashboard' : fallbackHref,
@@ -284,8 +286,8 @@ function Navigation({
   const activeHref = navItems
     .filter((item) =>
       item.exact
-        ? pathname === item.href
-        : pathname === item.href || pathname.startsWith(`${item.href}/`),
+        ? activePath === item.href
+        : activePath === item.href || activePath.startsWith(`${item.href}/`),
     )
     .reduce<string | null>(
       (best, item) => (best === null || item.href.length > best.length ? item.href : best),
@@ -307,10 +309,10 @@ function Navigation({
               appearance === 'dark'
                 ? active
                   ? 'focus-visible:ring-offset-garrafa-900 bg-white/[0.11] text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] focus-visible:ring-white/80'
-                  : 'focus-visible:ring-offset-garrafa-900 text-white/72 hover:bg-white/[0.06] hover:text-white focus-visible:ring-white/80'
+                  : 'focus-visible:ring-offset-garrafa-900 text-white/72 hover:bg-white/[0.06] hover:text-white focus-visible:ring-white/80 active:bg-white/[0.1]'
                 : active
                   ? 'bg-brand-50 text-brand-700 focus-visible:ring-brand-600'
-                  : 'text-text-secondary hover:bg-surface-secondary hover:text-text-primary focus-visible:ring-brand-500',
+                  : 'text-text-secondary hover:bg-surface-secondary hover:text-text-primary focus-visible:ring-brand-500 active:bg-surface-tertiary',
             )}
           >
             <item.icon
@@ -628,6 +630,7 @@ function MobileBottomNav({
   onOpenMenu: () => void;
 }) {
   const fallbackHref = '/dashboard/stores';
+  const activePath = useOptimisticPathname(pathname);
   const items = [
     {
       href: activeStoreId ? '/dashboard' : fallbackHref,
@@ -654,7 +657,7 @@ function MobileBottomNav({
   ];
 
   const isActive = (item: (typeof items)[number]) =>
-    item.exact ? pathname === item.href : pathname.startsWith(item.href);
+    item.exact ? activePath === item.href : activePath.startsWith(item.href);
   // Páginas que só existem no menu (Clientes, Cupons…) marcam o botão Mais.
   const moreActive = !items.some(isActive);
   const itemClass =
