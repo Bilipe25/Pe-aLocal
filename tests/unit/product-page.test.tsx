@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ProductForm } from '@/features/catalog/components/product-form';
+import { normalizePrice, ProductForm } from '@/features/catalog/components/product-form';
 import { ProductOptionGroupsEditor } from '@/features/catalog/components/product-option-groups-editor';
 
 const mocks = vi.hoisted(() => ({
@@ -97,7 +97,10 @@ describe('página do produto', () => {
     renderProduct();
 
     expect(screen.getByRole('heading', { level: 1, name: 'X-Salada' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Voltar' })).toHaveAttribute('href', '/dashboard/catalog');
+    expect(screen.getByRole('link', { name: 'Voltar' })).toHaveAttribute(
+      'href',
+      '/dashboard/catalog',
+    );
     expect(screen.getByRole('tab', { name: 'Dados' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: /Adicionais/ })).toHaveTextContent('1');
     const [mobileGroup] = screen.getAllByRole('radiogroup', { name: 'Disponibilidade' });
@@ -183,12 +186,60 @@ describe('página do produto', () => {
     expect(screen.getByText('lista de adicionais')).toBeInTheDocument();
   });
 
-  it('produto novo não tem abas e cria com o botão no fim', () => {
-    render(<ProductForm categories={categories} defaultName="Pizza" />);
+  it('produto novo: Adicionais travada até criar e a categoria de origem já escolhida', () => {
+    render(
+      <ProductForm
+        categories={categories}
+        defaultName="Pizza"
+        defaultCategoryId={categories[1]!.id}
+      />,
+    );
 
-    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Novo produto' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Dados' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Adicionais' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(screen.getByLabelText('Nome')).toHaveValue('Pizza');
-    expect(screen.getByRole('button', { name: 'Criar produto' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Categoria')).toHaveValue(categories[1]!.id);
+    expect(screen.getAllByRole('radio', { name: 'À venda' })[0]).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(screen.getByText(/são obrigatórios/)).toBeInTheDocument();
+  });
+
+  it('produto novo vazio: mostra os dois erros e não envia', async () => {
+    render(<ProductForm categories={categories} />);
+
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Criar produto' })[0]!);
+    });
+
+    expect(screen.getByText('Dê um nome ao produto.')).toBeInTheDocument();
+    expect(screen.getByText('Informe o preço.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Nome')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('2 campos para corrigir')).toBeInTheDocument();
+    expect(mocks.createProductAction).not.toHaveBeenCalled();
+  });
+
+  it('produto novo: aceita preço com vírgula e segue para os adicionais', async () => {
+    mocks.createProductAction.mockResolvedValue({ success: true, data: { id: 'new-product' } });
+    render(<ProductForm categories={categories} />);
+
+    fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'X-Salada' } });
+    fireEvent.change(screen.getByLabelText('Preço'), { target: { value: '24,90' } });
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Criar produto' })[0]!);
+    });
+
+    const formData = mocks.createProductAction.mock.calls[0]![0] as FormData;
+    expect(formData.get('basePrice')).toBe('24.90');
+    expect(formData.get('categoryId')).toBe(categories[0]!.id);
+    expect(mocks.push).toHaveBeenCalledWith(
+      '/dashboard/catalog/products/new-product/edit?aba=adicionais',
+    );
   });
 });
 
@@ -256,8 +307,17 @@ describe('adicionais do produto', () => {
       'true',
     );
     expect(screen.getByRole('button', { name: 'Excluir opção' })).toBeInTheDocument();
-    expect(
-      screen.getByRole('group', { name: 'Ordenar opção Bacon extra' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Ordenar opção Bacon extra' })).toBeInTheDocument();
+  });
+});
+
+describe('preço digitado', () => {
+  it('entende vírgula, ponto e milhar', () => {
+    expect(normalizePrice('24,90')).toBe('24.90');
+    expect(normalizePrice('24.9')).toBe('24.90');
+    expect(normalizePrice('1.234,50')).toBe('1234.50');
+    expect(normalizePrice('R$ 9')).toBe('9.00');
+    expect(normalizePrice('')).toBeNull();
+    expect(normalizePrice('abc')).toBeNull();
   });
 });

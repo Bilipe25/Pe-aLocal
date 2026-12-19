@@ -11,8 +11,15 @@ import { getDb } from '@/server/database/client';
 
 export const metadata = { title: 'Editar produto' };
 
-export default async function EditProductPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function EditProductPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ aba?: string | string[] }>;
+}) {
   const { id } = await params;
+  const { aba } = await searchParams;
   const { session, store } = await requireActiveStoreContext(Permission.MANAGE_CATALOG);
   const [product, categories, otherProducts] = await Promise.all([
     productRepo.findProductById(id, session.tenantId),
@@ -54,6 +61,7 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
       categories={categories}
       product={product}
       addonsCount={product.optionGroups.length}
+      initialTab={(Array.isArray(aba) ? aba[0] : aba) === 'adicionais' ? 'adicionais' : 'dados'}
       imageSlot={
         <ProductImageUpload
           key="foto"

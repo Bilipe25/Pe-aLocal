@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   AlertTriangle,
   Archive,
   ArrowUpDown,
+  ChevronDown,
   ChevronRight,
   Info,
   ListTree,
@@ -35,7 +36,11 @@ import { CatalogActionsSheet } from '@/features/catalog/components/catalog-actio
 import { CatalogOrderControls } from '@/features/catalog/components/catalog-order-controls';
 import { CatalogProductThumbnail } from '@/features/catalog/components/catalog-product-thumbnail';
 import { useCatalogTools } from '@/features/catalog/components/catalog-tools';
-import { categoryHref, CategoryMenu, newProductHref } from '@/features/catalog/components/category-actions';
+import {
+  categoryHref,
+  CategoryMenu,
+  newProductHref,
+} from '@/features/catalog/components/category-actions';
 import { ProductAvailabilitySwitch } from '@/features/catalog/components/product-availability-switch';
 import {
   ProductQuickEditPanel,
@@ -95,6 +100,46 @@ interface CatalogClientViewProps {
 type CatalogFilter = string;
 
 const DESKTOP_QUERY = '(min-width: 80rem)';
+const COLLAPSED_KEY = 'pedidolocal:catalogo:categorias-recolhidas';
+const COLLAPSED_EVENT = 'pedidolocal:categorias-recolhidas';
+let memoryCollapsed = '[]';
+
+function subscribeCollapsed(onChange: () => void) {
+  window.addEventListener('storage', onChange);
+  window.addEventListener(COLLAPSED_EVENT, onChange);
+  return () => {
+    window.removeEventListener('storage', onChange);
+    window.removeEventListener(COLLAPSED_EVENT, onChange);
+  };
+}
+
+function readCollapsed(): string {
+  try {
+    return window.localStorage.getItem(COLLAPSED_KEY) ?? memoryCollapsed;
+  } catch {
+    return memoryCollapsed;
+  }
+}
+
+function writeCollapsed(next: Set<string>) {
+  const value = JSON.stringify([...next]);
+  try {
+    window.localStorage.setItem(COLLAPSED_KEY, value);
+  } catch {
+    // Sem armazenamento: não guarda, mas segue funcionando nesta visita.
+    memoryCollapsed = value;
+  }
+  window.dispatchEvent(new Event(COLLAPSED_EVENT));
+}
+
+function parseCollapsed(raw: string): Set<string> {
+  try {
+    const saved: unknown = JSON.parse(raw);
+    return new Set(Array.isArray(saved) ? saved.filter((id) => typeof id === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
 
 function normalize(value: string) {
   return value
@@ -145,7 +190,19 @@ export function CatalogClientView({
   const [reorderMode, setReorderMode] = useState(false);
   const [quickEditId, setQuickEditId] = useState<string | null>(null);
   const [issuesOpen, setIssuesOpen] = useState(false);
+  // Categorias recolhidas ficam guardadas neste aparelho.
+  const collapsedRaw = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => '[]');
+  const collapsedIds = useMemo(() => parseCollapsed(collapsedRaw), [collapsedRaw]);
   const desktopSearchRef = useRef<HTMLInputElement>(null);
+
+  const saveCollapsed = writeCollapsed;
+
+  function toggleCategory(id: string) {
+    const next = new Set(collapsedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    saveCollapsed(next);
+  }
 
   const tools = useCatalogTools({
     categories,
@@ -211,6 +268,9 @@ export function CatalogClientView({
 
   const selectedCategory = categories.find((category) => category.id === filter);
   const visibleCategories = selectedCategory ? [selectedCategory] : categories;
+  const allCollapsed =
+    visibleCategories.length > 0 &&
+    visibleCategories.every((category) => collapsedIds.has(category.id));
   const quickEditProduct = products.find((product) => product.id === quickEditId) ?? null;
   const quickEditData: QuickEditProduct | null = quickEditProduct
     ? {
@@ -406,7 +466,9 @@ export function CatalogClientView({
                 onClick={() => chooseFilter('sold-out')}
               />
               <div className="flex items-center justify-between px-3 pt-3.5 pb-1.5">
-                <span className="text-text-secondary text-[0.8125rem] font-semibold">Categorias</span>
+                <span className="text-text-secondary text-[0.8125rem] font-semibold">
+                  Categorias
+                </span>
                 <Link
                   href="/dashboard/catalog/categories"
                   className="text-brand-700 focus-visible:ring-brand-500 rounded text-[0.8125rem] font-semibold underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:outline-none"
@@ -463,7 +525,9 @@ export function CatalogClientView({
                       <span className="bg-warning size-2 rounded-full" aria-hidden="true" />
                     ) : null}
                     {chip.label}
-                    <span className={cn('font-medium', selected ? 'opacity-80' : 'text-text-secondary')}>
+                    <span
+                      className={cn('font-medium', selected ? 'opacity-80' : 'text-text-secondary')}
+                    >
                       {chip.count}
                     </span>
                   </button>
@@ -591,18 +655,44 @@ export function CatalogClientView({
                 onRefresh={() => router.refresh()}
               />
             ) : (
-              visibleCategories.map((category, categoryIndex) => (
-                <CategorySection
-                  key={category.id}
-                  category={category}
-                  products={productsByCategory.get(category.id) ?? []}
-                  context={rowContext}
-                  canArchiveCatalog={canArchiveCatalog}
-                  canMoveUp={categoryIndex > 0}
-                  canMoveDown={categoryIndex < visibleCategories.length - 1}
-                  hasIssues={(issuesByEntity.get(category.id) ?? []).length > 0}
-                />
-              ))
+              <>
+                {/* Com todas as categorias na tela, dá para recolher ou abrir todas de uma vez. */}
+                {filter === 'all' && visibleCategories.length > 1 ? (
+                  <div className="-mb-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        saveCollapsed(
+                          allCollapsed
+                            ? new Set()
+                            : new Set(visibleCategories.map((category) => category.id)),
+                        )
+                      }
+                      className="text-text-secondary hover:bg-surface-tertiary hover:text-text-primary focus-visible:ring-brand-500 inline-flex h-11 items-center gap-1.5 rounded-[0.625rem] px-3 text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none"
+                    >
+                      <ChevronDown
+                        className={cn('size-4 transition-transform', allCollapsed && '-rotate-90')}
+                        aria-hidden="true"
+                      />
+                      {allCollapsed ? 'Abrir todas' : 'Recolher todas'}
+                    </button>
+                  </div>
+                ) : null}
+                {visibleCategories.map((category, categoryIndex) => (
+                  <CategorySection
+                    key={category.id}
+                    collapsed={filter === 'all' && collapsedIds.has(category.id)}
+                    onToggle={() => toggleCategory(category.id)}
+                    category={category}
+                    products={productsByCategory.get(category.id) ?? []}
+                    context={rowContext}
+                    canArchiveCatalog={canArchiveCatalog}
+                    canMoveUp={categoryIndex > 0}
+                    canMoveDown={categoryIndex < visibleCategories.length - 1}
+                    hasIssues={(issuesByEntity.get(category.id) ?? []).length > 0}
+                  />
+                ))}
+              </>
             )}
           </div>
         </div>
@@ -753,7 +843,10 @@ function RailItem({
 function CategoryCard({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <section
-      className={cn('border-border bg-surface overflow-hidden rounded-[0.875rem] border', className)}
+      className={cn(
+        'border-border bg-surface overflow-hidden rounded-[0.875rem] border',
+        className,
+      )}
     >
       {children}
     </section>
@@ -772,6 +865,8 @@ function AddToCategoryLink({ category }: { category: { id: string; name: string 
 }
 
 function CategorySection({
+  collapsed,
+  onToggle,
   category,
   products,
   context,
@@ -780,6 +875,8 @@ function CategorySection({
   canMoveDown,
   hasIssues,
 }: {
+  collapsed: boolean;
+  onToggle: () => void;
   category: Category;
   products: Product[];
   context: RowContext;
@@ -792,6 +889,7 @@ function CategorySection({
   const [showing, setShowing] = useState(false);
   const schedule = describeCategorySchedule(category);
   const headingId = `catalog-category-${category.id}`;
+  const bodyId = `catalog-category-body-${category.id}`;
   const menuProducts = products.map((product) => ({
     name: product.name,
     basePrice: product.basePrice,
@@ -813,7 +911,20 @@ function CategorySection({
   return (
     <CategoryCard>
       <div aria-labelledby={headingId} role="group">
-        <div className="flex min-h-14 items-center gap-1 py-2 pr-1 pl-4 xl:gap-2 xl:py-1.5 xl:pr-2">
+        <div className="flex min-h-14 items-center gap-1 py-2 pr-1 pl-1 xl:gap-2 xl:py-1.5 xl:pr-2">
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={!collapsed}
+            aria-controls={bodyId}
+            aria-label={`${collapsed ? 'Abrir' : 'Recolher'} ${category.name}`}
+            className="text-text-secondary hover:bg-surface-secondary hover:text-text-primary focus-visible:ring-brand-500 flex size-11 shrink-0 items-center justify-center self-start rounded-[0.625rem] focus-visible:ring-2 focus-visible:outline-none xl:self-center"
+          >
+            <ChevronDown
+              className={cn('size-5 transition-transform duration-150', collapsed && '-rotate-90')}
+              aria-hidden="true"
+            />
+          </button>
           <div className="min-w-0 flex-1">
             <h2
               id={headingId}
@@ -868,43 +979,45 @@ function CategorySection({
           ) : null}
         </div>
 
-        {!category.isActive ? (
-          <div className="bg-surface-tertiary text-text-secondary flex items-center gap-2 border-t border-[rgb(28_25_21/0.07)]! py-1 pr-2 pl-4 text-[0.8125rem] dark:border-white/[0.07]!">
-            <span className="flex-1">Os clientes não veem esta categoria.</span>
-            {context.canManageCatalog ? (
-              <button
-                type="button"
-                onClick={showCategory}
-                disabled={showing}
-                className="text-brand-700 hover:bg-surface-secondary focus-visible:ring-brand-500 inline-flex h-11 items-center gap-1.5 rounded-[0.625rem] px-3 text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60"
-              >
-                {showing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
-                Mostrar
-              </button>
-            ) : null}
-          </div>
-        ) : null}
+        <div id={bodyId} hidden={collapsed}>
+          {!category.isActive ? (
+            <div className="bg-surface-tertiary text-text-secondary flex items-center gap-2 border-t border-[rgb(28_25_21/0.07)]! py-1 pr-2 pl-4 text-[0.8125rem] dark:border-white/[0.07]!">
+              <span className="flex-1">Os clientes não veem esta categoria.</span>
+              {context.canManageCatalog ? (
+                <button
+                  type="button"
+                  onClick={showCategory}
+                  disabled={showing}
+                  className="text-brand-700 hover:bg-surface-secondary focus-visible:ring-brand-500 inline-flex h-11 items-center gap-1.5 rounded-[0.625rem] px-3 text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60"
+                >
+                  {showing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+                  Mostrar
+                </button>
+              ) : null}
+            </div>
+          ) : null}
 
-        {products.length > 0 ? (
-          <div>
-            {products.map((product, index) => (
-              <ProductRow
-                key={product.id}
-                product={product}
-                context={context}
-                canMoveUp={index > 0}
-                canMoveDown={index < products.length - 1}
-              />
-            ))}
-          </div>
-        ) : (
-          <p className="text-text-secondary border-t border-[rgb(28_25_21/0.07)]! px-4 py-4 text-sm dark:border-white/[0.07]!">
-            Nenhum produto nesta categoria.
-          </p>
-        )}
-        {context.canManageCatalog && !context.reorderMode ? (
-          <AddToCategoryLink category={category} />
-        ) : null}
+          {products.length > 0 ? (
+            <div>
+              {products.map((product, index) => (
+                <ProductRow
+                  key={product.id}
+                  product={product}
+                  context={context}
+                  canMoveUp={index > 0}
+                  canMoveDown={index < products.length - 1}
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="text-text-secondary border-t border-[rgb(28_25_21/0.07)]! px-4 py-4 text-sm dark:border-white/[0.07]!">
+              Nenhum produto nesta categoria.
+            </p>
+          )}
+          {context.canManageCatalog && !context.reorderMode ? (
+            <AddToCategoryLink category={category} />
+          ) : null}
+        </div>
       </div>
     </CategoryCard>
   );
@@ -939,20 +1052,20 @@ function ProductRow({
 }) {
   const state = getProductAvailabilityState(product);
   const issues = context.issuesByEntity.get(product.id) ?? [];
-  const canOpen =
-    context.canManageCatalog || (context.canManageAvailability && state === 'paused');
+  const canOpen = context.canManageCatalog || (context.canManageAvailability && state === 'paused');
   const selected = context.selectedId === product.id;
   const editHref = `/dashboard/catalog/products/${product.id}/edit`;
 
-  const detail = issues.length > 0 ? (
-    <span className="text-warning">{issues[0]?.message}</span>
-  ) : state === 'paused' ? (
-    'fora do cardápio'
-  ) : showCategory ? (
-    product.category.name
-  ) : (
-    optionGroupsLabel(product._count.optionGroups)
-  );
+  const detail =
+    issues.length > 0 ? (
+      <span className="text-warning">{issues[0]?.message}</span>
+    ) : state === 'paused' ? (
+      'fora do cardápio'
+    ) : showCategory ? (
+      product.category.name
+    ) : (
+      optionGroupsLabel(product._count.optionGroups)
+    );
 
   const thumbnail = (
     <span
@@ -1016,7 +1129,10 @@ function ProductRow({
     main = (
       <Link
         href={editHref}
-        className={cn(mainClass, 'focus-visible:ring-brand-500 focus-visible:ring-2 focus-visible:outline-none')}
+        className={cn(
+          mainClass,
+          'focus-visible:ring-brand-500 focus-visible:ring-2 focus-visible:outline-none',
+        )}
       >
         {thumbnail}
         {info}
@@ -1043,7 +1159,7 @@ function ProductRow({
     <article
       aria-label={product.name}
       className={cn(
-        'flex items-center border-t border-[rgb(28_25_21/0.07)]! dark:border-white/[0.07]! xl:grid xl:min-h-[4.25rem] xl:grid-cols-[minmax(0,1fr)_7rem_9.5rem_3rem] xl:gap-2 xl:pr-2 xl:pl-4',
+        'flex items-center border-t border-[rgb(28_25_21/0.07)]! xl:grid xl:min-h-[4.25rem] xl:grid-cols-[minmax(0,1fr)_7rem_9.5rem_3rem] xl:gap-2 xl:pr-2 xl:pl-4 dark:border-white/[0.07]!',
         selected && 'bg-brand-50',
       )}
     >
@@ -1220,7 +1336,9 @@ function SoldOutView({
       </Notice>
       {categories.map((category) => {
         const all = productsByCategory.get(category.id) ?? [];
-        const soldOut = all.filter((product) => getProductAvailabilityState(product) === 'sold-out');
+        const soldOut = all.filter(
+          (product) => getProductAvailabilityState(product) === 'sold-out',
+        );
         if (soldOut.length === 0) return null;
         return (
           <CategoryCard key={category.id}>
@@ -1228,7 +1346,8 @@ function SoldOutView({
               <h2 className="text-text-primary min-w-0 flex-1 text-base font-semibold">
                 {category.name}{' '}
                 <span className="text-text-muted text-[0.8125rem] font-medium">
-                  · {soldOut.length} de {all.length} {soldOut.length === 1 ? 'esgotado' : 'esgotados'}
+                  · {soldOut.length} de {all.length}{' '}
+                  {soldOut.length === 1 ? 'esgotado' : 'esgotados'}
                 </span>
               </h2>
               {canManageAvailability ? (

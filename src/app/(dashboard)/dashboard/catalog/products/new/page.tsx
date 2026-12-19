@@ -1,6 +1,5 @@
 import { PageHeader } from '@/components/shared/page-header';
 import { ProductForm } from '@/features/catalog/components/product-form';
-import { ProductSetupProgress } from '@/features/catalog/components/product-setup-progress';
 import { EmptyState } from '@/components/shared/empty-state';
 
 import { Permission } from '@/server/permissions';
@@ -23,18 +22,14 @@ export default async function NewProductPage({
     (category) => category.id === (Array.isArray(categoryId) ? categoryId[0] : categoryId),
   );
 
-  return (
-    <div>
-      <PageHeader
-        title="Novo produto"
-        description="Comece pelos dados principais. Depois você poderá configurar os adicionais."
-        backHref={
-          requestedCategory
-            ? `/dashboard/catalog/categories/${requestedCategory.id}`
-            : '/dashboard/catalog'
-        }
-      />
-      {categories.length === 0 ? (
+  const backHref = requestedCategory
+    ? `/dashboard/catalog/categories/${requestedCategory.id}`
+    : '/dashboard/catalog';
+
+  if (categories.length === 0) {
+    return (
+      <div>
+        <PageHeader title="Novo produto" backHref={backHref} />
         <EmptyState
           illustration="plate"
           title="Crie uma categoria primeiro"
@@ -42,18 +37,16 @@ export default async function NewProductPage({
           actionLabel="Criar categoria"
           actionHref="/dashboard/catalog/categories/new"
         />
-      ) : (
-        <>
-          <div className="max-w-3xl">
-            <ProductSetupProgress currentStep={1} />
-          </div>
-          <ProductForm
-            categories={categories}
-            defaultCategoryId={requestedCategory?.id}
-            defaultName={requestedName}
-          />
-        </>
-      )}
-    </div>
+      </div>
+    );
+  }
+
+  return (
+    <ProductForm
+      categories={categories}
+      defaultCategoryId={requestedCategory?.id}
+      defaultName={requestedName}
+      backHref={backHref}
+    />
   );
 }

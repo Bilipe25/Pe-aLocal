@@ -5,12 +5,15 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
+  AlertCircle,
   Archive,
   ArrowLeft,
   ChevronDown,
   Copy,
   ImagePlus,
+  Info,
   Loader2,
+  Lock,
   MoreHorizontal,
   X,
 } from 'lucide-react';
@@ -74,15 +77,55 @@ interface ProductFormProps {
   /** Grupos de adicionais do produto já salvo. */
   addons?: ReactNode;
   addonsCount?: number;
+  /** Para onde "Voltar" leva ao criar (a categoria de origem ou o catálogo). */
+  backHref?: string;
+  /** Aba aberta no celular ao chegar (ex.: Adicionais, logo depois de criar). */
+  initialTab?: Tab;
 }
 
-type Tab = 'dados' | 'adicionais';
+export type Tab = 'dados' | 'adicionais';
+type FieldErrors = { name?: string; price?: string };
+
+const NETWORK_ERROR = 'Não foi possível salvar. Confira a conexão e tente de novo.';
+
+/** Aceita "12,50", "12.50", "1.234,50" ou "R$ 9": devolve "12.50" para o servidor. */
+export function normalizePrice(raw: string): string | null {
+  const value = raw.replace(/R\$|\s/g, '');
+  if (!value || /[^\d.,]/.test(value)) return null;
+  const lastSeparator = Math.max(value.lastIndexOf(','), value.lastIndexOf('.'));
+  const decimals = lastSeparator >= 0 ? value.slice(lastSeparator + 1) : '';
+  const isDecimal = lastSeparator >= 0 && decimals.length > 0 && decimals.length <= 2;
+  const integer = (isDecimal ? value.slice(0, lastSeparator) : value).replace(/[.,]/g, '');
+  if (!integer && !isDecimal) return null;
+  const amount = Number(`${integer || '0'}.${isDecimal ? decimals : '0'}`);
+  return Number.isFinite(amount) ? amount.toFixed(2) : null;
+}
+
+function formatPriceInput(value: string): string {
+  const normalized = normalizePrice(value);
+  return normalized ? normalized.replace('.', ',') : value;
+}
 
 const fieldBox =
   'border-border bg-surface text-text-primary focus-within:border-brand-500! flex h-12 items-center gap-2 rounded-[0.625rem] border px-3.5';
 const fieldInput =
   'placeholder:text-text-muted min-w-0 flex-1 bg-transparent text-[0.9375rem] outline-none!';
 const labelText = 'text-text-primary text-sm font-semibold';
+const fieldBoxError = 'border-2 border-error! focus-within:border-error! px-[0.8125rem]';
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  if (!message) return null;
+  return (
+    <p
+      id={id}
+      role="alert"
+      className="text-error flex items-center gap-1.5 text-[0.8125rem] font-semibold"
+    >
+      <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+      {message}
+    </p>
+  );
+}
 
 function Card({
   title,
@@ -200,6 +243,8 @@ export function ProductForm({
   imageSlot,
   addons,
   addonsCount = 0,
+  backHref = '/dashboard/catalog',
+  initialTab = 'dados',
 }: ProductFormProps) {
   const router = useRouter();
   const formId = useId();
@@ -209,13 +254,17 @@ export function ProductForm({
     : 'on-sale';
 
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('dados');
+  const [tab, setTab] = useState<Tab>(addons ? initialTab : 'dados');
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [leaveOpen, setLeaveOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   // Trocar a chave remonta os campos: "Descartar" volta tudo ao salvo.
   const [resetKey, setResetKey] = useState(0);
   const [availability, setAvailability] = useState(initialAvailability);
-  const [categoryId, setCategoryId] = useState(product?.categoryId ?? defaultCategoryId ?? '');
+  // Sem categoria de origem, o produto novo cai na primeira categoria.
+  const startCategoryId = product?.categoryId ?? defaultCategoryId ?? categories[0]?.id ?? '';
+  const [categoryId, setCategoryId] = useState(startCategoryId);
   const [tags, setTags] = useState<ProductTag[]>(product?.tags ?? []);
   const [isFeatured, setIsFeatured] = useState(product?.isFeatured ?? false);
   const [allowNotes, setAllowNotes] = useState(product?.allowNotes ?? true);
@@ -236,11 +285,11 @@ export function ProductForm({
 
   // Avisa antes de sair da página com alterações não salvas.
   useEffect(() => {
-    if (!dirty || !isEditing) return;
+    if (!dirty) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [dirty, isEditing]);
+  }, [dirty]);
 
   function change<T>(setter: (value: T) => void) {
     return (value: T) => {
@@ -251,7 +300,8 @@ export function ProductForm({
 
   function discard() {
     setAvailability(initialAvailability);
-    setCategoryId(product?.categoryId ?? defaultCategoryId ?? '');
+    setCategoryId(startCategoryId);
+    setFieldErrors({});
     setTags(product?.tags ?? []);
     setIsFeatured(product?.isFeatured ?? false);
     setAllowNotes(product?.allowNotes ?? true);
@@ -302,13 +352,40 @@ export function ProductForm({
     return true;
   }
 
+  function clearFieldError(field: keyof FieldErrors) {
+    if (fieldErrors[field]) setFieldErrors((current) => ({ ...current, [field]: undefined }));
+  }
+
   async function handleSubmit(formData: FormData) {
     setError(null);
+    // Nome e preço são obrigatórios: valida ao tocar e leva ao primeiro campo com erro.
+    const price = normalizePrice(String(formData.get('basePrice') ?? ''));
+    const errors: FieldErrors = {};
+    if (!String(formData.get('name') ?? '').trim()) errors.name = 'Dê um nome ao produto.';
+    if (price === null) errors.price = 'Informe o preço.';
+    setFieldErrors(errors);
+    if (errors.name || errors.price) {
+      const first = document.getElementById(`${formId}-${errors.name ? 'name' : 'price'}`);
+      first?.focus();
+      first?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+      return;
+    }
+    formData.set('basePrice', price!);
+
     setSaving(true);
     try {
-      const result = isEditing
-        ? await updateProductAction(product.id, formData)
-        : await createProductAction(formData);
+      let result: Awaited<
+        ReturnType<typeof createProductAction> | ReturnType<typeof updateProductAction>
+      >;
+      try {
+        result = isEditing
+          ? await updateProductAction(product.id, formData)
+          : await createProductAction(formData);
+      } catch {
+        setError(NETWORK_ERROR);
+        toast.error(NETWORK_ERROR);
+        return;
+      }
 
       if (!result.success) {
         setError(result.error.message);
@@ -352,33 +429,304 @@ export function ProductForm({
         }
       }
 
-      toast.success(isEditing ? 'Produto salvo.' : 'Produto criado!');
+      toast.success(isEditing ? 'Produto salvo.' : 'Produto criado');
       setDirty(false);
-      if (createdProduct) router.push(`/dashboard/catalog/products/${createdProduct.id}/edit`);
+      // Produto novo: segue para os adicionais, que só existem depois de criar.
+      if (createdProduct)
+        router.push(`/dashboard/catalog/products/${createdProduct.id}/edit?aba=adicionais`);
       router.refresh();
     } finally {
       setSaving(false);
     }
   }
 
+  const errorCount = (fieldErrors.name ? 1 : 0) + (fieldErrors.price ? 1 : 0);
   const saveLabel = isEditing ? 'Salvar produto' : 'Criar produto';
   const saveButton = (className?: string) => (
     <Button type="submit" form={formId} disabled={saving} className={className}>
       {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-      {saveLabel}
+      {saving && !isEditing ? 'Criando…' : saveLabel}
     </Button>
   );
 
   const availabilityInput = (
+    <input type="hidden" name="isAvailable" value={availability === 'paused' ? 'false' : 'true'} />
+  );
+
+  const nameField = (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={`${formId}-name`} className={labelText}>
+        Nome
+      </label>
+      <span className={cn(fieldBox, fieldErrors.name && fieldBoxError)}>
+        <input
+          id={`${formId}-name`}
+          name="name"
+          defaultValue={product?.name ?? defaultName ?? ''}
+          placeholder="Ex.: X-Burguer Clássico"
+          aria-invalid={fieldErrors.name ? true : undefined}
+          aria-describedby={fieldErrors.name ? `${formId}-name-error` : undefined}
+          onInput={() => clearFieldError('name')}
+          className={fieldInput}
+        />
+      </span>
+      <FieldError id={`${formId}-name-error`} message={fieldErrors.name} />
+    </div>
+  );
+  const priceField = (
+    <div className={cn('flex w-[60%] flex-col gap-1.5', isEditing && 'xl:w-[40%]')}>
+      <label htmlFor={`${formId}-price`} className={labelText}>
+        Preço
+      </label>
+      <span className={cn(fieldBox, fieldErrors.price && fieldBoxError)}>
+        <span className="text-text-secondary font-medium" aria-hidden="true">
+          R$
+        </span>
+        <input
+          id={`${formId}-price`}
+          name="basePrice"
+          inputMode="decimal"
+          autoComplete="off"
+          placeholder="0,00"
+          defaultValue={product ? (product.basePrice / 100).toFixed(2).replace('.', ',') : ''}
+          aria-invalid={fieldErrors.price ? true : undefined}
+          aria-describedby={fieldErrors.price ? `${formId}-price-error` : undefined}
+          onInput={(event) => {
+            // Só números, vírgula e ponto.
+            const input = event.currentTarget;
+            input.value = input.value.replace(/[^\d.,]/g, '');
+            clearFieldError('price');
+          }}
+          onBlur={(event) => {
+            event.currentTarget.value = formatPriceInput(event.currentTarget.value);
+          }}
+          className={fieldInput}
+        />
+      </span>
+      <FieldError id={`${formId}-price-error`} message={fieldErrors.price} />
+    </div>
+  );
+  const categoryField = (
+    <div className={cn('flex flex-col gap-1.5', isEditing && 'xl:w-[60%]')}>
+      <label htmlFor={`${formId}-category`} className={labelText}>
+        Categoria
+      </label>
+      <span className={cn(fieldBox, 'relative pr-3')}>
+        <select
+          id={`${formId}-category`}
+          name="categoryId"
+          value={categoryId}
+          onChange={(event) => setCategoryId(event.target.value)}
+          required
+          className={cn(fieldInput, 'h-full cursor-pointer appearance-none pr-6')}
+        >
+          <option value="">Selecione…</option>
+          {categories.map((category) => (
+            <option key={category.id} value={category.id}>
+              {category.name}
+            </option>
+          ))}
+        </select>
+        <ChevronDown
+          className="text-text-secondary pointer-events-none absolute right-3 size-[1.125rem]"
+          aria-hidden="true"
+        />
+      </span>
+    </div>
+  );
+  const descriptionField = (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={`${formId}-description`} className={labelText}>
+        Descrição
+      </label>
+      <textarea
+        id={`${formId}-description`}
+        name="description"
+        defaultValue={product?.description ?? ''}
+        placeholder="Ingredientes, tamanho, detalhes…"
+        className="border-border bg-surface text-text-primary placeholder:text-text-muted focus:border-brand-500! min-h-[5.5rem] w-full rounded-[0.625rem] border px-3.5 py-3 text-[0.9375rem] outline-none!"
+      />
+      <AiWritingAssist
+        kind="PRODUCT_DESCRIPTION"
+        targetId={`${formId}-description`}
+        nameId={`${formId}-name`}
+        extraIds={[`${formId}-category`]}
+      />
+    </div>
+  );
+
+  const dataCard = (
+    <Card title="Dados">
+      <div className="flex flex-col gap-4">
+        {nameField}
+        {isEditing ? (
+          <div className="flex flex-col gap-4 xl:flex-row xl:gap-3">
+            {categoryField}
+            {priceField}
+          </div>
+        ) : (
+          <>
+            {priceField}
+            {categoryField}
+          </>
+        )}
+        {descriptionField}
+      </div>
+    </Card>
+  );
+
+  const photoInput = (
     <input
-      type="hidden"
-      name="isAvailable"
-      value={availability === 'paused' ? 'false' : 'true'}
+      ref={imageInputRef}
+      type="file"
+      accept={IMAGE_ACCEPT}
+      className="hidden"
+      aria-label="Selecionar foto do produto"
+      onChange={handlePickImage}
     />
   );
 
+  // Produto novo sem foto: bloco compacto e opcional, depois dos dados.
+  const photoSection =
+    imageSlot ??
+    (pendingPreview || isEditing ? (
+      <section
+        aria-label="Foto do produto"
+        className="border-border bg-surface relative overflow-hidden rounded-[0.875rem] border"
+      >
+        {pendingPreview ? (
+          <div className="relative h-[11.875rem] w-full xl:h-60">
+            {/* Prévia local do arquivo escolhido. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={pendingPreview} alt="Prévia da foto" className="h-full w-full object-cover" />
+            <Button
+              type="button"
+              variant="outline"
+              className="bg-surface absolute bottom-2.5 left-2.5 h-11"
+              onClick={() => {
+                setPendingImage(null);
+                setPendingPreview(null);
+              }}
+            >
+              <X aria-hidden="true" /> Tirar foto
+            </Button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => imageInputRef.current?.click()}
+            className="text-text-secondary hover:bg-surface-secondary hover:text-brand-700 flex h-36 w-full flex-col items-center justify-center gap-2 transition-colors"
+          >
+            <ImagePlus className="h-7 w-7" aria-hidden="true" />
+            <span className="text-text-primary text-[0.9375rem] font-semibold">
+              Adicionar foto (opcional)
+            </span>
+            <span className="text-[0.8125rem]">Fotos do celular são reduzidas sozinhas.</span>
+          </button>
+        )}
+        {photoInput}
+      </section>
+    ) : (
+      <section aria-label="Foto do produto">
+        <button
+          type="button"
+          onClick={() => imageInputRef.current?.click()}
+          className="border-text-muted! bg-surface hover:bg-surface-secondary focus-visible:ring-brand-500 flex min-h-[5.5rem] w-full items-center gap-3.5 rounded-[0.875rem] border-[1.5px] border-dashed p-3.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none"
+        >
+          <span className="bg-brand-50 text-brand-700 flex size-14 shrink-0 items-center justify-center rounded-[0.625rem]">
+            <ImagePlus className="size-6" aria-hidden="true" />
+          </span>
+          <span className="min-w-0">
+            <span className="text-text-primary block text-[0.9375rem] font-semibold">
+              Adicionar foto <span className="text-text-secondary font-normal">(opcional)</span>
+            </span>
+            <span className="text-text-secondary block text-[0.8125rem]">
+              Tire na hora ou escolha da galeria. Fotos do celular são reduzidas sozinhas.
+            </span>
+          </span>
+        </button>
+        {photoInput}
+      </section>
+    ));
+
+  const mobileAvailability = (
+    <div className="xl:hidden">
+      <AvailabilityCard value={availability} onChange={change(setAvailability)} />
+    </div>
+  );
+
+  const tagsCard = (
+    <Card
+      title="Etiquetas e detalhes"
+      action={
+        isEditing ? undefined : (
+          <span className="text-text-secondary text-[0.8125rem]">Opcional</span>
+        )
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <input type="hidden" name="tags" value={tags.join(',')} />
+        <div role="group" aria-label="Etiquetas" className="flex flex-wrap gap-2">
+          {PRODUCT_TAGS.map((tag) => {
+            const active = tags.includes(tag);
+            return (
+              <button
+                key={tag}
+                type="button"
+                aria-pressed={active}
+                onClick={() => toggleTag(tag)}
+                className={cn(
+                  'focus-visible:ring-brand-500 h-11 rounded-full border px-4 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none',
+                  active
+                    ? 'border-surface-inverse! bg-surface-inverse dark:bg-success-light dark:text-success dark:border-success-light! text-white'
+                    : 'bg-surface text-text-primary hover:bg-surface-secondary',
+                )}
+              >
+                {PRODUCT_TAG_LABELS[tag]}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={`${formId}-serves`} className={labelText}>
+            Serve quantas pessoas?
+          </label>
+          <span className={cn(fieldBox, 'w-1/2 xl:w-[13.75rem]')}>
+            <input
+              id={`${formId}-serves`}
+              name="servesPeople"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={50}
+              defaultValue={product?.servesPeople ?? ''}
+              placeholder="Ex.: 2"
+              className={fieldInput}
+            />
+          </span>
+        </div>
+      </div>
+      <div className="mt-3">
+        <SwitchRow
+          name="isFeatured"
+          label="Destaque"
+          description="Aparece no topo do cardápio."
+          checked={isFeatured}
+          onChange={change(setIsFeatured)}
+        />
+        <SwitchRow
+          name="allowNotes"
+          label="Aceita observações"
+          description="O cliente pode escrever uma observação para este item."
+          checked={allowNotes}
+          onChange={change(setAllowNotes)}
+        />
+      </div>
+    </Card>
+  );
+
   return (
-    <div className={cn(isEditing && 'pb-24 xl:pb-0')}>
+    <div className="pb-24 xl:pb-0">
       {isEditing ? (
         <div className="-mx-2 flex items-start gap-0.5 pb-1.5 xl:mx-0 xl:items-center xl:gap-2 xl:pb-5">
           <Link
@@ -431,10 +779,49 @@ export function ProductForm({
             onConfirm={handleArchive}
           />
         </div>
-      ) : null}
+      ) : (
+        <div className="-mx-2 flex items-start gap-0.5 pb-1.5 xl:mx-0 xl:items-center xl:gap-2 xl:pb-5">
+          <Link
+            href={backHref}
+            aria-label="Voltar"
+            onClick={(event) => {
+              // Já preencheu algo: pergunta antes de perder.
+              if (!dirty) return;
+              event.preventDefault();
+              setLeaveOpen(true);
+            }}
+            className="text-text-secondary hover:bg-surface-secondary focus-visible:ring-brand-500 flex size-11 shrink-0 items-center justify-center rounded-[0.625rem] focus-visible:ring-2 focus-visible:outline-none"
+          >
+            <ArrowLeft className="size-5" aria-hidden="true" />
+          </Link>
+          <div className="min-w-0 flex-1">
+            {categoryName ? (
+              <p className="text-text-secondary text-[0.8125rem] xl:text-sm">{categoryName}</p>
+            ) : null}
+            <h1 className="font-display text-text-primary text-[1.75rem] leading-tight font-semibold xl:text-4xl">
+              Novo produto
+            </h1>
+          </div>
+          <div className="hidden xl:block">{saveButton('h-11 px-4 text-[0.9375rem]')}</div>
+          <ConfirmDialog
+            open={leaveOpen}
+            onOpenChange={setLeaveOpen}
+            title="Descartar este produto?"
+            description="O que você preencheu será perdido."
+            confirmLabel="Descartar"
+            cancelLabel="Continuar editando"
+            destructive
+            onConfirm={() => {
+              setDirty(false);
+              router.push(backHref);
+              return true;
+            }}
+          />
+        </div>
+      )}
 
       {/* Celular: abas Dados e Adicionais. No computador ficam lado a lado. */}
-      {addons ? (
+      {addons || !isEditing ? (
         <div
           role="tablist"
           aria-label="Partes do produto"
@@ -447,6 +834,21 @@ export function ProductForm({
             ] as const
           ).map(([value, label]) => {
             const selected = tab === value;
+            // Produto novo: os adicionais só liberam depois de criar.
+            if (value === 'adicionais' && !addons) {
+              return (
+                <span
+                  key={value}
+                  role="tab"
+                  aria-selected={false}
+                  aria-disabled="true"
+                  className="text-text-muted -mb-px flex h-12 flex-1 cursor-not-allowed items-center justify-center gap-1.5 border-b-2 border-transparent! text-[0.9375rem] font-semibold"
+                >
+                  <Lock className="size-4" aria-hidden="true" />
+                  {label}
+                </span>
+              );
+            }
             return (
               <button
                 key={value}
@@ -486,7 +888,12 @@ export function ProductForm({
               message={error}
               action={
                 isConcurrencyError ? (
-                  <Button type="button" variant="outline" size="sm" onClick={() => router.refresh()}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => router.refresh()}
+                  >
                     Recarregar
                   </Button>
                 ) : undefined
@@ -496,211 +903,30 @@ export function ProductForm({
             <input type="hidden" name="sortOrder" value={product?.sortOrder ?? 0} />
             {availabilityInput}
 
-            {imageSlot ?? (
-              <section
-                aria-label="Foto do produto"
-                className="border-border bg-surface relative overflow-hidden rounded-[0.875rem] border"
-              >
-                {pendingPreview ? (
-                  <div className="relative h-[11.875rem] w-full xl:h-60">
-                    {/* Prévia local do arquivo escolhido. */}
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={pendingPreview}
-                      alt="Prévia da foto"
-                      className="h-full w-full object-cover"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="bg-surface absolute bottom-2.5 left-2.5 h-11"
-                      onClick={() => {
-                        setPendingImage(null);
-                        setPendingPreview(null);
-                      }}
-                    >
-                      <X aria-hidden="true" /> Tirar foto
-                    </Button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => imageInputRef.current?.click()}
-                    className="text-text-secondary hover:bg-surface-secondary hover:text-brand-700 flex h-36 w-full flex-col items-center justify-center gap-2 transition-colors"
-                  >
-                    <ImagePlus className="h-7 w-7" aria-hidden="true" />
-                    <span className="text-text-primary text-[0.9375rem] font-semibold">
-                      Adicionar foto (opcional)
-                    </span>
-                    <span className="text-[0.8125rem]">Fotos do celular são reduzidas sozinhas.</span>
-                  </button>
-                )}
-                <input
-                  ref={imageInputRef}
-                  type="file"
-                  accept={IMAGE_ACCEPT}
-                  className="hidden"
-                  aria-label="Selecionar foto do produto"
-                  onChange={handlePickImage}
-                />
-              </section>
+            {isEditing ? (
+              <>
+                {photoSection}
+                {mobileAvailability}
+                {dataCard}
+              </>
+            ) : (
+              <>
+                {dataCard}
+                {photoSection}
+                {mobileAvailability}
+              </>
             )}
-
-            {/* No celular a disponibilidade fica aqui; no computador, na coluna da direita. */}
-            <div className="xl:hidden">
-              <AvailabilityCard value={availability} onChange={change(setAvailability)} />
-            </div>
-
-            <Card title="Dados">
-              <div className="flex flex-col gap-4">
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor={`${formId}-name`} className={labelText}>
-                    Nome
-                  </label>
-                  <span className={fieldBox}>
-                    <input
-                      id={`${formId}-name`}
-                      name="name"
-                      defaultValue={product?.name ?? defaultName ?? ''}
-                      required
-                      placeholder="Ex.: X-Burguer Clássico"
-                      className={fieldInput}
-                    />
-                  </span>
-                </div>
-                <div className="flex flex-col gap-4 xl:flex-row xl:gap-3">
-                  <div className="flex flex-col gap-1.5 xl:w-[60%]">
-                    <label htmlFor={`${formId}-category`} className={labelText}>
-                      Categoria
-                    </label>
-                    <span className={cn(fieldBox, 'relative pr-3')}>
-                      <select
-                        id={`${formId}-category`}
-                        name="categoryId"
-                        value={categoryId}
-                        onChange={(event) => setCategoryId(event.target.value)}
-                        required
-                        className={cn(fieldInput, 'h-full cursor-pointer appearance-none pr-6')}
-                      >
-                        <option value="">Selecione…</option>
-                        {categories.map((category) => (
-                          <option key={category.id} value={category.id}>
-                            {category.name}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown
-                        className="text-text-secondary pointer-events-none absolute right-3 size-[1.125rem]"
-                        aria-hidden="true"
-                      />
-                    </span>
-                  </div>
-                  <div className="flex w-[60%] flex-col gap-1.5 xl:w-[40%]">
-                    <label htmlFor={`${formId}-price`} className={labelText}>
-                      Preço
-                    </label>
-                    <span className={fieldBox}>
-                      <span className="text-text-secondary font-medium" aria-hidden="true">
-                        R$
-                      </span>
-                      <input
-                        id={`${formId}-price`}
-                        name="basePrice"
-                        type="number"
-                        inputMode="decimal"
-                        step="0.01"
-                        min="0"
-                        required
-                        defaultValue={((product?.basePrice ?? 0) / 100).toFixed(2)}
-                        className={cn(fieldInput, '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none')}
-                      />
-                    </span>
-                  </div>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor={`${formId}-description`} className={labelText}>
-                    Descrição
-                  </label>
-                  <textarea
-                    id={`${formId}-description`}
-                    name="description"
-                    defaultValue={product?.description ?? ''}
-                    placeholder="Ingredientes e detalhes que ajudam o cliente a escolher."
-                    className="border-border bg-surface text-text-primary placeholder:text-text-muted focus:border-brand-500! min-h-[5.5rem] w-full rounded-[0.625rem] border px-3.5 py-3 text-[0.9375rem] outline-none!"
-                  />
-                  <AiWritingAssist
-                    kind="PRODUCT_DESCRIPTION"
-                    targetId={`${formId}-description`}
-                    nameId={`${formId}-name`}
-                    extraIds={[`${formId}-category`]}
-                  />
-                </div>
-              </div>
-            </Card>
-
-            <Card title="Etiquetas e detalhes">
-              <div className="flex flex-col gap-4">
-                <input type="hidden" name="tags" value={tags.join(',')} />
-                <div role="group" aria-label="Etiquetas" className="flex flex-wrap gap-2">
-                  {PRODUCT_TAGS.map((tag) => {
-                    const active = tags.includes(tag);
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => toggleTag(tag)}
-                        className={cn(
-                          'focus-visible:ring-brand-500 h-11 rounded-full border px-4 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none',
-                          active
-                            ? 'border-surface-inverse! bg-surface-inverse dark:bg-success-light dark:text-success dark:border-success-light! text-white'
-                            : 'bg-surface text-text-primary hover:bg-surface-secondary',
-                        )}
-                      >
-                        {PRODUCT_TAG_LABELS[tag]}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor={`${formId}-serves`} className={labelText}>
-                    Serve quantas pessoas?
-                  </label>
-                  <span className={cn(fieldBox, 'w-1/2 xl:w-[13.75rem]')}>
-                    <input
-                      id={`${formId}-serves`}
-                      name="servesPeople"
-                      type="number"
-                      inputMode="numeric"
-                      min={1}
-                      max={50}
-                      defaultValue={product?.servesPeople ?? ''}
-                      placeholder="Ex.: 2"
-                      className={fieldInput}
-                    />
-                  </span>
-                </div>
-              </div>
-              <div className="mt-3">
-                <SwitchRow
-                  name="isFeatured"
-                  label="Destaque"
-                  description="Aparece no topo do cardápio."
-                  checked={isFeatured}
-                  onChange={change(setIsFeatured)}
-                />
-                <SwitchRow
-                  name="allowNotes"
-                  label="Aceita observações"
-                  description="O cliente pode escrever uma observação para este item."
-                  checked={allowNotes}
-                  onChange={change(setAllowNotes)}
-                />
-              </div>
-            </Card>
-
-            {/* Produto novo: o botão fica no fim do formulário. */}
-            {!isEditing ? <div className="flex justify-end">{saveButton('h-12 px-5')}</div> : null}
+            {tagsCard}
+            {!isEditing ? (
+              <p
+                role="note"
+                className="bg-info-light text-info flex items-start gap-2.5 rounded-[0.625rem] px-3.5 py-3 text-[0.9375rem]"
+              >
+                <Info className="mt-0.5 size-[1.125rem] shrink-0" aria-hidden="true" />
+                Os adicionais (ex.: bacon extra +R$ 4) ficam liberados logo depois de criar o
+                produto.
+              </p>
+            ) : null}
           </PreservingForm>
         </div>
 
@@ -730,6 +956,28 @@ export function ProductForm({
             Descartar
           </Button>
           {saveButton('h-12 px-[1.125rem] text-[0.9375rem]')}
+        </div>
+      ) : null}
+
+      {/* Produto novo: "Criar produto" sempre à mão, com o que falta preencher. */}
+      {!isEditing ? (
+        <div
+          data-catalog-bottom-bar
+          className="border-border bg-surface fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 flex items-center gap-3 border-t px-4 py-2.5 xl:hidden"
+        >
+          <span className="min-w-0 flex-1 text-[0.8125rem]" aria-live="polite">
+            {errorCount > 0 ? (
+              <span className="text-error font-semibold">
+                {errorCount === 1 ? '1 campo para corrigir' : `${errorCount} campos para corrigir`}
+              </span>
+            ) : (
+              <span className="text-text-secondary">
+                <strong className="text-text-primary font-semibold">Nome e preço</strong> são
+                obrigatórios
+              </span>
+            )}
+          </span>
+          {saveButton('h-12 shrink-0 px-[1.125rem] text-[0.9375rem]')}
         </div>
       ) : null}
     </div>

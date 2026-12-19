@@ -148,6 +148,13 @@ describe('CatalogClientView', () => {
       removeEventListener: () => {},
     }));
     vi.stubGlobal('scrollTo', () => {});
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+      removeItem: (key: string) => void stored.delete(key),
+      clear: () => stored.clear(),
+    });
   });
 
   it('mostra o resumo, o atalho de categorias e um interruptor por produto', () => {
@@ -175,6 +182,31 @@ describe('CatalogClientView', () => {
     );
   });
 
+  it('recolhe e abre categorias, uma a uma ou todas, e lembra a escolha', () => {
+    const { unmount } = renderCatalog();
+
+    const toggle = screen.getByRole('button', { name: 'Recolher Hambúrgueres' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Abrir Hambúrgueres' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(screen.queryByText('X-Salada')).not.toBeVisible();
+    expect(screen.getByText('Suco Natural')).toBeVisible();
+
+    // Volta recolhida em outra visita.
+    unmount();
+    renderCatalog();
+    expect(screen.queryByText('X-Salada')).not.toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Recolher todas' }));
+    expect(screen.queryByText('Suco Natural')).not.toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir todas' }));
+    expect(screen.getByText('X-Salada')).toBeVisible();
+    expect(screen.getByText('Suco Natural')).toBeVisible();
+  });
+
   it('marca como esgotado pelo interruptor', async () => {
     renderCatalog();
 
@@ -193,7 +225,9 @@ describe('CatalogClientView', () => {
 
     expect(screen.queryByRole('switch', { name: 'À venda: X-Bacon' })).not.toBeInTheDocument();
     expect(screen.getByText('fora do cardápio', { exact: false })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Pausado: X-Bacon. Abrir disponibilidade' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Pausado: X-Bacon. Abrir disponibilidade' }),
+    );
 
     const dialog = screen.getByRole('dialog', { name: 'X-Bacon' });
     expect(within(dialog).getByRole('radio', { name: /Pausado/ })).toHaveAttribute(
@@ -232,7 +266,9 @@ describe('CatalogClientView', () => {
   it('não salva preço inválido', async () => {
     renderCatalog();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Editar X-Salada: preço e disponibilidade' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Editar X-Salada: preço e disponibilidade' }),
+    );
     const dialog = screen.getByRole('dialog', { name: 'X-Salada' });
     fireEvent.change(within(dialog).getByLabelText('Preço'), { target: { value: 'abc' } });
     await act(async () => {
@@ -250,7 +286,9 @@ describe('CatalogClientView', () => {
     fireEvent.click(within(chips).getByRole('button', { name: /Esgotados/ }));
 
     expect(
-      screen.getByText('Esgotado continua no cardápio com o aviso, mas o cliente não consegue pedir.'),
+      screen.getByText(
+        'Esgotado continua no cardápio com o aviso, mas o cliente não consegue pedir.',
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText('· 1 de 1 esgotado')).toBeInTheDocument();
     expect(screen.queryByText('X-Salada')).not.toBeInTheDocument();
@@ -364,10 +402,14 @@ describe('CatalogClientView', () => {
     ).not.toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'À venda: X-Salada' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Pausado: X-Bacon. Abrir disponibilidade' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Pausado: X-Bacon. Abrir disponibilidade' }),
+    );
     const dialog = screen.getByRole('dialog', { name: 'X-Bacon' });
     expect(within(dialog).queryByLabelText('Preço')).not.toBeInTheDocument();
-    expect(within(dialog).queryByRole('link', { name: 'Página do produto' })).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('link', { name: 'Página do produto' }),
+    ).not.toBeInTheDocument();
   });
 
   it('no computador o preço abre o painel ao lado e a coluna de filtros sai', () => {
