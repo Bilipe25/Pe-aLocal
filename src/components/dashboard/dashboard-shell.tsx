@@ -61,6 +61,7 @@ import { InstallAppButton } from '@/components/pwa/install-app-button';
 import { AiAssistantLauncher } from '@/features/ai/components/ai-assistant-launcher';
 import { useDeviceTheme } from '@/hooks/use-device-theme';
 import { useOptimisticPathname } from '@/lib/navigation/navigation-progress';
+import { useIntentPrefetch } from '@/lib/navigation/use-intent-prefetch';
 import {
   StorePushSubscription,
   StorePushSubscriptionProvider,
@@ -166,6 +167,7 @@ function Navigation({
   appearance?: 'light' | 'dark';
   onNavigate?: () => void;
 }) {
+  const prefetchOnIntent = useIntentPrefetch();
   const fallbackHref = '/dashboard/stores';
   const activePath = useOptimisticPathname(pathname);
   const navItems = [
@@ -302,6 +304,7 @@ function Navigation({
         const link = (
           <Link
             href={item.href}
+            {...prefetchOnIntent(item.href)}
             aria-current={active ? 'page' : undefined}
             onClick={onNavigate}
             className={cn(
@@ -629,6 +632,7 @@ function MobileBottomNav({
   newOrderCount: number;
   onOpenMenu: () => void;
 }) {
+  const prefetchOnIntent = useIntentPrefetch();
   const fallbackHref = '/dashboard/stores';
   const activePath = useOptimisticPathname(pathname);
   const items = [
@@ -680,6 +684,7 @@ function MobileBottomNav({
           <Link
             key={item.label}
             href={item.href}
+            {...prefetchOnIntent(item.href)}
             aria-current={active ? 'page' : undefined}
             aria-label={
               badge > 0
