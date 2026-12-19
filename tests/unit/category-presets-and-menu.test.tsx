@@ -48,7 +48,7 @@ const products = [
 ];
 
 function openMenu() {
-  fireEvent.pointerDown(screen.getByRole('button', { name: 'Mais ações da categoria Pizzas' }), {
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Ações da categoria Pizzas' }), {
     button: 0,
     ctrlKey: false,
   });
@@ -103,9 +103,15 @@ describe('modelos de categoria', () => {
       'href',
       '/dashboard/catalog/categories/new?modelo=em-branco',
     );
+    // O modelo que já existe vai para "Você já tem estas": abre a categoria ou cria assim mesmo.
+    const taken = screen.getByRole('list', { name: 'Modelos que você já tem' });
     expect(
-      screen.getByRole('link', { name: 'Bebidas: você já tem a categoria Refrigerantes. Abrir' }),
+      within(taken).getByRole('link', { name: 'Você já tem “Refrigerantes”' }),
     ).toHaveAttribute('href', '/dashboard/catalog/categories/cat-9');
+    expect(within(taken).getByRole('link', { name: 'Usar mesmo assim' })).toHaveAttribute(
+      'href',
+      '/dashboard/catalog/categories/new?modelo=bebidas',
+    );
     const cafeLink = screen.getByRole('link', { name: /Café da manhã/ });
     expect(cafeLink).toHaveAttribute(
       'href',
@@ -201,9 +207,11 @@ describe('menu ⋯ da categoria', () => {
     expect(within(menu).getByText('Todos os produtos da categoria')).toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: /Reajustar preços/ })).toBeInTheDocument();
     expect(
-      within(menu).getByRole('menuitem', { name: /Marcar como esgotados/ }),
+      within(menu).getByRole('menuitem', { name: /Marcar todos como esgotados/ }),
     ).toBeInTheDocument();
-    expect(within(menu).getByRole('menuitem', { name: /Voltar a vender\s*1/ })).toBeInTheDocument();
+    expect(
+      within(menu).getByRole('menuitem', { name: /Voltar a vender\s*1 esgotado/ }),
+    ).toBeInTheDocument();
   });
 
   it('esgotar pede confirmação antes de mexer no cardápio', async () => {
@@ -223,7 +231,9 @@ describe('menu ⋯ da categoria', () => {
       />,
     );
 
-    fireEvent.click(within(openMenu()).getByRole('menuitem', { name: /Marcar como esgotados/ }));
+    fireEvent.click(
+      within(openMenu()).getByRole('menuitem', { name: /Marcar todos como esgotados/ }),
+    );
     await act(async () => {
       vi.runAllTimers();
     });
@@ -254,7 +264,7 @@ describe('menu ⋯ da categoria', () => {
     expect(within(menu).queryByRole('menuitem', { name: /Editar categoria/ })).toBeNull();
     expect(within(menu).queryByRole('menuitem', { name: /Reajustar preços/ })).toBeNull();
     expect(
-      within(menu).getByRole('menuitem', { name: /Marcar como esgotados/ }),
+      within(menu).getByRole('menuitem', { name: /Marcar todos como esgotados/ }),
     ).toBeInTheDocument();
   });
 });

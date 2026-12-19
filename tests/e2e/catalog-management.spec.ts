@@ -43,7 +43,7 @@ test.describe('Gerenciamento do Catálogo no Painel', () => {
       await page.getByRole('menuitem', { name: 'Arquivados' }).click();
     }
     await expect(page).toHaveURL(/\/dashboard\/catalog\/archived/);
-    await expect(page.getByRole('heading', { name: 'Itens Arquivados' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Arquivados' })).toBeVisible();
 
     await page.getByRole('link', { name: /Voltar ao catálogo/i }).click();
     await expect(page).toHaveURL(/\/dashboard\/catalog/);

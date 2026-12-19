@@ -1,10 +1,11 @@
 import Link from 'next/link';
 import { Info } from 'lucide-react';
 
-import { PageHeader } from '@/components/shared/page-header';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { CategoryForm, type CategoryFormPreset } from '@/features/catalog/components/category-form';
-import { CategoryPresetPicker } from '@/features/catalog/components/category-preset-picker';
+import {
+  CategoryPresetPicker,
+  CatalogPageHeading,
+} from '@/features/catalog/components/category-preset-picker';
 import {
   CATEGORY_PRESETS,
   findCategoryPreset,
@@ -32,10 +33,10 @@ export default async function NewCategoryPage({
   // Primeiro passo: escolher de onde partir.
   if (!preset && choice !== BLANK) {
     return (
-      <div className="max-w-4xl">
-        <PageHeader
+      <div>
+        <CatalogPageHeading
           title="Nova categoria"
-          description="Comece por um modelo pronto ou em branco. Tudo pode ser mudado depois."
+          description="Comece por um modelo ou em branco. Tudo pode mudar depois."
           backHref="/dashboard/catalog/categories"
         />
         <CategoryPresetPicker
@@ -68,8 +69,8 @@ export default async function NewCategoryPage({
     : undefined;
 
   return (
-    <div className="max-w-3xl">
-      <PageHeader
+    <div>
+      <CatalogPageHeading
         title={preset ? `Nova categoria: ${preset.name}` : 'Nova categoria'}
         description={
           preset
@@ -80,15 +81,15 @@ export default async function NewCategoryPage({
       />
       {existing ? (
         <p
-          className="bg-info-light text-info mb-4 flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm"
           role="note"
+          className="bg-info-light text-info mb-3 flex min-h-12 max-w-[68.75rem] items-center gap-2.5 rounded-[0.625rem] py-2 pr-2 pl-3.5 text-sm font-medium xl:mb-5"
         >
-          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <Info className="size-[1.125rem] shrink-0" aria-hidden="true" />
           <span>
             Você já tem a categoria{' '}
             <Link
               href={`/dashboard/catalog/categories/${existing.id}`}
-              className="font-semibold underline underline-offset-2"
+              className="font-bold underline underline-offset-2"
             >
               {existing.name}
             </Link>
@@ -96,14 +97,7 @@ export default async function NewCategoryPage({
           </span>
         </p>
       ) : null}
-      <Card>
-        <CardHeader>
-          <CardTitle>Dados da categoria</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <CategoryForm key={preset?.key ?? BLANK} preset={formPreset} />
-        </CardContent>
-      </Card>
+      <CategoryForm key={preset?.key ?? BLANK} preset={formPreset} />
     </div>
   );
 }

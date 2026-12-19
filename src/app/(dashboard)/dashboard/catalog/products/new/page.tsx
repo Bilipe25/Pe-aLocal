@@ -43,22 +43,16 @@ export default async function NewProductPage({
           actionHref="/dashboard/catalog/categories/new"
         />
       ) : (
-        <div className="max-w-3xl">
-          <ProductSetupProgress currentStep={1} />
-          <section
-            className="border-border bg-surface rounded-xl border p-4 sm:p-6"
-            aria-labelledby="product-data-heading"
-          >
-            <h2 id="product-data-heading" className="text-text-primary mb-5 text-lg font-semibold">
-              Dados do produto
-            </h2>
-            <ProductForm
-              categories={categories}
-              defaultCategoryId={requestedCategory?.id}
-              defaultName={requestedName}
-            />
-          </section>
-        </div>
+        <>
+          <div className="max-w-3xl">
+            <ProductSetupProgress currentStep={1} />
+          </div>
+          <ProductForm
+            categories={categories}
+            defaultCategoryId={requestedCategory?.id}
+            defaultName={requestedName}
+          />
+        </>
       )}
     </div>
   );

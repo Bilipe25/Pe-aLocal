@@ -2,12 +2,15 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { setOptionAvailabilityAction } from '@/features/catalog/catalog-tools-actions';
+import { cn } from '@/lib/utils';
 
-/** Pausa ou reativa uma opção com um toque, sem abrir o formulário. */
+/**
+ * Interruptor da opção com a legenda embaixo ("Disponível" / "Pausado").
+ * Vale na hora, sem abrir o formulário da opção.
+ */
 export function OptionAvailabilityToggle({
   optionId,
   optionName,
@@ -18,17 +21,18 @@ export function OptionAvailabilityToggle({
   isAvailable: boolean;
 }) {
   const router = useRouter();
-  const [available, setAvailable] = useState(isAvailable);
-  const [busy, setBusy] = useState(false);
+  // Mostra o novo estado na hora e volta atrás se o servidor recusar.
+  const [optimistic, setOptimistic] = useState<{ from: boolean; to: boolean } | null>(null);
+  const available = optimistic && optimistic.from === isAvailable ? optimistic.to : isAvailable;
+  const pending = optimistic !== null && optimistic.from === isAvailable;
 
   async function toggle() {
+    if (pending) return;
     const next = !available;
-    setAvailable(next);
-    setBusy(true);
+    setOptimistic({ from: isAvailable, to: next });
     const result = await setOptionAvailabilityAction(optionId, next);
-    setBusy(false);
     if (!result.success) {
-      setAvailable(!next);
+      setOptimistic(null);
       toast.error(result.error.message);
       return;
     }
@@ -39,25 +43,30 @@ export function OptionAvailabilityToggle({
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={available}
+      aria-label={`Disponível: ${optionName}`}
+      aria-busy={pending || undefined}
       onClick={toggle}
-      disabled={busy}
-      aria-pressed={!available}
-      aria-label={available ? `Pausar ${optionName}` : `Reativar ${optionName}`}
-      className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors ${
-        available
-          ? 'bg-success-light text-success hover:bg-success/15'
-          : 'bg-warning-light text-warning hover:bg-warning/15'
-      }`}
+      className="focus-visible:ring-brand-500 flex min-h-16 w-[5.25rem] shrink-0 flex-col items-center justify-center gap-1 rounded-lg bg-transparent focus-visible:ring-2 focus-visible:outline-none"
     >
-      {busy ? (
-        <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-      ) : (
+      <span
+        className={cn(
+          'flex h-[1.625rem] w-11 items-center rounded-full p-[3px] transition-colors duration-150',
+          available ? 'bg-[#276B43] dark:bg-[#3E9B66]' : 'bg-[#8A8176] dark:bg-[#746B60]',
+        )}
+        aria-hidden="true"
+      >
         <span
-          className={`h-1.5 w-1.5 rounded-full ${available ? 'bg-success' : 'bg-warning'}`}
-          aria-hidden="true"
+          className={cn(
+            'size-5 rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0/0.3)] transition-transform duration-150',
+            available && 'translate-x-[1.125rem]',
+          )}
         />
-      )}
-      {available ? 'Disponível' : 'Pausado'}
+      </span>
+      <span className={cn('text-xs font-semibold', available ? 'text-success' : 'text-warning')}>
+        {available ? 'Disponível' : 'Pausado'}
+      </span>
     </button>
   );
 }

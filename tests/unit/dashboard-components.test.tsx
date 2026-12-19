@@ -473,7 +473,7 @@ describe('componentes do painel do tenant', () => {
       />,
     );
 
-    expect(screen.getByRole('heading', { name: 'Grupos de adicionais' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Adicionais' })).toBeInTheDocument();
     expect(screen.getByText('Bacon extra')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Novo grupo' }));
     expect(screen.getByRole('button', { name: 'Criar grupo' })).toBeInTheDocument();

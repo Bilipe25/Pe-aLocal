@@ -1095,7 +1095,7 @@ function ProductRow({
       )}
 
       {!context.reorderMode ? (
-        context.canManageCatalog ? (
+        context.canManageCatalog && context.isDesktop ? (
           <Link
             href={editHref}
             aria-label={`Abrir ${product.name}`}

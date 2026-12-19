@@ -68,7 +68,7 @@ export function CopyOptionGroupsButton({
 
   return (
     <>
-      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+      <Button type="button" variant="outline" className="h-12 px-3 xl:h-11" onClick={() => setOpen(true)}>
         <Copy aria-hidden="true" /> Copiar de outro produto
       </Button>
       <ToolDialog

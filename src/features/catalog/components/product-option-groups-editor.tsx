@@ -2,8 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import {
@@ -19,6 +18,12 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
   CopyOptionGroupsButton,
   type CopyableProductGroups,
 } from '@/features/catalog/components/copy-option-groups';
@@ -32,6 +37,7 @@ import {
   createOptionGroupAction,
   deleteOptionAction,
   deleteOptionGroupAction,
+  moveOptionGroupAction,
   updateOptionAction,
   updateOptionGroupAction,
 } from '@/features/catalog/actions';
@@ -448,6 +454,23 @@ function optionPriceSummary(
   return option.price ? `+ ${formatCurrency(option.price)}` : 'Sem acréscimo';
 }
 
+function groupSummary(group: ProductOptionGroup) {
+  const parts = [group.isRequired ? 'Obrigatório' : 'Opcional'];
+  if (group.isMultiple) {
+    parts.push(
+      group.minSelections > 0
+        ? `de ${group.minSelections} a ${group.maxSelections} escolhas`
+        : `até ${group.maxSelections} ${group.maxSelections === 1 ? 'escolha' : 'escolhas'}`,
+    );
+  } else {
+    parts.push('escolha 1');
+  }
+  parts.push(`${group.options.length} ${group.options.length === 1 ? 'opção' : 'opções'}`);
+  return parts.join(' · ');
+}
+
+const rowDivider = 'border-t border-[rgb(28_25_21/0.07)]! dark:border-white/[0.07]!';
+
 export function ProductOptionGroupsEditor({
   productId,
   groups,
@@ -462,6 +485,7 @@ export function ProductOptionGroupsEditor({
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [addingOptionGroupId, setAddingOptionGroupId] = useState<string | null>(null);
   const [editingOptionId, setEditingOptionId] = useState<string | null>(null);
+  const [deletingGroup, setDeletingGroup] = useState<ProductOptionGroup | null>(null);
   const sizeGroup = groups.find((group) => group.kind === 'SIZE');
   const sizes: SizeChoice[] =
     sizeGroup?.options.map((option) => ({ id: option.id, name: option.name })) ?? [];
@@ -471,6 +495,15 @@ export function ProductOptionGroupsEditor({
     setEditingGroupId(null);
     setAddingOptionGroupId(null);
     setEditingOptionId(null);
+    router.refresh();
+  }
+
+  async function moveGroup(group: ProductOptionGroup, direction: 'up' | 'down') {
+    const result = await moveOptionGroupAction(group.id, direction);
+    if (!result.success) {
+      toast.error(result.error.message);
+      return;
+    }
     router.refresh();
   }
 
@@ -492,36 +525,45 @@ export function ProductOptionGroupsEditor({
       return false;
     }
     toast.success(`Adicional “${option.name}” excluído.`);
+    setEditingOptionId(null);
     router.refresh();
     return true;
   }
 
+  const actions = (
+    <>
+      <Button
+        type="button"
+        className="h-12 xl:h-11"
+        onClick={() => setCreatingGroup(true)}
+        disabled={creatingGroup}
+      >
+        <Plus aria-hidden="true" /> Novo grupo
+      </Button>
+      <CopyOptionGroupsButton productId={productId} sources={copySources} />
+    </>
+  );
+
   return (
     <section
-      className="border-border bg-surface mt-6 rounded-xl border p-4 sm:p-6"
       aria-labelledby="addons-heading"
+      className="flex flex-col gap-3 xl:gap-4 xl:rounded-[0.875rem] xl:border xl:bg-surface xl:p-5"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 id="addons-heading" className="text-text-primary text-xl font-semibold">
-            Grupos de adicionais
+      <div className="flex items-start gap-2 max-xl:sr-only">
+        <div className="min-w-0 flex-1">
+          <h2 id="addons-heading" className="text-text-primary text-base font-semibold">
+            Adicionais
           </h2>
-          <p className="text-text-secondary mt-1 text-sm">
-            Configure escolhas, complementos e acréscimos deste produto.
+          <p className="text-text-secondary text-[0.8125rem]">
+            Escolhas e acréscimos deste produto.
           </p>
         </div>
-        {!creatingGroup && (
-          <div className="flex flex-wrap gap-2">
-            <CopyOptionGroupsButton productId={productId} sources={copySources} />
-            <Button type="button" onClick={() => setCreatingGroup(true)}>
-              <Plus aria-hidden="true" /> Novo grupo
-            </Button>
-          </div>
-        )}
       </div>
+      {/* Celular: botões depois dos grupos. Computador: logo abaixo do título. */}
+      <div className="flex flex-wrap gap-2.5 max-xl:order-1 xl:gap-2">{actions}</div>
 
-      {creatingGroup && (
-        <div className="mt-5">
+      {creatingGroup ? (
+        <div className="border-border bg-surface rounded-[0.875rem] border p-4">
           <GroupForm
             productId={productId}
             sizeGroupTaken={Boolean(sizeGroup)}
@@ -529,214 +571,216 @@ export function ProductOptionGroupsEditor({
             onSaved={refreshAndClose}
           />
         </div>
-      )}
+      ) : null}
 
       {groups.length === 0 && !creatingGroup ? (
-        <div className="border-border mt-5 rounded-xl border border-dashed px-4 py-8 text-center">
-          <p className="text-text-primary font-medium">Nenhum grupo configurado</p>
+        <div className="border-border bg-surface rounded-[0.875rem] border border-dashed px-4 py-8 text-center">
+          <p className="text-text-primary font-semibold">Nenhum grupo de adicionais</p>
           <p className="text-text-secondary mt-1 text-sm">
-            Use grupos para tamanhos, sabores e complementos opcionais ou obrigatórios.
+            Use grupos para tamanhos, sabores e acréscimos opcionais ou obrigatórios.
           </p>
         </div>
-      ) : (
-        <div className="mt-5 space-y-4">
-          {groups.map((group, groupIndex) => (
-            <section key={group.id} className="border-border rounded-xl border">
-              <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-text-primary font-semibold">{group.title}</h3>
-                    {group.kind === 'SIZE' && <Badge variant="secondary">Tamanho</Badge>}
-                    {group.isRequired && <Badge variant="warning">Obrigatório</Badge>}
-                    {isFlavorPricing(group.pricingMode) && (
+      ) : null}
+
+      {groups.map((group, groupIndex) => {
+        const optionsLabel =
+          group.kind === 'SIZE' ? 'tamanho' : isFlavorPricing(group.pricingMode) ? 'sabor' : 'opção';
+        return (
+          <section
+            key={group.id}
+            aria-labelledby={`group-${group.id}`}
+            className="border-border bg-surface overflow-hidden rounded-[0.875rem] border"
+          >
+            <div className="flex items-start gap-1 py-3 pr-1 pl-4">
+              <div className="min-w-0 flex-1">
+                <h3 id={`group-${group.id}`} className="text-text-primary text-base font-semibold">
+                  {group.title}
+                </h3>
+                <p className="text-text-secondary text-[0.8125rem]">{groupSummary(group)}</p>
+                {group.kind === 'SIZE' || isFlavorPricing(group.pricingMode) || !group.isActive ? (
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {group.kind === 'SIZE' ? <Badge variant="secondary">Tamanho</Badge> : null}
+                    {isFlavorPricing(group.pricingMode) ? (
                       <Badge variant="secondary">{pricingModeLabel(group.pricingMode)}</Badge>
-                    )}
-                    <Badge variant={group.isActive ? 'success' : 'secondary'}>
-                      {group.isActive ? 'Ativo' : 'Inativo'}
-                    </Badge>
+                    ) : null}
+                    {!group.isActive ? <Badge variant="warning">Fora do cardápio</Badge> : null}
                   </div>
-                  <p className="text-text-secondary mt-1 text-sm">
-                    {group.isMultiple
-                      ? `Escolha de ${group.minSelections} a ${group.maxSelections}`
-                      : 'Escolha única'}{' '}
-                    · {group.options.length} {group.options.length === 1 ? 'opção' : 'opções'}
-                  </p>
-                  {group.description && (
-                    <p className="text-text-secondary mt-1 text-sm">{group.description}</p>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <CatalogOrderControls
-                    id={group.id}
-                    kind="optionGroup"
-                    label={`grupo ${group.title}`}
-                    canMoveUp={groupIndex > 0}
-                    canMoveDown={groupIndex < groups.length - 1}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setEditingGroupId(group.id)}
-                  >
+                ) : null}
+                {group.description ? (
+                  <p className="text-text-secondary mt-1 text-sm">{group.description}</p>
+                ) : null}
+              </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  aria-label={`Ações do grupo ${group.title}: editar, mover, excluir`}
+                  className="text-text-secondary hover:bg-surface-secondary focus-visible:ring-brand-500 flex size-11 shrink-0 items-center justify-center rounded-[0.625rem] focus-visible:ring-2 focus-visible:outline-none"
+                >
+                  <MoreHorizontal className="size-5" aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  <DropdownMenuItem onSelect={() => setEditingGroupId(group.id)}>
                     <Pencil aria-hidden="true" /> Editar grupo
-                  </Button>
-                  <ConfirmDialog
-                    title={`Excluir “${group.title}”?`}
-                    description="Todos os adicionais deste grupo também serão excluídos. Essa ação não altera pedidos já realizados."
-                    confirmLabel="Excluir grupo"
-                    destructive
-                    onConfirm={() => deleteGroup(group)}
-                    trigger={
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="text-error hover:bg-error-light hover:text-error"
-                      >
-                        <Trash2 aria-hidden="true" /> Excluir
-                      </Button>
-                    }
-                  />
-                </div>
-              </div>
-
-              {editingGroupId === group.id && (
-                <div className="border-border border-t p-4">
-                  <GroupForm
-                    productId={productId}
-                    group={group}
-                    sizeGroupTaken={Boolean(sizeGroup && sizeGroup.id !== group.id)}
-                    onCancel={() => setEditingGroupId(null)}
-                    onSaved={refreshAndClose}
-                  />
-                </div>
-              )}
-
-              <div className="border-border border-t p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="text-text-primary text-sm font-semibold">
-                    {group.kind === 'SIZE'
-                      ? 'Tamanhos'
-                      : isFlavorPricing(group.pricingMode)
-                        ? 'Sabores'
-                        : 'Adicionais'}
-                  </h4>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => setAddingOptionGroupId(group.id)}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={groupIndex === 0}
+                    onSelect={() => void moveGroup(group, 'up')}
                   >
-                    <Plus aria-hidden="true" /> Adicionar opção
-                  </Button>
-                </div>
-                {addingOptionGroupId === group.id && (
-                  <div className="mt-3">
-                    <OptionForm
-                      groupId={group.id}
-                      isFlavor={isFlavorPricing(group.pricingMode)}
-                      isSize={group.kind === 'SIZE'}
-                      sizes={sizes}
-                      onCancel={() => setAddingOptionGroupId(null)}
-                      onSaved={refreshAndClose}
-                    />
-                  </div>
-                )}
-                {group.options.length === 0 ? (
-                  <p className="text-text-secondary mt-3 text-sm">
-                    Adicione ao menos uma opção para este grupo aparecer no produto.
-                  </p>
-                ) : (
-                  <div className="divide-border border-border mt-3 divide-y rounded-lg border">
-                    {group.options.map((option, optionIndex) => (
-                      <div key={option.id}>
-                        <div className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center">
-                          {option.imageAssetId && (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={tenantStoreAssetUrl(option.imageAssetId, 192)}
-                              alt=""
-                              className="size-12 shrink-0 rounded-lg object-cover"
-                            />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <p className="text-text-primary font-medium">{option.name}</p>
-                            <p className="text-text-secondary text-sm">
-                              {optionPriceSummary(group, option, sizes)}
-                              {group.kind === 'SIZE' && sizeFlavorLimitLabel(option.maxFlavors)
-                                ? ` · ${sizeFlavorLimitLabel(option.maxFlavors)}`
-                                : ''}
-                            </p>
-                            {option.description && (
-                              <p className="text-text-secondary mt-0.5 line-clamp-2 text-sm">
-                                {option.description}
-                              </p>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            <OptionAvailabilityToggle
-                              optionId={option.id}
-                              optionName={option.name}
-                              isAvailable={option.isAvailable}
-                            />
-                            <CatalogOrderControls
-                              id={option.id}
-                              kind="option"
-                              label={`adicional ${option.name}`}
-                              canMoveUp={optionIndex > 0}
-                              canMoveDown={optionIndex < group.options.length - 1}
-                            />
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              onClick={() => setEditingOptionId(option.id)}
-                            >
-                              <Pencil aria-hidden="true" /> Editar
-                            </Button>
-                            <ConfirmDialog
-                              title={`Excluir “${option.name}”?`}
-                              description="A opção deixará de aparecer neste produto. Pedidos anteriores não serão alterados."
-                              confirmLabel="Excluir adicional"
-                              destructive
-                              onConfirm={() => deleteOption(option)}
-                              trigger={
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  className="text-error hover:bg-error-light hover:text-error"
-                                >
-                                  <Trash2 aria-hidden="true" /> Excluir
-                                </Button>
-                              }
-                            />
-                          </div>
-                        </div>
-                        {editingOptionId === option.id && (
-                          <div className="border-border border-t p-3">
-                            <OptionForm
-                              groupId={group.id}
-                              isFlavor={isFlavorPricing(group.pricingMode)}
-                              isSize={group.kind === 'SIZE'}
-                              sizes={sizes}
-                              option={option}
-                              onCancel={() => setEditingOptionId(null)}
-                              onSaved={refreshAndClose}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </section>
-          ))}
-        </div>
-      )}
+                    <ArrowUp aria-hidden="true" /> Mover para cima
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={groupIndex === groups.length - 1}
+                    onSelect={() => void moveGroup(group, 'down')}
+                  >
+                    <ArrowDown aria-hidden="true" /> Mover para baixo
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="text-error focus:text-error"
+                    onSelect={() => setDeletingGroup(group)}
+                  >
+                    <Trash2 aria-hidden="true" /> Excluir grupo
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
 
-      <div className="border-border mt-6 flex justify-end border-t pt-4">
-        <Button asChild variant="outline">
-          <Link href="/dashboard/catalog">Concluir edição</Link>
-        </Button>
-      </div>
+            {editingGroupId === group.id ? (
+              <div className={`${rowDivider} p-4`}>
+                <GroupForm
+                  productId={productId}
+                  group={group}
+                  sizeGroupTaken={Boolean(sizeGroup && sizeGroup.id !== group.id)}
+                  onCancel={() => setEditingGroupId(null)}
+                  onSaved={refreshAndClose}
+                />
+              </div>
+            ) : null}
+
+            {group.options.length === 0 ? (
+              <p className={`${rowDivider} text-text-secondary px-4 py-4 text-sm`}>
+                Adicione ao menos uma opção para este grupo aparecer no produto.
+              </p>
+            ) : (
+              group.options.map((option, optionIndex) => {
+                const editing = editingOptionId === option.id;
+                return (
+                  <div key={option.id} className={rowDivider}>
+                    <div className="flex items-center">
+                      <button
+                        type="button"
+                        aria-expanded={editing}
+                        onClick={() => setEditingOptionId(editing ? null : option.id)}
+                        className="hover:bg-surface-secondary focus-visible:ring-brand-500 flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2 pr-1 pl-4 text-left focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+                      >
+                        {option.imageAssetId ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={tenantStoreAssetUrl(option.imageAssetId, 192)}
+                            alt=""
+                            className="size-10 shrink-0 rounded-lg object-cover"
+                          />
+                        ) : null}
+                        <span className="flex min-w-0 flex-col gap-0.5">
+                          <span className="text-text-primary text-[0.9375rem] font-semibold break-words">
+                            {option.name}
+                          </span>
+                          <span className="text-text-secondary text-[0.8125rem]">
+                            {optionPriceSummary(group, option, sizes)}
+                            {group.kind === 'SIZE' && sizeFlavorLimitLabel(option.maxFlavors)
+                              ? ` · ${sizeFlavorLimitLabel(option.maxFlavors)}`
+                              : ''}
+                          </span>
+                        </span>
+                        <span className="sr-only">
+                          {editing ? '(fechar edição)' : '(editar)'}
+                        </span>
+                      </button>
+                      <OptionAvailabilityToggle
+                        optionId={option.id}
+                        optionName={option.name}
+                        isAvailable={option.isAvailable}
+                      />
+                    </div>
+                    {editing ? (
+                      <div className="bg-surface-secondary/60 px-4 pt-1 pb-4">
+                        <OptionForm
+                          groupId={group.id}
+                          isFlavor={isFlavorPricing(group.pricingMode)}
+                          isSize={group.kind === 'SIZE'}
+                          sizes={sizes}
+                          option={option}
+                          onCancel={() => setEditingOptionId(null)}
+                          onSaved={refreshAndClose}
+                        />
+                        <div className="border-border mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                          <CatalogOrderControls
+                            id={option.id}
+                            kind="option"
+                            label={`${optionsLabel} ${option.name}`}
+                            canMoveUp={optionIndex > 0}
+                            canMoveDown={optionIndex < group.options.length - 1}
+                          />
+                          <ConfirmDialog
+                            title={`Excluir “${option.name}”?`}
+                            description="A opção deixa de aparecer neste produto. Pedidos anteriores não mudam."
+                            confirmLabel="Excluir opção"
+                            destructive
+                            onConfirm={() => deleteOption(option)}
+                            trigger={
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                className="text-error hover:bg-error-light hover:text-error"
+                              >
+                                <Trash2 aria-hidden="true" /> Excluir opção
+                              </Button>
+                            }
+                          />
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })
+            )}
+
+            {addingOptionGroupId === group.id ? (
+              <div className={`${rowDivider} p-4`}>
+                <OptionForm
+                  groupId={group.id}
+                  isFlavor={isFlavorPricing(group.pricingMode)}
+                  isSize={group.kind === 'SIZE'}
+                  sizes={sizes}
+                  onCancel={() => setAddingOptionGroupId(null)}
+                  onSaved={refreshAndClose}
+                />
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAddingOptionGroupId(group.id)}
+                className={`${rowDivider} text-brand-700 hover:bg-surface-secondary focus-visible:ring-brand-500 flex min-h-12 w-full items-center gap-2 px-4 text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset`}
+              >
+                <Plus className="size-[1.125rem]" aria-hidden="true" /> Adicionar opção
+              </button>
+            )}
+          </section>
+        );
+      })}
+
+      <p className="text-text-secondary text-[0.8125rem] max-xl:order-2">
+        A disponibilidade de cada opção vale na hora. Toque numa opção para editar, mudar a ordem
+        ou excluir.
+      </p>
+
+      <ConfirmDialog
+        open={deletingGroup !== null}
+        onOpenChange={(open) => (open ? null : setDeletingGroup(null))}
+        title={`Excluir “${deletingGroup?.title ?? ''}”?`}
+        description="Todas as opções deste grupo também são excluídas. Pedidos já feitos não mudam."
+        confirmLabel="Excluir grupo"
+        destructive
+        onConfirm={async () => (deletingGroup ? deleteGroup(deletingGroup) : false)}
+      />
     </section>
   );
 }

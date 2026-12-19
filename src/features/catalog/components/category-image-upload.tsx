@@ -62,10 +62,12 @@ export function CategoryImageUpload({
   }
 
   return (
-    <div className="space-y-2">
-      <p className="text-text-primary text-sm font-medium">Foto da categoria (opcional)</p>
+    <div className="flex flex-col gap-1.5">
+      <p className="text-text-primary text-sm font-semibold">
+        Foto <span className="text-text-secondary font-normal">(opcional)</span>
+      </p>
       <div className="flex items-center gap-3">
-        <div className="border-border bg-surface-secondary flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border">
+        <div className="bg-surface-tertiary text-text-muted flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-[0.625rem]">
           {busy ? (
             <Loader2 className="text-text-muted h-5 w-5 animate-spin" aria-hidden="true" />
           ) : preview ? (
@@ -80,14 +82,20 @@ export function CategoryImageUpload({
           <Button
             type="button"
             variant="outline"
-            size="sm"
+            className="h-11"
             disabled={busy}
             onClick={() => inputRef.current?.click()}
           >
             <ImagePlus aria-hidden="true" /> {preview ? 'Trocar foto' : 'Adicionar foto'}
           </Button>
           {preview && (
-            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={handleRemove}>
+            <Button
+              type="button"
+              variant="ghost"
+              className="text-error hover:bg-error-light hover:text-error h-11"
+              disabled={busy}
+              onClick={handleRemove}
+            >
               <Trash2 aria-hidden="true" /> Remover
             </Button>
           )}
