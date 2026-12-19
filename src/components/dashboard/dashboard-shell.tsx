@@ -106,18 +106,7 @@ const TENANT_ROLE_LABELS: Record<TenantRole, string> = {
   ATTENDANT: 'Atendente',
 };
 
-function OverviewBrandMark({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 28 28" aria-hidden="true" className={className}>
-      <rect x="7" y="9" width="17" height="15" rx="4" fill="#D9480F" />
-      <path d="M11.5 9.5a4 4 0 0 1 8 0" stroke="#D9480F" strokeWidth="2.2" fill="none" />
-      <rect x="12.5" y="14" width="6" height="5" rx="1.5" fill="#FFFFFF" />
-      <path d="M2 13h4M1 17h5M3 21h3" stroke="#F08C00" strokeWidth="2" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function Brand({ inverse = false, overview = false }: { inverse?: boolean; overview?: boolean }) {
+function Brand({ inverse = false }: { inverse?: boolean }) {
   return (
     <Link
       href="/dashboard"
@@ -129,25 +118,17 @@ function Brand({ inverse = false, overview = false }: { inverse?: boolean; overv
           : 'text-text-primary focus-visible:ring-brand-500',
       )}
     >
-      {overview ? (
-        <OverviewBrandMark className="size-[30px] shrink-0" />
-      ) : (
-        <Image
-          src="/pwa/pedidolocal-icon-v1-192.png"
-          alt=""
-          width={40}
-          height={40}
-          className="h-10 w-10 shrink-0 object-contain"
-          priority
-        />
-      )}
+      <Image
+        src="/pwa/pedidolocal-icon-v1-192.png"
+        alt=""
+        width={40}
+        height={40}
+        className="h-10 w-10 shrink-0 object-contain"
+        priority
+      />
       <span>
         Pedido
-        <span
-          className={overview ? 'text-[#F47B35]' : inverse ? 'text-brand-300' : 'text-brand-600'}
-        >
-          Local
-        </span>
+        <span className={inverse ? 'text-brand-300' : 'text-brand-600'}>Local</span>
       </span>
     </Link>
   );
@@ -815,7 +796,7 @@ export function DashboardShell({
     >
       <aside className="dashboard-sidebar bg-garrafa-900 sticky top-0 hidden h-dvh p-4 xl:flex xl:flex-col">
         <div className="px-1 py-1">
-          <Brand inverse overview={isOverview} />
+          <Brand inverse />
         </div>
         <div className="mt-8 flex-1 overflow-y-auto">
           <Navigation
@@ -870,24 +851,20 @@ export function DashboardShell({
         <header className="dashboard-mobile-header border-border bg-surface/95 sticky top-0 z-30 flex min-h-16 items-center gap-2 border-b px-3 backdrop-blur-md xl:hidden">
           {activeStore ? (
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
-              {isOverview ? (
-                <OverviewBrandMark className="size-7 shrink-0" />
-              ) : (
-                <Link
-                  href="/dashboard"
-                  aria-label="PedidoLocal — ir para a visão geral"
-                  className="focus-visible:ring-brand-500 shrink-0 rounded-md focus-visible:ring-2 focus-visible:outline-none"
-                >
-                  <Image
-                    src="/pwa/pedidolocal-icon-v1-192.png"
-                    alt=""
-                    width={36}
-                    height={36}
-                    className="h-9 w-9 object-contain"
-                    priority
-                  />
-                </Link>
-              )}
+              <Link
+                href="/dashboard"
+                aria-label="PedidoLocal — ir para a visão geral"
+                className="focus-visible:ring-brand-500 shrink-0 rounded-md focus-visible:ring-2 focus-visible:outline-none"
+              >
+                <Image
+                  src="/pwa/pedidolocal-icon-v1-192.png"
+                  alt=""
+                  width={36}
+                  height={36}
+                  className="h-9 w-9 object-contain"
+                  priority
+                />
+              </Link>
               <button
                 type="button"
                 onClick={() => setMenuOpen(true)}
