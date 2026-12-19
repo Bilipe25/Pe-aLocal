@@ -789,6 +789,8 @@ export function MerchantOverview(initial: OverviewProps) {
 
   async function resume(product: SoldOutProduct) {
     setSelling(true);
+    // Sai da lista de esgotados na hora; volta se o servidor recusar.
+    setRestored(product);
     try {
       const result = await setProductAvailabilityAction(
         product.id,
@@ -796,14 +798,15 @@ export function MerchantOverview(initial: OverviewProps) {
         product.version,
       );
       if (!result.success) {
+        setRestored(null);
         toast.error(result.error.message);
         refresh();
         return;
       }
-      setRestored(product);
       toast.success(`${product.name} voltou a vender.`);
       refresh();
     } catch {
+      setRestored(null);
       toast.error('Não foi possível voltar a vender. Tente de novo.');
     } finally {
       setSelling(false);

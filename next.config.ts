@@ -18,6 +18,14 @@ if (process.env.NODE_ENV === 'development') {
 }
 
 const nextConfig: NextConfig = {
+  // Telas já visitadas ficam guardadas no aparelho por 30 s: voltar ou alternar
+  // entre abas é instantâneo. Salvar algo chama router.refresh(), que descarta
+  // essa cópia, e as telas com pedidos ao vivo se atualizam sozinhas.
+  // `static` vale também para o carregamento antecipado ao tocar no menu.
+  experimental: {
+    staleTimes: { dynamic: 30, static: 60 },
+  },
+
   serverExternalPackages: ['@prisma/client', '.prisma/client', 'pg-cloudflare'],
 
   async redirects() {

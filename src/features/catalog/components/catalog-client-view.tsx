@@ -174,6 +174,43 @@ function Highlight({ text, query }: { text: string; query: string }) {
   );
 }
 
+// Ao voltar (botão Voltar do aparelho ou do navegador) de um produto, a lista
+// reabre com a mesma busca, o mesmo filtro e no mesmo ponto da rolagem.
+const LIST_VIEW_KEY = 'catalog-list-view';
+const LIST_VIEW_MAX_AGE_MS = 10 * 60_000;
+let lastHistoryNavigationAt = 0;
+if (typeof window !== 'undefined') {
+  window.addEventListener('popstate', () => {
+    lastHistoryNavigationAt = Date.now();
+  });
+}
+
+interface SavedListView {
+  query: string;
+  filter: CatalogFilter;
+  scrollY: number;
+  savedAt: number;
+}
+
+function readSavedListView(): SavedListView | null {
+  try {
+    const raw = window.sessionStorage.getItem(LIST_VIEW_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as SavedListView;
+    return Date.now() - saved.savedAt < LIST_VIEW_MAX_AGE_MS ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedListView(view: Omit<SavedListView, 'savedAt'>) {
+  try {
+    window.sessionStorage.setItem(LIST_VIEW_KEY, JSON.stringify({ ...view, savedAt: Date.now() }));
+  } catch {
+    // Sem armazenamento (modo privado cheio): só não guarda a posição.
+  }
+}
+
 export function CatalogClientView({
   categories,
   products,
@@ -187,8 +224,16 @@ export function CatalogClientView({
 }: CatalogClientViewProps) {
   const router = useRouter();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<CatalogFilter>(initialFilter);
+  // Só ao voltar pelo histórico (montagem no cliente, sem hidratação).
+  const [restoredView] = useState(() =>
+    typeof window !== 'undefined' && Date.now() - lastHistoryNavigationAt < 3000
+      ? readSavedListView()
+      : null,
+  );
+  const [query, setQuery] = useState(restoredView?.query ?? '');
+  const [filter, setFilter] = useState<CatalogFilter>(
+    restoredView && initialFilter === 'all' ? restoredView.filter : initialFilter,
+  );
   const [reorderMode, setReorderMode] = useState(false);
   const [quickEditId, setQuickEditId] = useState<string | null>(null);
   const [issuesOpen, setIssuesOpen] = useState(false);
@@ -196,6 +241,34 @@ export function CatalogClientView({
   const collapsedRaw = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => '[]');
   const collapsedIds = useMemo(() => parseCollapsed(collapsedRaw), [collapsedRaw]);
   const desktopSearchRef = useRef<HTMLInputElement>(null);
+  const listViewRef = useRef({ query, filter });
+
+  // Volta pelo histórico: rola até onde a pessoa estava, depois da lista aparecer.
+  useEffect(() => {
+    if (!restoredView) return;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => window.scrollTo({ top: restoredView.scrollY })),
+    );
+  }, [restoredView]);
+
+  // Guarda busca, filtro e rolagem enquanto a pessoa usa a lista.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const save = () => writeSavedListView({ ...listViewRef.current, scrollY: window.scrollY });
+    const onScroll = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(save, 150);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+  useEffect(() => {
+    listViewRef.current = { query, filter };
+    writeSavedListView({ query, filter, scrollY: window.scrollY });
+  }, [query, filter]);
 
   const saveCollapsed = writeCollapsed;
 

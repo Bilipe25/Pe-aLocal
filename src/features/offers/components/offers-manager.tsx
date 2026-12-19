@@ -108,6 +108,13 @@ export function OffersManager({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [pending, setPending] = useState<string | null>(null);
+  // Pausar/ativar muda na hora; vale só para a versão da oferta que foi tocada,
+  // então some sozinho quando a lista volta do servidor com a versão nova.
+  const [optimisticActive, setOptimisticActive] = useState<{
+    id: string;
+    version: number;
+    isActive: boolean;
+  } | null>(null);
   const pendingRef = useRef(false);
   function href(patch: Record<string, string>) {
     const query = new URLSearchParams(searchParams.toString());
@@ -119,6 +126,7 @@ export function OffersManager({
     if (pendingRef.current) return;
     pendingRef.current = true;
     setPending(offer.id);
+    setOptimisticActive({ id: offer.id, version: offer.version, isActive: !offer.isActive });
     try {
       const actionKind = offer.kind;
       const result = await setOfferActiveAction(
@@ -127,10 +135,14 @@ export function OffersManager({
         offer.version,
         !offer.isActive,
       );
-      if (!result.success) return toast.error(result.error.message);
+      if (!result.success) {
+        setOptimisticActive(null);
+        return toast.error(result.error.message);
+      }
       toast.success(offer.isActive ? 'Oferta pausada.' : 'Oferta ativada.');
       router.refresh();
     } catch {
+      setOptimisticActive(null);
       toast.error('Não foi possível atualizar. Tente novamente.');
     } finally {
       pendingRef.current = false;
@@ -251,8 +263,20 @@ export function OffersManager({
             <span>Status</span>
             <span className="sr-only">Ações</span>
           </div>
-          {offers.map((offer) => {
-            const currentStatus = status(offer);
+          {offers.map((serverOffer) => {
+            const optimistic =
+              optimisticActive?.id === serverOffer.id &&
+              optimisticActive.version === serverOffer.version
+                ? optimisticActive
+                : null;
+            const offer = optimistic
+              ? { ...serverOffer, isActive: optimistic.isActive }
+              : serverOffer;
+            // Ao ativar, só o servidor sabe se fica "Ativa agora" ou "Agendada".
+            const currentStatus =
+              optimistic?.isActive === true
+                ? { label: 'Ativando…', variant: 'outline' as const }
+                : status(offer);
             const editHref =
               offer.kind === 'CANONICAL'
                 ? `/dashboard/offers/${offer.id}`

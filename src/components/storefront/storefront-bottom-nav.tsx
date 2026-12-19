@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 
 import { formatCurrency } from '@/lib/utils';
+import { useIntentPrefetch } from '@/lib/navigation/use-intent-prefetch';
 import {
   selectCartItemCount,
   selectCartStoreId,
@@ -110,6 +111,7 @@ function StorefrontNavItemContent({
 }
 
 export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavProps) {
+  const prefetchOnIntent = useIntentPrefetch();
   const pathname = usePathname();
   const activeCartStoreId = useCartStore(selectCartStoreId);
   const cartItemCount = useCartStore(selectCartItemCount);
@@ -163,6 +165,7 @@ export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavP
             <Link
               key={item.key}
               href={item.href}
+              {...prefetchOnIntent(item.href)}
               data-key={item.key}
               className="storefront-bottom-nav-link"
               aria-current={confirmed ? 'page' : undefined}
