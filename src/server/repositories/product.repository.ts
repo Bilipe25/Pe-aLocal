@@ -36,6 +36,15 @@ export async function listProducts(tenantId: string, storeId: string) {
   });
 }
 
+/** Produtos que continuam no cardápio, mas estão temporariamente esgotados. */
+export async function listSoldOutProducts(tenantId: string, storeId: string) {
+  return getDb().product.findMany({
+    where: { tenantId, storeId, archivedAt: null, isAvailable: true, isSoldOut: true },
+    select: { id: true, name: true, version: true },
+    orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+  });
+}
+
 export async function listProductsByCategory(
   categoryId: string,
   tenantId: string,

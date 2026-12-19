@@ -14,6 +14,7 @@ import {
 } from '@/server/services/ai-assistant.service';
 import { Permission } from '@/server/permissions';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
+import { confirmDashboardReviewReply } from '@/server/services/order-review.service';
 import {
   dailySummaryKey,
   loadInsightContext,
@@ -126,6 +127,23 @@ export interface ReviewReplyResult {
   quota: AiQuotaStatus;
 }
 
+export async function confirmReviewReplyAction(orderId: string) {
+  try {
+    if (typeof orderId !== 'string' || orderId.length > 64)
+      throw new ValidationError('Avaliação inválida.');
+    const { session, store } = await requireActiveStoreContext(Permission.VIEW_BASIC_REPORTS);
+    await confirmDashboardReviewReply({
+      tenantId: session.tenantId,
+      storeId: store.id,
+      userId: session.userId,
+      orderId,
+    });
+    return actionSuccess();
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
 /** A resposta fica guardada por 30 dias: abrir de novo não gasta cota. */
 const REVIEW_REPLY_TTL_SECONDS = 30 * 24 * 60 * 60;
 
@@ -154,9 +172,7 @@ export async function generateReviewReplyAction(input: {
         order: { select: { customerName: true, customerPhone: true } },
       },
     });
-    if (!review?.comment?.trim()) {
-      throw new ValidationError('Essa avaliação não tem comentário para responder.');
-    }
+    if (!review) throw new ValidationError('Avaliação não encontrada.');
     const whatsapp = (text: string) => storeWhatsappUrl(review.order.customerPhone, text);
     const key = `reviews.reply:${input.orderId}`;
     const previous = typeof input.previous === 'string' ? input.previous.slice(0, 600) : '';
@@ -175,7 +191,7 @@ export async function generateReviewReplyAction(input: {
     const prompt = buildReviewReplyPrompt({
       storeName: store.name,
       rating: review.rating,
-      comment: review.comment,
+      comment: review.comment ?? '',
       customerFirstName: firstName(review.order.customerName),
     });
     const result = await runAiTextTask(task, 'reviews.reply', {

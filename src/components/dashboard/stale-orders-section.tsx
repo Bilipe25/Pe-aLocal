@@ -45,6 +45,7 @@ export function StaleOrdersSection({
   selectedOrderId,
   onSelect,
   onOrderChanged,
+  expanded = false,
 }: {
   stale: { items: OrderBoardItemDTO[]; total: number };
   storeId: string;
@@ -54,6 +55,7 @@ export function StaleOrdersSection({
   selectedOrderId: string | null;
   onSelect: (orderId: string) => void;
   onOrderChanged: (orderId: string) => void;
+  expanded?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -111,6 +113,8 @@ export function StaleOrdersSection({
 
   return (
     <details
+      open={expanded || undefined}
+      id="orders-stale-section"
       className="border-border bg-surface group rounded-xl border"
       data-testid="orders-stale-section"
     >

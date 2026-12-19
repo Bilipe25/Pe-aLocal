@@ -40,6 +40,8 @@ import {
   Wifi,
   X,
   LockKeyhole,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import { AiMark } from '@/features/ai/components/ai-mark';
 
@@ -51,11 +53,13 @@ import type { TenantRole } from '@/server/permissions';
 import { useDashboardOperations } from '@/components/dashboard/dashboard-operations-context';
 import {
   MobileStoreStatus,
+  STATE_PRESENTATION,
   type DashboardStoreStatus,
 } from '@/components/dashboard/mobile-store-status';
 import { useNewOrderBadge } from '@/components/dashboard/use-new-order-badge';
 import { InstallAppButton } from '@/components/pwa/install-app-button';
 import { AiAssistantLauncher } from '@/features/ai/components/ai-assistant-launcher';
+import { useDeviceTheme } from '@/hooks/use-device-theme';
 import {
   StorePushSubscription,
   StorePushSubscriptionProvider,
@@ -102,7 +106,18 @@ const TENANT_ROLE_LABELS: Record<TenantRole, string> = {
   ATTENDANT: 'Atendente',
 };
 
-function Brand({ inverse = false }: { inverse?: boolean }) {
+function OverviewBrandMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 28 28" aria-hidden="true" className={className}>
+      <rect x="7" y="9" width="17" height="15" rx="4" fill="#D9480F" />
+      <path d="M11.5 9.5a4 4 0 0 1 8 0" stroke="#D9480F" strokeWidth="2.2" fill="none" />
+      <rect x="12.5" y="14" width="6" height="5" rx="1.5" fill="#FFFFFF" />
+      <path d="M2 13h4M1 17h5M3 21h3" stroke="#F08C00" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function Brand({ inverse = false, overview = false }: { inverse?: boolean; overview?: boolean }) {
   return (
     <Link
       href="/dashboard"
@@ -114,16 +129,25 @@ function Brand({ inverse = false }: { inverse?: boolean }) {
           : 'text-text-primary focus-visible:ring-brand-500',
       )}
     >
-      <Image
-        src="/pwa/pedidolocal-icon-v1-192.png"
-        alt=""
-        width={40}
-        height={40}
-        className="h-10 w-10 shrink-0 object-contain"
-        priority
-      />
+      {overview ? (
+        <OverviewBrandMark className="size-[30px] shrink-0" />
+      ) : (
+        <Image
+          src="/pwa/pedidolocal-icon-v1-192.png"
+          alt=""
+          width={40}
+          height={40}
+          className="h-10 w-10 shrink-0 object-contain"
+          priority
+        />
+      )}
       <span>
-        Pedido<span className={inverse ? 'text-brand-300' : 'text-brand-600'}>Local</span>
+        Pedido
+        <span
+          className={overview ? 'text-[#F47B35]' : inverse ? 'text-brand-300' : 'text-brand-600'}
+        >
+          Local
+        </span>
       </span>
     </Link>
   );
@@ -361,7 +385,17 @@ function getInitials(name: string) {
   return `${first}${last}`.toLocaleUpperCase('pt-BR');
 }
 
-function AccountMenu({ userName, tenantRole }: { userName: string; tenantRole: TenantRole }) {
+function AccountMenu({
+  userName,
+  tenantRole,
+  theme,
+  onToggleTheme,
+}: {
+  userName: string;
+  tenantRole: TenantRole;
+  theme?: 'light' | 'dark';
+  onToggleTheme?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -434,6 +468,20 @@ function AccountMenu({ userName, tenantRole }: { userName: string; tenantRole: T
             <p className="text-text-primary truncate text-sm font-semibold">{userName}</p>
             <p className="text-text-muted mt-0.5 text-xs">{roleLabel}</p>
           </div>
+          {onToggleTheme && (
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="hover:bg-surface-secondary flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium"
+            >
+              {theme === 'dark' ? (
+                <Sun size={16} aria-hidden="true" />
+              ) : (
+                <Moon size={16} aria-hidden="true" />
+              )}
+              {theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
+            </button>
+          )}
           <form action="/api/auth/logout" method="POST">
             <button
               ref={logoutRef}
@@ -639,7 +687,7 @@ function MobileBottomNav({
   return (
     <nav
       aria-label="Atalhos do painel"
-      className="border-border bg-surface/95 fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur-md xl:hidden"
+      className="dashboard-bottom-nav border-border bg-surface/95 fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur-md xl:hidden"
     >
       {items.map((item) => {
         const active = isActive(item);
@@ -715,6 +763,8 @@ export function DashboardShell({
   lockedNav,
 }: DashboardShellProps) {
   const pathname = usePathname();
+  const isOverview = pathname === '/dashboard';
+  const { theme, toggle: toggleTheme } = useDeviceTheme('pedidolocal:dashboard-theme');
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
@@ -756,12 +806,16 @@ export function DashboardShell({
     <div className="kds-dashboard-shell min-h-dvh">{children}</div>
   ) : (
     <div
-      className="dashboard-shell bg-surface-secondary min-h-dvh xl:grid xl:grid-cols-[15rem_minmax(0,1fr)]"
+      className={cn(
+        'dashboard-shell bg-surface-secondary min-h-dvh xl:grid xl:grid-cols-[15rem_minmax(0,1fr)]',
+        isOverview && 'overview-shell',
+        isOverview && theme === 'dark' && 'dark theme-dark',
+      )}
       data-bottom-nav={isPosWorkspace ? 'false' : 'true'}
     >
-      <aside className="bg-garrafa-900 sticky top-0 hidden h-dvh p-4 xl:flex xl:flex-col">
+      <aside className="dashboard-sidebar bg-garrafa-900 sticky top-0 hidden h-dvh p-4 xl:flex xl:flex-col">
         <div className="px-1 py-1">
-          <Brand inverse />
+          <Brand inverse overview={isOverview} />
         </div>
         <div className="mt-8 flex-1 overflow-y-auto">
           <Navigation
@@ -813,23 +867,27 @@ export function DashboardShell({
       </aside>
 
       <div className="min-w-0">
-        <header className="border-border bg-surface/95 sticky top-0 z-30 flex min-h-16 items-center gap-2 border-b px-3 backdrop-blur-md xl:hidden">
+        <header className="dashboard-mobile-header border-border bg-surface/95 sticky top-0 z-30 flex min-h-16 items-center gap-2 border-b px-3 backdrop-blur-md xl:hidden">
           {activeStore ? (
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
-              <Link
-                href="/dashboard"
-                aria-label="PedidoLocal — ir para a visão geral"
-                className="focus-visible:ring-brand-500 shrink-0 rounded-md focus-visible:ring-2 focus-visible:outline-none"
-              >
-                <Image
-                  src="/pwa/pedidolocal-icon-v1-192.png"
-                  alt=""
-                  width={36}
-                  height={36}
-                  className="h-9 w-9 object-contain"
-                  priority
-                />
-              </Link>
+              {isOverview ? (
+                <OverviewBrandMark className="size-7 shrink-0" />
+              ) : (
+                <Link
+                  href="/dashboard"
+                  aria-label="PedidoLocal — ir para a visão geral"
+                  className="focus-visible:ring-brand-500 shrink-0 rounded-md focus-visible:ring-2 focus-visible:outline-none"
+                >
+                  <Image
+                    src="/pwa/pedidolocal-icon-v1-192.png"
+                    alt=""
+                    width={36}
+                    height={36}
+                    className="h-9 w-9 object-contain"
+                    priority
+                  />
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={() => setMenuOpen(true)}
@@ -1083,6 +1141,17 @@ export function DashboardShell({
                       </div>
                     )}
                   </div>
+                  {isOverview && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={toggleTheme}
+                      className="mb-2 w-full"
+                    >
+                      {theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+                      {theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
+                    </Button>
+                  )}
                   <AccountFooter userName={userName} tenantRole={tenantRole} />
                 </Dialog.Content>
               </Dialog.Portal>
@@ -1090,13 +1159,49 @@ export function DashboardShell({
           </div>
         </header>
 
-        <header className="border-border bg-surface/90 sticky top-0 z-30 hidden h-16 items-center gap-4 border-b px-5 backdrop-blur-md xl:flex">
-          <StoreSwitcher
-            stores={stores}
-            activeStore={activeStore}
-            returnTo={pathname}
-            className="w-[min(16rem,24vw)] shrink-0"
-          />
+        <header className="dashboard-desktop-header border-border bg-surface/90 sticky top-0 z-30 hidden h-16 items-center gap-4 border-b px-5 backdrop-blur-md xl:flex">
+          {isOverview && storeStatus && activeStore && stores.length === 1 ? (
+            <MobileStoreStatus
+              storeStatus={storeStatus}
+              share={
+                activeStoreUrl
+                  ? { storeName: activeStore.name, storeUrl: activeStoreUrl }
+                  : undefined
+              }
+              trigger={
+                <button type="button" className="overview-button overview-store-header">
+                  <Store className="text-brand-500 size-[18px]" aria-hidden="true" />
+                  <span className="min-w-0 truncate text-[15px]">{activeStore.name}</span>
+                  <span
+                    className={cn(
+                      'ml-1 flex items-center gap-1.5 text-[13px]',
+                      storeStatus.state === 'OPEN' ? 'text-success' : 'text-text-secondary',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'size-2 rounded-full',
+                        STATE_PRESENTATION[storeStatus.state].dot,
+                      )}
+                      aria-hidden="true"
+                    />
+                    {STATE_PRESENTATION[storeStatus.state].label}
+                  </span>
+                  <ChevronDown size={16} aria-hidden="true" />
+                </button>
+              }
+            />
+          ) : (
+            <StoreSwitcher
+              stores={stores}
+              activeStore={activeStore}
+              returnTo={pathname}
+              className="w-[min(16rem,24vw)] shrink-0"
+            />
+          )}
+          {isOverview && stores.length > 1 && storeStatus && (
+            <MobileStoreStatus storeStatus={storeStatus} />
+          )}
           {isOrdersWorkspace ? (
             <div className="relative max-w-xl min-w-52 flex-1">
               <Search
@@ -1118,6 +1223,9 @@ export function DashboardShell({
             <span className="flex-1" />
           )}
           <div className="ml-auto flex min-w-0 items-center gap-1.5">
+            {isOverview && canUseAssistant && activeStore && (
+              <AiAssistantLauncher storeId={activeStore.id} inHeader />
+            )}
             {activeStoreTimeZone && (
               <div className="hidden min-[1400px]:block">
                 <StoreClock timeZone={activeStoreTimeZone} initialNowIso={initialNowIso} />
@@ -1183,13 +1291,19 @@ export function DashboardShell({
                 </span>
               </>
             )}
-            <AccountMenu userName={userName} tenantRole={tenantRole} />
+            <AccountMenu
+              userName={userName}
+              tenantRole={tenantRole}
+              theme={isOverview ? theme : undefined}
+              onToggleTheme={isOverview ? toggleTheme : undefined}
+            />
           </div>
         </header>
 
         <main
           className={cn(
             'w-full',
+            isOverview && 'overview-main',
             isOrdersWorkspace
               ? 'px-3 py-4 sm:px-4 xl:max-w-none xl:px-4 xl:py-5'
               : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 xl:px-8 xl:py-8',
@@ -1208,7 +1322,9 @@ export function DashboardShell({
             onOpenMenu={() => setMenuOpen(true)}
           />
         )}
-        {canUseAssistant && activeStore ? <AiAssistantLauncher storeId={activeStore.id} /> : null}
+        {!isOverview && canUseAssistant && activeStore ? (
+          <AiAssistantLauncher storeId={activeStore.id} />
+        ) : null}
       </div>
     </div>
   );

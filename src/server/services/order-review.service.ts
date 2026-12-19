@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 
 import { getDb } from '@/server/database/client';
+import { createAuditLog } from '@/server/repositories/audit-log.repository';
 import {
   BusinessRuleError,
   ConflictError,
@@ -108,7 +109,7 @@ export async function submitOrderReview(input: {
 export async function getStoreReviewSummary(
   tenantId: string,
   storeId: string,
-  options: { days?: number; now?: Date } = {},
+  options: { days?: number; now?: Date; includeUncommented?: boolean } = {},
 ) {
   const now = options.now ?? new Date();
   const since = new Date(now.getTime() - (options.days ?? 30) * 24 * 60 * 60 * 1000);
@@ -119,8 +120,12 @@ export async function getStoreReviewSummary(
       _count: { _all: true },
     }),
     getDb().orderReview.findMany({
-      where: { tenantId, storeId, comment: { not: null } },
-      orderBy: { createdAt: 'desc' },
+      where: {
+        tenantId,
+        storeId,
+        ...(options.includeUncommented ? {} : { comment: { not: null } }),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 5,
       select: {
         rating: true,
@@ -140,4 +145,107 @@ export async function getStoreReviewSummary(
       customerName: review.order.customerName,
     })),
   };
+}
+
+/** O envio acontece fora do painel. A auditoria registra a confirmação do lojista. */
+const REVIEW_REPLY_ENTITY = 'OrderReviewReply';
+
+async function confirmedReviewIds(tenantId: string, storeId: string) {
+  const marks = await getDb().auditLog.findMany({
+    where: { tenantId, storeId, entity: REVIEW_REPLY_ENTITY, action: 'UPDATE' },
+    distinct: ['entityId'],
+    select: { entityId: true },
+  });
+  return marks.flatMap(({ entityId }) => (entityId ? [entityId] : []));
+}
+
+export async function getDashboardReviewSummary(tenantId: string, storeId: string) {
+  const [summary, confirmed] = await Promise.all([
+    getStoreReviewSummary(tenantId, storeId, { includeUncommented: true }),
+    confirmedReviewIds(tenantId, storeId),
+  ]);
+  const where = { tenantId, storeId, orderId: { notIn: confirmed } };
+  const [unansweredCount, firstUnanswered] = await Promise.all([
+    getDb().orderReview.count({ where }),
+    getDb().orderReview.findFirst({
+      where,
+      orderBy: { createdAt: 'desc' },
+      select: { rating: true, order: { select: { id: true, orderNumber: true } } },
+    }),
+  ]);
+  return {
+    ...summary,
+    recent: summary.recent.map((review) => ({
+      ...review,
+      answered: confirmed.includes(review.orderId),
+    })),
+    unansweredCount,
+    firstUnanswered,
+  };
+}
+
+export async function listDashboardReviews(
+  tenantId: string,
+  storeId: string,
+  page: number,
+  unanswered: boolean,
+) {
+  const confirmed = await confirmedReviewIds(tenantId, storeId);
+  const where = {
+    tenantId,
+    storeId,
+    ...(unanswered ? { orderId: { notIn: confirmed } } : {}),
+  };
+  const [count, rows] = await Promise.all([
+    getDb().orderReview.count({ where }),
+    getDb().orderReview.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 20,
+      skip: (page - 1) * 20,
+      select: {
+        rating: true,
+        comment: true,
+        createdAt: true,
+        order: { select: { id: true, orderNumber: true, customerName: true } },
+      },
+    }),
+  ]);
+  return {
+    count,
+    items: rows.map((review) => ({
+      ...toDto(review),
+      orderId: review.order.id,
+      orderNumber: review.order.orderNumber,
+      customerName: review.order.customerName,
+      answered: confirmed.includes(review.order.id),
+    })),
+  };
+}
+
+export async function confirmDashboardReviewReply(input: {
+  tenantId: string;
+  storeId: string;
+  userId: string;
+  orderId: string;
+}) {
+  const { tenantId, storeId, userId, orderId } = input;
+  const review = await getDb().orderReview.findFirst({
+    where: { tenantId, storeId, orderId },
+    select: { id: true },
+  });
+  if (!review) throw new NotFoundError('Avaliação');
+  const mark = await getDb().auditLog.findFirst({
+    where: { tenantId, storeId, entity: REVIEW_REPLY_ENTITY, entityId: orderId, action: 'UPDATE' },
+    select: { id: true },
+  });
+  if (!mark)
+    await createAuditLog({
+      tenantId,
+      storeId,
+      userId,
+      entity: REVIEW_REPLY_ENTITY,
+      entityId: orderId,
+      action: 'UPDATE',
+    });
 }

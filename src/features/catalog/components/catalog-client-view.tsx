@@ -94,6 +94,7 @@ interface CatalogClientViewProps {
   canManageAvailability: boolean;
   canArchiveCatalog?: boolean;
   aiAvailable?: boolean;
+  initialFilter?: 'all' | 'sold-out';
 }
 
 /** `all`, `sold-out` ou o id de uma categoria. */
@@ -182,11 +183,12 @@ export function CatalogClientView({
   canManageAvailability,
   canArchiveCatalog = false,
   aiAvailable = false,
+  initialFilter = 'all',
 }: CatalogClientViewProps) {
   const router = useRouter();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<CatalogFilter>('all');
+  const [filter, setFilter] = useState<CatalogFilter>(initialFilter);
   const [reorderMode, setReorderMode] = useState(false);
   const [quickEditId, setQuickEditId] = useState<string | null>(null);
   const [issuesOpen, setIssuesOpen] = useState(false);

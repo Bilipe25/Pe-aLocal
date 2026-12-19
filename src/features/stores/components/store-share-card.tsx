@@ -1,8 +1,8 @@
 'use client';
 
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, Copy, Download, ExternalLink, QrCode, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Check, Copy, Download, ExternalLink, MessageCircle, QrCode, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -13,14 +13,18 @@ interface StoreShareCardProps {
   storeName: string;
   storeUrl: string;
   /** `compact`: só os botões, para o menu do celular. */
-  variant?: 'card' | 'compact';
+  variant?: 'card' | 'compact' | 'overview';
   className?: string;
 }
 
 async function copyText(value: string) {
   if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(value);
-    return;
+    try {
+      await navigator.clipboard.writeText(value);
+      return;
+    } catch {
+      // A permissão de clipboard pode estar indisponível neste navegador.
+    }
   }
   // Navegadores sem Clipboard API (ou fora de https).
   const textarea = document.createElement('textarea');
@@ -30,8 +34,11 @@ async function copyText(value: string) {
   textarea.style.opacity = '0';
   document.body.appendChild(textarea);
   textarea.select();
-  document.execCommand('copy');
-  textarea.remove();
+  try {
+    if (!document.execCommand('copy')) throw new Error('Clipboard indisponível');
+  } finally {
+    textarea.remove();
+  }
 }
 
 /** Link público do cardápio com copiar, abrir e QR Code para imprimir. */
@@ -42,20 +49,89 @@ export function StoreShareCard({
   className,
 }: StoreShareCardProps) {
   const [copied, setCopied] = useState(false);
+  const copyTimeout = useRef<number | null>(null);
   const svg = useMemo(() => qrSvg(storeUrl), [storeUrl]);
   const displayUrl = storeUrl.replace(/^https?:\/\//, '');
   const filename = `cardapio-${safeFilename(storeName, 'loja')}`;
+
+  useEffect(
+    () => () => {
+      if (copyTimeout.current !== null) window.clearTimeout(copyTimeout.current);
+    },
+    [],
+  );
 
   async function handleCopy() {
     try {
       await copyText(storeUrl);
       setCopied(true);
       toast.success('Link do cardápio copiado.');
-      window.setTimeout(() => setCopied(false), 2_000);
+      if (copyTimeout.current !== null) window.clearTimeout(copyTimeout.current);
+      copyTimeout.current = window.setTimeout(() => setCopied(false), 2_000);
     } catch {
       toast.error('Não foi possível copiar. Selecione o link e copie manualmente.');
     }
   }
+
+  const qrAction = (
+    <Dialog.Root>
+      <Dialog.Trigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          className={variant === 'overview' ? 'overview-button flex-1 px-2' : undefined}
+        >
+          <QrCode aria-hidden="true" /> QR Code
+        </Button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="bg-tinta/50 fixed inset-0 z-50" />
+        <Dialog.Content className="bg-surface fixed top-1/2 left-1/2 z-50 w-[min(92vw,24rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl p-5 shadow-lg focus:outline-none">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <Dialog.Title className="text-text-primary text-lg font-bold">
+                QR Code do cardápio
+              </Dialog.Title>
+              <Dialog.Description className="text-text-secondary mt-1 text-sm">
+                Imprima e deixe no balcão, na embalagem ou no panfleto.
+              </Dialog.Description>
+            </div>
+            <Dialog.Close asChild>
+              <Button variant="ghost" size="icon" aria-label="Fechar QR Code">
+                <X aria-hidden="true" />
+              </Button>
+            </Dialog.Close>
+          </div>
+          <div
+            className="mx-auto mt-4 aspect-square w-full max-w-64 rounded-lg bg-white p-2 [&_svg]:h-full [&_svg]:w-full"
+            role="img"
+            aria-label={`QR Code que abre ${displayUrl}`}
+            dangerouslySetInnerHTML={{ __html: svg }}
+          />
+          <p className="text-text-secondary mt-3 text-center text-sm break-all">{displayUrl}</p>
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => downloadBlob(svg, 'image/svg+xml', `${filename}.svg`)}
+            >
+              <Download aria-hidden="true" /> SVG
+            </Button>
+            <Button
+              type="button"
+              onClick={() =>
+                void downloadQrPng(svg, `${filename}.png`).catch(() =>
+                  toast.error('Não foi possível gerar o PNG.'),
+                )
+              }
+            >
+              <Download aria-hidden="true" /> PNG
+            </Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
 
   const actions = (
     <div className="grid grid-cols-3 gap-1 [&_a]:min-h-11 [&_a]:px-1 max-sm:[&_a]:h-16 max-sm:[&_a]:flex-col [&_button]:min-h-11 [&_button]:px-1 max-sm:[&_button]:h-16 max-sm:[&_button]:flex-col">
@@ -68,61 +144,53 @@ export function StoreShareCard({
           <ExternalLink aria-hidden="true" /> Abrir
         </a>
       </Button>
-      <Dialog.Root>
-        <Dialog.Trigger asChild>
-          <Button type="button" variant="outline">
-            <QrCode aria-hidden="true" /> QR Code
-          </Button>
-        </Dialog.Trigger>
-        <Dialog.Portal>
-          <Dialog.Overlay className="bg-tinta/50 fixed inset-0 z-50" />
-          <Dialog.Content className="bg-surface fixed top-1/2 left-1/2 z-50 w-[min(92vw,24rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl p-5 shadow-lg focus:outline-none">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <Dialog.Title className="text-text-primary text-lg font-bold">
-                  QR Code do cardápio
-                </Dialog.Title>
-                <Dialog.Description className="text-text-secondary mt-1 text-sm">
-                  Imprima e deixe no balcão, na embalagem ou no panfleto.
-                </Dialog.Description>
-              </div>
-              <Dialog.Close asChild>
-                <Button variant="ghost" size="icon" aria-label="Fechar QR Code">
-                  <X aria-hidden="true" />
-                </Button>
-              </Dialog.Close>
-            </div>
-            <div
-              className="mx-auto mt-4 aspect-square w-full max-w-64 rounded-lg bg-white p-2 [&_svg]:h-full [&_svg]:w-full"
-              role="img"
-              aria-label={`QR Code que abre ${displayUrl}`}
-              dangerouslySetInnerHTML={{ __html: svg }}
-            />
-            <p className="text-text-secondary mt-3 text-center text-sm break-all">{displayUrl}</p>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => downloadBlob(svg, 'image/svg+xml', `${filename}.svg`)}
-              >
-                <Download aria-hidden="true" /> SVG
-              </Button>
-              <Button
-                type="button"
-                onClick={() =>
-                  void downloadQrPng(svg, `${filename}.png`).catch(() =>
-                    toast.error('Não foi possível gerar o PNG.'),
-                  )
-                }
-              >
-                <Download aria-hidden="true" /> PNG
-              </Button>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+      {qrAction}
     </div>
   );
+
+  if (variant === 'overview') {
+    return (
+      <section className={cn('overview-card p-4', className)} aria-labelledby="store-share-title">
+        <h2 id="store-share-title" className="overview-section-title">
+          Divulgue seu cardápio
+        </h2>
+        <p className="text-text-secondary mt-0.5 mb-3 text-[13px] leading-[18px]">
+          Mande no WhatsApp, coloque no Instagram ou imprima o QR Code.
+        </p>
+        <div className="border-border bg-surface-tertiary flex min-h-12 items-center gap-2 rounded-lg border py-px pr-1 pl-3.5">
+          <input
+            aria-label="Link do cardápio"
+            readOnly
+            value={displayUrl}
+            title={storeUrl}
+            className="min-h-11 min-w-0 flex-1 truncate bg-transparent text-[15px]"
+            onFocus={(event) => event.currentTarget.select()}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            className="overview-button overview-copy-button"
+            onClick={() => void handleCopy()}
+          >
+            {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+            {copied ? 'Copiado' : 'Copiar'}
+          </Button>
+        </div>
+        <div className="overview-share-actions mt-2.5 flex flex-wrap gap-2">
+          <Button asChild variant="outline" className="overview-button flex-[1.4] px-2">
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(storeUrl)}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <MessageCircle aria-hidden="true" /> Enviar no WhatsApp
+            </a>
+          </Button>
+          {qrAction}
+        </div>
+      </section>
+    );
+  }
 
   if (variant === 'compact') {
     return (

@@ -18,11 +18,12 @@ export function firstName(name: string | null | undefined) {
 }
 
 export function buildReviewReplyPrompt(input: ReviewReplyInput) {
+  const hasComment = Boolean(input.comment.trim());
   const tone =
     input.rating <= 2
-      ? 'A nota foi baixa: peça desculpas sem se justificar demais, mostre que vai cuidar do que o cliente falou e convide para dar outra chance. Não prometa desconto nem brinde.'
+      ? `A nota foi baixa: peça desculpas sem se justificar demais, ${hasComment ? 'mostre que vai cuidar do que o cliente falou' : 'convide o cliente a contar o que precisa melhorar'} e convide para dar outra chance. Não prometa desconto nem brinde.`
       : input.rating === 3
-        ? 'A nota foi média: agradeça, reconheça o ponto a melhorar citado e diga que vai cuidar disso.'
+        ? `A nota foi média: agradeça${hasComment ? ', reconheça o ponto a melhorar citado e diga que vai cuidar disso.' : ' e convide o cliente a contar o que poderia melhorar.'}`
         : 'A nota foi boa: agradeça de forma calorosa e convide para pedir de novo.';
   return {
     system: [
@@ -36,7 +37,9 @@ export function buildReviewReplyPrompt(input: ReviewReplyInput) {
     user: [
       `Nota: ${input.rating} de 5`,
       `Cliente: ${input.customerFirstName ?? '(sem nome)'}`,
-      `Comentário: """${input.comment.slice(0, 500).replace(/[\w.+-]+@[\w.-]+|(?:\+?\d[\s().-]*){8,}/g, '[contato removido]')}"""`,
+      hasComment
+        ? `Comentário: """${input.comment.slice(0, 500).replace(/[\w.+-]+@[\w.-]+|(?:\+?\d[\s().-]*){8,}/g, '[contato removido]')}"""`
+        : 'Cliente deixou apenas a nota, sem comentário. Não suponha o motivo da nota.',
     ].join('\n'),
     maxTokens: 220,
     temperature: 0.6,
