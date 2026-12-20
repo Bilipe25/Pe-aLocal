@@ -40,11 +40,11 @@ O ambiente do OAuth é determinado no servidor por `APP_ENV`; não existe flag `
 - `APP_ENV=development` ou `APP_ENV=staging`: a conta autorizadora deve ser um usuário Vendedor de teste, identificado pela tag oficial `test_user`;
 - `APP_ENV=production`: a conta autorizadora deve ser real e não pode possuir a tag `test_user`.
 
-A troca OAuth nunca envia `test_token`: a Orders API não aceita credenciais `TEST-`, inclusive no sandbox. Ela exige um Access Token OAuth `APP_USR-` emitido para o Vendedor de teste. Nem o prefixo `APP_USR-` nem o campo `live_mode` distinguem com segurança uma conta de teste de uma conta real nesse fluxo. Após a troca, o backend consulta o perfil oficial do vendedor em `api.mercadolibre.com`, exige que o ID corresponda ao `user_id` do token e usa somente a presença da tag `test_user` para aplicar a fronteira de ambiente. E-mail, nome e resposta bruta do perfil não são persistidos nem registrados.
+No sandbox a troca do código OAuth solicita `test_token: true`. O PedidoLocal só aceita uma nova conexão de teste se o token for compatível com Orders (`APP_USR-`), indicar `live_mode=false` e pertencer ao vendedor de teste. O backend consulta o perfil oficial, exige a tag `test_user` e compara o ID com o `user_id` do token. O prefixo e a tag sozinhos não garantem que a chamada seja encaminhada ao sandbox. Em produção a troca omite `test_token`.
 
 O refresh segue o contrato oficial apenas com `client_id`, `client_secret`, `grant_type=refresh_token` e `refresh_token`; ele não envia `test_token`. Antes da rotação atômica, o backend revalida a compatibilidade `APP_USR-`, a identidade do vendedor e a tag `test_user` conforme `APP_ENV`. Uma conexão antiga com credencial `TEST-` é marcada como `REAUTH_REQUIRED` e precisa ser reconectada.
 
-`MERCADO_PAGO_CLIENT_ID` e `MERCADO_PAGO_CLIENT_SECRET` continuam sendo as credenciais da aplicação OAuth e não devem ser substituídos por Public Key, Access Token ou User ID. Em produção, o PedidoLocal sempre cobra usando o token próprio do vendedor que autorizou a aplicação. No staging, somente a criação e a consulta das cobranças simuladas usam o `MERCADO_PAGO_TEST_ACCESS_TOKEN` da aplicação; a conexão OAuth da loja continua existindo para validar o fluxo de configuração sem movimentar dinheiro real.
+`MERCADO_PAGO_CLIENT_ID` e `MERCADO_PAGO_CLIENT_SECRET` identificam a aplicação OAuth. Em produção as cobranças usam o OAuth do vendedor. No staging, conexões antigas com `liveMode=true` continuam usando o token de teste da aplicação até a nova autorização. Com OAuth de sandbox, as novas cobranças recebem o prefixo `pl_sb_oauth_` na referência externa. O sistema lê a referência persistida localmente para escolher a credencial em todas as etapas, inclusive nas retentativas, nos webhooks e nos reembolsos. Mantenha as credenciais de teste da aplicação para pedidos anteriores.
 
 ### Configuração conceitual de staging
 
@@ -68,10 +68,11 @@ Use uma conta de teste do tipo vendedor para representar o estabelecimento na au
 2. Crie ou selecione uma conta de teste do tipo vendedor.
 3. Habilite `onlinePaymentsEnabled` apenas para a loja de teste.
 4. Como proprietário, clique em **Conectar Mercado Pago** e autentique a conta vendedor de teste.
-5. Confirme que o callback retorna ao staging e a conexão fica `ACTIVE`; `liveMode` é apenas metadado informativo e não define o sandbox.
+5. Confirme que o callback retorna ao staging e a conexão fica `ACTIVE` com `liveMode=false`. Se a resposta trouxer uma credencial `TEST-` ou `live_mode=true`, interrompa o teste e confirme com o Mercado Pago a emissão de OAuth compatível com Orders para essa aplicação. Não use um token de produção para contornar a recusa.
 6. Confirme que o Worker principal e o `order-events` possuem `MERCADO_PAGO_TEST_APPLICATION_ID` e `MERCADO_PAGO_TEST_ACCESS_TOKEN`, selecione `paymentMode=ONLINE`, gere um pedido Pix sandbox e valide webhook/reconciliação, Central e Merchant Push.
 7. No checkout sandbox, a Orders API aceita somente o cenário Pix predefinido pelo Mercado Pago: total exato de `R$ 50,00`, `payer.email=test_payer@example.com` e `payer.first_name=APRO`. O checkout valida esses valores antes de criar o pedido. A chamada envia `processing_mode=automatic`; em produção envia também `transactions.payments[].expiration_time=PT30M`. No sandbox o prazo é omitido, como no exemplo oficial, e o vencimento local segue valendo. Em produção, o valor e o e-mail reais são usados normalmente.
 8. Execute o teste negativo: uma conta real, sem a tag `test_user`, deve ser rejeitada em staging e nunca deixar a conexão `ACTIVE`.
+9. Para a avaliação, confira se a nova order aparece no ambiente de teste com ID `ORDTST…`, se a referência local começa com `pl_sb_oauth_` e se o Pix foi processado. Avalie esse ID pelo MCP. Confira os requisitos de OAuth e descrição na fatura separadamente. A descrição usa o nome normalizado da loja em `transactions.payments[].payment_method.statement_descriptor`.
 
 Nenhum pagamento real deve ser feito nesse smoke test.
 

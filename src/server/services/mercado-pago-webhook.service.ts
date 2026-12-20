@@ -57,10 +57,10 @@ async function synchronizeOrder(providerUserId: string, providerOrderId: string)
   if (getMercadoPagoOAuthEnvironment() === 'sandbox') {
     const localPayment = await getDb().mercadoPagoPayment.findFirst({
       where: { providerOrderId },
-      select: { connectionId: true },
+      select: { connectionId: true, externalReference: true },
     });
     if (!localPayment) throw new Error('SANDBOX_ORDER_NOT_LINKED');
-    let credential = await getMercadoPagoOrdersCredential(localPayment.connectionId, {
+    let credential = await getMercadoPagoOrdersCredential(localPayment, {
       allowReconciliation: true,
     });
     if (credential.expectedProviderUserId !== providerUserId) {
@@ -74,7 +74,7 @@ async function synchronizeOrder(providerUserId: string, providerOrderId: string)
       });
     } catch (error) {
       if (!(error instanceof MercadoPagoApiError) || error.status !== 401) throw error;
-      credential = await getMercadoPagoOrdersCredential(localPayment.connectionId, {
+      credential = await getMercadoPagoOrdersCredential(localPayment, {
         allowReconciliation: true,
         forceRefresh: true,
       });

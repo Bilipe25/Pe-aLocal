@@ -94,7 +94,7 @@ describe('ambiente e credencial do OAuth Mercado Pago', () => {
   });
 
   it.each(['development', 'staging', 'production'] as const)(
-    '%s nunca envia test_token na troca do authorization code',
+    '%s solicita test_token somente para uma autorização de sandbox',
     async (appEnv) => {
       const response =
         appEnv === 'production' ? { ...tokenResponse, live_mode: true } : tokenResponse;
@@ -103,6 +103,7 @@ describe('ambiente e credencial do OAuth Mercado Pago', () => {
       const config = getMercadoPagoConfig(configEnv(appEnv));
 
       await exchangeMercadoPagoAuthorizationCode({
+        environment: config.oauthEnvironment,
         clientId: config.clientId,
         clientSecret: config.clientSecret,
         redirectUri: config.redirectUri,
@@ -114,7 +115,8 @@ describe('ambiente e credencial do OAuth Mercado Pago', () => {
         grant_type: 'authorization_code',
         code_verifier: 'pkce-verifier',
       });
-      expect(requestBody(fetchMock)).not.toHaveProperty('test_token');
+      if (appEnv === 'production') expect(requestBody(fetchMock)).not.toHaveProperty('test_token');
+      else expect(requestBody(fetchMock)).toHaveProperty('test_token', true);
     },
   );
 
@@ -124,6 +126,7 @@ describe('ambiente e credencial do OAuth Mercado Pago', () => {
 
     await expect(
       exchangeMercadoPagoAuthorizationCode({
+        environment: 'sandbox',
         clientId: 'client-id',
         clientSecret: 'client-secret',
         redirectUri: 'https://example.test/oauth/callback',
@@ -141,6 +144,7 @@ describe('ambiente e credencial do OAuth Mercado Pago', () => {
 
     await expect(
       exchangeMercadoPagoAuthorizationCode({
+        environment: 'sandbox',
         clientId: 'client-id',
         clientSecret: 'client-secret',
         redirectUri: 'https://example.test/oauth/callback',
@@ -161,6 +165,7 @@ describe('ambiente e credencial do OAuth Mercado Pago', () => {
       vi.stubGlobal('fetch', fetchMock);
 
       const error = await exchangeMercadoPagoAuthorizationCode({
+        environment: 'sandbox',
         clientId: 'client-id',
         clientSecret: 'client-secret',
         redirectUri: 'https://example.test/oauth/callback',
@@ -229,6 +234,7 @@ describe('ambiente e credencial do OAuth Mercado Pago', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const error = await exchangeMercadoPagoAuthorizationCode({
+      environment: 'sandbox',
       clientId: 'client-id',
       clientSecret: 'client-secret-super-sensivel',
       redirectUri: 'https://example.test/oauth/callback',

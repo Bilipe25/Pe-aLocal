@@ -18,6 +18,7 @@ import {
   MERCADO_PAGO_SANDBOX_PIX_AMOUNT_MESSAGE,
   MERCADO_PAGO_SANDBOX_PIX_EMAIL_MESSAGE,
   MERCADO_PAGO_SANDBOX_PIX_PAYER_EMAIL,
+  SANDBOX_OAUTH_REFERENCE_PREFIX,
 } from '@/lib/mercado-pago/sandbox';
 import type { CheckoutInput, DineInCheckoutInput } from '@/schemas/checkout';
 import type { PosOrderInput } from '@/schemas/pos';
@@ -182,7 +183,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
         paymentProviderConnections: {
           where: { provider: 'MERCADO_PAGO', status: 'ACTIVE' },
           take: 1,
-          select: { id: true },
+          select: { id: true, liveMode: true },
         },
       } satisfies Prisma.StoreSelect;
       const store = dineIn
@@ -1374,6 +1375,9 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
       }
 
       if (onlinePayment && mercadoPagoPaymentId && encryptedPayerEmail) {
+        const connection = store.paymentProviderConnections[0]!;
+        const sandboxOAuth =
+          getMercadoPagoOAuthEnvironment() === 'sandbox' && connection.liveMode === false;
         await tx.mercadoPagoPayment.create({
           data: {
             id: mercadoPagoPaymentId,
@@ -1381,9 +1385,11 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
             storeId: store.id,
             orderId: order.id,
             paymentId: order.payment.id,
-            connectionId: store.paymentProviderConnections[0]!.id,
+            connectionId: connection.id,
             creationStatus: 'PENDING',
-            externalReference: `pl_${mercadoPagoPaymentId}`,
+            externalReference: sandboxOAuth
+              ? `${SANDBOX_OAUTH_REFERENCE_PREFIX}${mercadoPagoPaymentId}`
+              : `pl_${mercadoPagoPaymentId}`,
             idempotencyKey: `pl_${mercadoPagoPaymentId}`,
             expiresAt: new Date(now.getTime() + 30 * 60_000),
             payerEmailCiphertext: encryptedPayerEmail.ciphertext,

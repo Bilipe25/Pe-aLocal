@@ -769,6 +769,7 @@ describe('dados do pedido enviados ao Mercado Pago', () => {
         },
         { title: 'Taxa de entrega', quantity: 1, unitPrice: '5.00', categoryId: 'services' },
       ],
+      statementDescriptor: 'BURGER DO ZE',
       payerFirstName: 'Gabriel',
       payerLastName: 'Felipe Souza',
       payerRegistrationDate: '2026-01-02T03:04:05.000Z',

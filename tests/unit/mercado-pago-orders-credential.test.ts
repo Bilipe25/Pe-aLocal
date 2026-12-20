@@ -22,6 +22,8 @@ vi.mock('@/server/services/mercado-pago-connection.service', () => ({
 import { getMercadoPagoOrdersCredential } from '@/server/services/mercado-pago-orders-credential.service';
 
 describe('credencial da Orders API Mercado Pago', () => {
+  const legacy = { connectionId: 'connection-1', externalReference: 'pl_123' };
+  const sandbox = { ...legacy, externalReference: 'pl_sb_oauth_123' };
   beforeEach(() => {
     vi.resetAllMocks();
     vi.unstubAllEnvs();
@@ -32,12 +34,12 @@ describe('credencial da Orders API Mercado Pago', () => {
     vi.stubEnv('MERCADO_PAGO_CREDENTIAL_ENCRYPTION_KEY', 'encryption-key');
   });
 
-  it('usa o Access Token de teste da aplicação no sandbox sem ler o OAuth da loja', async () => {
+  it('preserva a credencial da aplicação para pedidos de teste anteriores à reconexão', async () => {
     vi.stubEnv('APP_ENV', 'staging');
     vi.stubEnv('MERCADO_PAGO_TEST_ACCESS_TOKEN', 'APP_USR-application-test');
     mocks.getSellerProfile.mockResolvedValue({ id: 'test-seller', tags: ['test_user'] });
 
-    await expect(getMercadoPagoOrdersCredential('connection-1')).resolves.toEqual({
+    await expect(getMercadoPagoOrdersCredential(legacy)).resolves.toEqual({
       accessToken: 'APP_USR-application-test',
       expectedProviderUserId: 'test-seller',
       source: 'APPLICATION_TEST',
@@ -50,18 +52,46 @@ describe('credencial da Orders API Mercado Pago', () => {
     vi.stubEnv('APP_ENV', 'development');
     vi.stubEnv('MERCADO_PAGO_TEST_ACCESS_TOKEN', 'TEST-invalid');
 
-    await expect(getMercadoPagoOrdersCredential('connection-1')).rejects.toThrow(
-      'Access Token de teste',
-    );
+    await expect(getMercadoPagoOrdersCredential(legacy)).rejects.toThrow('Access Token de teste');
     expect(mocks.getSellerProfile).not.toHaveBeenCalled();
   });
+
+  it('usa o OAuth de teste da loja inclusive ao renovar a credencial', async () => {
+    vi.stubEnv('APP_ENV', 'staging');
+    mocks.findConnection.mockResolvedValue({ providerUserId: 'seller', liveMode: false });
+    mocks.getAccessToken.mockResolvedValue('APP_USR-sandbox-oauth');
+    mocks.getSellerProfile.mockResolvedValue({ id: 'seller', tags: ['test_user'] });
+    await expect(getMercadoPagoOrdersCredential(sandbox, { forceRefresh: true })).resolves.toEqual({
+      accessToken: 'APP_USR-sandbox-oauth',
+      expectedProviderUserId: 'seller',
+      source: 'OAUTH',
+    });
+    expect(mocks.getAccessToken).toHaveBeenCalledWith('connection-1', { forceRefresh: true });
+  });
+
+  it.each([
+    [true, 'seller', ['test_user']],
+    [false, 'other', ['test_user']],
+    [false, 'seller', []],
+  ] as const)(
+    'bloqueia credencial incompatível sem trocar de conta (%s, %s, %j)',
+    async (liveMode, id, tags) => {
+      vi.stubEnv('APP_ENV', 'staging');
+      vi.stubEnv('MERCADO_PAGO_TEST_ACCESS_TOKEN', 'APP_USR-application-test');
+      mocks.findConnection.mockResolvedValue({ providerUserId: 'seller', liveMode });
+      mocks.getAccessToken.mockResolvedValue('APP_USR-sandbox-oauth');
+      mocks.getSellerProfile.mockResolvedValue({ id, tags });
+      await expect(getMercadoPagoOrdersCredential(sandbox)).rejects.toThrow();
+      if (liveMode) expect(mocks.getAccessToken).not.toHaveBeenCalled();
+    },
+  );
 
   it('mantém o token OAuth individual da loja em produção', async () => {
     vi.stubEnv('APP_ENV', 'production');
     mocks.findConnection.mockResolvedValue({ providerUserId: 'store-seller' });
     mocks.getAccessToken.mockResolvedValue('APP_USR-store-oauth');
 
-    await expect(getMercadoPagoOrdersCredential('connection-1')).resolves.toEqual({
+    await expect(getMercadoPagoOrdersCredential(legacy)).resolves.toEqual({
       accessToken: 'APP_USR-store-oauth',
       expectedProviderUserId: 'store-seller',
       source: 'OAUTH',

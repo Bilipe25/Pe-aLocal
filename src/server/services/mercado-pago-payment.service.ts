@@ -343,7 +343,7 @@ async function reconcileMercadoPagoOrderState(
   const expectedUserId =
     expectedProviderUserId ??
     (
-      await getMercadoPagoOrdersCredential(local.connectionId, {
+      await getMercadoPagoOrdersCredential(local, {
         allowReconciliation: true,
       })
     ).expectedProviderUserId;
@@ -894,7 +894,7 @@ async function fetchAndReconcileMercadoPagoOrder(
     return reconcileMercadoPagoOrder(providerOrder, credential.expectedProviderUserId);
   } catch (error) {
     if (!(error instanceof MercadoPagoApiError) || error.status !== 401) throw error;
-    credential = await getMercadoPagoOrdersCredential(local.connectionId, {
+    credential = await getMercadoPagoOrdersCredential(local, {
       allowReconciliation: true,
       forceRefresh: true,
     });
@@ -934,7 +934,7 @@ async function recoverMercadoPagoOrderByExternalReference(
     result = await search(credential.accessToken);
   } catch (error) {
     if (!(error instanceof MercadoPagoApiError) || error.status !== 401) throw error;
-    credential = await getMercadoPagoOrdersCredential(local.connectionId, {
+    credential = await getMercadoPagoOrdersCredential(local, {
       allowReconciliation: true,
       forceRefresh: true,
     });
@@ -1253,6 +1253,7 @@ export async function buildMercadoPagoPixOrderDetails(
   const [firstName, ...rest] = (order.customerName ?? '').trim().split(/\s+/).filter(Boolean);
   return {
     items: itemsTotal === order.total && items.length ? items : [summaryItem],
+    statementDescriptor: toStatementDescriptor(order.store.name),
     payerFirstName: firstName?.slice(0, 100),
     payerLastName: rest.length ? rest.join(' ').slice(0, 100) : undefined,
     payerRegistrationDate: order.customer?.createdAt.toISOString(),
@@ -1290,7 +1291,7 @@ export async function ensureMercadoPagoPixCreated(
     return null;
   }
 
-  let credential = await getMercadoPagoOrdersCredential(local.connectionId, {
+  let credential = await getMercadoPagoOrdersCredential(local, {
     allowReconciliation: true,
   });
   if (local.providerOrderId) {
@@ -1405,7 +1406,7 @@ export async function ensureMercadoPagoPixCreated(
         continue;
       }
       if (attempt === 0 && error instanceof MercadoPagoApiError && error.status === 401) {
-        credential = await getMercadoPagoOrdersCredential(local.connectionId, {
+        credential = await getMercadoPagoOrdersCredential(local, {
           forceRefresh: true,
         });
         continue;
@@ -1511,6 +1512,7 @@ export async function refundMercadoPagoPaymentForOrder(scope: {
     select: {
       id: true,
       connectionId: true,
+      externalReference: true,
       providerOrderId: true,
       order: { select: { paymentStatus: true } },
     },
@@ -1524,7 +1526,7 @@ export async function refundMercadoPagoPaymentForOrder(scope: {
     throw new BusinessRuleError('Só é possível reembolsar um Pix já pago.');
   }
   const providerOrderId = local.providerOrderId;
-  let credential = await getMercadoPagoOrdersCredential(local.connectionId, {
+  let credential = await getMercadoPagoOrdersCredential(local, {
     allowReconciliation: true,
   });
   const refund = async () => {
@@ -1553,7 +1555,7 @@ export async function refundMercadoPagoPaymentForOrder(scope: {
         'O Mercado Pago não aceitou o reembolso agora. Tente de novo em instantes ou reembolse pelo app do Mercado Pago.',
       );
     }
-    credential = await getMercadoPagoOrdersCredential(local.connectionId, {
+    credential = await getMercadoPagoOrdersCredential(local, {
       allowReconciliation: true,
       forceRefresh: true,
     });
@@ -1632,7 +1634,7 @@ export async function expireMercadoPagoPayment(
 
   let credential: MercadoPagoOrdersCredential;
   try {
-    credential = await getMercadoPagoOrdersCredential(local.connectionId, {
+    credential = await getMercadoPagoOrdersCredential(local, {
       allowReconciliation: true,
     });
   } catch (error) {
@@ -1819,7 +1821,7 @@ export async function reconcileRecentMercadoPagoOrders(
     });
     if (!local?.providerOrderId) continue;
     try {
-      const credential = await getMercadoPagoOrdersCredential(local.connectionId, {
+      const credential = await getMercadoPagoOrdersCredential(local, {
         allowReconciliation: true,
       });
       const before = local.payment.status;

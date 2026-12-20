@@ -156,6 +156,7 @@ export function getMercadoPagoSellerProfile(input: { accessToken: string }) {
 }
 
 export function exchangeMercadoPagoAuthorizationCode(input: {
+  environment: 'sandbox' | 'production';
   clientId: string;
   clientSecret: string;
   redirectUri: string;
@@ -169,6 +170,7 @@ export function exchangeMercadoPagoAuthorizationCode(input: {
       client_id: input.clientId,
       client_secret: input.clientSecret,
       grant_type: 'authorization_code',
+      ...(input.environment === 'sandbox' ? { test_token: true } : {}),
       code: input.code,
       code_verifier: input.codeVerifier,
       redirect_uri: input.redirectUri,
@@ -238,13 +240,16 @@ export function createMercadoPagoPixOrder(input: {
         payments: [
           {
             amount: input.totalAmount,
-            payment_method: { id: 'pix', type: 'bank_transfer' },
+            payment_method: {
+              id: 'pix',
+              type: 'bank_transfer',
+              ...(details?.statementDescriptor
+                ? { statement_descriptor: details.statementDescriptor }
+                : {}),
+            },
             // No teste, o Mercado Pago só aprova a compra predefinida da
             // documentação, que não leva prazo; o vencimento local continua valendo.
             ...(sandbox ? {} : { expiration_time: input.expiration }),
-            ...(details?.statementDescriptor
-              ? { statement_descriptor: details.statementDescriptor }
-              : {}),
           },
         ],
       },
