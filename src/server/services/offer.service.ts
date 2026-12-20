@@ -3,7 +3,11 @@ import { Prisma } from '@prisma/client';
 import { isOfferScheduleActive } from '@/domain/offers/schedule';
 import { isOfferEnded } from '@/domain/offers/status';
 import { getOfferUsageEligibility } from '@/server/services/offer-usage.service';
-import { assertOfferWindowAvailable } from '@/server/services/offer-conflict.service';
+import {
+  assertOfferWindowAvailable,
+  findOfferConflicts,
+  type OfferConflictCandidate,
+} from '@/server/services/offer-conflict.service';
 import { MoneyArithmeticError, multiplyCents, sumCents } from '@/domain/money';
 import {
   canonicalOfferAdminInputSchema,
@@ -330,6 +334,96 @@ export async function listOffersForActiveStore(
       offer.offer.isActive &&
       isOfferScheduleActive(offer.offer, store.timeZone),
   };
+}
+
+/** Ofertas ativas que podem disputar o mesmo produto, carrinho ou entrega. */
+export async function getOfferConflictsForActiveStore() {
+  const { session, store } = await requireActiveStoreContext(Permission.VIEW_OFFERS);
+  assertEntitled(store.entitlement);
+  const scope = { tenantId: session.tenantId, storeId: store.id };
+  const scheduleSelect = {
+    startsOn: true,
+    endsOnExclusive: true,
+    weekdays: true,
+    startMinute: true,
+    endMinuteExclusive: true,
+  } as const;
+  const [canonical, mirroredIds, legacy, storeTime] = await Promise.all([
+    getDb().storeOffer.findMany({
+      where: {
+        ...scope,
+        isActive: true,
+        archivedAt: null,
+        kind: {
+          in: [
+            'PRODUCT_FIXED_PRICE',
+            'QUANTITY_FIXED_PRICE',
+            'BOGO',
+            'CART_FIXED_DISCOUNT',
+            'FREE_DELIVERY',
+          ],
+        },
+      },
+      select: {
+        id: true,
+        name: true,
+        kind: true,
+        modalities: true,
+        ...scheduleSelect,
+        productPrice: { select: { productId: true } },
+        quantityPrice: { select: { productId: true } },
+        bogo: { select: { productId: true } },
+      },
+    }),
+    getDb().storeOffer.findMany({ where: scope, select: { id: true } }),
+    getDb().storeProductPromotion.findMany({
+      where: { ...scope, isActive: true, archivedAt: null },
+      select: {
+        id: true,
+        productId: true,
+        ...scheduleSelect,
+        product: { select: { name: true } },
+      },
+    }),
+    getDb().store.findFirst({ where: { id: store.id, ...scope }, select: { timeZone: true } }),
+  ]);
+  const timeZone = storeTime?.timeZone ?? 'America/Sao_Paulo';
+  const canonicalIds = new Set(mirroredIds.map((offer) => offer.id));
+  const candidates: OfferConflictCandidate[] = [
+    ...canonical.map((offer) => ({
+      id: offer.id,
+      name: offer.name,
+      kind: offer.kind,
+      modalities: offer.modalities,
+      productId:
+        offer.productPrice?.productId ??
+        offer.quantityPrice?.productId ??
+        offer.bogo?.productId ??
+        null,
+      startsOn: offer.startsOn,
+      endsOnExclusive: offer.endsOnExclusive,
+      weekdays: offer.weekdays,
+      startMinute: offer.startMinute,
+      endMinuteExclusive: offer.endMinuteExclusive,
+    })),
+    // Promoções antigas sem espelho continuam valendo no pedido.
+    ...legacy
+      .filter((promotion) => !canonicalIds.has(promotion.id))
+      .map((promotion) => ({
+        id: promotion.id,
+        name: `Promoção antiga: ${promotion.product.name}`,
+        legacy: true,
+        kind: 'PRODUCT_FIXED_PRICE' as const,
+        modalities: [],
+        productId: promotion.productId,
+        startsOn: promotion.startsOn,
+        endsOnExclusive: promotion.endsOnExclusive,
+        weekdays: promotion.weekdays,
+        startMinute: promotion.startMinute,
+        endMinuteExclusive: promotion.endMinuteExclusive,
+      })),
+  ].filter((offer) => !isOfferEnded(offer, timeZone));
+  return findOfferConflicts(candidates);
 }
 
 export async function getOfferEditorProducts() {

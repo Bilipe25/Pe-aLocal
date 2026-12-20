@@ -90,3 +90,66 @@ export async function assertOfferWindowAvailable(
     throw new ConflictError('A agenda se sobrepõe a outra promoção ativa deste produto.');
   }
 }
+
+export interface OfferConflictCandidate extends OfferSchedule {
+  id: string;
+  name: string;
+  kind: StoreOfferKind;
+  productId: string | null;
+  modalities: readonly string[];
+  /** Promoção antiga sem oferta nova: não tem tela de edição. */
+  legacy?: boolean;
+}
+
+type ConflictOffer = { id: string; name: string; legacy: boolean };
+
+export interface OfferConflict {
+  /** O que as duas ofertas disputam: um produto, o carrinho ou a entrega. */
+  scope: 'PRODUCT' | 'CART' | 'DELIVERY';
+  offers: [ConflictOffer, ConflictOffer];
+}
+
+function conflictScope(offer: OfferConflictCandidate): string | null {
+  if (offer.productId) return `PRODUCT:${offer.productId}`;
+  if (offer.kind === 'CART_FIXED_DISCOUNT') return 'CART';
+  if (offer.kind === 'FREE_DELIVERY') return 'DELIVERY';
+  return null;
+}
+
+function schedulesMayOverlap(left: OfferSchedule, right: OfferSchedule) {
+  try {
+    return offerSchedulesOverlap(left, right);
+  } catch {
+    // Agenda inválida gravada: melhor avisar do que esconder.
+    return true;
+  }
+}
+
+/**
+ * Pares de ofertas ativas que podem valer ao mesmo tempo no mesmo escopo. No pedido,
+ * nenhuma delas é aplicada (a venda segue pelo preço normal), então o lojista precisa
+ * saber para pausar ou ajustar a agenda de uma delas.
+ */
+export function findOfferConflicts(offers: readonly OfferConflictCandidate[]): OfferConflict[] {
+  const conflicts: OfferConflict[] = [];
+  const sorted = [...offers].sort((left, right) => left.id.localeCompare(right.id));
+  for (let i = 0; i < sorted.length; i += 1) {
+    const left = sorted[i];
+    const leftScope = conflictScope(left);
+    if (!leftScope) continue;
+    for (let j = i + 1; j < sorted.length; j += 1) {
+      const right = sorted[j];
+      if (conflictScope(right) !== leftScope) continue;
+      if (!offerModalitiesOverlap(left.modalities, right.modalities)) continue;
+      if (!schedulesMayOverlap(left, right)) continue;
+      conflicts.push({
+        scope: leftScope.startsWith('PRODUCT') ? 'PRODUCT' : (leftScope as 'CART' | 'DELIVERY'),
+        offers: [
+          { id: left.id, name: left.name, legacy: Boolean(left.legacy) },
+          { id: right.id, name: right.name, legacy: Boolean(right.legacy) },
+        ],
+      });
+    }
+  }
+  return conflicts;
+}
