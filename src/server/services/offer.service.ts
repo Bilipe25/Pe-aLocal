@@ -385,7 +385,10 @@ export async function getOfferConflictsForActiveStore() {
         product: { select: { name: true } },
       },
     }),
-    getDb().store.findFirst({ where: { id: store.id, ...scope }, select: { timeZone: true } }),
+    getDb().store.findFirst({
+      where: { id: store.id, tenantId: session.tenantId },
+      select: { timeZone: true },
+    }),
   ]);
   const timeZone = storeTime?.timeZone ?? 'America/Sao_Paulo';
   const canonicalIds = new Set(mirroredIds.map((offer) => offer.id));
