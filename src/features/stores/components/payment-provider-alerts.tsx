@@ -42,13 +42,14 @@ function formatMoment(value: string, timeZone: string) {
 export function PaymentProviderAlerts({
   alerts,
   timeZone,
-  orderHref,
+  linkOrders = false,
   onResolve,
   title = 'Pagamentos que precisam da sua atenção',
 }: {
   alerts: PaymentProviderAlertItem[];
   timeZone: string;
-  orderHref?: (orderId: string) => string;
+  /** Mostra o link para abrir o pedido (painel da loja). */
+  linkOrders?: boolean;
   onResolve?: (alertId: string) => Promise<ResolveResult>;
   title?: string;
 }) {
@@ -107,8 +108,11 @@ export function PaymentProviderAlerts({
               <p className="text-text-muted mt-1.5 text-xs">
                 {alert.context ? `${alert.context} · ` : ''}
                 {alert.orderNumber !== null ? (
-                  alert.orderId && orderHref ? (
-                    <Link href={orderHref(alert.orderId)} className="underline">
+                  alert.orderId && linkOrders ? (
+                    <Link
+                      href={`/dashboard/orders?open=${encodeURIComponent(alert.orderId)}`}
+                      className="underline"
+                    >
                       Pedido #{String(alert.orderNumber).padStart(4, '0')}
                     </Link>
                   ) : (

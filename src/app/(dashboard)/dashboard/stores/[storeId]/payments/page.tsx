@@ -56,7 +56,7 @@ export default async function StorePaymentsPage({
           <PaymentProviderAlerts
             alerts={paymentAlerts.alerts}
             timeZone={paymentAlerts.timeZone}
-            orderHref={(orderId) => `/dashboard/orders?open=${encodeURIComponent(orderId)}`}
+            linkOrders
             onResolve={canEdit ? resolveStorePaymentAlertAction.bind(null, storeId) : undefined}
           />
         ) : null}
