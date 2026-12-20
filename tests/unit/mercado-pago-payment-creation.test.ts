@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     },
     mercadoPagoPayment: {
       findFirst: vi.fn(),
+      findMany: vi.fn(),
       findUnique: vi.fn(),
       updateMany: vi.fn(),
       update: vi.fn(),
@@ -73,6 +74,7 @@ import {
   ensureMercadoPagoPixCreated,
   expireMercadoPagoPayment,
   reconcileMercadoPagoOrder,
+  reconcileRecentMercadoPagoOrders,
 } from '@/server/services/mercado-pago-payment.service';
 
 const localCreation = {
@@ -560,5 +562,64 @@ describe('cancelamento depois do reembolso confirmado', () => {
         create: expect.objectContaining({ code: 'CANCEL_AFTER_REFUND_FAILED' }),
       }),
     );
+  });
+});
+
+describe('conciliação diária com o Mercado Pago', () => {
+  const now = new Date('2026-12-20T06:05:00.000Z');
+  const tx = {
+    order: { findFirst: vi.fn() },
+    mercadoPagoPayment: { findUnique: vi.fn() },
+  };
+
+  beforeEach(() => {
+    mocks.db.mercadoPagoPayment.findMany.mockResolvedValue([{ id: 'mp-local-1' }]);
+    mocks.db.mercadoPagoPayment.findUnique.mockResolvedValue({
+      ...localCreation,
+      providerOrderId: 'ORD01JTEST',
+      creationStatus: 'CREATED',
+    });
+    mocks.db.mercadoPagoPayment.update.mockResolvedValue({});
+    tx.order.findFirst.mockResolvedValue(null);
+    mocks.db.$transaction.mockImplementation(async (callback: (client: typeof tx) => unknown) =>
+      callback(tx),
+    );
+  });
+
+  it('busca só cobranças dos últimos 2 dias sem conferência nas últimas 6 horas', async () => {
+    mocks.getOrder.mockResolvedValue(canonicalOrder);
+
+    const result = await reconcileRecentMercadoPagoOrders({ now, limit: 50 });
+
+    expect(mocks.db.mercadoPagoPayment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 50,
+        where: {
+          providerOrderId: { not: null },
+          createdAt: { gte: new Date('2026-12-18T06:05:00.000Z') },
+          OR: [
+            { lastSyncedAt: null },
+            { lastSyncedAt: { lt: new Date('2026-12-20T00:05:00.000Z') } },
+          ],
+        },
+      }),
+    );
+    expect(mocks.getOrder).toHaveBeenCalledWith({
+      accessToken: 'APP_USR-access',
+      orderId: 'ORD01JTEST',
+    });
+    expect(result).toMatchObject({ candidates: 1, checked: 1, failed: 0 });
+  });
+
+  it('marca como conferida mesmo quando o Mercado Pago falha, para a fila andar', async () => {
+    mocks.getOrder.mockRejectedValue(new MercadoPagoApiError('fora do ar', 503, 'unavailable'));
+
+    const result = await reconcileRecentMercadoPagoOrders({ now });
+
+    expect(result).toMatchObject({ checked: 0, failed: 1 });
+    expect(mocks.db.mercadoPagoPayment.update).toHaveBeenCalledWith({
+      where: { id: 'mp-local-1' },
+      data: { lastSyncedAt: expect.any(Date) },
+    });
   });
 });

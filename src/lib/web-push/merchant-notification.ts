@@ -167,3 +167,39 @@ export function buildMerchantTestNotification(origin: string) {
     },
   } as const;
 }
+
+/** Aviso de alerta de pagamento online; abre a tela de Pagamentos da loja. */
+export function buildMerchantPaymentAlertNotification(input: {
+  origin: string;
+  storeId: string;
+  storeName: string;
+  alertId: string;
+  title: string;
+}) {
+  const relativeUrl = `/dashboard/stores/${input.storeId}/payments`;
+  const tag = `pedidolocal-payment-alert-${input.alertId}`;
+  return {
+    topic: `pl-pay-alert-${input.alertId.slice(0, 18)}`,
+    payload: {
+      web_push: 8030,
+      notification: {
+        title: `${input.storeName}: atenção ao pagamento online`.slice(0, 120),
+        body: input.title.slice(0, 200),
+        navigate: new URL(relativeUrl, input.origin).toString(),
+        icon: new URL('/pwa/painel-icon-v1-192.png', input.origin).toString(),
+        tag,
+        lang: 'pt-BR',
+        dir: 'ltr',
+        renotify: false,
+        requireInteraction: true,
+      },
+      pedidolocal: {
+        schemaVersion: 1,
+        audience: 'merchant',
+        type: 'payment-alert',
+        relativeUrl,
+        tag,
+      },
+    },
+  } as const;
+}

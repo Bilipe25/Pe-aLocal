@@ -186,3 +186,80 @@ export async function resolvePaymentAlertAsAdmin(alertId: string) {
     return { alertId: alert.id };
   });
 }
+
+export interface OnlinePaymentReceiptsView {
+  days: number;
+  timeZone: string;
+  paidCount: number;
+  grossAmount: number;
+  refundedCount: number;
+  refundedAmount: number;
+  netOfRefunds: number;
+  recent: Array<{
+    orderId: string;
+    orderNumber: number;
+    amount: number;
+    paidAt: string;
+    refundedAmount: number;
+    providerOrderId: string | null;
+  }>;
+}
+
+/**
+ * Recebimentos pelo Pix automático no período: bruto, estornos e o líquido
+ * dos estornos. Taxas e data de liberação não vêm na resposta da Orders API;
+ * ficam no relatório "Dinheiro liberado" do próprio Mercado Pago.
+ */
+export async function getStoreOnlinePaymentReceipts(
+  storeId: string,
+  days = 30,
+): Promise<OnlinePaymentReceiptsView> {
+  const { session, store } = await requireTenantStoreAccess(
+    storeId,
+    Permission.VIEW_PAYMENT_SETTINGS,
+  );
+  const since = new Date(Date.now() - days * 24 * 60 * 60_000);
+  const rows = await getDb().mercadoPagoPayment.findMany({
+    where: {
+      tenantId: session.tenantId,
+      storeId,
+      payment: { paidAt: { gte: since }, status: { in: ['PAID', 'REFUNDED'] } },
+    },
+    orderBy: { payment: { paidAt: 'desc' } },
+    take: 2000,
+    select: {
+      orderId: true,
+      providerOrderId: true,
+      order: { select: { orderNumber: true } },
+      payment: { select: { amount: true, paidAt: true, status: true, refundAmount: true } },
+    },
+  });
+  let grossAmount = 0;
+  let refundedAmount = 0;
+  let refundedCount = 0;
+  for (const row of rows) {
+    grossAmount += row.payment.amount;
+    if (row.payment.status === 'REFUNDED') {
+      refundedCount += 1;
+      refundedAmount += row.payment.refundAmount ?? row.payment.amount;
+    }
+  }
+  return {
+    days,
+    timeZone: store.timeZone,
+    paidCount: rows.length,
+    grossAmount,
+    refundedCount,
+    refundedAmount,
+    netOfRefunds: grossAmount - refundedAmount,
+    recent: rows.slice(0, 10).map((row) => ({
+      orderId: row.orderId,
+      orderNumber: row.order.orderNumber,
+      amount: row.payment.amount,
+      paidAt: row.payment.paidAt!.toISOString(),
+      refundedAmount:
+        row.payment.status === 'REFUNDED' ? (row.payment.refundAmount ?? row.payment.amount) : 0,
+      providerOrderId: row.providerOrderId,
+    })),
+  };
+}

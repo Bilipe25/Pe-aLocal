@@ -128,4 +128,41 @@ describe('Merchant Push no Service Worker', () => {
     expect(workerNavigator.setAppBadge).toHaveBeenCalledWith(1);
     expect(workerNavigator.clearAppBadge).not.toHaveBeenCalled();
   });
+
+  it('mostra o alerta de pagamento online e só aceita a tela de Pagamentos da loja', async () => {
+    const { handlers, registration } = worker();
+    const push = async (relativeUrl: string) => {
+      const waitUntil = vi.fn();
+      handlers.get('push')?.({
+        data: {
+          json: () => ({
+            notification: {
+              title: 'Pizzaria: atenção ao pagamento online',
+              body: 'Conta desconectada',
+            },
+            pedidolocal: {
+              schemaVersion: 1,
+              audience: 'merchant',
+              type: 'payment-alert',
+              relativeUrl,
+            },
+          }),
+        },
+        waitUntil,
+      });
+      await waitUntil.mock.calls[0][0];
+    };
+
+    await push('/dashboard/stores/00000000-0000-4000-8000-000000000001/payments');
+    expect(registration.showNotification).toHaveBeenLastCalledWith(
+      'Pizzaria: atenção ao pagamento online',
+      expect.objectContaining({ body: 'Conta desconectada' }),
+    );
+
+    await push('/dashboard/stores/nao-e-uuid/payments');
+    expect(registration.showNotification).toHaveBeenLastCalledWith(
+      'PedidoLocal',
+      expect.objectContaining({ tag: 'pedidolocal-order-update' }),
+    );
+  });
 });

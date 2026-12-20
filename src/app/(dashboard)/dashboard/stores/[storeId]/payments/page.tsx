@@ -12,7 +12,11 @@ import {
   getMercadoPagoCapability,
   getOnlinePaymentUnavailableReason,
 } from '@/server/services/mercado-pago-connection.service';
-import { listStorePaymentAlerts } from '@/server/services/payment-provider-alert-query.service';
+import {
+  getStoreOnlinePaymentReceipts,
+  listStorePaymentAlerts,
+} from '@/server/services/payment-provider-alert-query.service';
+import { OnlinePaymentReceipts } from '@/features/stores/components/online-payment-receipts';
 
 export const metadata = { title: 'Pagamentos' };
 
@@ -24,11 +28,12 @@ export default async function StorePaymentsPage({
   searchParams: Promise<{ connection?: string }>;
 }) {
   const [{ storeId }, query] = await Promise.all([params, searchParams]);
-  const [{ store, canEdit }, onlineCapability, paymentAlerts] = await Promise.all([
+  const [{ store, canEdit }, onlineCapability, paymentAlerts, receipts] = await Promise.all([
     loadStorePageData(() => getStorePaymentSettings(storeId)),
     getMercadoPagoCapability(storeId),
     // Alertas antigos continuam valendo mesmo com o Pix automático desligado.
     listStorePaymentAlerts(storeId).catch(() => null),
+    getStoreOnlinePaymentReceipts(storeId).catch(() => null),
   ]);
   const onlineUnavailableReason = onlineCapability
     ? null
@@ -81,6 +86,9 @@ export default async function StorePaymentsPage({
               'faz parte do seu plano e será liberado assim que a integração com o Mercado Pago estiver pronta na plataforma. Até lá, os pedidos usam o Pix manual configurado abaixo.'
             )}
           </p>
+        ) : null}
+        {receipts && (onlineCapability || receipts.paidCount > 0) ? (
+          <OnlinePaymentReceipts receipts={receipts} />
         ) : null}
         <PaymentSettingsForm
           key={`manual-${store.configurationVersion}`}

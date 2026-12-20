@@ -42,7 +42,11 @@ import {
 } from '../../src/server/services/web-push-delivery.service';
 import { readWebPushSenderConfig } from '../../src/server/services/web-push-sender';
 import { revokeExpiredWebPushSubscriptions } from '../../src/server/services/web-push-revocation.service';
-import { reconcilePendingMercadoPagoPayments } from '../../src/server/services/mercado-pago-payment.service';
+import { notifyStoresAboutPaymentAlerts } from '../../src/server/services/payment-alert-push.service';
+import {
+  reconcilePendingMercadoPagoPayments,
+  reconcileRecentMercadoPagoOrders,
+} from '../../src/server/services/mercado-pago-payment.service';
 import { maintainMercadoPagoConnections } from '../../src/server/services/mercado-pago-connection.service';
 import {
   processMercadoPagoWebhookById,
@@ -429,6 +433,15 @@ export default {
           console.info('[MP_RECONCILIATION_CYCLE_COMPLETED]', { webhooks, payments });
           // Tokens a cada 10 minutos: renova os que vencem em 30 dias e tira
           // do ERROR as conexões que falharam por erro passageiro.
+          // Conciliação diária: de madrugada no Brasil (06h UTC), em lotes de 100
+          // a cada 10 minutos durante uma hora.
+          const scheduled = new Date(controller.scheduledTime);
+          if (scheduled.getUTCHours() === 6 && scheduled.getUTCMinutes() % 10 === 5) {
+            const daily = await withDatabaseClient(db, () =>
+              reconcileRecentMercadoPagoOrders({ limit: 100 }),
+            );
+            if (daily.candidates > 0) console.info('[MP_DAILY_RECONCILIATION_COMPLETED]', daily);
+          }
           if (new Date(controller.scheduledTime).getUTCMinutes() % 10 === 0) {
             const connections = await withDatabaseClient(db, () =>
               maintainMercadoPagoConnections({ limit: 10 }),
@@ -527,6 +540,10 @@ export default {
               ...projection,
               ...delivery,
             });
+            const paymentAlerts = await notifyStoresAboutPaymentAlerts(db, config);
+            if (paymentAlerts.notified > 0) {
+              console.info('[PAYMENT_ALERT_PUSH_COMPLETED]', paymentAlerts);
+            }
           } catch (error) {
             console.error('[MERCHANT_WEB_PUSH_CYCLE_FAILED]', {
               error: error instanceof Error ? error.message.slice(0, 500) : 'unknown',

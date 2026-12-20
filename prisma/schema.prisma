@@ -2996,6 +2996,7 @@ model PaymentProviderAlert {
   firstOccurredAt      DateTime                     @default(now())
   lastOccurredAt       DateTime                     @default(now())
   resolvedAt           DateTime?
+  pushNotifiedAt       DateTime?
   createdAt            DateTime                     @default(now())
   updatedAt            DateTime                     @updatedAt
 

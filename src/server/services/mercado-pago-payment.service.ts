@@ -1647,3 +1647,71 @@ export async function reconcilePendingMercadoPagoPayments(options?: {
     releasedConnections: releasedConnections.count,
   };
 }
+
+/**
+ * Conciliação diária: consulta de novo no Mercado Pago cada cobrança dos
+ * últimos 2 dias que não foi conferida nas últimas 6 horas e concilia o
+ * resultado. Pega o que o webhook não trouxe depois do pagamento: estorno ou
+ * contestação feitos no app do Mercado Pago, pagamento em pedido já encerrado,
+ * valor diferente. Divergências viram alertas pelo próprio fluxo de conciliação.
+ */
+export async function reconcileRecentMercadoPagoOrders(
+  options: { limit?: number; now?: Date } = {},
+) {
+  const now = options.now ?? new Date();
+  const db = getDb();
+  const candidates = await db.mercadoPagoPayment.findMany({
+    where: {
+      providerOrderId: { not: null },
+      createdAt: { gte: new Date(now.getTime() - 2 * 24 * 60 * 60_000) },
+      OR: [
+        { lastSyncedAt: null },
+        { lastSyncedAt: { lt: new Date(now.getTime() - 6 * 60 * 60_000) } },
+      ],
+    },
+    orderBy: { createdAt: 'asc' },
+    take: options.limit ?? 100,
+    select: { id: true },
+  });
+
+  let checked = 0;
+  let changed = 0;
+  let failed = 0;
+  for (const candidate of candidates) {
+    const local = await db.mercadoPagoPayment.findUnique({
+      where: { id: candidate.id },
+      include: {
+        order: { select: { total: true, status: true, paymentStatus: true } },
+        payment: { select: { status: true, provider: true } },
+      },
+    });
+    if (!local?.providerOrderId) continue;
+    try {
+      const credential = await getMercadoPagoOrdersCredential(local.connectionId, {
+        allowReconciliation: true,
+      });
+      const before = local.payment.status;
+      const result = await fetchAndReconcileMercadoPagoOrder(
+        local,
+        credential,
+        local.providerOrderId,
+      );
+      if (result && result.paymentStatus !== before) changed += 1;
+      checked += 1;
+    } catch (error) {
+      failed += 1;
+      console.warn('[MP_DAILY_RECONCILIATION_FAILED]', {
+        mercadoPagoPaymentId: local.id,
+        code: safeProviderErrorCode(error),
+      });
+    } finally {
+      // Marca como conferido mesmo em falha, para não travar a fila; a próxima
+      // janela de 6 horas tenta de novo enquanto a cobrança tiver menos de 2 dias.
+      await db.mercadoPagoPayment.update({
+        where: { id: local.id },
+        data: { lastSyncedAt: new Date() },
+      });
+    }
+  }
+  return { candidates: candidates.length, checked, changed, failed };
+}
