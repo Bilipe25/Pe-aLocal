@@ -240,6 +240,27 @@ describe('criação idempotente do Pix Mercado Pago', () => {
     expect(mocks.createOrder).not.toHaveBeenCalled();
   });
 
+  it('se o Mercado Pago recusar os dados extras, tenta de novo só com o essencial', async () => {
+    mocks.db.mercadoPagoPayment.findUnique.mockResolvedValue(localCreation);
+    mocks.db.order.findUnique.mockResolvedValue(null);
+    mocks.createOrder
+      .mockRejectedValueOnce(
+        new MercadoPagoApiError('recusado', 400, 'unsupported_properties', null, [
+          { code: 'unsupported_properties', path: 'items' },
+        ]),
+      )
+      .mockRejectedValueOnce(
+        new MercadoPagoApiError('conflito', 409, 'idempotency_key_already_used'),
+      );
+    mocks.searchOrders.mockResolvedValue({ data: [] });
+
+    await ensureMercadoPagoPixCreated(localCreation.id, { deviceSessionId: 'device-123456' });
+
+    expect(mocks.createOrder).toHaveBeenCalledTimes(2);
+    expect(mocks.createOrder.mock.calls[0]![0].details).toBeDefined();
+    expect(mocks.createOrder.mock.calls[1]![0].details).toBeUndefined();
+  });
+
   it('em 409 pesquisa a external_reference e não repete o POST', async () => {
     mocks.db.mercadoPagoPayment.findUnique.mockResolvedValue(localCreation);
     mocks.createOrder.mockRejectedValue(
@@ -750,7 +771,6 @@ describe('dados do pedido enviados ao Mercado Pago', () => {
         },
         { title: 'Taxa de entrega', quantity: 1, unitPrice: '5.00', categoryId: 'services' },
       ],
-      statementDescriptor: 'BURGER DO ZE',
       payerFirstName: 'Gabriel',
       payerLastName: 'Felipe Souza',
       payerRegistrationDate: '2026-01-02T03:04:05.000Z',

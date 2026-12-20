@@ -1246,7 +1246,6 @@ export async function buildMercadoPagoPixOrderDetails(
   const [firstName, ...rest] = (order.customerName ?? '').trim().split(/\s+/).filter(Boolean);
   return {
     items: itemsTotal === order.total && items.length ? items : [summaryItem],
-    statementDescriptor: toStatementDescriptor(order.store.name),
     payerFirstName: firstName?.slice(0, 100),
     payerLastName: rest.length ? rest.join(' ').slice(0, 100) : undefined,
     payerRegistrationDate: order.customer?.createdAt.toISOString(),
@@ -1334,6 +1333,7 @@ export async function ensureMercadoPagoPixCreated(
   );
 
   let lastError: unknown;
+  let sendDetails = true;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const current = await getDb().order.findFirst({
       where: {
@@ -1364,10 +1364,11 @@ export async function ensureMercadoPagoPixCreated(
         payerEmail,
         environment: config.oauthEnvironment,
         expiration: MERCADO_PAGO_PIX_EXPIRATION,
-        details: await buildMercadoPagoPixOrderDetails(
-          local.orderId,
-          options.deviceSessionId,
-        ).catch(() => undefined),
+        details: sendDetails
+          ? await buildMercadoPagoPixOrderDetails(local.orderId, options.deviceSessionId).catch(
+              () => undefined,
+            )
+          : undefined,
       });
       console.info('[MP_ORDER_CREATED]', {
         mercadoPagoPaymentId: local.id,
@@ -1375,6 +1376,24 @@ export async function ensureMercadoPagoPixCreated(
       });
     } catch (error) {
       lastError = error;
+      // Se o Mercado Pago recusar algum dos dados extras (itens, comprador,
+      // aparelho), registra quais campos e tenta de novo só com o essencial.
+      // A recusa acontece na validação, antes de criar a cobrança.
+      if (
+        sendDetails &&
+        error instanceof MercadoPagoApiError &&
+        error.status === 400 &&
+        (error.code === 'unsupported_properties' || error.code === 'invalid_properties')
+      ) {
+        console.warn('[MP_ORDER_DETAILS_REJECTED]', {
+          mercadoPagoPaymentId: local.id,
+          code: error.code,
+          paths: error.validationIssues.map((issue) => issue.path).slice(0, 10),
+        });
+        sendDetails = false;
+        attempt -= 1;
+        continue;
+      }
       if (attempt === 0 && error instanceof MercadoPagoApiError && error.status === 401) {
         credential = await getMercadoPagoOrdersCredential(local.connectionId, {
           forceRefresh: true,
