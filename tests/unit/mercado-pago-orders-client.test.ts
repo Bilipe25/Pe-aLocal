@@ -122,7 +122,7 @@ describe('cliente Mercado Pago Orders', () => {
       idempotencyKey: 'stable-sandbox-key',
       totalAmount: '50.00',
       externalReference: 'pl_mp_sandbox_reference',
-      payerEmail: 'test_user_br@testuser.com',
+      payerEmail: 'test_payer@example.com',
       environment: 'sandbox',
       expiration: 'PT30M',
     });
@@ -138,11 +138,10 @@ describe('cliente Mercado Pago Orders', () => {
           {
             amount: '50.00',
             payment_method: { id: 'pix', type: 'bank_transfer' },
-            expiration_time: 'PT30M',
           },
         ],
       },
-      payer: { email: 'test_user_br@testuser.com', first_name: 'APRO' },
+      payer: { email: 'test_payer@example.com', first_name: 'APRO' },
     });
   });
 
@@ -269,7 +268,7 @@ describe('cliente Mercado Pago Orders', () => {
       idempotencyKey: 'stable-idempotency-key',
       totalAmount: '12.34',
       externalReference: 'pl_mp_opaque_reference',
-      payerEmail: 'test_user_br@testuser.com',
+      payerEmail: 'test_payer@example.com',
       environment: 'production',
       expiration: 'PT30M',
     }).catch((caught: unknown) => caught);

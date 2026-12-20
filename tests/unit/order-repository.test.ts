@@ -353,7 +353,7 @@ describe('OrderRepository checkout v2', () => {
       lines: [{ ...quote.lines[0], unitPrice: 5000, itemTotal: 5000 }],
     });
 
-    const onlineInput = { ...input, payerEmail: 'test_user_br@testuser.com' };
+    const onlineInput = { ...input, payerEmail: 'test_payer@example.com' };
     const result = await createOrder({ ...params, input: onlineInput });
 
     expect(result).toMatchObject({
@@ -379,7 +379,7 @@ describe('OrderRepository checkout v2', () => {
       }),
     );
     const encryptedEmail = mocks.tx.mercadoPagoPayment.create.mock.calls[0][0].data;
-    expect(encryptedEmail.payerEmailCiphertext).not.toContain('test_user_br@testuser.com');
+    expect(encryptedEmail.payerEmailCiphertext).not.toContain('test_payer@example.com');
     expect(mocks.appendOrderOutboxEvent).not.toHaveBeenCalled();
   });
 
@@ -407,7 +407,7 @@ describe('OrderRepository checkout v2', () => {
     await expect(
       createOrder({
         ...params,
-        input: { ...input, payerEmail: 'test_user_br@testuser.com' },
+        input: { ...input, payerEmail: 'test_payer@example.com' },
       }),
     ).rejects.toMatchObject({
       code: 'CART_INVALID',

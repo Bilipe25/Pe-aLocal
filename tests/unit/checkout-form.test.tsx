@@ -966,7 +966,7 @@ describe('checkout público v2', () => {
     expect(screen.getByRole('radio', { name: /Dinheiro/ })).toBeVisible();
     expect(screen.getByRole('radio', { name: /Cartão no recebimento/ })).toBeVisible();
     expect(screen.getByRole('textbox', { name: 'E-mail do teste Pix' })).toHaveValue(
-      'test_user_br@testuser.com',
+      'test_payer@example.com',
     );
     expect(screen.getByText(/só gera o Pix quando o total do pedido/i)).toBeVisible();
     await waitFor(() =>
