@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   createScopedCoupon: vi.fn(),
   updateScopedCoupon: vi.fn(),
   deleteScopedCoupon: vi.fn(),
+  summarizeScopedCouponUsage: vi.fn(async () => new Map()),
   createAuditLog: vi.fn(),
 }));
 
@@ -33,6 +34,7 @@ vi.mock('@/server/repositories/coupon.repository', () => ({
   createScopedCoupon: mocks.createScopedCoupon,
   updateScopedCoupon: mocks.updateScopedCoupon,
   deleteScopedCoupon: mocks.deleteScopedCoupon,
+  summarizeScopedCouponUsage: mocks.summarizeScopedCouponUsage,
 }));
 vi.mock('@/server/repositories/audit-log.repository', () => ({
   createAuditLog: mocks.createAuditLog,
@@ -42,6 +44,7 @@ import {
   createCouponForActiveStore,
   deleteCouponForActiveStore,
   listCouponsForActiveStore,
+  setCouponActiveForActiveStore,
   updateCouponForActiveStore,
 } from '@/server/services/coupon.service';
 
@@ -114,7 +117,7 @@ describe('coupon service', () => {
       take: 25,
     });
     expect(mocks.countScopedCoupons).toHaveBeenCalledWith('tenant-a', 'store-a');
-    expect(result.coupons).toEqual([coupon]);
+    expect(result.coupons).toEqual([{ ...coupon, results: { orderCount: 0, discount: 0, revenue: 0 } }]);
   });
 
   it('cria cupom escopado e auditoria na mesma transação', async () => {
@@ -196,5 +199,27 @@ describe('coupon service', () => {
 
     await expect(createCouponForActiveStore(input)).rejects.toBeInstanceOf(AuthorizationError);
     expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it('desativa direto da lista, conferindo loja e registrando auditoria', async () => {
+    mocks.findScopedCoupon.mockResolvedValue({ ...coupon, isActive: true, _count: { usages: 0 } });
+    mocks.updateScopedCoupon.mockResolvedValue({ ...coupon, isActive: false });
+
+    await setCouponActiveForActiveStore(coupon.id, false);
+
+    expect(mocks.requireActiveStoreContext).toHaveBeenCalledWith(Permission.MANAGE_COUPONS);
+    expect(mocks.findScopedCoupon).toHaveBeenCalledWith(
+      expect.anything(),
+      'tenant-a',
+      'store-a',
+      coupon.id,
+    );
+    expect(mocks.updateScopedCoupon).toHaveBeenCalledWith(expect.anything(), coupon.id, {
+      isActive: false,
+    });
+    expect(mocks.createAuditLog).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'COUPON_UPDATED', entityId: coupon.id }),
+      expect.anything(),
+    );
   });
 });

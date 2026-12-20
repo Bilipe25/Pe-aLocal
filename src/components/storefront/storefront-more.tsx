@@ -9,6 +9,7 @@ import {
   MapPin,
   Phone,
   Share2,
+  ShieldCheck,
   Store,
   Ticket,
   UserRound,
@@ -409,6 +410,13 @@ export function StorefrontMore({
               description="Envie para alguém"
             />
           </StorefrontShareButton>
+          <Link href={`${catalogHref}/privacidade`} className="storefront-more-row">
+            <MoreRowContent
+              icon={ShieldCheck}
+              title="Privacidade"
+              description="Seus dados e como pedir para apagar"
+            />
+          </Link>
         </div>
       </section>
     </main>

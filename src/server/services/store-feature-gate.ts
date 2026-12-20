@@ -4,6 +4,7 @@ import { unavailableEntitlementFields } from '@/domain/entitlements/availability
 import { detectStorePlan, storePlanLabel } from '@/domain/entitlements/plans';
 import {
   STORE_FEATURE_DEFINITIONS,
+  isCustomerListIncluded,
   isStoreFeatureAvailable,
   type StoreFeatureKey,
 } from '@/domain/entitlements/store-features';
@@ -20,6 +21,13 @@ export async function isActiveStoreFeatureIncluded(feature: StoreFeatureKey): Pr
   const context = await getActiveStoreContext();
   if (!context) return true;
   return isStoreFeatureAvailable(context.store.entitlement ?? {}, feature);
+}
+
+/** Lista de Clientes da loja ativa (ver `isCustomerListIncluded`). */
+export async function isActiveStoreCustomerListIncluded(): Promise<boolean> {
+  const context = await getActiveStoreContext();
+  if (!context) return true;
+  return isCustomerListIncluded(context.store.entitlement ?? {});
 }
 
 const ALWAYS_INCLUDED = [

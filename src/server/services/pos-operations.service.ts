@@ -352,3 +352,97 @@ export async function repeatPosOrder(orderId: string) {
   });
   return result;
 }
+
+const MANUAL_DISCOUNT_REPORT_DAYS = 30;
+const MANUAL_DISCOUNT_REPORT_RECENT = 20;
+
+/**
+ * Descontos manuais do PDV nos últimos 30 dias: total, por operador, por
+ * motivo e os mais recentes. Só quem pode dar desconto (dono e gerente) vê.
+ */
+export async function getPosManualDiscountReport() {
+  const context = await requirePosContext();
+  assertPermission(
+    context,
+    Permission.APPLY_POS_MANUAL_DISCOUNT,
+    'Seu perfil não pode ver os descontos manuais.',
+  );
+  const since = new Date(Date.now() - MANUAL_DISCOUNT_REPORT_DAYS * 24 * 60 * 60 * 1_000);
+  const where = {
+    tenantId: context.session.tenantId,
+    storeId: context.store.id,
+    createdAt: { gte: since },
+  };
+  const [totals, byOperator, byReason, recent] = await Promise.all([
+    getDb().posManualDiscountLedger.aggregate({
+      where,
+      _count: { _all: true },
+      _sum: { amount: true },
+    }),
+    getDb().posManualDiscountLedger.groupBy({
+      by: ['appliedById'],
+      where,
+      _count: { _all: true },
+      _sum: { amount: true },
+    }),
+    getDb().posManualDiscountLedger.groupBy({
+      by: ['reasonCode'],
+      where,
+      _count: { _all: true },
+      _sum: { amount: true },
+    }),
+    getDb().posManualDiscountLedger.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: MANUAL_DISCOUNT_REPORT_RECENT,
+      select: {
+        id: true,
+        amount: true,
+        reasonCode: true,
+        reasonNote: true,
+        createdAt: true,
+        appliedBy: { select: { name: true } },
+        order: { select: { id: true, orderNumber: true, status: true } },
+      },
+    }),
+  ]);
+  const operatorNames = new Map(
+    (
+      await getDb().user.findMany({
+        where: { id: { in: byOperator.map((row) => row.appliedById) } },
+        select: { id: true, name: true },
+      })
+    ).map((user) => [user.id, user.name]),
+  );
+  return {
+    days: MANUAL_DISCOUNT_REPORT_DAYS,
+    count: totals._count._all,
+    amount: totals._sum.amount ?? 0,
+    byOperator: byOperator
+      .map((row) => ({
+        userId: row.appliedById,
+        name: operatorNames.get(row.appliedById) ?? 'Operador',
+        count: row._count._all,
+        amount: row._sum.amount ?? 0,
+      }))
+      .sort((left, right) => right.amount - left.amount),
+    byReason: byReason
+      .map((row) => ({
+        reasonCode: row.reasonCode,
+        count: row._count._all,
+        amount: row._sum.amount ?? 0,
+      }))
+      .sort((left, right) => right.amount - left.amount),
+    recent: recent.map((row) => ({
+      id: row.id,
+      amount: row.amount,
+      reasonCode: row.reasonCode,
+      reasonNote: row.reasonNote,
+      createdAt: row.createdAt,
+      operatorName: row.appliedBy.name,
+      orderId: row.order.id,
+      orderNumber: row.order.orderNumber,
+      orderCancelled: row.order.status === 'CANCELLED',
+    })),
+  };
+}

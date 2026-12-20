@@ -44,7 +44,17 @@ export async function POST(request: Request, context: { params: Promise<{ storeS
       challengeToken: input.data.challengeToken,
       code: input.data.code,
     });
-    const response = NextResponse.json({ success: true });
+    if (result.step === 'new') {
+      return applyConsumerHeaders(
+        NextResponse.json({
+          step: 'new',
+          challengeToken: result.challengeToken,
+          expiresAt: result.expiresAt,
+          resendAfter: result.resendAfter,
+        }),
+      );
+    }
+    const response = NextResponse.json({ step: 'done', success: true });
     response.cookies.set(
       CONSUMER_SESSION_COOKIE,
       result.sessionToken,

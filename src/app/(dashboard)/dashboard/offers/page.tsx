@@ -8,14 +8,19 @@ import { OffersManager, type OfferListItem } from '@/features/offers/components/
 import { formatCurrency } from '@/lib/utils';
 import { hasTenantPermission, Permission } from '@/server/permissions';
 import { isAiAvailable } from '@/server/services/ai-assistant.service';
+import { AlertTriangle } from 'lucide-react';
 import {
+  getOfferConflictsForActiveStore,
   getOfferPerformanceAndOpportunities,
   listOffersForActiveStore,
 } from '@/server/services/offer.service';
 import { FeatureNotIncluded } from '@/components/dashboard/feature-not-included';
 import { isActiveStoreFeatureIncluded } from '@/server/services/store-feature-gate';
 
-export const metadata = { title: 'Ofertas', description: 'Combos e promoções da loja.' };
+export const metadata = {
+  title: 'Ofertas',
+  description: 'Combos, promoções, descontos no carrinho e entrega grátis da loja.',
+};
 
 function dateOnly(value: Date | null) {
   return value?.toISOString().slice(0, 10) ?? null;
@@ -30,9 +35,10 @@ export default async function OffersPage({
     return <FeatureNotIncluded feature="combosPromotions" />;
   }
   const query = await searchParams;
-  const [data, insights] = await Promise.all([
+  const [data, insights, conflicts] = await Promise.all([
     listOffersForActiveStore({ page: query.page, kind: query.kind, status: query.status }),
     getOfferPerformanceAndOpportunities(query.period),
+    getOfferConflictsForActiveStore(),
   ]);
   if (data.page > data.totalPages) redirect(`/dashboard/offers?page=${data.totalPages}`);
   const canEdit = hasTenantPermission(data.session.tenantRole, Permission.MANAGE_OFFERS);
@@ -89,8 +95,62 @@ export default async function OffersPage({
     <div className="space-y-7">
       <PageHeader
         title="Ofertas"
-        description="Combos e preços promocionais com economia verificável no checkout."
+        description="Combos, preços promocionais, descontos no carrinho e entrega grátis, recalculados pelo servidor em cada pedido."
       />
+      {conflicts.length > 0 && (
+        <section
+          role="alert"
+          aria-labelledby="offer-conflicts-title"
+          className="border-warning/40 bg-warning-light text-text-primary rounded-xl border p-4 sm:p-5"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="text-warning mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+            <div className="min-w-0 space-y-2">
+              <h2 id="offer-conflicts-title" className="font-semibold">
+                {conflicts.length === 1
+                  ? 'Duas ofertas estão disputando o mesmo desconto'
+                  : `${conflicts.length} pares de ofertas estão disputando o mesmo desconto`}
+              </h2>
+              <p className="text-text-secondary text-sm">
+                Quando isso acontece, nenhuma das duas é aplicada e o cliente paga o preço normal.
+                Pause uma delas ou mude a agenda ou a modalidade para que não valham ao mesmo
+                tempo.
+              </p>
+              <ul className="space-y-1.5 text-sm">
+                {conflicts.map((conflict) => (
+                  <li
+                    key={`${conflict.offers[0].id}:${conflict.offers[1].id}`}
+                    className="break-words"
+                  >
+                    <span className="text-text-secondary">
+                      {conflict.scope === 'PRODUCT'
+                        ? 'Mesmo produto: '
+                        : conflict.scope === 'CART'
+                          ? 'Desconto no carrinho: '
+                          : 'Entrega grátis: '}
+                    </span>
+                    {conflict.offers.map((offer, index) => (
+                      <span key={offer.id}>
+                        {index > 0 ? ' e ' : null}
+                        {offer.legacy || !canEdit ? (
+                          <strong>{offer.name}</strong>
+                        ) : (
+                          <Link
+                            href={`/dashboard/offers/${offer.id}`}
+                            className="text-brand-700 font-semibold underline underline-offset-4"
+                          >
+                            {offer.name}
+                          </Link>
+                        )}
+                      </span>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </section>
+      )}
       <section aria-labelledby="offer-performance-title" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>

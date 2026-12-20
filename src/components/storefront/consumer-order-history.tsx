@@ -1,6 +1,7 @@
 'use client';
 
-import { CheckCircle2, Clock3, RotateCcw } from 'lucide-react';
+import { ChevronRight, Clock3, PackageCheck, RotateCcw, XCircle } from 'lucide-react';
+import Link from 'next/link';
 
 import {
   REPEAT_ORDER_BUSY_LABEL,
@@ -18,6 +19,7 @@ type Order = {
   modality: string;
   total: number;
   createdAt: string;
+  trackingToken: string | null;
   items: Array<{ productName: string; quantity: number }>;
   _count: { items: number };
 };
@@ -30,9 +32,30 @@ const activeStatusLabel: Record<string, string> = {
   OUT_FOR_DELIVERY: 'Saiu para entrega',
 };
 
+function statusBadge(order: Order, active: boolean) {
+  if (active) {
+    return {
+      label: activeStatusLabel[order.status] ?? 'Em andamento',
+      icon: Clock3,
+      tone: 'bg-info-light text-info',
+    };
+  }
+  if (order.status === 'CANCELLED') {
+    return { label: 'Cancelado', icon: XCircle, tone: 'bg-error-light text-error' };
+  }
+  return { label: 'Entregue', icon: PackageCheck, tone: 'bg-success-light text-success' };
+}
+
+function modalityLabel(modality: string) {
+  if (modality === 'DELIVERY') return 'Entrega';
+  if (modality === 'DINE_IN') return 'Mesa';
+  return 'Retirada';
+}
+
 export function ConsumerOrderHistory({
   storeId,
   storeSlug,
+  linked,
   customerName,
   active,
   previous,
@@ -41,6 +64,7 @@ export function ConsumerOrderHistory({
 }: {
   storeId: string;
   storeSlug: string;
+  linked: boolean;
   customerName: string | null;
   active: Order[];
   previous: Order[];
@@ -48,69 +72,83 @@ export function ConsumerOrderHistory({
   page: number;
 }) {
   const { repeat, busyKey, dialog } = useRepeatOrder({ storeId, storeSlug });
+
   const list = (orders: Order[], activeList: boolean) => (
     <ul className="mt-3 grid gap-3">
-      {orders.map((order) => (
-        <li key={order.id} className="border-border bg-surface rounded-xl border p-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex gap-2">
-              <span
-                className={
-                  activeList
-                    ? 'bg-info-light text-info flex h-9 w-9 items-center justify-center rounded-lg'
-                    : 'bg-success-light text-success flex h-9 w-9 items-center justify-center rounded-lg'
-                }
-              >
-                {activeList ? (
-                  <Clock3 className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                )}
-              </span>
+      {orders.map((order) => {
+        const badge = statusBadge(order, activeList);
+        const BadgeIcon = badge.icon;
+        const summary = (
+          <>
+            <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="font-mono text-sm font-bold">Pedido #{order.orderNumber}</p>
                 <p className="text-text-secondary mt-0.5 text-xs">
                   {new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' }).format(
                     new Date(order.createdAt),
                   )}{' '}
-                  ·{' '}
-                  {order.modality === 'DELIVERY'
-                    ? 'Entrega'
-                    : order.modality === 'DINE_IN'
-                      ? 'Mesa'
-                      : 'Retirada'}
+                  · {modalityLabel(order.modality)}
                 </p>
-                {activeList && (
-                  <p className="text-info mt-1 text-xs font-semibold">
-                    {activeStatusLabel[order.status] ?? 'Em andamento'}
-                  </p>
-                )}
+                <span
+                  className={`mt-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${badge.tone}`}
+                >
+                  <BadgeIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                  {badge.label}
+                </span>
+              </div>
+              <div className="flex items-center gap-1">
+                <strong className="font-mono text-sm">{formatCurrency(order.total)}</strong>
+                {order.trackingToken ? (
+                  <ChevronRight className="text-text-muted h-4 w-4" aria-hidden="true" />
+                ) : null}
               </div>
             </div>
-            <strong className="font-mono text-sm">{formatCurrency(order.total)}</strong>
-          </div>
-          <p className="text-text-secondary mt-3 line-clamp-2 text-sm">
-            {order.items.map((item) => `${item.quantity}× ${item.productName}`).join(' · ')}
-            {order._count.items > order.items.length
-              ? ` · +${order._count.items - order.items.length} itens`
-              : ''}
-          </p>
-          {!activeList ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="mt-3 w-full"
-              disabled={busyKey !== null}
-              onClick={() => void repeat({ orderId: order.id }, order.id)}
-            >
-              <RotateCcw aria-hidden="true" />
-              {busyKey === order.id ? REPEAT_ORDER_BUSY_LABEL : REPEAT_ORDER_LABEL}
-            </Button>
-          ) : null}
-        </li>
-      ))}
+            <p className="text-text-secondary mt-3 line-clamp-2 text-sm">
+              {order.items.map((item) => `${item.quantity}× ${item.productName}`).join(' · ')}
+              {order._count.items > order.items.length
+                ? ` · +${order._count.items - order.items.length} itens`
+                : ''}
+            </p>
+          </>
+        );
+        return (
+          <li key={order.id} className="border-border bg-surface rounded-xl border">
+            {order.trackingToken ? (
+              <Link
+                href={`/${storeSlug}/order/${order.trackingToken}`}
+                className="hover:bg-surface-secondary focus-visible:ring-brand-500 block rounded-xl p-4 focus-visible:ring-2 focus-visible:outline-none"
+                aria-label={`Abrir pedido #${order.orderNumber}, ${badge.label}`}
+              >
+                {summary}
+              </Link>
+            ) : (
+              <div className="p-4">{summary}</div>
+            )}
+            {!activeList ? (
+              <div className="px-4 pb-4">
+                {order.status === 'CANCELLED' ? (
+                  <p className="text-text-secondary mb-2 text-xs">
+                    Este pedido foi cancelado. Você pode montar a mesma sacola de novo.
+                  </p>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={busyKey !== null}
+                  onClick={() => void repeat({ orderId: order.id }, order.id)}
+                >
+                  <RotateCcw aria-hidden="true" />
+                  {busyKey === order.id ? REPEAT_ORDER_BUSY_LABEL : REPEAT_ORDER_LABEL}
+                </Button>
+              </div>
+            ) : null}
+          </li>
+        );
+      })}
     </ul>
   );
+
   return (
     <section aria-labelledby="consumer-orders-title">
       <div className="flex items-center justify-between gap-3">
@@ -118,49 +156,58 @@ export function ConsumerOrderHistory({
           <h2 id="consumer-orders-title" className="text-xl font-bold">
             Olá{customerName ? `, ${customerName.split(' ')[0]}` : ''}
           </h2>
-          <p className="text-text-secondary text-sm">
-            Seus pedidos disponíveis com acesso verificado.
-          </p>
+          <p className="text-text-secondary text-sm">Seus pedidos nesta loja.</p>
         </div>
-        <a
+        <Link
           href={`/${storeSlug}/account`}
           className="text-brand-700 min-h-11 px-2 py-3 text-sm font-semibold underline underline-offset-4"
         >
           Minha conta
-        </a>
+        </Link>
       </div>
+      {!linked ? (
+        <div className="border-border bg-surface-tertiary mt-6 rounded-xl border p-4">
+          <h3 className="font-bold">Você ainda não tem pedidos nesta conta</h3>
+          <p className="text-text-secondary mt-1 text-sm">
+            Os próximos pedidos que você fizer com a conta aberta ficam guardados aqui. Para guardar
+            um pedido feito antes, abra o pedido entregue abaixo e toque em “Guardar meus pedidos”.
+          </p>
+        </div>
+      ) : null}
       {active.length ? (
         <div className="mt-6">
           <h3 className="font-bold">Em andamento</h3>
           {list(active, true)}
         </div>
       ) : null}
-      <div className="mt-7">
-        <h3 className="font-bold">Pedidos anteriores</h3>
-        {previous.length ? (
-          list(previous, false)
-        ) : (
-          <p className="text-text-secondary mt-3 text-sm">Nenhum pedido anterior nesta loja.</p>
-        )}
-      </div>
+      {linked ? (
+        <div className="mt-7">
+          <h3 className="font-bold">Pedidos anteriores</h3>
+          {previous.length ? (
+            list(previous, false)
+          ) : (
+            <p className="text-text-secondary mt-3 text-sm">Nenhum pedido anterior nesta loja.</p>
+          )}
+        </div>
+      ) : null}
       <div className="mt-4 flex justify-between">
         {page > 1 ? (
-          <a
+          <Link
             className="min-h-11 py-3 text-sm font-semibold underline"
             href={`/${storeSlug}/orders?page=${page - 1}`}
           >
             Mais recentes
-          </a>
+          </Link>
         ) : (
           <span />
         )}
         {hasMore ? (
-          <a
+          <Link
             className="min-h-11 py-3 text-sm font-semibold underline"
             href={`/${storeSlug}/orders?page=${page + 1}`}
           >
             Mais antigos
-          </a>
+          </Link>
         ) : null}
       </div>
       {dialog}

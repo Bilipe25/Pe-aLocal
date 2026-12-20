@@ -23,6 +23,11 @@ import type { CheckoutInput, DineInCheckoutInput } from '@/schemas/checkout';
 import type { PosOrderInput } from '@/schemas/pos';
 import { getDb } from '@/server/database/client';
 import {
+  BLOCKED_CUSTOMER_MESSAGE,
+  isCustomerBlockCheckReady,
+  isCustomerPhoneBlocked,
+} from '@/server/services/customer-block.service';
+import {
   CheckoutError,
   NotFoundError,
   OrderPaymentConsistencyError,
@@ -32,6 +37,7 @@ import {
   calculateCheckoutQuote,
   attachAuthorizedLoyaltyBenefits,
   applyAuthorizedPosManualDiscount,
+  merchandiseAutomaticDiscount,
   toPublicCheckoutQuote,
 } from '@/server/services/checkout-quote.service';
 import { getCheckoutLoyaltyRewards } from '@/server/services/loyalty.service';
@@ -113,6 +119,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
   const recognitionBrowserToken = dineIn || pos ? null : params.recognitionBrowserToken;
   const deviceTokenHash = dineIn || pos ? null : params.deviceTokenHash;
   const consumerSessionTokenHash = dineIn || pos ? null : params.consumerSessionTokenHash;
+  const blockCheckReady = standardInput ? await isCustomerBlockCheckReady() : false;
 
   return getDb().$transaction(
     async (tx) => {
@@ -376,6 +383,27 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
               },
             })
           : null;
+      // Logado numa conta que ainda não tem ficha nesta empresa, pedindo como
+      // visitante: se o pedido criar uma ficha nova, ela já nasce ligada à conta.
+      const visitorSessionIdentityId =
+        standardInput?.identityMode === 'VISITOR' &&
+        consumerSessionTokenHash &&
+        store.entitlement?.consumerIdentityEnabled
+          ? ((
+              await tx.consumerSession.findFirst({
+                where: {
+                  tokenHash: consumerSessionTokenHash,
+                  revokedAt: null,
+                  expiresAt: { gt: now },
+                  consumerIdentity: {
+                    customers: { none: { tenantId: store.tenantId } },
+                    OR: [{ phoneVerifiedAt: { not: null } }, { emailVerifiedAt: { not: null } }],
+                  },
+                },
+                select: { consumerIdentityId: true },
+              })
+            )?.consumerIdentityId ?? null)
+          : null;
       if (standardInput?.identityMode === 'RECOGNIZED' && !recognizedIdentity) {
         throw new CheckoutError(
           'CART_INVALID',
@@ -431,6 +459,13 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
                   customerPhone: standardInput!.customerPhone,
                   phoneNormalized: normalizePhone(standardInput!.customerPhone),
                 };
+      if (
+        blockCheckReady &&
+        resolvedIdentity.phoneNormalized &&
+        (await isCustomerPhoneBlocked(tx, store.tenantId, resolvedIdentity.phoneNormalized))
+      ) {
+        throw new CheckoutError('CART_INVALID', BLOCKED_CUSTOMER_MESSAGE, 422);
+      }
       const idempotencyFingerprint = pos
         ? createPosOrderFingerprint(posInput!, {
             customerId: resolvedIdentity.customerId,
@@ -781,7 +816,11 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
           409,
         );
       } else if (input.paymentMethod === 'CARD_IN_PERSON' && !settings.acceptsCardInPerson) {
-        throw new CheckoutError('STORE_UNAVAILABLE', 'O cartão na mesa não está disponível.', 409);
+        throw new CheckoutError(
+          'STORE_UNAVAILABLE',
+          'O cartão presencial não está disponível.',
+          409,
+        );
       }
       if (pos && input.paymentMethod === 'CARD_ON_DELIVERY' && posInput!.modality !== 'DELIVERY') {
         throw new CheckoutError('CART_INVALID', 'Cartão na entrega é exclusivo para Delivery.');
@@ -1291,7 +1330,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
           );
           if (!manualRow) throw new OrderPaymentConsistencyError();
           const eligibleBase =
-            quote.subtotal - (quote.automaticDiscount ?? 0) - (quote.couponDiscount ?? 0);
+            quote.subtotal - merchandiseAutomaticDiscount(quote) - (quote.couponDiscount ?? 0);
           await tx.posManualDiscountLedger.create({
             data: {
               tenantId: store.tenantId,
@@ -1379,6 +1418,8 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
               customerName: resolvedIdentity.customerName ?? undefined,
               customerPhone: resolvedIdentity.customerPhone!,
               recognizedCustomerId,
+              authenticatedCustomerId: authenticatedCustomer?.id ?? null,
+              linkNewCustomerToIdentityId: visitorSessionIdentityId,
               address,
               deliveryZoneId: quote.deliveryZoneId,
               now,
@@ -1580,6 +1621,10 @@ export async function getOrderByPublicToken(publicToken: string) {
       subtotal: true,
       deliveryFee: true,
       discount: true,
+      priceAdjustments: {
+        orderBy: { position: 'asc' },
+        select: { adjustmentType: true, labelSnapshot: true, amount: true, sourceIdSnapshot: true },
+      },
       total: true,
       paymentMethod: true,
       changeFor: true,

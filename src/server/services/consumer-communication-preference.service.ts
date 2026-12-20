@@ -57,6 +57,17 @@ export async function updateConsumerCommunicationPreference(input: {
   if (!parsed.success) throw new ValidationError('Revise suas escolhas de comunicação.');
   const { scope, consumer } = await requireCommunicationScope(input);
   const now = new Date();
+  const key = {
+    tenantId: scope.tenantId,
+    storeId: scope.id,
+    consumerIdentityId: consumer.identityId,
+  };
+  const previous = await getDb().consumerCommunicationPreference.findUnique({
+    where: { tenantId_storeId_consumerIdentityId: key },
+    select: { storeOffersEnabled: true },
+  });
+  // A data do consentimento é prova (LGPD): só muda quando a escolha muda.
+  const consentChanged = previous?.storeOffersEnabled !== parsed.data.storeOffersEnabled;
   return getDb().consumerCommunicationPreference.upsert({
     where: {
       tenantId_storeId_consumerIdentityId: {
@@ -75,8 +86,12 @@ export async function updateConsumerCommunicationPreference(input: {
     },
     update: {
       ...parsed.data,
-      storeOffersConsentedAt: parsed.data.storeOffersEnabled ? now : null,
-      storeOffersUnsubscribedAt: parsed.data.storeOffersEnabled ? null : now,
+      ...(consentChanged
+        ? {
+            storeOffersConsentedAt: parsed.data.storeOffersEnabled ? now : null,
+            storeOffersUnsubscribedAt: parsed.data.storeOffersEnabled ? null : now,
+          }
+        : {}),
     },
     select: {
       benefitEarnedEnabled: true,

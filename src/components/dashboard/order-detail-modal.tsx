@@ -1,5 +1,6 @@
 'use client';
 
+import { summarizeAdjustments } from '@/lib/checkout/adjustment-summary';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useState } from 'react';
 import {
@@ -20,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 
+import { CustomerStaffNotes } from '@/components/shared/customer-staff-notes';
 import { Button } from '@/components/ui/button';
 import {
   formatElapsedMinutes,
@@ -461,9 +463,9 @@ function OrderDetails({
                   </div>
                 ) : null}
                 {order.totals.adjustments.length > 0 ? (
-                  order.totals.adjustments.map((adjustment) => (
+                  summarizeAdjustments(order.totals.adjustments).map((adjustment) => (
                     <div
-                      key={adjustment.id}
+                      key={adjustment.key}
                       className="text-success col-span-2 flex justify-between gap-2"
                     >
                       <dt>{adjustment.label}</dt>
@@ -506,6 +508,7 @@ function OrderDetails({
                           : 'Contato protegido'}
                       </p>
                     ) : null}
+                    <CustomerStaffNotes profile={order.customer.profile} className="mt-2" />
                   </div>
                 </div>
                 {order.customer.phone && normalizedPhone ? (

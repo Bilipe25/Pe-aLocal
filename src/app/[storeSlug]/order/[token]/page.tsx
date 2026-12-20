@@ -1,4 +1,5 @@
 import { notFound, redirect } from 'next/navigation';
+import { summarizeAdjustments } from '@/lib/checkout/adjustment-summary';
 import { MapPin, MessageCircle, Receipt } from 'lucide-react';
 import {
   getOrderByPublicToken,
@@ -22,6 +23,7 @@ import {
 import { StorePurchaseHeader } from '@/components/storefront/store-purchase-header';
 import { ConsumerAuthPanel } from '@/components/storefront/consumer-auth-panel';
 import { getConsumerVerificationMethod } from '@/server/consumer-verification/provider';
+import { canOfferOrderClaim } from '@/server/services/consumer-auth.service';
 import { privateCustomerOrderChannel } from '@/lib/pusher/customer-channel';
 import {
   getPublicPaymentStatusLabel,
@@ -156,6 +158,15 @@ export default async function OrderPage({ params }: OrderPageProps) {
     estimatedTimeMaxMinutes: order.store.settings?.estimatedTimeMaxMinutes ?? 50,
   });
   const trackingChannel = await privateCustomerOrderChannel(order.publicToken);
+  // Cada cupom e oferta aparece pelo nome; somas iguais às gravadas no pedido.
+  const discountRows = summarizeAdjustments(
+    (order.priceAdjustments ?? []).map((adjustment) => ({
+      type: adjustment.adjustmentType,
+      label: adjustment.labelSnapshot,
+      amount: adjustment.amount,
+      sourceId: adjustment.sourceIdSnapshot,
+    })),
+  );
   const pickupAddress =
     order.modality === 'PICKUP' ? formatPickupAddress(order.store.address) : null;
   const pixPayload =
@@ -288,14 +299,24 @@ export default async function OrderPage({ params }: OrderPageProps) {
                   </span>
                 </div>
               )}
-              {order.discount > 0 && (
-                <div className="storefront-tracking-total-row">
-                  <span>Descontos</span>
-                  <span className="storefront-tracking-total-value">
-                    −{formatCurrency(order.discount)}
-                  </span>
-                </div>
-              )}
+              {order.discount > 0 &&
+                (discountRows.length > 0 ? (
+                  discountRows.map((row) => (
+                    <div key={row.key} className="storefront-tracking-total-row">
+                      <span>{row.type === 'FREE_DELIVERY' ? 'Entrega grátis' : row.label}</span>
+                      <span className="storefront-tracking-total-value">
+                        −{formatCurrency(row.amount)}
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="storefront-tracking-total-row">
+                    <span>Descontos</span>
+                    <span className="storefront-tracking-total-value">
+                      −{formatCurrency(order.discount)}
+                    </span>
+                  </div>
+                ))}
               <div className="storefront-tracking-total-row is-grand-total">
                 <span>Total</span>
                 <span className="storefront-tracking-grand-total">
@@ -365,10 +386,11 @@ export default async function OrderPage({ params }: OrderPageProps) {
               Falar com a loja no WhatsApp
             </a>
           ) : null}
-          {/* Com o pedido em andamento, o convite de conta só disputa atenção. */}
-          {order.customerId &&
-          order.store.entitlement?.consumerIdentityEnabled &&
-          (order.status === 'DELIVERED' || order.status === 'CANCELLED') ? (
+          {/* Só depois da entrega, com o envio de código ligado e se a ficha
+              ainda não tem conta (o servidor recusa a ligação nos outros casos). */}
+          {order.store.entitlement?.consumerIdentityEnabled &&
+          order.status === 'DELIVERED' &&
+          (await canOfferOrderClaim(order.id)) ? (
             <ConsumerAuthPanel
               storeSlug={order.store.slug}
               storeName={order.store.name}

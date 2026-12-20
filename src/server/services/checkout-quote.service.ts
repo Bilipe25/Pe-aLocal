@@ -195,11 +195,26 @@ export function assertQuoteFinancialInvariants(quote: {
 }
 
 function calculatePercentageDiscount(eligibleBase: number, basisPoints: number): number {
-  const value = Math.round((eligibleBase * basisPoints) / 10_000);
+  // Para baixo, como no cupom: a fração de centavo fica com a loja.
+  const value = Math.floor((eligibleBase * basisPoints) / 10_000);
   if (!Number.isSafeInteger(value)) {
     throw new CheckoutError('CART_INVALID', 'Não foi possível calcular o desconto informado.');
   }
   return value;
+}
+
+/**
+ * Desconto automático sobre os itens. A entrega grátis entra em `automaticDiscount`
+ * para fechar o total, mas não reduz o valor das mercadorias.
+ */
+export function merchandiseAutomaticDiscount(quote: {
+  automaticDiscount?: number;
+  adjustments: readonly { type: string; amount: number }[];
+}) {
+  const freeDelivery = quote.adjustments
+    .filter((adjustment) => adjustment.type === 'FREE_DELIVERY')
+    .reduce((total, adjustment) => safeAdd(total, adjustment.amount), 0);
+  return Math.max(0, (quote.automaticDiscount ?? 0) - freeDelivery);
 }
 
 /**
@@ -212,7 +227,7 @@ export function applyAuthorizedPosManualDiscount(
 ): ResolvedCheckoutQuote {
   if (!input) return quote;
 
-  const eligibleBase = quote.subtotal - quote.automaticDiscount - quote.couponDiscount;
+  const eligibleBase = quote.subtotal - merchandiseAutomaticDiscount(quote) - quote.couponDiscount;
   if (!Number.isSafeInteger(eligibleBase) || eligibleBase <= 0) {
     throw new CheckoutError(
       'CART_INVALID',
@@ -323,7 +338,7 @@ function evaluateLoyaltyReward(
       title,
     };
   }
-  const eligibleSubtotal = Math.max(0, quote.subtotal - quote.automaticDiscount);
+  const eligibleSubtotal = Math.max(0, quote.subtotal - merchandiseAutomaticDiscount(quote));
   let amount = 0;
   let reason: string | null = null;
 
@@ -599,6 +614,55 @@ function issueFromError(error: unknown, lineId: string): CheckoutQuoteIssueDto {
     message: 'Não foi possível validar este item. Remova-o e adicione novamente.',
     lineId,
   };
+}
+
+const COUPON_NOT_FOUND_MESSAGE = 'Cupom não encontrado. Confira o código digitado.';
+
+function formatQuoteMoney(cents: number) {
+  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
+}
+
+/**
+ * Diz ao cliente por que o cupom não vale, sem expor dados internos.
+ * O mínimo do cupom conta o valor dos itens já com as ofertas automáticas.
+ */
+export function couponRejectionMessage(
+  coupon: {
+    isActive: boolean;
+    startsAt: Date | null;
+    expiresAt: Date | null;
+    maxUsages: number | null;
+    usageCount: number;
+    minOrderValue: number | null;
+    _count: { reservations: number };
+  } | null,
+  eligibleBase: number,
+  now: Date,
+  timeZone: string,
+): string | null {
+  if (!coupon) return COUPON_NOT_FOUND_MESSAGE;
+  if (!coupon.isActive) return 'Este cupom não está mais ativo.';
+  if (coupon.expiresAt != null && coupon.expiresAt <= now) return 'Este cupom venceu.';
+  if (coupon.startsAt != null && coupon.startsAt > now) {
+    const startsAt = new Intl.DateTimeFormat('pt-BR', {
+      timeZone,
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(coupon.startsAt);
+    return `Este cupom vale a partir de ${startsAt.replace(',', ' às')}.`;
+  }
+  if (
+    coupon.maxUsages != null &&
+    coupon.usageCount + coupon._count.reservations >= coupon.maxUsages
+  ) {
+    return 'Este cupom esgotou.';
+  }
+  if (coupon.minOrderValue != null && eligibleBase < coupon.minOrderValue) {
+    return `Faltam ${formatQuoteMoney(coupon.minOrderValue - eligibleBase)} em itens para usar este cupom (o mínimo conta os itens já com promoções).`;
+  }
+  return null;
 }
 
 export async function calculateCheckoutQuote(
@@ -1043,11 +1107,7 @@ export async function calculateCheckoutQuote(
       storeId: store.id,
       productIds: [...conflictingPromotionProducts].sort(),
     });
-    issues.push({
-      code: 'CART_INVALID',
-      message:
-        'Uma promoção da sacola está com configuração conflitante. Tente novamente em instantes.',
-    });
+    // Não trava a venda: as promoções em conflito ficam de fora e o cliente paga o preço normal.
   }
   const canonicalItemOfferByProduct = new Map<string, (typeof activeCanonicalOffers)[number]>();
   const conflictingCanonicalProducts = new Set<string>();
@@ -1087,11 +1147,7 @@ export async function calculateCheckoutQuote(
       cartOfferIds: cartOffers.map((offer) => offer.id),
       freeDeliveryOfferIds: freeDeliveryOffers.map((offer) => offer.id),
     });
-    issues.push({
-      code: 'CART_INVALID',
-      message:
-        'As ofertas automáticas estão com configuração conflitante. Tente novamente em instantes.',
-    });
+    // Não trava a venda: nenhuma oferta em conflito é aplicada (os mapas acima já as retiram).
   }
   const semanticLines = new Set<string>();
   const lines: CheckoutQuoteLineDto[] = [];
@@ -1718,18 +1774,11 @@ export async function calculateCheckoutQuote(
         },
       },
     });
-    const invalid =
-      !candidate ||
-      !candidate.isActive ||
-      (candidate.startsAt != null && candidate.startsAt > now) ||
-      (candidate.expiresAt != null && candidate.expiresAt <= now) ||
-      (candidate.maxUsages != null &&
-        candidate.usageCount + candidate._count.reservations >= candidate.maxUsages) ||
-      (candidate.minOrderValue != null && couponEligibleBase < candidate.minOrderValue);
-    if (invalid || !candidate) {
+    const rejection = couponRejectionMessage(candidate, couponEligibleBase, now, store.timeZone);
+    if (rejection || !candidate) {
       issues.push({
         code: 'COUPON_INVALID',
-        message: 'Este cupom não está disponível para este pedido.',
+        message: rejection ?? COUPON_NOT_FOUND_MESSAGE,
       });
     } else {
       const calculated =

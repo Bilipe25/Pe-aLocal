@@ -17,6 +17,7 @@ export function ConsumerEmailChange(props: { storeSlug: string; currentEmail: st
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [step, setStep] = useState<'current' | 'new'>('current');
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const base = `/api/storefront/${encodeURIComponent(props.storeSlug)}/consumer/email-change`;
@@ -37,7 +38,8 @@ export function ConsumerEmailChange(props: { storeSlug: string; currentEmail: st
       } | null;
       if (!response.ok || !payload?.challengeToken) throw new Error();
       setChallengeToken(payload.challengeToken);
-      toast.success('Enviamos um código para o novo e-mail.');
+      setStep('current');
+      toast.success('Enviamos um código para o seu e-mail atual.');
     } catch {
       setErrorMessage('Confira o novo e-mail ou tente novamente em alguns minutos.');
       toast.error('Não foi possível enviar o código agora.');
@@ -59,6 +61,17 @@ export function ConsumerEmailChange(props: { storeSlug: string; currentEmail: st
         body: JSON.stringify({ challengeToken, code }),
       });
       if (!response.ok) throw new Error();
+      const payload = (await response.json().catch(() => null)) as {
+        step?: string;
+        challengeToken?: string;
+      } | null;
+      if (payload?.step === 'new' && payload.challengeToken) {
+        setChallengeToken(payload.challengeToken);
+        setStep('new');
+        setCode('');
+        toast.success('Agora enviamos um código para o novo e-mail.');
+        return;
+      }
       toast.success('E-mail alterado com segurança.');
       window.location.reload();
     } catch {
@@ -106,6 +119,11 @@ export function ConsumerEmailChange(props: { storeSlug: string; currentEmail: st
       ) : (
         <form className="mt-4 grid gap-3" onSubmit={confirmCode}>
           <div className="grid gap-2">
+            <p className="text-text-secondary text-sm" aria-live="polite">
+              {step === 'current'
+                ? `Passo 1 de 2: digite o código enviado para ${maskEmail(props.currentEmail)}.`
+                : `Passo 2 de 2: digite o código enviado para ${email}.`}
+            </p>
             <Label htmlFor="consumer-email-code">Código de seis números</Label>
             <Input
               id="consumer-email-code"
@@ -129,13 +147,14 @@ export function ConsumerEmailChange(props: { storeSlug: string; currentEmail: st
             </p>
           )}
           <Button type="submit" disabled={busy || code.length !== 6}>
-            {busy ? 'Confirmando…' : 'Confirmar novo e-mail'}
+            {busy ? 'Confirmando…' : step === 'current' ? 'Continuar' : 'Confirmar novo e-mail'}
           </Button>
           <Button
             type="button"
             variant="ghost"
             onClick={() => {
               setChallengeToken(null);
+              setStep('current');
               setCode('');
               setErrorMessage(null);
             }}

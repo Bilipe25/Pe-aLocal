@@ -66,9 +66,9 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   COMBO_CREATED: 'Combo criado',
   COMBO_UPDATED: 'Combo alterado',
   COMBO_ARCHIVED: 'Combo arquivado',
-  PRODUCT_PROMOTION_CREATED: 'Promoção criada',
-  PRODUCT_PROMOTION_UPDATED: 'Promoção alterada',
-  PRODUCT_PROMOTION_ARCHIVED: 'Promoção arquivada',
+  PRODUCT_PROMOTION_CREATED: 'Oferta criada',
+  PRODUCT_PROMOTION_UPDATED: 'Oferta alterada',
+  PRODUCT_PROMOTION_ARCHIVED: 'Oferta arquivada',
   PAYMENT_PROVIDER_CONNECTED: 'Pagamento online conectado',
   PAYMENT_PROVIDER_DISCONNECTED: 'Pagamento online desconectado',
   PAYMENT_PROVIDER_REAUTH_REQUIRED: 'Pagamento online pede nova autorização',
@@ -78,6 +78,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   DINING_SESSION_TRANSFERRED: 'Mesa transferida',
   DINING_SERVICE_REQUEST_RESOLVED: 'Chamado da mesa atendido',
   POS_MANUAL_DISCOUNT_APPLIED: 'Desconto manual no PDV',
+  DATA_EXPORTED: 'Dados exportados',
 };
 
 /** Nome das entidades mais comuns; as demais aparecem como estão. */

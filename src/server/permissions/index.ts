@@ -189,6 +189,7 @@ const TENANT_PERMISSIONS: Record<TenantRole, Set<Permission>> = {
     Permission.MANAGE_POS_TERMINALS,
     Permission.APPLY_POS_MANUAL_DISCOUNT,
     Permission.VIEW_COUPONS,
+    Permission.MANAGE_COUPONS,
     Permission.VIEW_OFFERS,
     Permission.MANAGE_OFFERS,
     Permission.VIEW_BASIC_REPORTS,

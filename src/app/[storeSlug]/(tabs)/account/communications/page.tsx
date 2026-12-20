@@ -9,6 +9,8 @@ import { getConsumerCommunicationPreference } from '@/server/services/consumer-c
 
 export const dynamic = 'force-dynamic';
 
+const COMMUNICATIONS_CHANNEL_AVAILABLE = false as boolean;
+
 export default async function ConsumerCommunicationsPage({
   params,
 }: {
@@ -17,6 +19,8 @@ export default async function ConsumerCommunicationsPage({
   const { storeSlug } = await params;
   const store = await getPublicStoreShellBySlug(storeSlug);
   if (!store) notFound();
+  // Ainda não há canal que entregue os avisos; não prometer o que não chega.
+  if (!COMMUNICATIONS_CHANNEL_AVAILABLE) redirect(`/${store.slug}/account`);
   let result;
   try {
     result = await getConsumerCommunicationPreference({

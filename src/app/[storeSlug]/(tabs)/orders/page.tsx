@@ -63,6 +63,7 @@ async function OrdersContent({
       <ConsumerOrderHistory
         storeId={store.id}
         storeSlug={store.slug}
+        linked={verifiedOrders.linked}
         customerName={verifiedOrders.customerName}
         active={verifiedOrders.active.map((order) => ({
           ...order,
@@ -76,9 +77,9 @@ async function OrdersContent({
         page={page}
       />
       <div className="border-border mt-8 border-t pt-7">
-        <h2 className="font-bold">Pedidos lembrados neste aparelho</h2>
+        <h2 className="font-bold">Pedidos feitos neste celular</h2>
         <p className="text-text-secondary mt-1 text-sm">
-          Pedidos locais que ainda não estão vinculados à sua conta.
+          Ainda não estão na sua conta. Abra um pedido entregue para guardá-lo.
         </p>
         <PublicOrderHistory
           storeId={store.id}

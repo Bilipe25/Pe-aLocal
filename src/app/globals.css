@@ -5413,6 +5413,18 @@ button.storefront-cart-line-row:focus-visible {
   color: var(--store-button-background);
 }
 
+.storefront-cart-coupon-remove {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  margin-left: 0.5rem;
+  color: var(--store-text);
+  font-size: 0.75rem;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 .storefront-cart-coupon-applied {
   background: color-mix(in srgb, var(--color-success) 4%, var(--store-surface));
 }

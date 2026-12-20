@@ -16,7 +16,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { AiWritingAssist } from '@/features/ai/components/ai-writing-assist';
 import { createCanonicalOfferAction, updateCanonicalOfferAction } from '@/features/offers/actions';
 import type { CanonicalOfferEditorData } from '@/domain/offers/editor';
-import type { OfferEditorProduct } from '@/features/offers/components/combo-form';
 import { OfferScheduleFields } from '@/features/offers/components/offer-schedule-fields';
 import { OfferImageField } from '@/features/offers/components/offer-image-field';
 import { formatCurrency } from '@/lib/utils';
@@ -24,6 +23,15 @@ import type { z } from 'zod';
 import { canonicalOfferKindSchema } from '@/schemas/offers';
 
 type CanonicalKind = z.infer<typeof canonicalOfferKindSchema>;
+
+export interface OfferEditorProduct {
+  id: string;
+  name: string;
+  basePrice: number;
+  isAvailable: boolean;
+  isSoldOut: boolean;
+  categoryName: string;
+}
 
 const KIND_OPTIONS: Array<{ value: CanonicalKind; label: string }> = [
   { value: 'COMBO_FIXED', label: 'Combo com produtos definidos' },

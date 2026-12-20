@@ -113,6 +113,17 @@ export const couponIdSchema = z.uuid('O cupom informado é inválido.');
 export const couponListQuerySchema = z
   .object({
     page: z.coerce.number().int().min(1).max(10_000).default(1),
+    status: z
+      .enum(['ALL', 'ACTIVE', 'SCHEDULED', 'EXPIRED', 'SOLD_OUT', 'INACTIVE'])
+      .catch('ALL')
+      .default('ALL'),
+    search: z
+      .string()
+      .trim()
+      .max(32)
+      .transform((value) => value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))
+      .catch('')
+      .default(''),
   })
   .strict();
 

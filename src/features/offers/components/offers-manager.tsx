@@ -213,7 +213,7 @@ export function OffersManager({
           >
             <option value="ALL">Todos</option>
             <option value="COMBO">Combos</option>
-            <option value="PRODUCT_PROMOTION">Ofertas automáticas</option>
+            <option value="PRODUCT_PROMOTION">Promoções e descontos</option>
           </select>
         </label>
         <label className="space-y-1 text-sm">
@@ -249,7 +249,7 @@ export function OffersManager({
           title="Nenhuma oferta cadastrada"
           description={
             canEdit
-              ? 'Publique um combo ou aplique um preço promocional a um produto.'
+              ? 'Crie um combo, um preço promocional, um desconto no carrinho ou entrega grátis.'
               : 'Ainda não há ofertas para consultar.'
           }
         />
@@ -277,14 +277,9 @@ export function OffersManager({
               optimistic?.isActive === true
                 ? { label: 'Ativando…', variant: 'outline' as const }
                 : status(offer);
-            const editHref =
-              offer.kind === 'CANONICAL'
-                ? `/dashboard/offers/${offer.id}`
-                : offer.kind === 'COMBO'
-                  ? `/dashboard/offers/combos/${offer.id}`
-                  : offer.kind === 'PRODUCT_PROMOTION'
-                    ? `/dashboard/offers/promotions/${offer.id}`
-                    : null;
+            // Todas as ofertas são editadas no mesmo formulário (combos e promoções antigos
+            // usam o mesmo ID).
+            const editHref = `/dashboard/offers/${offer.id}`;
             return (
               <article
                 key={`${offer.kind}-${offer.id}`}

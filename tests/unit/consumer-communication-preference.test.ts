@@ -3,13 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   requireConsumerForStore: vi.fn(),
   upsert: vi.fn(),
+  findUnique: vi.fn(),
 }));
 
 vi.mock('@/server/services/consumer-auth.service', () => ({
   requireConsumerForStore: mocks.requireConsumerForStore,
 }));
 vi.mock('@/server/database/client', () => ({
-  getDb: () => ({ consumerCommunicationPreference: { upsert: mocks.upsert } }),
+  getDb: () => ({
+    consumerCommunicationPreference: { upsert: mocks.upsert, findUnique: mocks.findUnique },
+  }),
 }));
 
 import { updateConsumerCommunicationPreference } from '@/server/services/consumer-communication-preference.service';
@@ -80,6 +83,22 @@ describe('consumer communication preferences', () => {
         }),
       }),
     );
+  });
+
+  it('não regrava a data do consentimento quando a escolha não mudou', async () => {
+    mocks.findUnique.mockResolvedValue({ storeOffersEnabled: true });
+    await updateConsumerCommunicationPreference({
+      storeSlug: 'loja-a',
+      preference: {
+        benefitEarnedEnabled: true,
+        benefitExpiringEnabled: false,
+        storeOffersEnabled: true,
+      },
+    });
+
+    const update = mocks.upsert.mock.calls[0][0].update as Record<string, unknown>;
+    expect(update).not.toHaveProperty('storeOffersConsentedAt');
+    expect(update).not.toHaveProperty('storeOffersUnsubscribedAt');
   });
 
   it('não expõe preferências quando a capability da loja está desligada', async () => {

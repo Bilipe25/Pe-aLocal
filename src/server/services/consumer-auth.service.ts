@@ -128,6 +128,63 @@ function assertFeatureEnabled(scope: Awaited<ReturnType<typeof getConsumerStoreS
   return scope;
 }
 
+const WEAK_CLAIM_REJECTED_MESSAGE =
+  'Por segurança, só um pedido novo pode ser guardado por e-mail. Pedidos antigos deste telefone continuam no acompanhamento de cada pedido.';
+
+/**
+ * Sem prova do telefone (envio por e-mail), o link do pedido só liga a ficha
+ * que nasceu neste pedido e não tem outros. Assim a conta nunca abre endereços,
+ * pedidos ou fidelidade de uma ficha antiga, mesmo que alguém tenha feito um
+ * pedido com o nome e o telefone de outra pessoa.
+ */
+async function isWeakOrderClaimAllowed(
+  client: Pick<Prisma.TransactionClient, 'order' | 'customer'>,
+  input: { tenantId: string; customerId: string; orderId: string },
+) {
+  const [order, customer, otherOrders] = await Promise.all([
+    client.order.findFirst({
+      where: { id: input.orderId, tenantId: input.tenantId, customerId: input.customerId },
+      select: { createdAt: true },
+    }),
+    client.customer.findFirst({
+      where: { id: input.customerId, tenantId: input.tenantId },
+      select: { createdAt: true },
+    }),
+    client.order.count({
+      where: { tenantId: input.tenantId, customerId: input.customerId, id: { not: input.orderId } },
+    }),
+  ]);
+  return Boolean(order && customer && customer.createdAt >= order.createdAt && otherOrders === 0);
+}
+
+/**
+ * Diz se vale mostrar "Guardar meus pedidos" no acompanhamento: envio de código
+ * ligado, pedido entregue, ficha sem conta e, sem prova do telefone, ficha
+ * nascida neste pedido. Assim o convite não aparece para algo que será recusado.
+ */
+export async function canOfferOrderClaim(orderId: string) {
+  const provider = getConsumerVerificationProvider();
+  if (!provider.isReady()) return false;
+  const order = await getDb().order.findFirst({
+    where: { id: orderId },
+    select: {
+      tenantId: true,
+      customerId: true,
+      status: true,
+      customer: { select: { consumerIdentityId: true } },
+    },
+  });
+  if (!order?.customerId || order.status !== 'DELIVERED' || order.customer?.consumerIdentityId) {
+    return false;
+  }
+  if (provider.method === 'phone') return true;
+  return isWeakOrderClaimAllowed(getDb(), {
+    tenantId: order.tenantId,
+    customerId: order.customerId,
+    orderId,
+  });
+}
+
 async function resolveClaim(input: {
   tenantId: string;
   storeId: string;
@@ -158,6 +215,7 @@ async function resolveClaim(input: {
         publicToken: request.trackingToken,
         publicTokenExpiresAt: { gt: new Date() },
         customerId: { not: null },
+        status: 'DELIVERED',
       },
       select: {
         id: true,
@@ -177,6 +235,16 @@ async function resolveClaim(input: {
         'Não foi possível confirmar este pedido com os dados informados.',
       );
     }
+    if (
+      provider.method === 'email' &&
+      !(await isWeakOrderClaimAllowed(getDb(), {
+        tenantId: input.tenantId,
+        customerId: order.customerId,
+        orderId: order.id,
+      }))
+    ) {
+      throw new BusinessRuleError(WEAK_CLAIM_REJECTED_MESSAGE);
+    }
     return {
       customerId: order.customerId,
       orderId: order.id,
@@ -185,11 +253,13 @@ async function resolveClaim(input: {
     };
   }
 
+  // Aparelho reconhecido não prova quem é dono do telefone: sem código pelo
+  // celular, essa ligação ficaria aberta a quem fez um pedido no aparelho.
+  if (provider.method !== 'phone') throw new BusinessRuleError(WEAK_CLAIM_REJECTED_MESSAGE);
   if (!isStorefrontDeviceToken(input.deviceToken)) {
     throw new BusinessRuleError('Não foi possível confirmar este aparelho.');
   }
-  if (provider.method === 'email' && !requestedEmail) throw verificationUnavailable();
-  if (provider.method === 'phone' && !requestedPhone) throw verificationUnavailable();
+  if (!requestedPhone) throw verificationUnavailable();
   const deviceHash = await hashStorefrontDeviceToken(input.deviceToken);
   const recognition = await getDb().customerDeviceRecognition.findFirst({
     where: {
@@ -621,6 +691,21 @@ export async function verifyConsumerCode(input: {
         ) {
           throw new BusinessRuleError('Não foi possível confirmar esta conta.');
         }
+        // Prova fraca (e-mail): confere de novo, pois a ficha pode ter ganhado
+        // outro pedido entre o envio do código e a confirmação.
+        if (provider.method !== 'phone') {
+          if (
+            current.purpose !== 'ORDER_CLAIM' ||
+            !current.claimOrderId ||
+            !(await isWeakOrderClaimAllowed(tx, {
+              tenantId: current.tenantId,
+              customerId: customer.id,
+              orderId: current.claimOrderId,
+            }))
+          ) {
+            throw new BusinessRuleError(WEAK_CLAIM_REJECTED_MESSAGE);
+          }
+        }
       }
 
       let identity: { id: string };
@@ -914,15 +999,17 @@ export async function requestConsumerEmailChange(input: {
           expiresAt,
         },
       });
+      // Primeiro passo: o código vai para o e-mail ATUAL. Assim, quem pegar o
+      // celular com a conta aberta não troca o e-mail sem acesso à caixa do dono.
       await tx.consumerVerificationChallenge.create({
         data: {
           id: challengeId,
           challengeTokenHash,
           tenantId: scope.tenantId,
           storeId: scope.id,
-          emailNormalized: input.newEmailNormalized,
+          emailNormalized: currentEmail,
           otpHash,
-          purpose: 'EMAIL_CHANGE_NEW',
+          purpose: 'EMAIL_CHANGE_CURRENT',
           provider: provider.name,
           consumerIdentityId: consumer.identityId,
           emailChangeRequestId: requestId,
@@ -937,7 +1024,7 @@ export async function requestConsumerEmailChange(input: {
 
   try {
     await provider.start({
-      subject: { kind: 'email', normalized: input.newEmailNormalized },
+      subject: { kind: 'email', normalized: currentEmail },
       storeName: scope.name,
       code,
       idempotencyKey: `consumer-email-change/${requestId}`,
@@ -955,7 +1042,146 @@ export async function requestConsumerEmailChange(input: {
     ]);
     throw error;
   }
-  return { challengeToken, expiresAt, resendAfter };
+  return { step: 'current' as const, challengeToken, expiresAt, resendAfter };
+}
+
+/** Segundo passo: com o e-mail atual confirmado, envia o código ao novo. */
+async function confirmCurrentEmailStep(input: {
+  scope: Awaited<ReturnType<typeof requireConsumerForStore>>['scope'];
+  consumer: Awaited<ReturnType<typeof requireConsumerForStore>>['consumer'];
+  challenge: { id: string; provider: string; otpHash: string | null };
+  challengeToken: string;
+  code: string;
+}) {
+  const { scope, consumer, challenge } = input;
+  const provider = getConsumerVerificationProviderByName(challenge.provider);
+  if (!provider.isReady() || provider.method !== 'email' || provider.ownsCode) {
+    throw verificationUnavailable();
+  }
+  const secret = getOtpSecret(provider.name);
+  const matches = Boolean(
+    challenge.otpHash &&
+    (await verifyConsumerOtpHash({
+      challengeToken: input.challengeToken,
+      code: input.code,
+      secret,
+      otpHash: challenge.otpHash,
+    })),
+  );
+  if (!matches) {
+    await recordFailedAttempt({ challengeId: challenge.id, terminal: false });
+    throw new AuthenticationError('O código informado é inválido ou expirou.');
+  }
+  const now = new Date();
+  const nextChallengeId = randomUUID();
+  const nextChallengeToken = createConsumerSecret();
+  const nextCode = provider.name === 'development' ? '000000' : generateConsumerOtp();
+  const nextOtpHash = await hashConsumerOtp({
+    challengeToken: nextChallengeToken,
+    code: nextCode,
+    secret,
+  });
+  const resendAfter = new Date(now.getTime() + RESEND_COOLDOWN_MS);
+  const expiresAt = new Date(now.getTime() + EMAIL_CHALLENGE_TTL_MS);
+  const change = await getDb().$transaction(
+    async (tx) => {
+      await tx.$executeRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`consumer-email-change:${consumer.identityId}`}, 0))`,
+      );
+      const current = await tx.consumerVerificationChallenge.findFirst({
+        where: {
+          id: challenge.id,
+          consumerIdentityId: consumer.identityId,
+          purpose: 'EMAIL_CHANGE_CURRENT',
+          status: 'PENDING',
+          consumedAt: null,
+          expiresAt: { gt: now },
+          attemptCount: { lt: MAX_ATTEMPTS },
+        },
+        select: {
+          id: true,
+          emailChangeRequest: {
+            select: {
+              id: true,
+              consumerIdentityId: true,
+              currentEmailHash: true,
+              newEmailNormalized: true,
+              status: true,
+              expiresAt: true,
+            },
+          },
+        },
+      });
+      const request = current?.emailChangeRequest;
+      const identity = await tx.consumerIdentity.findUnique({
+        where: { id: consumer.identityId },
+        select: { emailNormalized: true },
+      });
+      if (
+        !request ||
+        request.consumerIdentityId !== consumer.identityId ||
+        request.status !== 'PENDING' ||
+        request.expiresAt <= now ||
+        !identity?.emailNormalized ||
+        (await hashConsumerSecret(`${secret}:${identity.emailNormalized}`)) !==
+          request.currentEmailHash
+      ) {
+        throw new ConflictError('Não foi possível alterar o e-mail. Solicite um novo código.');
+      }
+      await tx.consumerVerificationChallenge.update({
+        where: { id: challenge.id },
+        data: {
+          status: 'VERIFIED',
+          verifiedAt: now,
+          consumedAt: now,
+          attemptCount: { increment: 1 },
+        },
+      });
+      await tx.consumerEmailChangeRequest.update({
+        where: { id: request.id },
+        data: { status: 'CURRENT_VERIFIED', currentVerifiedAt: now, expiresAt },
+      });
+      await tx.consumerVerificationChallenge.create({
+        data: {
+          id: nextChallengeId,
+          challengeTokenHash: await hashConsumerSecret(nextChallengeToken),
+          tenantId: scope.tenantId,
+          storeId: scope.id,
+          emailNormalized: request.newEmailNormalized,
+          otpHash: nextOtpHash,
+          purpose: 'EMAIL_CHANGE_NEW',
+          provider: provider.name,
+          consumerIdentityId: consumer.identityId,
+          emailChangeRequestId: request.id,
+          resendAfter,
+          expiresAt,
+        },
+      });
+      return request;
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+  );
+  try {
+    await provider.start({
+      subject: { kind: 'email', normalized: change.newEmailNormalized },
+      storeName: scope.name,
+      code: nextCode,
+      idempotencyKey: `consumer-email-change-new/${change.id}`,
+    });
+  } catch (error) {
+    await getDb().$transaction([
+      getDb().consumerVerificationChallenge.updateMany({
+        where: { id: nextChallengeId, status: 'PENDING' },
+        data: { status: 'FAILED' },
+      }),
+      getDb().consumerEmailChangeRequest.updateMany({
+        where: { id: change.id, status: 'CURRENT_VERIFIED' },
+        data: { status: 'FAILED' },
+      }),
+    ]);
+    throw error;
+  }
+  return { step: 'new' as const, challengeToken: nextChallengeToken, expiresAt, resendAfter };
 }
 
 export async function confirmConsumerEmailChange(input: {
@@ -974,20 +1200,39 @@ export async function confirmConsumerEmailChange(input: {
       tenantId: scope.tenantId,
       storeId: scope.id,
       consumerIdentityId: consumer.identityId,
-      purpose: 'EMAIL_CHANGE_NEW',
+      purpose: { in: ['EMAIL_CHANGE_CURRENT', 'EMAIL_CHANGE_NEW'] },
       status: 'PENDING',
       consumedAt: null,
       expiresAt: { gt: now },
       attemptCount: { lt: MAX_ATTEMPTS },
       emailChangeRequest: {
         consumerIdentityId: consumer.identityId,
-        status: 'PENDING',
+        status: { in: ['PENDING', 'CURRENT_VERIFIED'] },
         expiresAt: { gt: now },
       },
     },
-    select: { id: true, provider: true, otpHash: true },
+    select: {
+      id: true,
+      provider: true,
+      otpHash: true,
+      purpose: true,
+      emailChangeRequest: { select: { status: true } },
+    },
   });
   if (!challenge) throw new BusinessRuleError('Esta confirmação expirou. Solicite uma nova.');
+  if (challenge.purpose === 'EMAIL_CHANGE_CURRENT') {
+    return confirmCurrentEmailStep({
+      scope,
+      consumer,
+      challenge,
+      challengeToken: input.challengeToken,
+      code: input.code,
+    });
+  }
+  // O código do e-mail novo só vale depois de confirmado o e-mail atual.
+  if (challenge.emailChangeRequest?.status !== 'CURRENT_VERIFIED') {
+    throw new BusinessRuleError('Esta confirmação expirou. Solicite uma nova.');
+  }
   const provider = getConsumerVerificationProviderByName(challenge.provider);
   const matches = Boolean(
     challenge.otpHash &&
@@ -1045,7 +1290,7 @@ export async function confirmConsumerEmailChange(input: {
         !current?.otpHash ||
         !change ||
         change.consumerIdentityId !== consumer.identityId ||
-        change.status !== 'PENDING' ||
+        change.status !== 'CURRENT_VERIFIED' ||
         change.expiresAt <= now ||
         !currentIdentity?.emailNormalized ||
         (await hashConsumerSecret(
@@ -1110,7 +1355,7 @@ export async function confirmConsumerEmailChange(input: {
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   );
-  return { sessionToken: nextSessionToken, expiresAt: nextExpiresAt };
+  return { step: 'done' as const, sessionToken: nextSessionToken, expiresAt: nextExpiresAt };
 }
 
 export function describeConsumerDevice(userAgent: string | null) {

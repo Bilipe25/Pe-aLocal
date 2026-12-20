@@ -16,6 +16,8 @@ export default async function CouponsPage({
 }: {
   searchParams: Promise<{
     page?: string;
+    status?: string;
+    busca?: string;
     novo?: string;
     codigo?: string;
     tipo?: string;
@@ -34,9 +36,16 @@ export default async function CouponsPage({
     draftValue > 0
       ? { code: query.codigo, type: query.tipo as 'PERCENTAGE' | 'FIXED', value: draftValue }
       : undefined;
-  const data = await listCouponsForActiveStore({ page: query.page });
+  const data = await listCouponsForActiveStore({
+    page: query.page,
+    status: query.status,
+    search: query.busca,
+  });
   if (data.page > data.totalPages) {
-    redirect(`/dashboard/coupons?page=${data.totalPages}`);
+    const params = new URLSearchParams({ page: String(data.totalPages) });
+    if (data.status !== 'ALL') params.set('status', data.status);
+    if (data.search) params.set('busca', data.search);
+    redirect(`/dashboard/coupons?${params}`);
   }
   const canEdit = hasTenantPermission(data.session.tenantRole, Permission.MANAGE_COUPONS);
   const coupons = data.coupons.map((coupon) => ({
@@ -61,6 +70,9 @@ export default async function CouponsPage({
         total={data.total}
         referenceTime={data.referenceTime}
         timeZone={data.timeZone}
+        storeSlug={data.store.slug}
+        status={data.status}
+        search={data.search}
         draft={canEdit ? draft : undefined}
         aiEnabled={canEdit && isAiAvailable()}
       />

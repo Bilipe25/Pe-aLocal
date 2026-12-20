@@ -2,11 +2,7 @@
 
 import { revalidatePath, updateTag } from 'next/cache';
 
-import type {
-  CanonicalOfferAdminInput,
-  ComboAdminInput,
-  ProductPromotionAdminInput,
-} from '@/schemas/offers';
+import type { CanonicalOfferAdminInput } from '@/schemas/offers';
 import { CACHE_TAGS } from '@/server/cache';
 import { shiftOfferDate } from '@/domain/offers/editor';
 import { actionError, actionSuccess, type ActionResult, ValidationError } from '@/server/errors';
@@ -14,15 +10,11 @@ import {
   archiveComboForActiveStore,
   archiveCanonicalOfferForActiveStore,
   archiveProductPromotionForActiveStore,
-  createComboForActiveStore,
   createCanonicalOfferForActiveStore,
   updateCanonicalOfferForActiveStore,
-  createProductPromotionForActiveStore,
   setComboActiveForActiveStore,
   setCanonicalOfferActiveForActiveStore,
   setProductPromotionActiveForActiveStore,
-  updateComboForActiveStore,
-  updateProductPromotionForActiveStore,
 } from '@/server/services/offer.service';
 
 function selectedWeekdays(formData: FormData) {
@@ -36,16 +28,6 @@ function exclusiveEnd(formData: FormData) {
     : formData.get('endsOnExclusive');
 }
 
-function parseComboItems(formData: FormData) {
-  const raw = formData.get('items');
-  if (typeof raw !== 'string') return [];
-  try {
-    return JSON.parse(raw) as unknown;
-  } catch {
-    throw new ValidationError('Os componentes do combo são inválidos.');
-  }
-}
-
 function parseFlexibleGroups(formData: FormData) {
   const raw = formData.get('groups');
   if (typeof raw !== 'string' || !raw) return undefined;
@@ -54,35 +36,6 @@ function parseFlexibleGroups(formData: FormData) {
   } catch {
     throw new ValidationError('Os grupos do combo flexível são inválidos.');
   }
-}
-
-function comboInput(formData: FormData): ComboAdminInput {
-  return {
-    name: formData.get('name'),
-    description: formData.get('description'),
-    specialPrice: formData.get('specialPrice'),
-    isActive: formData.getAll('isActive').includes('true'),
-    sortOrder: formData.get('sortOrder') ?? 0,
-    items: parseComboItems(formData),
-    startsOn: formData.get('startsOn'),
-    endsOnExclusive: exclusiveEnd(formData),
-    weekdays: selectedWeekdays(formData),
-    startTime: formData.get('startTime'),
-    endTimeExclusive: formData.get('endTimeExclusive'),
-  } as ComboAdminInput;
-}
-
-function promotionInput(formData: FormData): ProductPromotionAdminInput {
-  return {
-    productId: formData.get('productId'),
-    promotionalPrice: formData.get('promotionalPrice'),
-    isActive: formData.getAll('isActive').includes('true'),
-    startsOn: formData.get('startsOn'),
-    endsOnExclusive: exclusiveEnd(formData),
-    weekdays: selectedWeekdays(formData),
-    startTime: formData.get('startTime'),
-    endTimeExclusive: formData.get('endTimeExclusive'),
-  } as ProductPromotionAdminInput;
 }
 
 function optionalFormValue(formData: FormData, key: string) {
@@ -126,16 +79,6 @@ function invalidateOffers(storeId: string, storeSlug: string) {
   revalidatePath(`/${storeSlug}/cart`);
 }
 
-export async function createComboAction(formData: FormData): Promise<ActionResult<{ id: string }>> {
-  try {
-    const result = await createComboForActiveStore(comboInput(formData));
-    invalidateOffers(result.storeId, result.storeSlug);
-    return actionSuccess({ id: result.combo.id });
-  } catch (error) {
-    return actionError(error);
-  }
-}
-
 export async function createCanonicalOfferAction(
   formData: FormData,
 ): Promise<ActionResult<{ id: string }>> {
@@ -143,20 +86,6 @@ export async function createCanonicalOfferAction(
     const result = await createCanonicalOfferForActiveStore(canonicalOfferInput(formData));
     invalidateOffers(result.storeId, result.storeSlug);
     return actionSuccess({ id: result.offer.id });
-  } catch (error) {
-    return actionError(error);
-  }
-}
-
-export async function updateComboAction(
-  id: string,
-  version: number,
-  formData: FormData,
-): Promise<ActionResult> {
-  try {
-    const result = await updateComboForActiveStore(id, version, comboInput(formData));
-    invalidateOffers(result.storeId, result.storeSlug);
-    return actionSuccess(undefined);
   } catch (error) {
     return actionError(error);
   }
@@ -183,36 +112,6 @@ export async function updateCanonicalOfferAction(
 export async function archiveComboAction(id: string, version: number): Promise<ActionResult> {
   try {
     const result = await archiveComboForActiveStore(id, version);
-    invalidateOffers(result.storeId, result.storeSlug);
-    return actionSuccess(undefined);
-  } catch (error) {
-    return actionError(error);
-  }
-}
-
-export async function createProductPromotionAction(
-  formData: FormData,
-): Promise<ActionResult<{ id: string }>> {
-  try {
-    const result = await createProductPromotionForActiveStore(promotionInput(formData));
-    invalidateOffers(result.storeId, result.storeSlug);
-    return actionSuccess({ id: result.promotion.id });
-  } catch (error) {
-    return actionError(error);
-  }
-}
-
-export async function updateProductPromotionAction(
-  id: string,
-  version: number,
-  formData: FormData,
-): Promise<ActionResult> {
-  try {
-    const result = await updateProductPromotionForActiveStore(
-      id,
-      version,
-      promotionInput(formData),
-    );
     invalidateOffers(result.storeId, result.storeSlug);
     return actionSuccess(undefined);
   } catch (error) {

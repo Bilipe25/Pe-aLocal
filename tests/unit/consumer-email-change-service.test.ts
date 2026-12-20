@@ -43,7 +43,7 @@ beforeEach(() => {
 });
 
 describe('consumer email change service', () => {
-  it('creates a scoped OTP challenge without merging identities before verification', async () => {
+  it('sends the first code to the CURRENT email, not the new one', async () => {
     const tx = {
       $executeRaw: vi.fn().mockResolvedValue(1),
       consumerEmailChangeRequest: {
@@ -72,6 +72,7 @@ describe('consumer email change service', () => {
     });
 
     expect(result.challengeToken).toMatch(/^[A-Za-z0-9_-]{43}$/u);
+    expect(result.step).toBe('current');
     expect(tx.consumerEmailChangeRequest.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         consumerIdentityId: 'identity-1',
@@ -83,8 +84,8 @@ describe('consumer email change service', () => {
       data: expect.objectContaining({
         tenantId: 'tenant-1',
         storeId: 'store-1',
-        emailNormalized: 'novo@example.com',
-        purpose: 'EMAIL_CHANGE_NEW',
+        emailNormalized: 'atual@example.com',
+        purpose: 'EMAIL_CHANGE_CURRENT',
         otpHash: expect.stringMatching(/^[a-f0-9]{64}$/u),
       }),
     });
@@ -114,6 +115,8 @@ describe('consumer email change service', () => {
           id: 'challenge-1',
           provider: 'development',
           otpHash,
+          purpose: 'EMAIL_CHANGE_NEW',
+          emailChangeRequest: { status: 'CURRENT_VERIFIED' },
         }),
       },
       $transaction: vi.fn(async (operation: unknown) => {
@@ -136,6 +139,108 @@ describe('consumer email change service', () => {
     expect(update).toHaveBeenCalledWith({
       where: { id: 'challenge-1' },
       data: { attemptCount: 5, status: 'FAILED' },
+    });
+    expect(tx.consumerSession.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses the new-email code while the current email is not confirmed', async () => {
+    const otpHash = await hashConsumerOtp({
+      challengeToken,
+      code: '000000',
+      secret: developmentSecret,
+    });
+    const db = {
+      store: { findFirst: vi.fn().mockResolvedValue(scope) },
+      consumerSession: { findFirst: vi.fn().mockResolvedValue(authenticatedSession()) },
+      consumerVerificationChallenge: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'challenge-1',
+          provider: 'development',
+          otpHash,
+          purpose: 'EMAIL_CHANGE_NEW',
+          emailChangeRequest: { status: 'PENDING' },
+        }),
+      },
+      $transaction: vi.fn(),
+    };
+    mocks.getDb.mockReturnValue(db);
+
+    await expect(
+      confirmConsumerEmailChange({ storeSlug: 'loja', sessionToken, challengeToken, code: '000000' }),
+    ).rejects.toThrow('Esta confirmação expirou.');
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('after the current-email code, sends a code to the new email without ending sessions', async () => {
+    const otpHash = await hashConsumerOtp({
+      challengeToken,
+      code: '000000',
+      secret: developmentSecret,
+    });
+    const crypto = await import('node:crypto');
+    const currentEmailHash = crypto
+      .createHash('sha256')
+      .update(`${developmentSecret}:atual@example.com`)
+      .digest('hex');
+    const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      consumerVerificationChallenge: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'challenge-1',
+          emailChangeRequest: {
+            id: 'change-1',
+            consumerIdentityId: 'identity-1',
+            currentEmailHash,
+            newEmailNormalized: 'novo@example.com',
+            status: 'PENDING',
+            expiresAt: new Date(Date.now() + 60_000),
+          },
+        }),
+        update: vi.fn().mockResolvedValue({}),
+        create: vi.fn().mockResolvedValue({}),
+      },
+      consumerIdentity: {
+        findUnique: vi.fn().mockResolvedValue({ emailNormalized: 'atual@example.com' }),
+      },
+      consumerEmailChangeRequest: { update: vi.fn().mockResolvedValue({}) },
+      consumerSession: { updateMany: vi.fn() },
+    };
+    const db = {
+      store: { findFirst: vi.fn().mockResolvedValue(scope) },
+      consumerSession: { findFirst: vi.fn().mockResolvedValue(authenticatedSession()) },
+      consumerVerificationChallenge: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'challenge-1',
+          provider: 'development',
+          otpHash,
+          purpose: 'EMAIL_CHANGE_CURRENT',
+          emailChangeRequest: { status: 'PENDING' },
+        }),
+      },
+      $transaction: vi.fn(async (operation: unknown) =>
+        typeof operation === 'function'
+          ? (operation as (client: typeof tx) => unknown)(tx)
+          : operation,
+      ),
+    };
+    mocks.getDb.mockReturnValue(db);
+
+    const result = await confirmConsumerEmailChange({
+      storeSlug: 'loja',
+      sessionToken,
+      challengeToken,
+      code: '000000',
+    });
+
+    expect(result.step).toBe('new');
+    expect(tx.consumerEmailChangeRequest.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'CURRENT_VERIFIED' }) }),
+    );
+    expect(tx.consumerVerificationChallenge.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        emailNormalized: 'novo@example.com',
+        purpose: 'EMAIL_CHANGE_NEW',
+      }),
     });
     expect(tx.consumerSession.updateMany).not.toHaveBeenCalled();
   });

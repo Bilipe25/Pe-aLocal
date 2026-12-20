@@ -120,8 +120,11 @@ export class ConcurrencyError extends DomainError {
   readonly statusCode = 409;
   readonly code = 'CONCURRENCY_CONFLICT';
 
-  constructor(resource = 'Recurso') {
-    super(`${resource} foi alterado por outro usuário. Recarregue a página e tente novamente.`);
+  /** `feminine` concorda o texto com nomes como "Oferta" e "Promoção". */
+  constructor(resource = 'Recurso', gender: 'masculine' | 'feminine' = 'masculine') {
+    super(
+      `${resource} foi ${gender === 'feminine' ? 'alterada' : 'alterado'} por outro usuário. Recarregue a página e tente novamente.`,
+    );
   }
 }
 

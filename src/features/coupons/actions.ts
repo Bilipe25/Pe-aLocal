@@ -8,6 +8,7 @@ import { actionError, actionSuccess, type ActionResult } from '@/server/errors';
 import {
   createCouponForActiveStore,
   deleteCouponForActiveStore,
+  setCouponActiveForActiveStore,
   updateCouponForActiveStore,
 } from '@/server/services/coupon.service';
 
@@ -61,6 +62,19 @@ export async function updateCouponAction(
 export async function deleteCouponAction(couponId: string): Promise<ActionResult> {
   try {
     const result = await deleteCouponForActiveStore(couponId);
+    invalidateCoupons(result.storeId, result.storeSlug);
+    return actionSuccess(undefined);
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function setCouponActiveAction(
+  couponId: string,
+  isActive: boolean,
+): Promise<ActionResult> {
+  try {
+    const result = await setCouponActiveForActiveStore(couponId, isActive);
     invalidateCoupons(result.storeId, result.storeSlug);
     return actionSuccess(undefined);
   } catch (error) {
