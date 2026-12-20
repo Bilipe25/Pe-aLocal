@@ -352,9 +352,6 @@ export async function completeMercadoPagoOAuth(state: string, code: string) {
       code,
       codeVerifier: verifier,
     });
-    if (config.oauthEnvironment === 'sandbox' && token.live_mode) {
-      throw new MercadoPagoOAuthCompletionError('environment_mismatch', attempt.returnPath);
-    }
     const seller = await getMercadoPagoSellerProfile({
       accessToken: token.access_token,
     });
@@ -759,6 +756,7 @@ export async function getMercadoPagoAccessToken(
       }),
     );
     const token = await refreshMercadoPagoToken({
+      environment: config.oauthEnvironment,
       clientId: config.clientId,
       clientSecret: config.clientSecret,
       refreshToken,
