@@ -4,6 +4,7 @@ import { cache } from 'react';
 
 import { diningTableTokenFingerprint } from '@/domain/dining-tables';
 import {
+  getMercadoPagoPublicKey,
   isMercadoPagoEnabled,
   isMercadoPagoOrdersCredentialReady,
 } from '@/lib/mercado-pago/config';
@@ -40,6 +41,7 @@ async function loadDineInStorefrontContext(tableToken: string) {
         provider: 'MERCADO_PAGO',
         requiresEmail: true,
         environment: process.env.APP_ENV === 'production' ? 'PRODUCTION' : 'SANDBOX',
+        publicKey: getMercadoPagoPublicKey(),
       } as const)
     : null;
   const paymentMethods = [

@@ -27,7 +27,11 @@ interface DineInCheckoutProps {
   storeSlug: string;
   storeName: string;
   cartScopeId: string;
-  paymentMethods: Array<{ method: DineInPaymentMethod; processing: 'ONLINE' | 'MANUAL' }>;
+  paymentMethods: Array<{
+    method: DineInPaymentMethod;
+    processing: 'ONLINE' | 'MANUAL';
+    publicKey?: string;
+  }>;
 }
 
 const paymentPresentation = {
@@ -203,7 +207,11 @@ export function DineInCheckout({
 
   return (
     <main className="dine-in-checkout">
-      {onlinePixSelected ? <MercadoPagoDeviceScript /> : null}
+      {onlinePixSelected ? (
+        <MercadoPagoDeviceScript
+          publicKey={paymentMethods.find((method) => method.processing === 'ONLINE')?.publicKey}
+        />
+      ) : null}
       <header className="dine-in-checkout-header">
         <p className="dine-in-table-chip">
           <Utensils aria-hidden="true" /> Você está na {tableLabel}

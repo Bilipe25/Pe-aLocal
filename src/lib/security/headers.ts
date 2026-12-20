@@ -8,8 +8,9 @@
  */
 
 const MERCADO_PAGO_AUTH_ORIGIN = 'https://auth.mercadopago.com';
-// Script de segurança (Device ID) do Mercado Pago, usado só no checkout com Pix automático.
+// SDK MercadoPago.js V2 (gera o Device ID), usado só no checkout com Pix automático.
 const MERCADO_PAGO_SECURITY_SCRIPT_ORIGINS = [
+  'https://sdk.mercadopago.com',
   'https://www.mercadopago.com',
   'https://http2.mlstatic.com',
 ];

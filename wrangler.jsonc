@@ -144,6 +144,8 @@
         "MERCADO_PAGO_ENABLED": "true",
         "MERCADO_PAGO_CLIENT_ID": "32620436153512",
         "MERCADO_PAGO_TEST_APPLICATION_ID": "1828304174612090",
+        // Chave pública de teste: inicia o SDK MercadoPago.js no checkout (Device ID).
+        "MERCADO_PAGO_PUBLIC_KEY": "APP_USR-18b6634a-7e47-4fff-9359-0e17290bb37c",
         "MERCADO_PAGO_REDIRECT_URI": "https://pedidolocal-staging.gabriellion97.workers.dev/api/integrations/mercado-pago/oauth/callback",
         "CONSUMER_VERIFICATION_PROVIDER": "disabled",
         "AI_PROVIDER": "workers-ai",

@@ -29,6 +29,8 @@ export type PublicCheckoutPaymentMethod =
       provider: 'MERCADO_PAGO';
       requiresEmail: true;
       environment: 'SANDBOX' | 'PRODUCTION';
+      /** Chave pública para o SDK MercadoPago.js (Device ID). */
+      publicKey?: string;
     }
   | {
       method: 'PIX' | 'CASH' | 'CARD_ON_DELIVERY' | 'CARD_IN_PERSON';
