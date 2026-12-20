@@ -106,7 +106,7 @@ describe('cliente Mercado Pago Orders', () => {
     });
   });
 
-  it('envia exatamente o cenário predefinido para o Pix de sandbox', async () => {
+  it('envia o nome no payment_method também no Pix de sandbox, sem expiração', async () => {
     const sandboxResponse = {
       ...createResponse,
       total_amount: '50.00',
@@ -125,6 +125,7 @@ describe('cliente Mercado Pago Orders', () => {
       payerEmail: 'test_payer@example.com',
       environment: 'sandbox',
       expiration: 'PT30M',
+      details: { items: [], statementDescriptor: 'BURGER DO ZE' },
     });
 
     const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
@@ -137,7 +138,11 @@ describe('cliente Mercado Pago Orders', () => {
         payments: [
           {
             amount: '50.00',
-            payment_method: { id: 'pix', type: 'bank_transfer' },
+            payment_method: {
+              id: 'pix',
+              type: 'bank_transfer',
+              statement_descriptor: 'BURGER DO ZE',
+            },
           },
         ],
       },
@@ -230,9 +235,14 @@ describe('cliente Mercado Pago Orders', () => {
         external_code: 'p1',
       },
     ]);
-    expect(body.transactions.payments[0]).toMatchObject({
+    expect(body.transactions.payments[0]).toEqual({
+      amount: '12.34',
       expiration_time: 'PT30M',
-      statement_descriptor: 'BURGER DO ZE',
+      payment_method: {
+        id: 'pix',
+        type: 'bank_transfer',
+        statement_descriptor: 'BURGER DO ZE',
+      },
     });
     expect(body.additional_info).toEqual({ 'payer.registration_date': '2026-01-02T03:04:05.000Z' });
   });

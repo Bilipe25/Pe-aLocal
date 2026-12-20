@@ -309,79 +309,85 @@ describe('OrderRepository checkout v2', () => {
     expect(result.outboxEventIds).toEqual(['outbox-a', 'outbox-accepted', 'outbox-payment']);
   });
 
-  it('persiste AWAITING_PAYMENT e não publica ORDER_CREATED antes do Pix online', async () => {
-    vi.stubEnv('MERCADO_PAGO_ENABLED', 'true');
-    vi.stubEnv('APP_ENV', 'development');
-    vi.stubEnv('MERCADO_PAGO_CLIENT_ID', 'client-id');
-    vi.stubEnv('MERCADO_PAGO_CLIENT_SECRET', 'client-secret');
-    vi.stubEnv(
-      'MERCADO_PAGO_REDIRECT_URI',
-      'https://app.test/api/integrations/mercado-pago/oauth/callback',
-    );
-    vi.stubEnv('MERCADO_PAGO_WEBHOOK_SECRET', 'webhook-secret');
-    vi.stubEnv('MERCADO_PAGO_CREDENTIAL_ENCRYPTION_KEY', btoa('\0'.repeat(32)));
-    vi.stubEnv('MERCADO_PAGO_TEST_APPLICATION_ID', 'test-application-id');
-    vi.stubEnv('MERCADO_PAGO_TEST_ACCESS_TOKEN', 'APP_USR-test-access-token');
-    mocks.tx.store.findUnique.mockResolvedValue({
-      id: 'store-a',
-      tenantId: 'tenant-a',
-      address: { city: 'São Paulo', state: 'SP' },
-      settings: {
-        acceptsPix: false,
-        pixKeyType: null,
-        pixKey: null,
-        acceptsCash: true,
-        acceptsCardOnDelivery: true,
-        paymentMode: 'ONLINE',
-      },
-      entitlement: { onlinePaymentsEnabled: true },
-      paymentProviderConnections: [{ id: 'connection-a' }],
-    });
-    mocks.tx.order.create.mockResolvedValue({
-      id: 'order-a',
-      publicToken: 'public-token',
-      orderNumber: 1,
-      paymentReportToken: null,
-      createdAt: now,
-      payment: { id: 'payment-a' },
-    });
-    mocks.tx.mercadoPagoPayment.create.mockResolvedValue({ id: 'mp-a' });
-    mocks.calculateCheckoutQuote.mockResolvedValue({
-      ...quote,
-      subtotal: 5000,
-      total: 5000,
-      lines: [{ ...quote.lines[0], unitPrice: 5000, itemTotal: 5000 }],
-    });
+  it.each([true, false])(
+    'persiste AWAITING_PAYMENT e a origem do Pix (liveMode=%s)',
+    async (liveMode) => {
+      vi.stubEnv('MERCADO_PAGO_ENABLED', 'true');
+      vi.stubEnv('APP_ENV', 'development');
+      vi.stubEnv('MERCADO_PAGO_CLIENT_ID', 'client-id');
+      vi.stubEnv('MERCADO_PAGO_CLIENT_SECRET', 'client-secret');
+      vi.stubEnv(
+        'MERCADO_PAGO_REDIRECT_URI',
+        'https://app.test/api/integrations/mercado-pago/oauth/callback',
+      );
+      vi.stubEnv('MERCADO_PAGO_WEBHOOK_SECRET', 'webhook-secret');
+      vi.stubEnv('MERCADO_PAGO_CREDENTIAL_ENCRYPTION_KEY', btoa('\0'.repeat(32)));
+      vi.stubEnv('MERCADO_PAGO_TEST_APPLICATION_ID', 'test-application-id');
+      vi.stubEnv('MERCADO_PAGO_TEST_ACCESS_TOKEN', 'APP_USR-test-access-token');
+      mocks.tx.store.findUnique.mockResolvedValue({
+        id: 'store-a',
+        tenantId: 'tenant-a',
+        address: { city: 'São Paulo', state: 'SP' },
+        settings: {
+          acceptsPix: false,
+          pixKeyType: null,
+          pixKey: null,
+          acceptsCash: true,
+          acceptsCardOnDelivery: true,
+          paymentMode: 'ONLINE',
+        },
+        entitlement: { onlinePaymentsEnabled: true },
+        paymentProviderConnections: [{ id: 'connection-a', liveMode }],
+      });
+      mocks.tx.order.create.mockResolvedValue({
+        id: 'order-a',
+        publicToken: 'public-token',
+        orderNumber: 1,
+        paymentReportToken: null,
+        createdAt: now,
+        payment: { id: 'payment-a' },
+      });
+      mocks.tx.mercadoPagoPayment.create.mockResolvedValue({ id: 'mp-a' });
+      mocks.calculateCheckoutQuote.mockResolvedValue({
+        ...quote,
+        subtotal: 5000,
+        total: 5000,
+        lines: [{ ...quote.lines[0], unitPrice: 5000, itemTotal: 5000 }],
+      });
 
-    const onlineInput = { ...input, payerEmail: 'test_payer@example.com' };
-    const result = await createOrder({ ...params, input: onlineInput });
+      const onlineInput = { ...input, payerEmail: 'test_payer@example.com' };
+      const result = await createOrder({ ...params, input: onlineInput });
 
-    expect(result).toMatchObject({
-      onlinePayment: true,
-      paymentReportToken: null,
-      outboxEventIds: [],
-    });
-    expect(mocks.tx.order.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          status: 'AWAITING_PAYMENT',
-          paymentReportToken: null,
-          payment: { create: expect.objectContaining({ provider: 'MERCADO_PAGO' }) },
+      expect(result).toMatchObject({
+        onlinePayment: true,
+        paymentReportToken: null,
+        outboxEventIds: [],
+      });
+      expect(mocks.tx.order.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: 'AWAITING_PAYMENT',
+            paymentReportToken: null,
+            payment: { create: expect.objectContaining({ provider: 'MERCADO_PAGO' }) },
+          }),
         }),
-      }),
-    );
-    expect(mocks.tx.mercadoPagoPayment.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          connectionId: 'connection-a',
-          creationStatus: 'PENDING',
+      );
+      expect(mocks.tx.mercadoPagoPayment.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            connectionId: 'connection-a',
+            externalReference: expect.stringMatching(
+              liveMode ? /^pl_(?!sb_oauth_)/ : /^pl_sb_oauth_/,
+            ),
+            creationStatus: 'PENDING',
+          }),
         }),
-      }),
-    );
-    const encryptedEmail = mocks.tx.mercadoPagoPayment.create.mock.calls[0][0].data;
-    expect(encryptedEmail.payerEmailCiphertext).not.toContain('test_payer@example.com');
-    expect(mocks.appendOrderOutboxEvent).not.toHaveBeenCalled();
-  });
+      );
+      const encryptedEmail = mocks.tx.mercadoPagoPayment.create.mock.calls[0][0].data;
+      expect(encryptedEmail.payerEmailCiphertext).not.toContain('test_payer@example.com');
+      expect(mocks.appendOrderOutboxEvent).not.toHaveBeenCalled();
+    },
+  );
 
   it('rejeita um total diferente de R$ 50,00 antes de criar pedido Pix no sandbox', async () => {
     vi.stubEnv('MERCADO_PAGO_ENABLED', 'true');

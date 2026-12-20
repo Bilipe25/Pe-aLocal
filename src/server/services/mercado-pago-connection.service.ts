@@ -345,12 +345,16 @@ export async function completeMercadoPagoOAuth(state: string, code: string) {
 
   try {
     const token = await exchangeMercadoPagoAuthorizationCode({
+      environment: config.oauthEnvironment,
       clientId: config.clientId,
       clientSecret: config.clientSecret,
       redirectUri: config.redirectUri,
       code,
       codeVerifier: verifier,
     });
+    if (config.oauthEnvironment === 'sandbox' && token.live_mode) {
+      throw new MercadoPagoOAuthCompletionError('environment_mismatch', attempt.returnPath);
+    }
     const seller = await getMercadoPagoSellerProfile({
       accessToken: token.access_token,
     });
@@ -760,6 +764,9 @@ export async function getMercadoPagoAccessToken(
       refreshToken,
     });
     assertMercadoPagoOrdersCompatibleAccessToken(token.access_token);
+    if (config.oauthEnvironment === 'sandbox' && !connection.liveMode && token.live_mode) {
+      throw new MercadoPagoOrdersCredentialError();
+    }
     const seller = await getMercadoPagoSellerProfile({
       accessToken: token.access_token,
     });
