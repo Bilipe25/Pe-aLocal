@@ -10,7 +10,11 @@ import {
   ValidationError,
 } from '@/server/errors';
 import { getDb } from '@/server/database/client';
-import { refundMercadoPagoPaymentForOrder } from '@/server/services/mercado-pago-payment.service';
+import {
+  completeCancellationAfterRefund,
+  refundMercadoPagoPaymentForOrder,
+  requestCancellationAfterRefund,
+} from '@/server/services/mercado-pago-payment.service';
 import { triggerOrderUpdated, triggerPaymentUpdated } from '@/lib/pusher/server';
 import type { OrderStatus, PaymentStatus } from '@prisma/client';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
@@ -218,7 +222,26 @@ export async function refundOnlineAndCancelOrderAction(
     }
     const afterRefund = await getOrderSnapshotForCancel(scope);
     if (afterRefund.paymentStatus !== 'REFUNDED') {
-      // Reembolso aceito mas ainda processando: o webhook confirma depois.
+      // Reembolso aceito mas ainda processando: guarda o cancelamento para ser
+      // concluído sozinho quando o Mercado Pago confirmar (webhook/consulta).
+      await requestCancellationAfterRefund(scope, {
+        reasonCode: input.reasonCode,
+        note: input.note,
+        userId: context.session.userId,
+        userName: context.session.name,
+      });
+      // A confirmação pode ter chegado entre o pedido de estorno e a gravação.
+      const eventIds = await completeCancellationAfterRefund(input.orderId);
+      if (eventIds.length) {
+        await dispatchCommittedOrderEvents({
+          eventIds,
+          publishDirect: async () => {
+            await triggerOrderUpdated(context.store.id, input.orderId, 'CANCELLED', {
+              notifyCustomer: true,
+            });
+          },
+        });
+      }
       return actionSuccess({ refundPending: true as const });
     }
     const result = await workflowService.cancelOrder(mutationContext(context), {

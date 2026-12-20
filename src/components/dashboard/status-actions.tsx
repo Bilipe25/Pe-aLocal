@@ -268,7 +268,7 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
       }
       if ('refundPending' in result.data) {
         toast.success(
-          'Reembolso solicitado ao Mercado Pago. Assim que ele confirmar, cancele o pedido por aqui.',
+          'Reembolso solicitado ao Mercado Pago. O pedido será cancelado sozinho assim que ele confirmar.',
         );
         await refreshOrderData();
         return true;

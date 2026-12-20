@@ -1324,6 +1324,7 @@ export async function getOrderDetails(
             provider: true,
           },
         },
+        mercadoPagoPayment: { select: { providerOrderId: true } },
         statusHistory: {
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 8,
@@ -1384,12 +1385,11 @@ export async function getOrderDetails(
       : [];
 
     // Anotação e marcadores da ficha ajudam quem prepara e entrega (ex.: alergia).
-    const staffProfile =
-      order.customerId
-        ? ((await getStaffCustomerProfiles(context.tenantId, [order.customerId])).get(
-            order.customerId,
-          ) ?? null)
-        : null;
+    const staffProfile = order.customerId
+      ? ((await getStaffCustomerProfiles(context.tenantId, [order.customerId])).get(
+          order.customerId,
+        ) ?? null)
+      : null;
 
     return {
       id: order.id,
@@ -1491,6 +1491,10 @@ export async function getOrderDetails(
           ? order.payment.refundReasonCode
           : null,
         refundAmount: capabilities.canViewPaymentDetails ? order.payment.refundAmount : null,
+        // Número da cobrança no Mercado Pago, para o suporte achar o pagamento.
+        providerOrderId: capabilities.canViewPaymentDetails
+          ? (order.mercadoPagoPayment?.providerOrderId ?? null)
+          : null,
       },
       status: order.status,
       promisedFulfillmentMinAt: order.promisedFulfillmentMinAt?.toISOString() ?? null,

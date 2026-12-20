@@ -55,7 +55,7 @@ describe('Mercado Pago core', () => {
     ).rejects.toBeDefined();
   });
 
-  it('valida assinatura preservando o case do Order ID e rejeita timestamp vencido', async () => {
+  it('valida assinatura com o id original ou em minúsculas e rejeita timestamp muito antigo', async () => {
     const secret = 'webhook-secret';
     const requestId = 'request-1';
     const dataId = 'ORDER-123';
@@ -77,14 +77,21 @@ describe('Mercado Pago core', () => {
         secret,
         now,
       }),
-    ).resolves.toEqual({ valid: false, reason: 'HMAC_MISMATCH' });
+    ).resolves.toEqual({ valid: true, idCasing: 'lowercase' });
+    await expect(
+      verifyMercadoPagoSignature({ signature, requestId, dataId, secret, now }),
+    ).resolves.toEqual({ valid: true, idCasing: 'original' });
+    // Reentrega 15 minutos depois continua válida.
+    await expect(
+      validateMercadoPagoSignature({ signature, requestId, dataId, secret, now: now + 900_000 }),
+    ).resolves.toBe(true);
     await expect(
       validateMercadoPagoSignature({
         signature,
         requestId,
         dataId,
         secret,
-        now: now + 301_000,
+        now: now + 86_401_000,
       }),
     ).resolves.toBe(false);
     await expect(
@@ -93,7 +100,7 @@ describe('Mercado Pago core', () => {
         requestId,
         dataId,
         secret,
-        now: now + 301_000,
+        now: now + 86_401_000,
       }),
     ).resolves.toEqual({ valid: false, reason: 'EXPIRED_TIMESTAMP' });
     await expect(
@@ -110,10 +117,20 @@ describe('Mercado Pago core', () => {
   it('mantém status desconhecido em revisão e nunca o promove a pago', () => {
     expect(mapMercadoPagoOrderStatus('processed', 'accredited')).toBe('PAID');
     expect(mapMercadoPagoOrderStatus('action_required', 'waiting_payment')).toBe('PENDING');
-    expect(mapMercadoPagoOrderStatus('charged_back', 'settled')).toBe('REVIEW');
+    expect(mapMercadoPagoOrderStatus('charged_back', 'settled')).toBe('CHARGED_BACK');
+    expect(mapMercadoPagoOrderStatus('processed', 'something_new')).toBe('REVIEW');
   });
 
-  it('aceita apenas o contrato estrito do webhook', () => {
+  it('reconhece o Pix vencido pelos pares da tabela oficial', () => {
+    expect(mapMercadoPagoOrderStatus('canceled', 'expired')).toBe('EXPIRED');
+    expect(mapMercadoPagoOrderStatus('failed', 'expired')).toBe('EXPIRED');
+    expect(mapMercadoPagoOrderStatus('expired', 'expired')).toBe('EXPIRED');
+    expect(mapMercadoPagoOrderStatus('canceled', 'canceled')).toBe('CANCELLED');
+    expect(mapMercadoPagoOrderStatus('failed', 'failed')).toBe('FAILED');
+    expect(mapMercadoPagoOrderStatus('processed', 'partially_refunded')).toBe('PARTIALLY_REFUNDED');
+  });
+
+  it('lê só os campos usados do webhook e descarta o resto', () => {
     const webhook = {
       id: 42,
       live_mode: false,
@@ -131,12 +148,17 @@ describe('Mercado Pago core', () => {
       user_id: '10',
       application_id: '76506430185983',
     });
-    expect(mercadoPagoWebhookSchema.safeParse({ ...webhook, token: 'não permitido' }).success).toBe(
-      false,
-    );
+    const extra = mercadoPagoWebhookSchema.safeParse({
+      ...webhook,
+      token: 'ignorado',
+      items: [{ title: 'Pizza' }],
+    });
+    expect(extra.success).toBe(true);
+    expect(extra.data).not.toHaveProperty('token');
+    expect(extra.data).not.toHaveProperty('items');
   });
 
-  it('aceita estritamente a variante expandida de uma notificação Orders', () => {
+  it('aceita a variante expandida de uma notificação Orders com campos novos', () => {
     const webhook = {
       action: 'order.processed',
       api_version: 'v1',
@@ -160,9 +182,19 @@ describe('Mercado Pago core', () => {
     };
 
     expect(mercadoPagoExpandedOrderWebhookSchema.safeParse(webhook).success).toBe(true);
+    const withRefund = mercadoPagoExpandedOrderWebhookSchema.safeParse({
+      ...webhook,
+      access_token: 'forjado',
+      data: { ...webhook.data, total_refunded_amount: '10.00', refunds: [{}] },
+    });
+    expect(withRefund.success).toBe(true);
+    expect(withRefund.data).not.toHaveProperty('access_token');
+    // Sem os campos de uma order real continua sendo tratada como sondagem.
+    const probeData: Partial<typeof webhook.data> = { ...webhook.data };
+    delete probeData.currency_id;
+    delete probeData.total_amount;
     expect(
-      mercadoPagoExpandedOrderWebhookSchema.safeParse({ ...webhook, access_token: 'forjado' })
-        .success,
+      mercadoPagoExpandedOrderWebhookSchema.safeParse({ ...webhook, data: probeData }).success,
     ).toBe(false);
   });
 });

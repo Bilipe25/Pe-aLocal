@@ -50,6 +50,18 @@ export async function projectWebPushDispatch(db: PrismaClient, eventId: string) 
   ) {
     return { projected: false, reason: 'ineligible' } as const;
   }
+  // Pix que nem chegou a ser gerado: o cliente ainda está na tela do pedido
+  // vendo "Pix indisponível" e o botão de refazer; o push de cancelamento só
+  // assusta. Os demais cancelamentos continuam avisando. O despacho é gravado
+  // sem entregas para o evento não voltar à fila de reconciliação.
+  let suppressed = false;
+  if (event.eventType === 'ORDER_CANCELLED' && payload.paymentStatus === 'FAILED') {
+    const order = await db.order.findUnique({
+      where: { id: event.orderId },
+      select: { cancellationReasonCode: true },
+    });
+    suppressed = order?.cancellationReasonCode === 'ONLINE_PAYMENT_CREATION_FAILED';
+  }
 
   return db.$transaction(async (tx) => {
     const dispatch = await tx.webPushDispatch.upsert({
@@ -65,15 +77,17 @@ export async function projectWebPushDispatch(db: PrismaClient, eventId: string) 
     });
     if (dispatch.status === 'PROCESSED') return { projected: true, deliveries: 0 } as const;
 
-    const associations = await tx.orderPushSubscription.findMany({
-      where: {
-        orderId: event.orderId,
-        enabledAt: { lte: event.occurredAt },
-        disabledAt: null,
-        subscription: { revokedAt: null },
-      },
-      select: { id: true, webPushSubscriptionId: true },
-    });
+    const associations = suppressed
+      ? []
+      : await tx.orderPushSubscription.findMany({
+          where: {
+            orderId: event.orderId,
+            enabledAt: { lte: event.occurredAt },
+            disabledAt: null,
+            subscription: { revokedAt: null },
+          },
+          select: { id: true, webPushSubscriptionId: true },
+        });
     const created = await tx.webPushDelivery.createMany({
       data: associations.map((association) => ({
         tenantId: event.tenantId,

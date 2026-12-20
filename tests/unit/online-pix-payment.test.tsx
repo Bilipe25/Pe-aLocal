@@ -64,7 +64,55 @@ describe('OnlinePixPayment', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/storefront/loja-teste/orders/public-token/pix',
-      expect.objectContaining({ method: 'POST', cache: 'no-store' }),
+      expect.objectContaining({ method: 'GET', cache: 'no-store' }),
     );
+    expect(screen.getByRole('button', { name: 'Já paguei' })).toBeVisible();
+  });
+
+  it('esconde o QR do Pix vencido e oferece refazer o pedido', () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
+
+    render(
+      <OnlinePixPayment
+        storeSlug="loja-teste"
+        publicToken="public-token"
+        timeZone="America/Sao_Paulo"
+        amount={5290}
+        storeName="Pizzaria X"
+        initialPayment={{
+          creationStatus: 'CREATED',
+          qrCode: '00020101021226890014br.gov.bcb.pix',
+          ticketUrl: null,
+          expiresAt: '2020-01-01T00:00:00.000Z',
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Pix expirado' })).toBeVisible();
+    expect(screen.queryByRole('img', { name: 'QR Code Pix' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Pix Copia e Cola' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Refazer este pedido' })).toBeVisible();
+  });
+
+  it('mostra o valor e a loja ao lado do QR', () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
+
+    render(
+      <OnlinePixPayment
+        storeSlug="loja-teste"
+        publicToken="public-token"
+        timeZone="America/Sao_Paulo"
+        amount={5290}
+        storeName="Pizzaria X"
+        initialPayment={{
+          creationStatus: 'CREATED',
+          qrCode: '00020101021226890014br.gov.bcb.pix',
+          ticketUrl: null,
+          expiresAt: '2099-08-13T03:00:00.000Z',
+        }}
+      />,
+    );
+
+    expect(screen.getByText(/R\$\s52,90 para Pizzaria X/)).toBeVisible();
   });
 });

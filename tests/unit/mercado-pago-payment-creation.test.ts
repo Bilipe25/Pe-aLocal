@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   createOrder: vi.fn(),
+  cancelOrder: vi.fn(),
+  workflowCancel: vi.fn(),
   getOrder: vi.fn(),
   searchOrders: vi.fn(),
   decryptCredential: vi.fn(),
@@ -13,9 +15,14 @@ const mocks = vi.hoisted(() => ({
       findFirst: vi.fn(),
     },
     mercadoPagoPayment: {
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
       findUnique: vi.fn(),
       updateMany: vi.fn(),
       update: vi.fn(),
+    },
+    paymentProviderAlert: {
+      upsert: vi.fn(),
     },
     $transaction: vi.fn(),
   },
@@ -26,6 +33,7 @@ vi.mock('@/lib/mercado-pago/client', async (importOriginal) => {
   return {
     ...original,
     createMercadoPagoPixOrder: mocks.createOrder,
+    cancelMercadoPagoOrder: mocks.cancelOrder,
     getMercadoPagoOrder: mocks.getOrder,
     searchMercadoPagoOrders: mocks.searchOrders,
   };
@@ -45,6 +53,9 @@ vi.mock('@/lib/mercado-pago/crypto', () => ({
 }));
 
 vi.mock('@/server/database/client', () => ({ getDb: () => mocks.db }));
+vi.mock('@/server/services/order-workflow.service', () => ({
+  cancelOrder: mocks.workflowCancel,
+}));
 vi.mock('@/server/services/loyalty.service', () => ({
   restoreLoyaltyRewardForCancelledOrder: mocks.restoreLoyalty,
 }));
@@ -59,8 +70,11 @@ vi.mock('@/server/services/mercado-pago-orders-credential.service', () => ({
 
 import { MercadoPagoApiError } from '@/lib/mercado-pago/client';
 import {
+  completeCancellationAfterRefund,
   ensureMercadoPagoPixCreated,
+  expireMercadoPagoPayment,
   reconcileMercadoPagoOrder,
+  reconcileRecentMercadoPagoOrders,
 } from '@/server/services/mercado-pago-payment.service';
 
 const localCreation = {
@@ -428,5 +442,184 @@ describe('criação idempotente do Pix Mercado Pago', () => {
       }),
     );
     expect(tx.orderOutboxEvent.create).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('encerramento do Pix vencido', () => {
+  const expiresAt = new Date('2026-08-12T17:30:00.000Z');
+  const expiredLocal = {
+    ...localCreation,
+    providerOrderId: 'ORD01JTEST',
+    creationStatus: 'CREATED' as const,
+    expiresAt,
+  };
+  // Transação "vazia": a conciliação não acha o pedido e o encerramento não
+  // acha o pagamento. Basta para saber qual caminho foi seguido.
+  const tx = {
+    order: { findFirst: vi.fn() },
+    mercadoPagoPayment: { findUnique: vi.fn() },
+  };
+
+  beforeEach(() => {
+    mocks.db.mercadoPagoPayment.findUnique.mockResolvedValue(expiredLocal);
+    mocks.getOrder.mockResolvedValue(canonicalOrder);
+    tx.order.findFirst.mockResolvedValue(null);
+    tx.mercadoPagoPayment.findUnique.mockResolvedValue(null);
+    mocks.db.$transaction.mockImplementation(async (callback: (client: typeof tx) => unknown) =>
+      callback(tx),
+    );
+  });
+
+  it('cancela a cobrança no Mercado Pago antes de encerrar o pedido', async () => {
+    mocks.cancelOrder.mockResolvedValue({ id: 'ORD01JTEST', status: 'canceled' });
+
+    await expireMercadoPagoPayment(expiredLocal.id, new Date(expiresAt.getTime() + 4 * 60_000));
+
+    expect(mocks.cancelOrder).toHaveBeenCalledWith({
+      accessToken: 'APP_USR-access',
+      orderId: 'ORD01JTEST',
+      idempotencyKey: 'cancel-mp-local-1',
+    });
+    expect(tx.mercadoPagoPayment.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: expiredLocal.id } }),
+    );
+  });
+
+  it('não encerra o pedido quando o provedor recusa o cancelamento e o Pix segue pendente', async () => {
+    mocks.cancelOrder.mockRejectedValue(new MercadoPagoApiError('recusado', 409, 'conflict'));
+
+    await expect(
+      expireMercadoPagoPayment(expiredLocal.id, new Date(expiresAt.getTime() + 4 * 60_000)),
+    ).resolves.toBeNull();
+
+    expect(mocks.getOrder).toHaveBeenCalledTimes(2);
+    expect(tx.mercadoPagoPayment.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('depois do limite final encerra mesmo assim e deixa um alerta para a loja', async () => {
+    mocks.cancelOrder.mockRejectedValue(new MercadoPagoApiError('recusado', 409, 'conflict'));
+
+    await expireMercadoPagoPayment(expiredLocal.id, new Date(expiresAt.getTime() + 3 * 3_600_000));
+
+    expect(mocks.db.paymentProviderAlert.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ code: 'EXPIRY_UNCONFIRMED', orderId: 'order-1' }),
+      }),
+    );
+    expect(tx.mercadoPagoPayment.findUnique).toHaveBeenCalled();
+  });
+});
+
+describe('cancelamento depois do reembolso confirmado', () => {
+  const pending = {
+    id: 'mp-local-1',
+    tenantId: 'tenant-1',
+    storeId: 'store-1',
+    cancelAfterRefundReasonCode: 'CUSTOMER_REQUEST',
+    cancelAfterRefundNote: null,
+    cancelAfterRefundRequestedById: 'user-1',
+    cancelAfterRefundRequestedByName: 'Ana',
+    order: { status: 'PREPARING', paymentStatus: 'REFUNDED', version: 7 },
+  };
+
+  it('cancela o pedido com o motivo e a pessoa que pediram o reembolso', async () => {
+    mocks.db.mercadoPagoPayment.findFirst.mockResolvedValue(pending);
+    mocks.workflowCancel.mockResolvedValue({ outboxEventIds: ['event-1'] });
+
+    await expect(completeCancellationAfterRefund('order-1')).resolves.toEqual(['event-1']);
+
+    expect(mocks.workflowCancel).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'user-1', userName: 'Ana', storeId: 'store-1' }),
+      expect.objectContaining({
+        orderId: 'order-1',
+        expectedVersion: 7,
+        reasonCode: 'CUSTOMER_REQUEST',
+      }),
+    );
+    expect(mocks.db.mercadoPagoPayment.update).toHaveBeenCalledWith({
+      where: { id: 'mp-local-1' },
+      data: expect.objectContaining({ cancelAfterRefundRequestedAt: null }),
+    });
+  });
+
+  it('não faz nada enquanto o reembolso não estiver confirmado', async () => {
+    mocks.db.mercadoPagoPayment.findFirst.mockResolvedValue({
+      ...pending,
+      order: { ...pending.order, paymentStatus: 'PAID' },
+    });
+
+    await expect(completeCancellationAfterRefund('order-1')).resolves.toEqual([]);
+    expect(mocks.workflowCancel).not.toHaveBeenCalled();
+  });
+
+  it('avisa a loja quando o pedido mudou e não pôde ser cancelado', async () => {
+    mocks.db.mercadoPagoPayment.findFirst.mockResolvedValue(pending);
+    mocks.workflowCancel.mockRejectedValue(new Error('conflito'));
+
+    await expect(completeCancellationAfterRefund('order-1')).resolves.toEqual([]);
+    expect(mocks.db.paymentProviderAlert.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ code: 'CANCEL_AFTER_REFUND_FAILED' }),
+      }),
+    );
+  });
+});
+
+describe('conciliação diária com o Mercado Pago', () => {
+  const now = new Date('2026-12-20T06:05:00.000Z');
+  const tx = {
+    order: { findFirst: vi.fn() },
+    mercadoPagoPayment: { findUnique: vi.fn() },
+  };
+
+  beforeEach(() => {
+    mocks.db.mercadoPagoPayment.findMany.mockResolvedValue([{ id: 'mp-local-1' }]);
+    mocks.db.mercadoPagoPayment.findUnique.mockResolvedValue({
+      ...localCreation,
+      providerOrderId: 'ORD01JTEST',
+      creationStatus: 'CREATED',
+    });
+    mocks.db.mercadoPagoPayment.update.mockResolvedValue({});
+    tx.order.findFirst.mockResolvedValue(null);
+    mocks.db.$transaction.mockImplementation(async (callback: (client: typeof tx) => unknown) =>
+      callback(tx),
+    );
+  });
+
+  it('busca só cobranças dos últimos 2 dias sem conferência nas últimas 6 horas', async () => {
+    mocks.getOrder.mockResolvedValue(canonicalOrder);
+
+    const result = await reconcileRecentMercadoPagoOrders({ now, limit: 50 });
+
+    expect(mocks.db.mercadoPagoPayment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 50,
+        where: {
+          providerOrderId: { not: null },
+          createdAt: { gte: new Date('2026-12-18T06:05:00.000Z') },
+          OR: [
+            { lastSyncedAt: null },
+            { lastSyncedAt: { lt: new Date('2026-12-20T00:05:00.000Z') } },
+          ],
+        },
+      }),
+    );
+    expect(mocks.getOrder).toHaveBeenCalledWith({
+      accessToken: 'APP_USR-access',
+      orderId: 'ORD01JTEST',
+    });
+    expect(result).toMatchObject({ candidates: 1, checked: 1, failed: 0 });
+  });
+
+  it('marca como conferida mesmo quando o Mercado Pago falha, para a fila andar', async () => {
+    mocks.getOrder.mockRejectedValue(new MercadoPagoApiError('fora do ar', 503, 'unavailable'));
+
+    const result = await reconcileRecentMercadoPagoOrders({ now });
+
+    expect(result).toMatchObject({ checked: 0, failed: 1 });
+    expect(mocks.db.mercadoPagoPayment.update).toHaveBeenCalledWith({
+      where: { id: 'mp-local-1' },
+      data: { lastSyncedAt: expect.any(Date) },
+    });
   });
 });

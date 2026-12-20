@@ -2,6 +2,8 @@ import 'server-only';
 
 const encoder = new TextEncoder();
 
+export const MERCADO_PAGO_SIGNATURE_TOLERANCE_SECONDS = 24 * 60 * 60;
+
 function timingSafeEqual(left: string, right: string): boolean {
   if (left.length !== right.length) return false;
   let result = 0;
@@ -25,7 +27,7 @@ interface MercadoPagoSignatureInput {
 }
 
 export type MercadoPagoSignatureVerification =
-  | { valid: true }
+  | { valid: true; idCasing: 'original' | 'lowercase' }
   | {
       valid: false;
       reason: 'MISSING_INPUT' | 'INVALID_FORMAT' | 'EXPIRED_TIMESTAMP' | 'HMAC_MISMATCH';
@@ -49,16 +51,16 @@ export async function verifyMercadoPagoSignature(
     return { valid: false, reason: 'INVALID_FORMAT' };
   }
 
+  // O id do evento barra repetição e o status sempre vem de consulta ao
+  // provedor, então a janela só precisa recusar assinaturas muito antigas. O
+  // Mercado Pago reenvia a cada 15 minutos sem renovar garantidamente o `ts`;
+  // uma janela curta tornaria as reentregas inúteis.
   const timestampMs = timestamp > 1_000_000_000_000 ? timestamp : timestamp * 1000;
-  const tolerance = (input.toleranceSeconds ?? 300) * 1000;
+  const tolerance = (input.toleranceSeconds ?? MERCADO_PAGO_SIGNATURE_TOLERANCE_SECONDS) * 1000;
   if (Math.abs((input.now ?? Date.now()) - timestampMs) > tolerance) {
     return { valid: false, reason: 'EXPIRED_TIMESTAMP' };
   }
 
-  // The Orders webhook signs the resource ID with its original casing.
-  // Numeric IDs used by the simulator hide this distinction, while real
-  // Orders IDs are alphanumeric and normally arrive in uppercase.
-  const manifest = `id:${input.dataId};request-id:${input.requestId};ts:${parts.ts};`;
   const key = await crypto.subtle.importKey(
     'raw',
     encoder.encode(input.secret),
@@ -66,10 +68,22 @@ export async function verifyMercadoPagoSignature(
     false,
     ['sign'],
   );
-  const digest = await crypto.subtle.sign('HMAC', key, encoder.encode(manifest));
-  return timingSafeEqual(hex(new Uint8Array(digest)), received.toLowerCase())
-    ? { valid: true }
-    : { valid: false, reason: 'HMAC_MISMATCH' };
+  const expected = received.toLowerCase();
+  const matches = async (dataId: string) => {
+    const manifest = `id:${dataId};request-id:${input.requestId};ts:${parts.ts};`;
+    const digest = await crypto.subtle.sign('HMAC', key, encoder.encode(manifest));
+    return timingSafeEqual(hex(new Uint8Array(digest)), expected);
+  };
+
+  // A documentação manda assinar o `data.id` em minúsculas; no staging as
+  // Orders chegaram assinadas com o id como veio (commit 134cd6b). Aceita as
+  // duas e informa qual bateu, para o log mostrar o que o provedor usa.
+  if (await matches(input.dataId)) return { valid: true, idCasing: 'original' };
+  const lowercase = input.dataId.toLowerCase();
+  if (lowercase !== input.dataId && (await matches(lowercase))) {
+    return { valid: true, idCasing: 'lowercase' };
+  }
+  return { valid: false, reason: 'HMAC_MISMATCH' };
 }
 
 export async function validateMercadoPagoSignature(

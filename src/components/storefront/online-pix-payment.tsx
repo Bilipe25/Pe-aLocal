@@ -1,11 +1,12 @@
 'use client';
 
-import { Check, Copy, ExternalLink, Loader2, QrCode } from 'lucide-react';
+import { Check, CheckCircle2, Clock, Copy, ExternalLink, Loader2, QrCode } from 'lucide-react';
 import encodeQR from 'qr';
 import { useEffect, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { reportCheckoutConversionEvent } from '@/lib/checkout/telemetry';
+import { formatCurrency } from '@/lib/utils';
 import type { CartSnapshot } from '@/stores/cart-store';
 import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import { useCartStore } from '@/stores/cart-store';
@@ -70,22 +71,49 @@ function PixQr({ value }: { value: string }) {
   );
 }
 
+type SyncResult = { paymentStatus?: string; payment?: PixPresentation | null } | null;
+
+function pixEndpoint(storeSlug: string, publicToken: string) {
+  return `/api/storefront/${encodeURIComponent(storeSlug)}/orders/${encodeURIComponent(publicToken)}/pix`;
+}
+
+// GET lê só o banco local (o webhook e a varredura mantêm o status em dia);
+// POST consulta o Mercado Pago e fica para gerar o Pix e para o "Já paguei".
+async function requestPix(
+  endpoint: string,
+  method: 'GET' | 'POST',
+  signal?: AbortSignal,
+): Promise<SyncResult> {
+  const response = await fetch(endpoint, { method, cache: 'no-store', signal });
+  if (!response.ok) return null;
+  return (await response.json()) as SyncResult;
+}
+
 export function OnlinePixPayment({
   storeSlug,
   publicToken,
   timeZone,
   initialPayment,
+  amount,
+  storeName,
 }: {
   storeSlug: string;
   publicToken: string;
   timeZone: string;
   initialPayment: PixPresentation;
+  /** Total do pedido em centavos, mostrado ao lado do QR. */
+  amount?: number;
+  storeName?: string;
 }) {
   const [payment, setPayment] = useState(initialPayment);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
-  const [completed, setCompleted] = useState(false);
+  const [finalStatus, setFinalStatus] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checkMessage, setCheckMessage] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const completed = finalStatus !== null;
+  const hasQr = Boolean(payment.qrCode);
 
   const { navigate } = useNavigationTransition();
   const rebuildCart = () => {
@@ -102,25 +130,29 @@ export function OnlinePixPayment({
     }
   };
 
+  const endpoint = pixEndpoint(storeSlug, publicToken);
+  const apply = (result: SyncResult) => {
+    if (result?.payment) setPayment(result.payment);
+    if (result?.paymentStatus && result.paymentStatus !== 'PENDING') {
+      setFinalStatus(result.paymentStatus);
+    }
+  };
+
   useEffect(() => {
     if (payment.creationStatus === 'FAILED' || completed) return;
     const controller = new AbortController();
     let timer: number | undefined;
     const synchronize = () => {
-      void fetch(
-        `/api/storefront/${encodeURIComponent(storeSlug)}/orders/${encodeURIComponent(publicToken)}/pix`,
-        { method: 'POST', cache: 'no-store', signal: controller.signal },
+      void requestPix(
+        pixEndpoint(storeSlug, publicToken),
+        hasQr ? 'GET' : 'POST',
+        controller.signal,
       )
-        .then(async (response) => {
-          if (!response.ok) return null;
-          return (await response.json()) as {
-            paymentStatus?: string;
-            payment?: PixPresentation | null;
-          };
-        })
         .then((result) => {
           if (result?.payment) setPayment(result.payment);
-          if (result?.paymentStatus && result.paymentStatus !== 'PENDING') setCompleted(true);
+          if (result?.paymentStatus && result.paymentStatus !== 'PENDING') {
+            setFinalStatus(result.paymentStatus);
+          }
         })
         .catch(() => undefined);
     };
@@ -152,7 +184,7 @@ export function OnlinePixPayment({
       window.removeEventListener('offline', resume);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [completed, payment.creationStatus, publicToken, storeSlug]);
+  }, [completed, hasQr, payment.creationStatus, publicToken, storeSlug]);
 
   useEffect(() => {
     if (!payment.expiresAt) return;
@@ -180,6 +212,42 @@ export function OnlinePixPayment({
     }
   };
 
+  const confirmPayment = async () => {
+    setChecking(true);
+    setCheckMessage(null);
+    try {
+      const result = await requestPix(endpoint, 'POST');
+      apply(result);
+      if (!result) {
+        setCheckMessage('Não foi possível conferir agora. Tente de novo em alguns segundos.');
+      } else if (!result.paymentStatus || result.paymentStatus === 'PENDING') {
+        setCheckMessage(
+          'Ainda não recebemos a confirmação. Pode levar alguns segundos depois do pagamento.',
+        );
+      }
+    } catch {
+      setCheckMessage('Não foi possível conferir agora. Tente de novo em alguns segundos.');
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  if (finalStatus === 'PAID') {
+    return (
+      <section className="storefront-tracking-card" aria-live="polite">
+        <div className="flex items-center gap-3">
+          <CheckCircle2 className="text-success h-7 w-7 shrink-0" aria-hidden="true" />
+          <div>
+            <h3 className="storefront-tracking-card-title">Pagamento confirmado!</h3>
+            <p className="text-text-secondary mt-1 text-sm">
+              {storeName ? `${storeName} já recebeu seu Pix.` : 'A loja já recebeu seu Pix.'} Agora
+              é só acompanhar o pedido.
+            </p>
+          </div>
+        </div>
+      </section>
+    );
+  }
   if (completed) return null;
 
   if (!payment.qrCode) {
@@ -214,6 +282,32 @@ export function OnlinePixPayment({
   const expired = Boolean(payment.expiresAt && new Date(payment.expiresAt).getTime() <= now);
   const expirationLabel = remainingLabel(payment.expiresAt, now);
   const absoluteExpiration = absoluteExpirationLabel(payment.expiresAt, timeZone);
+  const payee =
+    amount !== undefined
+      ? `${formatCurrency(amount)}${storeName ? ` para ${storeName}` : ''}`
+      : (storeName ?? null);
+
+  if (expired) {
+    return (
+      <section className="storefront-tracking-card" aria-labelledby="online-pix-title">
+        <div className="flex items-start gap-3">
+          <Clock className="text-error mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
+          <div>
+            <h3 id="online-pix-title" className="storefront-tracking-card-title">
+              Pix expirado
+            </h3>
+            <p className="text-text-secondary mt-1 text-sm">
+              O prazo para pagar este Pix terminou e ele não pode mais ser usado. Se você já pagou,
+              aguarde: a confirmação aparece aqui sozinha.
+            </p>
+          </div>
+        </div>
+        <Button type="button" className="mt-4 w-full" onClick={rebuildCart}>
+          Refazer este pedido
+        </Button>
+      </section>
+    );
+  }
 
   return (
     <section className="storefront-tracking-card" aria-labelledby="online-pix-title">
@@ -221,6 +315,7 @@ export function OnlinePixPayment({
         <h3 id="online-pix-title" className="storefront-tracking-card-title">
           Pague com Pix
         </h3>
+        {payee ? <p className="text-tinta mt-1 text-base font-semibold">{payee}</p> : null}
         <p className="text-text-secondary mt-1 text-sm">A confirmação é automática.</p>
       </div>
       <div className="mt-4 flex justify-center text-black">
@@ -232,6 +327,11 @@ export function OnlinePixPayment({
           {absoluteExpiration ? <p className="mt-0.5 text-xs">{absoluteExpiration}</p> : null}
         </div>
       ) : null}
+      <ol className="text-text-secondary mt-4 list-decimal space-y-0.5 pl-5 text-sm">
+        <li>Abra o app do seu banco e entre em Pix.</li>
+        <li>Escolha “Ler QR Code” ou “Pix Copia e Cola”.</li>
+        <li>Confira o valor e confirme o pagamento.</li>
+      </ol>
       <label htmlFor="pix-copy-code" className="text-tinta mt-4 block text-sm font-semibold">
         Pix Copia e Cola
       </label>
@@ -247,12 +347,7 @@ export function OnlinePixPayment({
       <p id="pix-copy-help" className="text-text-secondary mt-1.5 text-xs">
         Se a cópia automática falhar, toque no código para selecioná-lo manualmente.
       </p>
-      <Button
-        type="button"
-        className="mt-4 w-full gap-2"
-        disabled={expired}
-        onClick={() => void copyCode()}
-      >
+      <Button type="button" className="mt-4 w-full gap-2" onClick={() => void copyCode()}>
         {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
         {copied ? 'Código copiado' : 'Copiar código Pix'}
       </Button>
@@ -261,18 +356,43 @@ export function OnlinePixPayment({
           Não foi possível copiar automaticamente. Tente abrir o Pix ou copie pelo seu dispositivo.
         </p>
       ) : null}
-      {!expired && payment.ticketUrl ? (
+      {payment.ticketUrl ? (
         <Button asChild type="button" variant="outline" className="mt-2 w-full gap-2">
           <a href={payment.ticketUrl} target="_blank" rel="noreferrer">
             <ExternalLink className="h-4 w-4" aria-hidden="true" /> Abrir Pix
           </a>
         </Button>
       ) : null}
-      {expired ? (
-        <Button type="button" variant="outline" className="mt-2 w-full" onClick={rebuildCart}>
-          Refazer este pedido
-        </Button>
+      <Button
+        type="button"
+        variant="outline"
+        className="mt-2 w-full gap-2"
+        disabled={checking}
+        onClick={() => void confirmPayment()}
+      >
+        {checking ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+        {checking ? 'Conferindo pagamento…' : 'Já paguei'}
+      </Button>
+      {checkMessage ? (
+        <p className="text-text-secondary mt-2 text-center text-sm" role="status">
+          {checkMessage}
+        </p>
       ) : null}
+      <div className="text-text-muted mt-4 flex items-center justify-center gap-2 text-xs">
+        {/* Logo oficial (checklist de qualidade do Mercado Pago). Enquanto o
+            arquivo da marca não estiver em public/brands, fica só o texto. */}
+        {/* eslint-disable-next-line @next/next/no-img-element -- SVG pequeno e estático */}
+        <img
+          src="/brands/mercado-pago.svg"
+          alt=""
+          aria-hidden="true"
+          className="h-5 w-auto"
+          onError={(event) => {
+            event.currentTarget.hidden = true;
+          }}
+        />
+        <span>Pagamento processado com segurança pelo Mercado Pago.</span>
+      </div>
     </section>
   );
 }

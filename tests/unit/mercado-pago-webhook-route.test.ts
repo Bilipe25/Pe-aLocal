@@ -203,11 +203,15 @@ describe('webhook Mercado Pago Orders', () => {
     );
   });
 
-  it('continua rejeitando campos desconhecidos mesmo com assinatura válida', async () => {
-    const response = await POST(request({ ...officialPayload, access_token: 'não permitido' }));
+  it('aceita campos novos do provedor, mas enfileira só o que usa', async () => {
+    const response = await POST(
+      request({ ...officialPayload, access_token: 'ignorado', items: [{ title: 'Pizza' }] }),
+    );
 
-    expect(response.status).toBe(400);
-    expect(mocks.enqueueWebhook).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    const queued = mocks.enqueueWebhook.mock.calls[0]![0];
+    expect(queued).not.toHaveProperty('access_token');
+    expect(queued).not.toHaveProperty('items');
   });
 
   it('aceita a sondagem assinada do painel sem enfileirar a order fictícia', async () => {

@@ -30,6 +30,9 @@ interface OnlinePaymentSettingsProps {
       connectedAt: Date | null;
       refreshedAt: Date | null;
       reauthRequiredAt: Date | null;
+      providerUserId?: string | null;
+      providerNickname?: string | null;
+      tokenExpiresAt?: Date | null;
     } | null;
     paymentHealth?: {
       status: 'DEGRADED';
@@ -61,13 +64,41 @@ const connectionFeedbackMessage: Record<MercadoPagoConnectionFeedback, string> =
   invalid_response:
     'O Mercado Pago retornou uma resposta inesperada. Tente novamente; se persistir, acione o suporte.',
   environment_mismatch:
-    'O staging aceita apenas uma conta Mercado Pago de teste. Conecte um usuário de teste do tipo Vendedor.',
+    'Esta conta Mercado Pago não é do tipo certo para este ambiente. Conecte a conta Mercado Pago da loja.',
   unsupported_credential:
-    'Essa credencial não funciona com o Pix pela Orders API. Reconecte usando um usuário Vendedor de teste do Mercado Pago.',
+    'Essa conta não pode gerar Pix por esta integração. Reconecte com a conta Mercado Pago da loja; se continuar, acione o suporte.',
   missing_scope:
     'A conta não concedeu todas as permissões necessárias. Autorize leitura e escrita em uma nova tentativa.',
   internal_error: 'A conexão não pôde ser salva. Tente novamente; se persistir, acione o suporte.',
 };
+
+// No ambiente de teste a conta precisa ser um usuário de teste do Mercado Pago;
+// esse detalhe técnico não pode aparecer para o lojista em produção.
+const sandboxFeedbackMessage: Partial<Record<MercadoPagoConnectionFeedback, string>> = {
+  environment_mismatch:
+    'O ambiente de teste aceita apenas uma conta Mercado Pago de teste. Conecte um usuário de teste do tipo Vendedor.',
+  unsupported_credential:
+    'Essa credencial não funciona com o Pix pela Orders API. Reconecte usando um usuário Vendedor de teste do Mercado Pago.',
+};
+
+function feedbackMessage(
+  feedback: MercadoPagoConnectionFeedback,
+  environment: 'sandbox' | 'production',
+) {
+  return (
+    (environment === 'sandbox' ? sandboxFeedbackMessage[feedback] : undefined) ??
+    connectionFeedbackMessage[feedback]
+  );
+}
+
+function formatDay(value: Date | string) {
+  return new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'America/Sao_Paulo',
+  }).format(new Date(value));
+}
 
 export function OnlinePaymentSettings({
   storeId,
@@ -152,7 +183,9 @@ export function OnlinePaymentSettings({
             ) : (
               <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             )}
-            <p className="font-medium">{connectionFeedbackMessage[connectionFeedback]}</p>
+            <p className="font-medium">
+              {feedbackMessage(connectionFeedback, capability.environment)}
+            </p>
           </div>
         ) : null}
         <div
@@ -234,6 +267,32 @@ export function OnlinePaymentSettings({
             <p className="text-text-secondary mt-1 text-sm">
               O valor é recebido diretamente na conta conectada pela loja.
             </p>
+            {connection?.providerUserId || connection?.tokenExpiresAt ? (
+              <dl className="text-text-secondary mt-2 grid gap-0.5 text-sm">
+                {connection.providerUserId ? (
+                  <div className="flex gap-1">
+                    <dt>Conta conectada:</dt>
+                    <dd className="text-text-primary font-medium">
+                      {connection.providerNickname
+                        ? `${connection.providerNickname} (nº ${connection.providerUserId})`
+                        : `nº ${connection.providerUserId}`}
+                    </dd>
+                  </div>
+                ) : null}
+                {connection.connectedAt ? (
+                  <div className="flex gap-1">
+                    <dt>Conectada em:</dt>
+                    <dd>{formatDay(connection.connectedAt)}</dd>
+                  </div>
+                ) : null}
+                {connection.status === 'ACTIVE' && connection.tokenExpiresAt ? (
+                  <div className="flex gap-1">
+                    <dt>Autorização válida até:</dt>
+                    <dd>{formatDay(connection.tokenExpiresAt)} (renovada automaticamente)</dd>
+                  </div>
+                ) : null}
+              </dl>
+            ) : null}
             {connection?.status === 'ACTIVE' ? (
               <div className="mt-2 grid gap-1 text-sm" aria-label="Verificações da integração">
                 <span className="text-success flex items-center gap-1.5">

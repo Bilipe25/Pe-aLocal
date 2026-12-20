@@ -111,7 +111,9 @@ async function synchronizeOrder(providerUserId: string, providerOrderId: string)
   });
 
   let fetchedProviderOrder = false;
+  let reconcileError: unknown = null;
   for (const connection of connections) {
+    let fetchedHere = false;
     try {
       let accessToken = await getMercadoPagoAccessToken(connection.id, {
         allowReconciliation: true,
@@ -128,6 +130,7 @@ async function synchronizeOrder(providerUserId: string, providerOrderId: string)
         providerOrder = await getMercadoPagoOrder({ accessToken, orderId: providerOrderId });
       }
       fetchedProviderOrder = true;
+      fetchedHere = true;
       if (providerOrder.user_id !== providerUserId) continue;
       const result = await reconcileMercadoPagoOrder(providerOrder, undefined, 'WEBHOOK');
       if (!result) continue;
@@ -141,8 +144,12 @@ async function synchronizeOrder(providerUserId: string, providerOrderId: string)
         connectionId: connection.id,
         code: error instanceof MercadoPagoApiError ? error.code : 'SYNC_FAILED',
       });
+      // A order foi lida, mas gravar falhou (conflito de versão, banco fora):
+      // o evento precisa voltar para a fila, não virar "pedido não encontrado".
+      if (fetchedHere) reconcileError ??= error;
     }
   }
+  if (reconcileError) throw reconcileError;
   if (connections.length > 0 && !fetchedProviderOrder) {
     throw new Error('Nenhuma credencial candidata conseguiu consultar a ordem.');
   }

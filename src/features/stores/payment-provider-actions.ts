@@ -10,6 +10,7 @@ import {
   startMercadoPagoOAuth,
   updateStorePaymentMode,
 } from '@/server/services/mercado-pago-connection.service';
+import { resolveStorePaymentAlert } from '@/server/services/payment-provider-alert-query.service';
 
 function paymentsPath(storeId: string) {
   return `/dashboard/stores/${encodeURIComponent(storeId)}/payments`;
@@ -54,6 +55,17 @@ export async function updateStorePaymentModeAction(
     const result = await updateStorePaymentMode(storeId, expectedConfigurationVersion, mode);
     invalidatePublicPayments(result.storeId, result.storeSlug);
     revalidatePath(paymentsPath(storeId));
+    return actionSuccess(result);
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function resolveStorePaymentAlertAction(storeId: string, alertId: string) {
+  try {
+    const result = await resolveStorePaymentAlert(storeId, alertId);
+    revalidatePath(paymentsPath(storeId));
+    revalidatePath('/dashboard');
     return actionSuccess(result);
   } catch (error) {
     return actionError(error);

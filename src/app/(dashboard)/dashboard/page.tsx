@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowRight, ListChecks } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ListChecks } from 'lucide-react';
 import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 
@@ -20,6 +20,7 @@ import { readSavedDailySummary } from '@/server/services/ai-insights.service';
 import { getActiveStoreContext } from '@/server/services/store-context.service';
 import { getStoreOverview } from '@/server/services/store-settings.service';
 import { getDashboardReviewSummary } from '@/server/services/order-review.service';
+import { countOpenStorePaymentAlerts } from '@/server/services/payment-provider-alert-query.service';
 import { listSoldOutProducts } from '@/server/repositories/product.repository';
 
 export const metadata = {
@@ -63,15 +64,19 @@ async function DashboardContent({
   );
 
   // Cada consulta falha de forma independente para manter os demais cartões acessíveis.
-  const [ordersResult, metricsResult, products, reviews, savedSummary] = await Promise.all([
-    getActiveOrderCountsAction().catch(() => null),
-    getDailyOrderMetricsAction({ localDate }).catch(() => null),
-    listSoldOutProducts(session.tenantId, store.id).catch(() => null),
-    getDashboardReviewSummary(session.tenantId, store.id).catch(() => null),
-    aiEnabled
-      ? readSavedDailySummary(store.id, store.timeZone, advanced).catch(() => null)
-      : Promise.resolve(null),
-  ]);
+  const [ordersResult, metricsResult, products, reviews, savedSummary, paymentAlertCount] =
+    await Promise.all([
+      getActiveOrderCountsAction().catch(() => null),
+      getDailyOrderMetricsAction({ localDate }).catch(() => null),
+      listSoldOutProducts(session.tenantId, store.id).catch(() => null),
+      getDashboardReviewSummary(session.tenantId, store.id).catch(() => null),
+      aiEnabled
+        ? readSavedDailySummary(store.id, store.timeZone, advanced).catch(() => null)
+        : Promise.resolve(null),
+      can(Permission.VIEW_PAYMENT_SETTINGS)
+        ? countOpenStorePaymentAlerts(session.tenantId, store.id).catch(() => 0)
+        : Promise.resolve(0),
+    ]);
   const orderCounts = ordersResult?.success ? ordersResult.data : null;
   const dailyMetrics = metricsResult?.success ? metricsResult.data : null;
   const setup = overview
@@ -137,49 +142,70 @@ async function DashboardContent({
       </Link>
     ) : undefined;
 
+  const paymentAlertBanner =
+    paymentAlertCount > 0 ? (
+      <Link
+        href={`/dashboard/stores/${encodeURIComponent(store.id)}/payments`}
+        className="border-error/30 bg-error-light/40 mb-4 flex min-h-16 items-center gap-3 rounded-xl border p-4"
+      >
+        <AlertTriangle className="text-error size-5 shrink-0" aria-hidden="true" />
+        <span className="text-text-primary min-w-0 flex-1 font-semibold">
+          {paymentAlertCount === 1
+            ? '1 pagamento online precisa da sua atenção'
+            : `${paymentAlertCount} pagamentos online precisam da sua atenção`}
+        </span>
+        <ArrowRight className="text-text-secondary shrink-0" aria-hidden="true" />
+      </Link>
+    ) : null;
+
   return (
-    <MerchantOverview
-      key={store.id}
-      store={{
-        id: store.id,
-        name: store.name,
-        url: getStorefrontUrl(store.slug),
-        timeZone: store.timeZone,
-      }}
-      initialNow={now.toISOString()}
-      authorizationScope={`${session.userId}:${session.tenantRole}`}
-      availability={overview?.availability ?? null}
-      storeStatus={
-        overview
-          ? {
-              storeId: store.id,
-              status: overview.store.status,
-              configurationVersion: overview.store.configurationVersion,
-              state: overview.availability.state,
-              reason: overview.availability.reason,
-              canChange: overview.capabilities.changeStatus,
-            }
-          : null
-      }
-      orderCounts={orderCounts}
-      dailyMetrics={dailyMetrics}
-      soldOut={products}
-      reviews={reviews}
-      canManageAvailability={can(Permission.MANAGE_PRODUCT_AVAILABILITY)}
-      canOperatePos={Boolean(
-        (store.entitlement?.posEnabled || session.tenantRole === 'OWNER') &&
-        can(Permission.OPERATE_POS),
-      )}
-      canViewKds={Boolean(
-        (store.entitlement?.kdsEnabled || session.tenantRole === 'OWNER') &&
-        can(Permission.VIEW_ORDERS) &&
-        can(Permission.UPDATE_ORDER_STATUS),
-      )}
-      canViewReports={advanced || (session.tenantRole === 'OWNER' && can(Permission.VIEW_REPORTS))}
-      canReply={canReply}
-      aiEnabled={aiEnabled}
-      savedSummary={savedSummary}
-      setup={setupCard}
-    />
+    <>
+      {paymentAlertBanner}
+      <MerchantOverview
+        key={store.id}
+        store={{
+          id: store.id,
+          name: store.name,
+          url: getStorefrontUrl(store.slug),
+          timeZone: store.timeZone,
+        }}
+        initialNow={now.toISOString()}
+        authorizationScope={`${session.userId}:${session.tenantRole}`}
+        availability={overview?.availability ?? null}
+        storeStatus={
+          overview
+            ? {
+                storeId: store.id,
+                status: overview.store.status,
+                configurationVersion: overview.store.configurationVersion,
+                state: overview.availability.state,
+                reason: overview.availability.reason,
+                canChange: overview.capabilities.changeStatus,
+              }
+            : null
+        }
+        orderCounts={orderCounts}
+        dailyMetrics={dailyMetrics}
+        soldOut={products}
+        reviews={reviews}
+        canManageAvailability={can(Permission.MANAGE_PRODUCT_AVAILABILITY)}
+        canOperatePos={Boolean(
+          (store.entitlement?.posEnabled || session.tenantRole === 'OWNER') &&
+          can(Permission.OPERATE_POS),
+        )}
+        canViewKds={Boolean(
+          (store.entitlement?.kdsEnabled || session.tenantRole === 'OWNER') &&
+          can(Permission.VIEW_ORDERS) &&
+          can(Permission.UPDATE_ORDER_STATUS),
+        )}
+        canViewReports={
+          advanced || (session.tenantRole === 'OWNER' && can(Permission.VIEW_REPORTS))
+        }
+        canReply={canReply}
+        aiEnabled={aiEnabled}
+        savedSummary={savedSummary}
+        setup={setupCard}
+      />
+    </>
   );
 }

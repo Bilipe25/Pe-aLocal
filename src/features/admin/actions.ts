@@ -19,6 +19,7 @@ import {
   updateTenantProfile,
 } from '@/server/services/tenant.service';
 import { recordStoreSubscriptionPayment } from '@/server/services/store-subscription.service';
+import { resolvePaymentAlertAsAdmin } from '@/server/services/payment-provider-alert-query.service';
 
 /**
  * O cardápio, a disponibilidade e as imagens públicas são cacheados; a mudança
@@ -207,6 +208,16 @@ export async function sendTenantMemberPasswordResetAction(
 ): Promise<ActionResult<{ email: string }>> {
   try {
     const result = await sendTenantMemberPasswordReset(tenantId, memberId, await resolveAppUrl());
+    return actionSuccess(result);
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function resolvePaymentAlertAsAdminAction(alertId: string) {
+  try {
+    const result = await resolvePaymentAlertAsAdmin(alertId);
+    revalidatePath('/admin');
     return actionSuccess(result);
   } catch (error) {
     return actionError(error);

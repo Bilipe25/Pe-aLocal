@@ -73,8 +73,14 @@ function validUuid(value) {
   );
 }
 
+function validPaymentAlertPath(target) {
+  const match = /^\/dashboard\/stores\/([^/]+)\/payments$/.exec(target.pathname);
+  return Boolean(match && validUuid(match[1]) && !target.search);
+}
+
 function validMerchantTarget(target, type) {
   if (type === 'test') return target.pathname === '/dashboard/orders' && !target.search;
+  if (type === 'payment-alert') return validPaymentAlertPath(target);
   if (type !== 'new-order' || target.pathname !== '/dashboard/orders/open') return false;
   return (
     validUuid(target.searchParams.get('store')) &&
@@ -186,7 +192,11 @@ self.addEventListener('notificationclick', (event) => {
         audience === 'merchant'
           ? validMerchantTarget(
               target,
-              target.pathname === '/dashboard/orders/open' ? 'new-order' : 'test',
+              target.pathname === '/dashboard/orders/open'
+                ? 'new-order'
+                : validPaymentAlertPath(target)
+                  ? 'payment-alert'
+                  : 'test',
             )
           : target.pathname === '/' || validTrackingPath(target.pathname);
       if (target.origin !== self.location.origin || !validTarget) return;

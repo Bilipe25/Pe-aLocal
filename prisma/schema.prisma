@@ -2863,6 +2863,7 @@ model StorePaymentProviderConnection {
   refreshTokenCiphertext String?                         @db.Text
   refreshTokenIv         String?                         @db.VarChar(64)
   tokenExpiresAt         DateTime?
+  providerNickname       String?                         @db.VarChar(100)
   credentialVersion      Int                             @default(1)
   refreshLeaseId         String?                         @db.Uuid
   refreshLeaseExpiresAt  DateTime?
@@ -2913,29 +2914,35 @@ model PaymentProviderOAuthAttempt {
 }
 
 model MercadoPagoPayment {
-  id                   String                    @id @default(uuid())
-  tenantId             String
-  storeId              String
-  orderId              String                    @unique
-  paymentId            String                    @unique
-  connectionId         String
-  creationStatus       MercadoPagoCreationStatus @default(PENDING)
-  externalReference    String                    @unique @db.VarChar(150)
-  idempotencyKey       String                    @unique @db.VarChar(150)
-  providerOrderId      String?                   @unique @db.VarChar(100)
-  providerPaymentId    String?                   @unique @db.VarChar(100)
-  providerStatus       String?                   @db.VarChar(64)
-  providerStatusDetail String?                   @db.VarChar(64)
-  qrCode               String?                   @db.Text
-  ticketUrl            String?                   @db.Text
-  expiresAt            DateTime?
-  payerEmailCiphertext String?                   @db.Text
-  payerEmailIv         String?                   @db.VarChar(64)
-  credentialVersion    Int                       @default(1)
-  lastErrorCode        String?                   @db.VarChar(64)
-  lastSyncedAt         DateTime?
-  createdAt            DateTime                  @default(now())
-  updatedAt            DateTime                  @updatedAt
+  id                               String                    @id @default(uuid())
+  tenantId                         String
+  storeId                          String
+  orderId                          String                    @unique
+  paymentId                        String                    @unique
+  connectionId                     String
+  creationStatus                   MercadoPagoCreationStatus @default(PENDING)
+  externalReference                String                    @unique @db.VarChar(150)
+  idempotencyKey                   String                    @unique @db.VarChar(150)
+  providerOrderId                  String?                   @unique @db.VarChar(100)
+  providerPaymentId                String?                   @unique @db.VarChar(100)
+  providerStatus                   String?                   @db.VarChar(64)
+  providerStatusDetail             String?                   @db.VarChar(64)
+  qrCode                           String?                   @db.Text
+  ticketUrl                        String?                   @db.Text
+  expiresAt                        DateTime?
+  payerEmailCiphertext             String?                   @db.Text
+  payerEmailIv                     String?                   @db.VarChar(64)
+  credentialVersion                Int                       @default(1)
+  lastErrorCode                    String?                   @db.VarChar(64)
+  lastSyncedAt                     DateTime?
+  // Cancelamento pedido junto com um estorno ainda não confirmado.
+  cancelAfterRefundReasonCode      String?                   @db.VarChar(64)
+  cancelAfterRefundNote            String?                   @db.VarChar(500)
+  cancelAfterRefundRequestedById   String?
+  cancelAfterRefundRequestedByName String?                   @db.VarChar(150)
+  cancelAfterRefundRequestedAt     DateTime?
+  createdAt                        DateTime                  @default(now())
+  updatedAt                        DateTime                  @updatedAt
 
   tenant     Tenant                         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   store      Store                          @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
@@ -2989,6 +2996,7 @@ model PaymentProviderAlert {
   firstOccurredAt      DateTime                     @default(now())
   lastOccurredAt       DateTime                     @default(now())
   resolvedAt           DateTime?
+  pushNotifiedAt       DateTime?
   createdAt            DateTime                     @default(now())
   updatedAt            DateTime                     @updatedAt
 
