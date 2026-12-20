@@ -195,7 +195,8 @@ export function assertQuoteFinancialInvariants(quote: {
 }
 
 function calculatePercentageDiscount(eligibleBase: number, basisPoints: number): number {
-  const value = Math.round((eligibleBase * basisPoints) / 10_000);
+  // Para baixo, como no cupom: a fração de centavo fica com a loja.
+  const value = Math.floor((eligibleBase * basisPoints) / 10_000);
   if (!Number.isSafeInteger(value)) {
     throw new CheckoutError('CART_INVALID', 'Não foi possível calcular o desconto informado.');
   }
@@ -226,8 +227,7 @@ export function applyAuthorizedPosManualDiscount(
 ): ResolvedCheckoutQuote {
   if (!input) return quote;
 
-  const eligibleBase =
-    quote.subtotal - merchandiseAutomaticDiscount(quote) - quote.couponDiscount;
+  const eligibleBase = quote.subtotal - merchandiseAutomaticDiscount(quote) - quote.couponDiscount;
   if (!Number.isSafeInteger(eligibleBase) || eligibleBase <= 0) {
     throw new CheckoutError(
       'CART_INVALID',

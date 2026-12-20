@@ -29,6 +29,7 @@ import {
   createPosShortcut,
   deactivatePosTerminal,
   deletePosShortcut,
+  getPosManualDiscountReport,
   getPosOperationalOverview,
   reorderPosShortcuts,
   repeatPosOrder,
@@ -262,6 +263,16 @@ export async function lookupPosCustomerAction(
 ): Promise<ActionResult<Awaited<ReturnType<typeof searchPosCustomers>>>> {
   try {
     return actionSuccess(await searchPosCustomers(search));
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function getPosManualDiscountReportAction(): Promise<
+  ActionResult<Awaited<ReturnType<typeof getPosManualDiscountReport>>>
+> {
+  try {
+    return actionSuccess(await getPosManualDiscountReport());
   } catch (error) {
     return actionError(error);
   }

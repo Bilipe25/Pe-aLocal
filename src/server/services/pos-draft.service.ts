@@ -24,6 +24,32 @@ function draftUnavailable() {
   );
 }
 
+/**
+ * Quando o rascunho já virou pedido (por exemplo, numa tentativa anterior cuja
+ * resposta se perdeu na rede), diz qual pedido foi criado em vez de sugerir
+ * que outro terminal mexeu nele: evita que o operador lance tudo de novo.
+ */
+async function draftUnavailableExplained(context: PosContext, draftId: string) {
+  const draft = await getDb().posDraft.findFirst({
+    where: { id: draftId, tenantId: context.session.tenantId, storeId: context.store.id },
+    select: { status: true, convertedOrderId: true },
+  });
+  if (draft?.status !== 'CONVERTED' || !draft.convertedOrderId) return draftUnavailable();
+  const order = await getDb().order.findFirst({
+    where: {
+      id: draft.convertedOrderId,
+      tenantId: context.session.tenantId,
+      storeId: context.store.id,
+    },
+    select: { orderNumber: true },
+  });
+  return new BusinessRuleError(
+    order
+      ? `Este pedido em espera já foi finalizado como pedido #${order.orderNumber}. Confira na Central antes de lançar de novo.`
+      : 'Este pedido em espera já foi finalizado. Confira na Central antes de lançar de novo.',
+  );
+}
+
 async function assertActiveTerminal(context: PosContext, terminalId: string | undefined) {
   if (!terminalId) return null;
   const terminal = await getDb().storePosTerminal.findFirst({
@@ -209,7 +235,7 @@ export async function savePosDraft(input: SavePosDraftInput) {
       version: { increment: 1 },
     },
   });
-  if (updated.count !== 1) throw draftUnavailable();
+  if (updated.count !== 1) throw await draftUnavailableExplained(context, draftId);
   return { id: draftId, version: input.expectedVersion + 1, status: 'OPEN' as const, expiresAt };
 }
 

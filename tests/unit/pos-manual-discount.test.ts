@@ -69,7 +69,7 @@ describe('pricing de desconto manual do PDV', () => {
     expect(result.quoteFingerprint).not.toBe('a'.repeat(64));
   });
 
-  it('arredonda percentual uma vez para centavos', () => {
+  it('arredonda percentual uma vez para centavos, para baixo como o cupom', () => {
     const result = applyAuthorizedPosManualDiscount(
       quote({
         subtotal: 333,
@@ -84,8 +84,8 @@ describe('pricing de desconto manual do PDV', () => {
       }),
       { mode: 'PERCENTAGE', value: 3_333, reasonCode: 'NEGOTIATED' },
     );
-    expect(result.manualDiscount).toBe(111);
-    expect(result.total).toBe(222);
+    expect(result.manualDiscount).toBe(110);
+    expect(result.total).toBe(223);
   });
 
   it('bloqueia desconto acima da base elegível', () => {

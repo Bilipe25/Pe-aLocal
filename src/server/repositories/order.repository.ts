@@ -782,7 +782,11 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
           409,
         );
       } else if (input.paymentMethod === 'CARD_IN_PERSON' && !settings.acceptsCardInPerson) {
-        throw new CheckoutError('STORE_UNAVAILABLE', 'O cartão na mesa não está disponível.', 409);
+        throw new CheckoutError(
+          'STORE_UNAVAILABLE',
+          'O cartão presencial não está disponível.',
+          409,
+        );
       }
       if (pos && input.paymentMethod === 'CARD_ON_DELIVERY' && posInput!.modality !== 'DELIVERY') {
         throw new CheckoutError('CART_INVALID', 'Cartão na entrega é exclusivo para Delivery.');

@@ -426,105 +426,124 @@ export async function searchPosCustomers(search: string) {
 
 export async function getPosWorkspace() {
   const context = await requirePosContext();
-  const [categories, products, offers, deliveryZones, tables, settings, availability, operations] =
-    await Promise.all([
-      getDb().category.findMany({
-        where: {
-          tenantId: context.session.tenantId,
-          storeId: context.store.id,
-          isActive: true,
-          archivedAt: null,
-        },
-        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-        select: { id: true, name: true },
-      }),
-      getDb().product.findMany({
-        where: {
-          tenantId: context.session.tenantId,
-          storeId: context.store.id,
-          archivedAt: null,
-        },
-        orderBy: [{ category: { sortOrder: 'asc' } }, { sortOrder: 'asc' }, { name: 'asc' }],
-        select: {
-          id: true,
-          categoryId: true,
-          name: true,
-          description: true,
-          basePrice: true,
-          imageUrl: true,
-          imageAssetId: true,
-          isAvailable: true,
-          isSoldOut: true,
-          allowNotes: true,
-          optionGroups: {
-            where: { isActive: true, archivedAt: null },
-            orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-            select: {
-              id: true,
-              title: true,
-              description: true,
-              isRequired: true,
-              isMultiple: true,
-              minSelections: true,
-              maxSelections: true,
-              pricingMode: true,
-              kind: true,
-              options: {
-                where: { isAvailable: true, archivedAt: null },
-                orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-                select: {
-                  id: true,
-                  name: true,
-                  price: true,
-                  maxFlavors: true,
-                  sizePrices: { select: { sizeOptionId: true, price: true } },
-                },
+  const [
+    categories,
+    products,
+    offers,
+    deliveryZones,
+    tables,
+    settings,
+    availability,
+    operations,
+    storeAddress,
+  ] = await Promise.all([
+    getDb().category.findMany({
+      where: {
+        tenantId: context.session.tenantId,
+        storeId: context.store.id,
+        isActive: true,
+        archivedAt: null,
+      },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      select: { id: true, name: true },
+    }),
+    getDb().product.findMany({
+      where: {
+        tenantId: context.session.tenantId,
+        storeId: context.store.id,
+        archivedAt: null,
+      },
+      orderBy: [{ category: { sortOrder: 'asc' } }, { sortOrder: 'asc' }, { name: 'asc' }],
+      select: {
+        id: true,
+        categoryId: true,
+        name: true,
+        description: true,
+        basePrice: true,
+        imageUrl: true,
+        imageAssetId: true,
+        isAvailable: true,
+        isSoldOut: true,
+        allowNotes: true,
+        optionGroups: {
+          where: { isActive: true, archivedAt: null },
+          orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            isRequired: true,
+            isMultiple: true,
+            minSelections: true,
+            maxSelections: true,
+            pricingMode: true,
+            kind: true,
+            options: {
+              where: { isAvailable: true, archivedAt: null },
+              orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+              select: {
+                id: true,
+                name: true,
+                price: true,
+                maxFlavors: true,
+                sizePrices: { select: { sizeOptionId: true, price: true } },
               },
             },
           },
         },
-      }),
-      getPublicOffers(context.store.id, context.session.tenantId, context.store.timeZone),
-      getPublicDeliveryZones(context.store.id),
-      context.store.entitlement?.dineInQrEnabled
-        ? getDb().storeDiningTable.findMany({
-            where: {
-              tenantId: context.session.tenantId,
-              storeId: context.store.id,
-              isActive: true,
+      },
+    }),
+    getPublicOffers(context.store.id, context.session.tenantId, context.store.timeZone),
+    getPublicDeliveryZones(context.store.id),
+    context.store.entitlement?.dineInQrEnabled
+      ? getDb().storeDiningTable.findMany({
+          where: {
+            tenantId: context.session.tenantId,
+            storeId: context.store.id,
+            isActive: true,
+          },
+          orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
+          select: {
+            id: true,
+            label: true,
+            sessions: {
+              where: { status: 'OPEN' },
+              take: 1,
+              select: { id: true, openedAt: true },
             },
-            orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
-            select: {
-              id: true,
-              label: true,
-              sessions: {
-                where: { status: 'OPEN' },
-                take: 1,
-                select: { id: true, openedAt: true },
-              },
-            },
-          })
-        : Promise.resolve([]),
-      getDb().storeSettings.findUnique({
-        where: { storeId: context.store.id },
-        select: {
-          deliveryEnabled: true,
-          pickupEnabled: true,
-          acceptsPix: true,
-          pixKey: true,
-          pixKeyType: true,
-          acceptsCash: true,
-          acceptsCardOnDelivery: true,
-          acceptsCardInPerson: true,
-          deliveryFeeMode: true,
-        },
-      }),
-      getEffectiveStoreAvailabilityForTenant(context.session.tenantId, context.store.id),
-      getPosOperationalOverview(context),
-    ]);
+          },
+        })
+      : Promise.resolve([]),
+    getDb().storeSettings.findUnique({
+      where: { storeId: context.store.id },
+      select: {
+        deliveryEnabled: true,
+        pickupEnabled: true,
+        acceptsPix: true,
+        pixKey: true,
+        pixKeyType: true,
+        pixRecipient: true,
+        acceptsCash: true,
+        acceptsCardOnDelivery: true,
+        acceptsCardInPerson: true,
+        deliveryFeeMode: true,
+      },
+    }),
+    getEffectiveStoreAvailabilityForTenant(context.session.tenantId, context.store.id),
+    getPosOperationalOverview(context),
+    getDb().store.findFirst({
+      where: { id: context.store.id, tenantId: context.session.tenantId },
+      select: { address: { select: { city: true } } },
+    }),
+  ]);
 
   return {
-    store: { id: context.store.id, name: context.store.name, slug: context.store.slug },
+    store: {
+      id: context.store.id,
+      name: context.store.name,
+      slug: context.store.slug,
+      city: storeAddress?.address?.city ?? null,
+    },
     capabilities: {
       canLookupCustomer: hasTenantPermission(
         context.session.tenantRole,
