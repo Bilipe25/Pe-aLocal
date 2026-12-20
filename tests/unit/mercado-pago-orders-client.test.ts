@@ -145,6 +145,42 @@ describe('cliente Mercado Pago Orders', () => {
     });
   });
 
+  it('guarda só o caminho dos campos recusados quando os detalhes vêm como frases', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            errors: [
+              {
+                code: 'property_value',
+                message: 'Invalid value for property',
+                details: ["'$.items[0].external_code' - length must be <= 30, but got 36"],
+              },
+            ],
+          }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
+    const error = await createMercadoPagoPixOrder({
+      accessToken: 'APP_USR-access',
+      idempotencyKey: 'key-rejected',
+      totalAmount: '50.00',
+      externalReference: 'pl_mp_reference',
+      payerEmail: 'cliente@example.com',
+      environment: 'production',
+      expiration: 'PT30M',
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({
+      status: 400,
+      code: 'property_value',
+      validationIssues: [{ code: 'property_value', path: 'items[0].external_code' }],
+    });
+  });
+
   it('em produção envia itens, nome na fatura, comprador e o Device ID no cabeçalho', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(createResponse));
     vi.stubGlobal('fetch', fetchMock);

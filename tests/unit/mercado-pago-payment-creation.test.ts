@@ -245,8 +245,8 @@ describe('criação idempotente do Pix Mercado Pago', () => {
     mocks.db.order.findUnique.mockResolvedValue(null);
     mocks.createOrder
       .mockRejectedValueOnce(
-        new MercadoPagoApiError('recusado', 400, 'unsupported_properties', null, [
-          { code: 'unsupported_properties', path: 'items' },
+        new MercadoPagoApiError('recusado', 400, 'property_value', null, [
+          { code: 'property_value', path: 'items[0].external_code' },
         ]),
       )
       .mockRejectedValueOnce(
@@ -737,8 +737,8 @@ describe('dados do pedido enviados ao Mercado Pago', () => {
     customer: { createdAt: new Date('2026-01-02T03:04:05.000Z') },
     store: { name: 'Burger do Zé!' },
     items: [
-      { productId: 'p1', productName: 'Batata Frita', quantity: 4, itemTotal: 4000 },
-      { productId: 'p2', productName: 'Coca-Cola 350ml', quantity: 1, itemTotal: 500 },
+      { productName: 'Batata Frita', quantity: 4, itemTotal: 4000 },
+      { productName: 'Coca-Cola 350ml', quantity: 1, itemTotal: 500 },
     ],
   };
 
@@ -760,14 +760,12 @@ describe('dados do pedido enviados ao Mercado Pago', () => {
           quantity: 4,
           unitPrice: '10.00',
           categoryId: 'food',
-          externalCode: 'p1',
         },
         {
           title: 'Coca-Cola 350ml',
           quantity: 1,
           unitPrice: '5.00',
           categoryId: 'food',
-          externalCode: 'p2',
         },
         { title: 'Taxa de entrega', quantity: 1, unitPrice: '5.00', categoryId: 'services' },
       ],

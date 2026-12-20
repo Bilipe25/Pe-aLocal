@@ -1178,6 +1178,14 @@ async function failCreation(
 }
 
 const STATEMENT_DESCRIPTOR_MAX = 22;
+// Recusas de validação do corpo do pedido: nada foi cobrado, dá para tentar só com o essencial.
+const MERCADO_PAGO_DETAILS_REJECTION_CODES = new Set([
+  'unsupported_properties',
+  'invalid_properties',
+  'property_value',
+  'property_type',
+  'required_properties',
+]);
 
 /** Nome da loja como aparece no extrato: sem acento, só letras, números e espaço. */
 export function toStatementDescriptor(storeName: string) {
@@ -1212,7 +1220,7 @@ export async function buildMercadoPagoPixOrderDetails(
       customerName: true,
       customer: { select: { createdAt: true } },
       store: { select: { name: true } },
-      items: { select: { productId: true, productName: true, quantity: true, itemTotal: true } },
+      items: { select: { productName: true, quantity: true, itemTotal: true } },
     },
   });
   if (!order) return { items: [], deviceSessionId };
@@ -1224,7 +1232,6 @@ export async function buildMercadoPagoPixOrderDetails(
       quantity: divisible ? item.quantity : 1,
       unitPrice: centsToAmount(divisible ? item.itemTotal / item.quantity : item.itemTotal),
       categoryId: 'food',
-      externalCode: item.productId,
     };
   });
   if (order.deliveryFee > 0) {
@@ -1383,7 +1390,7 @@ export async function ensureMercadoPagoPixCreated(
         sendDetails &&
         error instanceof MercadoPagoApiError &&
         error.status === 400 &&
-        (error.code === 'unsupported_properties' || error.code === 'invalid_properties')
+        MERCADO_PAGO_DETAILS_REJECTION_CODES.has(error.code)
       ) {
         console.warn('[MP_ORDER_DETAILS_REJECTED]', {
           mercadoPagoPaymentId: local.id,
