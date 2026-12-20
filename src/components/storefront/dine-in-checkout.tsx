@@ -14,6 +14,8 @@ import {
   resolveCheckoutIdempotency,
   type CheckoutIdempotencyRecord,
 } from '@/lib/orders/checkout-idempotency';
+import { MercadoPagoDeviceScript } from '@/components/storefront/mercado-pago-device-script';
+import { readMercadoPagoDeviceSessionId } from '@/lib/mercado-pago/device-session';
 import { formatCurrency } from '@/lib/utils';
 import { useCartStore } from '@/stores/cart-store';
 
@@ -131,10 +133,11 @@ export function DineInCheckout({
         storageKey,
         idempotencyRef.current,
       );
-      const result = await createDineInOrderAction(tableToken, {
-        ...payload,
-        idempotencyKey: idempotencyRef.current.key,
-      });
+      const result = await createDineInOrderAction(
+        tableToken,
+        { ...payload, idempotencyKey: idempotencyRef.current.key },
+        { deviceSessionId: readMercadoPagoDeviceSessionId() },
+      );
       if (!result.success) {
         if (result.error.code === 'QUOTE_CHANGED') await quote.refetch();
         if (result.error.code === 'PAYMENT_CREATION_FAILED') {
@@ -200,6 +203,7 @@ export function DineInCheckout({
 
   return (
     <main className="dine-in-checkout">
+      {onlinePixSelected ? <MercadoPagoDeviceScript /> : null}
       <header className="dine-in-checkout-header">
         <p className="dine-in-table-chip">
           <Utensils aria-hidden="true" /> Você está na {tableLabel}

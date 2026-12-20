@@ -1,5 +1,7 @@
 'use server';
 
+import { parseMercadoPagoDeviceSessionId } from '@/lib/mercado-pago/device-session';
+
 import { cookies, headers } from 'next/headers';
 
 import type { EffectiveStoreAvailabilityState } from '@/features/stores/availability';
@@ -158,9 +160,18 @@ export async function reportPixPaymentAction(
  * mesma transação serializável. Nenhum preço, zona ou cupom do navegador é
  * aceito como fonte de verdade.
  */
+function deviceSessionIdFrom(rawPaymentContext: unknown) {
+  return rawPaymentContext && typeof rawPaymentContext === 'object'
+    ? parseMercadoPagoDeviceSessionId(
+        (rawPaymentContext as { deviceSessionId?: unknown }).deviceSessionId,
+      )
+    : undefined;
+}
+
 export async function createOrderAction(
   storeSlug: string,
   rawInput: unknown,
+  rawPaymentContext?: unknown,
 ): Promise<ActionResult<CreateOrderData>> {
   const startedAt = performance.now();
   const correlationId = crypto.randomUUID();
@@ -240,7 +251,9 @@ export async function createOrderAction(
 
     let onlinePaymentState: CreateOrderData['onlinePaymentState'] = null;
     if (order.onlinePayment && order.mercadoPagoPaymentId) {
-      const sync = await ensureMercadoPagoPixCreated(order.mercadoPagoPaymentId);
+      const sync = await ensureMercadoPagoPixCreated(order.mercadoPagoPaymentId, {
+        deviceSessionId: deviceSessionIdFrom(rawPaymentContext),
+      });
       if (sync?.eventIds.length) {
         await dispatchCommittedOrderEvents({
           eventIds: sync.eventIds,
@@ -311,6 +324,7 @@ export async function createOrderAction(
 export async function createDineInOrderAction(
   tableToken: string,
   rawInput: unknown,
+  rawPaymentContext?: unknown,
 ): Promise<ActionResult<CreateOrderData>> {
   const startedAt = performance.now();
   const correlationId = crypto.randomUUID();
@@ -365,7 +379,9 @@ export async function createDineInOrderAction(
     const order = await createOrder({ input: parsed.data, tableToken });
     let onlinePaymentState: CreateOrderData['onlinePaymentState'] = null;
     if (order.onlinePayment && order.mercadoPagoPaymentId) {
-      const sync = await ensureMercadoPagoPixCreated(order.mercadoPagoPaymentId);
+      const sync = await ensureMercadoPagoPixCreated(order.mercadoPagoPaymentId, {
+        deviceSessionId: deviceSessionIdFrom(rawPaymentContext),
+      });
       if (sync?.eventIds.length) {
         await dispatchCommittedOrderEvents({
           eventIds: sync.eventIds,

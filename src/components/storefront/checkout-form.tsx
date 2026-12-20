@@ -94,7 +94,9 @@ import type {
   PublicDeliveryZoneDto,
   PublicStoreSchedulingDto,
 } from '@/types/storefront';
+import { MercadoPagoDeviceScript } from '@/components/storefront/mercado-pago-device-script';
 import { ScheduledSlotPicker } from '@/components/storefront/scheduled-slot-picker';
+import { readMercadoPagoDeviceSessionId } from '@/lib/mercado-pago/device-session';
 import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
 
 export function preloadCustomerRecognitionDialog() {
@@ -1783,10 +1785,11 @@ export function CheckoutForm({
           storageKey,
           idempotencyRef.current,
         );
-        const result = await createOrderAction(storeSlug, {
-          ...payload,
-          idempotencyKey: idempotencyRef.current.key,
-        });
+        const result = await createOrderAction(
+          storeSlug,
+          { ...payload, idempotencyKey: idempotencyRef.current.key },
+          { deviceSessionId: readMercadoPagoDeviceSessionId() },
+        );
 
         if (!result.success) {
           if (result.error.code === 'QUOTE_CHANGED') {
@@ -1999,6 +2002,7 @@ export function CheckoutForm({
 
   return (
     <form className="storefront-checkout-form" onSubmit={handleFormSubmit} noValidate>
+      {onlinePayment ? <MercadoPagoDeviceScript /> : null}
       <nav aria-label="Etapas do checkout" className="storefront-checkout-progress">
         <ol className="grid grid-cols-4 gap-2">
           {STEPS.map((candidate, index) => {

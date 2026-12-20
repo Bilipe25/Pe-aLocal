@@ -145,6 +145,62 @@ describe('cliente Mercado Pago Orders', () => {
     });
   });
 
+  it('em produção envia itens, nome na fatura, comprador e o Device ID no cabeçalho', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(createResponse));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createMercadoPagoPixOrder({
+      accessToken: 'APP_USR-access',
+      idempotencyKey: 'key-with-details',
+      totalAmount: '12.34',
+      externalReference: 'pl_mp_reference',
+      payerEmail: 'cliente@example.com',
+      environment: 'production',
+      expiration: 'PT30M',
+      details: {
+        items: [
+          {
+            title: 'Batata',
+            quantity: 2,
+            unitPrice: '6.17',
+            categoryId: 'food',
+            externalCode: 'p1',
+          },
+        ],
+        statementDescriptor: 'BURGER DO ZE',
+        payerFirstName: 'Ana',
+        payerLastName: 'Souza',
+        payerRegistrationDate: '2026-01-02T03:04:05.000Z',
+        deviceSessionId: 'armor.device-123',
+      },
+    });
+
+    const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect((request.headers as Record<string, string>)['X-Meli-Session-Id']).toBe(
+      'armor.device-123',
+    );
+    const body = JSON.parse(String(request.body));
+    expect(body.payer).toEqual({
+      email: 'cliente@example.com',
+      first_name: 'Ana',
+      last_name: 'Souza',
+    });
+    expect(body.items).toEqual([
+      {
+        title: 'Batata',
+        quantity: 2,
+        unit_price: '6.17',
+        category_id: 'food',
+        external_code: 'p1',
+      },
+    ]);
+    expect(body.transactions.payments[0]).toMatchObject({
+      expiration_time: 'PT30M',
+      statement_descriptor: 'BURGER DO ZE',
+    });
+    expect(body.additional_info).toEqual({ 'payer.registration_date': '2026-01-02T03:04:05.000Z' });
+  });
+
   it('consulta por external_reference com janela temporal codificada', async () => {
     const canonicalOrder = { ...createResponse, user_id: 321 };
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: [canonicalOrder] }));

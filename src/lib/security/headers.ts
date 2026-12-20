@@ -8,6 +8,16 @@
  */
 
 const MERCADO_PAGO_AUTH_ORIGIN = 'https://auth.mercadopago.com';
+// Script de segurança (Device ID) do Mercado Pago, usado só no checkout com Pix automático.
+const MERCADO_PAGO_SECURITY_SCRIPT_ORIGINS = [
+  'https://www.mercadopago.com',
+  'https://http2.mlstatic.com',
+];
+const MERCADO_PAGO_SECURITY_CONNECT_ORIGINS = [
+  'https://*.mercadopago.com',
+  'https://*.mercadolibre.com',
+  'https://*.mercadolivre.com',
+];
 // Cloudflare Turnstile (anti-robô no envio de código), só com a chave pública no build.
 const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
 const turnstileEnabled = () => Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim());
@@ -20,6 +30,7 @@ export function buildContentSecurityPolicy({ isDevelopment }: { isDevelopment: b
       "'unsafe-inline'",
       ...(isDevelopment ? ["'unsafe-eval'"] : []),
       ...(turnstileEnabled() ? [TURNSTILE_ORIGIN] : []),
+      ...MERCADO_PAGO_SECURITY_SCRIPT_ORIGINS,
     ],
     'style-src': ["'self'", "'unsafe-inline'"],
     // Fotos legadas de produto podem vir de qualquer endereço https.
@@ -31,11 +42,12 @@ export function buildContentSecurityPolicy({ isDevelopment }: { isDevelopment: b
       'wss://*.supabase.co',
       'https://*.pusher.com',
       'wss://*.pusher.com',
+      ...MERCADO_PAGO_SECURITY_CONNECT_ORIGINS,
       ...(isDevelopment ? ['ws:', 'http://localhost:*'] : []),
     ],
     'worker-src': ["'self'", 'blob:'],
     'manifest-src': ["'self'"],
-    'frame-src': turnstileEnabled() ? [TURNSTILE_ORIGIN] : ["'none'"],
+    'frame-src': [...(turnstileEnabled() ? [TURNSTILE_ORIGIN] : []), 'https://*.mercadopago.com'],
     'frame-ancestors': ["'none'"],
     'object-src': ["'none'"],
     'base-uri': ["'self'"],

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   db: {
     order: {
       findFirst: vi.fn(),
+      findUnique: vi.fn(),
     },
     mercadoPagoPayment: {
       findFirst: vi.fn(),
@@ -75,6 +76,8 @@ import {
   expireMercadoPagoPayment,
   reconcileMercadoPagoOrder,
   reconcileRecentMercadoPagoOrders,
+  toStatementDescriptor,
+  buildMercadoPagoPixOrderDetails,
 } from '@/server/services/mercado-pago-payment.service';
 
 const localCreation = {
@@ -701,5 +704,68 @@ describe('Pix recusado na criação', () => {
         create: expect.objectContaining({ code: 'ORDER_CREATE_REJECTED' }),
       }),
     );
+  });
+});
+
+describe('dados do pedido enviados ao Mercado Pago', () => {
+  const order = {
+    orderNumber: 77,
+    total: 5000,
+    deliveryFee: 500,
+    customerName: 'Gabriel Felipe Souza',
+    customer: { createdAt: new Date('2026-01-02T03:04:05.000Z') },
+    store: { name: 'Burger do Zé!' },
+    items: [
+      { productId: 'p1', productName: 'Batata Frita', quantity: 4, itemTotal: 4000 },
+      { productId: 'p2', productName: 'Coca-Cola 350ml', quantity: 1, itemTotal: 500 },
+    ],
+  };
+
+  it('nome da loja na fatura sem acento nem símbolo, até 22 letras', () => {
+    expect(toStatementDescriptor('Burger do Zé!')).toBe('BURGER DO ZE');
+    expect(toStatementDescriptor('Pizzaria Muito Grande da Esquina')).toBe('PIZZARIA MUITO GRANDE');
+    expect(toStatementDescriptor('***')).toBeUndefined();
+  });
+
+  it('envia itens, taxa de entrega, comprador e data de cadastro quando a soma bate', async () => {
+    mocks.db.order.findUnique.mockResolvedValue(order);
+
+    const details = await buildMercadoPagoPixOrderDetails('order-1', 'device-123456');
+
+    expect(details).toEqual({
+      items: [
+        {
+          title: 'Batata Frita',
+          quantity: 4,
+          unitPrice: '10.00',
+          categoryId: 'food',
+          externalCode: 'p1',
+        },
+        {
+          title: 'Coca-Cola 350ml',
+          quantity: 1,
+          unitPrice: '5.00',
+          categoryId: 'food',
+          externalCode: 'p2',
+        },
+        { title: 'Taxa de entrega', quantity: 1, unitPrice: '5.00', categoryId: 'services' },
+      ],
+      statementDescriptor: 'BURGER DO ZE',
+      payerFirstName: 'Gabriel',
+      payerLastName: 'Felipe Souza',
+      payerRegistrationDate: '2026-01-02T03:04:05.000Z',
+      deviceSessionId: 'device-123456',
+    });
+  });
+
+  it('com desconto manda um item único com o total, para os valores baterem', async () => {
+    mocks.db.order.findUnique.mockResolvedValue({ ...order, total: 4500, customer: null });
+
+    const details = await buildMercadoPagoPixOrderDetails('order-1');
+
+    expect(details.items).toEqual([
+      { title: 'Pedido #77 - Burger do Zé!', quantity: 1, unitPrice: '45.00', categoryId: 'food' },
+    ]);
+    expect(details.payerRegistrationDate).toBeUndefined();
   });
 });
