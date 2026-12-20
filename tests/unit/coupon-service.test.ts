@@ -117,7 +117,7 @@ describe('coupon service', () => {
       take: 25,
     });
     expect(mocks.countScopedCoupons).toHaveBeenCalledWith('tenant-a', 'store-a');
-    expect(result.coupons).toEqual([{ ...coupon, results: { orderCount: 0, discount: 0 } }]);
+    expect(result.coupons).toEqual([{ ...coupon, results: { orderCount: 0, discount: 0, revenue: 0 } }]);
   });
 
   it('cria cupom escopado e auditoria na mesma transação', async () => {

@@ -136,7 +136,7 @@ export async function listCouponsForActiveStore(
     timeZone: storeTime?.timeZone ?? 'America/Sao_Paulo',
     coupons: coupons.map((coupon) => ({
       ...coupon,
-      results: usage.get(coupon.id) ?? { orderCount: 0, discount: 0 },
+      results: usage.get(coupon.id) ?? { orderCount: 0, discount: 0, revenue: 0 },
     })),
     status: parsed.data.status,
     search: parsed.data.search,

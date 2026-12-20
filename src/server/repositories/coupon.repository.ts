@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 
 import { getDb } from '@/server/database/client';
 
@@ -86,23 +86,46 @@ function couponFilterWhere(
   }
 }
 
-/** Pedidos e desconto dado por cupom (usos confirmados). */
+export interface CouponUsageResults {
+  orderCount: number;
+  discount: number;
+  /** Soma do total pago nos pedidos que usaram o cupom (sem cancelados). */
+  revenue: number;
+}
+
+/** Pedidos, desconto dado e receita por cupom (usos confirmados, sem cancelados). */
 export async function summarizeScopedCouponUsage(
   tenantId: string,
   storeId: string,
   couponIds: string[],
 ) {
-  if (couponIds.length === 0) return new Map<string, { orderCount: number; discount: number }>();
-  const rows = await getDb().couponUsage.groupBy({
-    by: ['couponId'],
-    where: { couponId: { in: couponIds }, coupon: { tenantId, storeId } },
-    _count: { _all: true },
-    _sum: { discount: true },
-  });
-  return new Map(
+  if (couponIds.length === 0) return new Map<string, CouponUsageResults>();
+  const rows = await getDb().$queryRaw<
+    Array<{ couponId: string; orderCount: bigint; discount: bigint | null; revenue: bigint | null }>
+  >`
+    SELECT cu."couponId" AS "couponId",
+           COUNT(*) AS "orderCount",
+           SUM(cu."discount") AS "discount",
+           SUM(o."total") AS "revenue"
+    FROM "coupon_usages" cu
+    JOIN "coupons" c ON c."id" = cu."couponId"
+    JOIN "orders" o ON o."id" = cu."orderId"
+    WHERE c."tenantId" = ${tenantId}
+      AND c."storeId" = ${storeId}
+      AND o."tenantId" = ${tenantId}
+      AND o."storeId" = ${storeId}
+      AND o."status" <> 'CANCELLED'
+      AND cu."couponId" IN (${Prisma.join(couponIds)})
+    GROUP BY cu."couponId"
+  `;
+  return new Map<string, CouponUsageResults>(
     rows.map((row) => [
       row.couponId,
-      { orderCount: row._count._all, discount: row._sum.discount ?? 0 },
+      {
+        orderCount: Number(row.orderCount),
+        discount: Number(row.discount ?? 0),
+        revenue: Number(row.revenue ?? 0),
+      },
     ]),
   );
 }

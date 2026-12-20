@@ -56,7 +56,9 @@ const STATUS_FILTERS = [
   ['INACTIVE', 'Inativos'],
 ] as const;
 
-type CouponWithResults = CouponData & { results?: { orderCount: number; discount: number } };
+type CouponWithResults = CouponData & {
+  results?: { orderCount: number; discount: number; revenue: number };
+};
 
 export function CouponsManager({
   coupons,
@@ -344,7 +346,7 @@ export function CouponsManager({
                     )}
                   </div>
 
-                  <dl className="border-border grid gap-x-6 gap-y-3 border-t pt-4 text-sm sm:grid-cols-2 xl:grid-cols-4">
+                  <dl className="border-border grid gap-x-6 gap-y-3 border-t pt-4 text-sm sm:grid-cols-2 xl:grid-cols-5">
                     <div>
                       <dt className="text-text-secondary">Pedido mínimo</dt>
                       <dd className="text-text-primary mt-1 font-medium">
@@ -362,11 +364,7 @@ export function CouponsManager({
                           Até {coupon.maxUsesPerCustomer} por cliente
                         </dd>
                       ) : null}
-                      {serverCoupon.results && serverCoupon.results.orderCount > 0 ? (
-                        <dd className="text-text-secondary mt-0.5 text-xs">
-                          {formatCurrency(serverCoupon.results.discount)} em descontos dados
-                        </dd>
-                      ) : null}
+
                     </div>
                     <div>
                       <dt className="text-text-secondary">Desconto máximo</dt>
@@ -375,6 +373,21 @@ export function CouponsManager({
                           ? formatCurrency(coupon.maxDiscount)
                           : 'Sem limite adicional'}
                       </dd>
+                    </div>
+                    <div>
+                      <dt className="text-text-secondary">Receita com o cupom</dt>
+                      <dd className="text-text-primary mt-1 font-medium">
+                        {serverCoupon.results && serverCoupon.results.orderCount > 0
+                          ? formatCurrency(serverCoupon.results.revenue)
+                          : 'Ainda sem pedidos'}
+                      </dd>
+                      {serverCoupon.results && serverCoupon.results.orderCount > 0 ? (
+                        <dd className="text-text-secondary mt-0.5 text-xs">
+                          {serverCoupon.results.orderCount}{' '}
+                          {serverCoupon.results.orderCount === 1 ? 'pedido' : 'pedidos'} ·{' '}
+                          {formatCurrency(serverCoupon.results.discount)} em descontos
+                        </dd>
+                      ) : null}
                     </div>
                     <div>
                       <dt className="text-text-secondary">Validade</dt>

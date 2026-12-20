@@ -65,4 +65,23 @@ describe('CouponsManager', () => {
     expect(screen.getByRole('button', { name: /editar/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /excluir/i })).toBeInTheDocument();
   });
+
+  it('mostra receita, pedidos e desconto dado por cupom', () => {
+    render(
+      <CouponsManager
+        coupons={[{ ...coupon, results: { orderCount: 3, discount: 1500, revenue: 12990 } }]}
+        canEdit={false}
+        page={1}
+        totalPages={1}
+        total={1}
+        referenceTime={Date.parse('2026-07-27T13:00:00.000Z')}
+        timeZone="America/Sao_Paulo"
+        storeSlug="loja-a"
+      />,
+    );
+
+    expect(screen.getByText('Receita com o cupom')).toBeInTheDocument();
+    expect(screen.getByText(/129,90/)).toBeInTheDocument();
+    expect(screen.getByText(/3 pedidos · R\$\s15,00 em descontos/)).toBeInTheDocument();
+  });
 });
