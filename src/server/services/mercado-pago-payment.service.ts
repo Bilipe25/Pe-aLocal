@@ -8,6 +8,7 @@ import type { PaymentStatus, Prisma } from '@prisma/client';
 import {
   cancelMercadoPagoOrder,
   createMercadoPagoPixOrder,
+  type MercadoPagoPixOrderDetails,
   getMercadoPagoOrder,
   MercadoPagoApiError,
   refundMercadoPagoOrder,
@@ -1176,8 +1177,86 @@ async function failCreation(
   });
 }
 
+const STATEMENT_DESCRIPTOR_MAX = 22;
+
+/** Nome da loja como aparece no extrato: sem acento, só letras, números e espaço. */
+export function toStatementDescriptor(storeName: string) {
+  const normalized = storeName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase()
+    .slice(0, STATEMENT_DESCRIPTOR_MAX)
+    .trim();
+  return normalized || undefined;
+}
+
+/**
+ * Dados do pedido que o Mercado Pago usa na análise de risco e na nota de
+ * qualidade: itens, nome na fatura, nome do comprador e data de cadastro.
+ * Itens só vão quando a soma bate com o total; com desconto, vai um item único
+ * com o total, para o Mercado Pago não recusar por diferença de valores.
+ */
+export async function buildMercadoPagoPixOrderDetails(
+  orderId: string,
+  deviceSessionId?: string,
+): Promise<MercadoPagoPixOrderDetails> {
+  const order = await getDb().order.findUnique({
+    where: { id: orderId },
+    select: {
+      orderNumber: true,
+      total: true,
+      deliveryFee: true,
+      customerName: true,
+      customer: { select: { createdAt: true } },
+      store: { select: { name: true } },
+      items: { select: { productId: true, productName: true, quantity: true, itemTotal: true } },
+    },
+  });
+  if (!order) return { items: [], deviceSessionId };
+
+  const items: MercadoPagoPixOrderDetails['items'] = order.items.map((item) => {
+    const divisible = item.quantity > 0 && item.itemTotal % item.quantity === 0;
+    return {
+      title: (divisible ? item.productName : `${item.quantity}x ${item.productName}`).slice(0, 250),
+      quantity: divisible ? item.quantity : 1,
+      unitPrice: centsToAmount(divisible ? item.itemTotal / item.quantity : item.itemTotal),
+      categoryId: 'food',
+      externalCode: item.productId,
+    };
+  });
+  if (order.deliveryFee > 0) {
+    items.push({
+      title: 'Taxa de entrega',
+      quantity: 1,
+      unitPrice: centsToAmount(order.deliveryFee),
+      categoryId: 'services',
+    });
+  }
+  const itemsTotal = order.items.reduce((sum, item) => sum + item.itemTotal, 0) + order.deliveryFee;
+  const summaryItem = {
+    title: `Pedido #${order.orderNumber} - ${order.store.name}`.slice(0, 250),
+    quantity: 1,
+    unitPrice: centsToAmount(order.total),
+    categoryId: 'food',
+  };
+
+  const [firstName, ...rest] = (order.customerName ?? '').trim().split(/\s+/).filter(Boolean);
+  return {
+    items: itemsTotal === order.total && items.length ? items : [summaryItem],
+    statementDescriptor: toStatementDescriptor(order.store.name),
+    payerFirstName: firstName?.slice(0, 100),
+    payerLastName: rest.length ? rest.join(' ').slice(0, 100) : undefined,
+    payerRegistrationDate: order.customer?.createdAt.toISOString(),
+    deviceSessionId,
+  };
+}
+
 export async function ensureMercadoPagoPixCreated(
   mercadoPagoPaymentId: string,
+  options: { deviceSessionId?: string } = {},
 ): Promise<MercadoPagoSyncResult | null> {
   const local = await getDb().mercadoPagoPayment.findUnique({
     where: { id: mercadoPagoPaymentId },
@@ -1285,6 +1364,10 @@ export async function ensureMercadoPagoPixCreated(
         payerEmail,
         environment: config.oauthEnvironment,
         expiration: MERCADO_PAGO_PIX_EXPIRATION,
+        details: await buildMercadoPagoPixOrderDetails(
+          local.orderId,
+          options.deviceSessionId,
+        ).catch(() => undefined),
       });
       console.info('[MP_ORDER_CREATED]', {
         mercadoPagoPaymentId: local.id,

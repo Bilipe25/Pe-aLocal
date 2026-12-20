@@ -75,6 +75,8 @@ async function requestJson<T>(input: {
   method: 'GET' | 'POST';
   accessToken?: string;
   idempotencyKey?: string;
+  /** Device ID do comprador (script de segurança do Mercado Pago). */
+  deviceSessionId?: string;
   body?: unknown;
   /** Algumas rotas exigem Content-Type JSON mesmo sem corpo (ex.: refund). */
   jsonWithoutBody?: boolean;
@@ -96,6 +98,7 @@ async function requestJson<T>(input: {
           : { 'Content-Type': 'application/json' }),
         ...(input.accessToken ? { Authorization: `Bearer ${input.accessToken}` } : {}),
         ...(input.idempotencyKey ? { 'X-Idempotency-Key': input.idempotencyKey } : {}),
+        ...(input.deviceSessionId ? { 'X-Meli-Session-Id': input.deviceSessionId } : {}),
       },
       ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) }),
     });
@@ -181,6 +184,21 @@ export function refreshMercadoPagoToken(input: {
   });
 }
 
+export interface MercadoPagoPixOrderDetails {
+  items: Array<{
+    title: string;
+    quantity: number;
+    unitPrice: string;
+    categoryId: string;
+    externalCode?: string;
+  }>;
+  statementDescriptor?: string;
+  payerFirstName?: string;
+  payerLastName?: string;
+  payerRegistrationDate?: string;
+  deviceSessionId?: string;
+}
+
 export function createMercadoPagoPixOrder(input: {
   accessToken: string;
   idempotencyKey: string;
@@ -189,13 +207,17 @@ export function createMercadoPagoPixOrder(input: {
   payerEmail: string;
   environment: 'sandbox' | 'production';
   expiration: string;
+  /** Dados que a análise de risco e a qualidade da integração do Mercado Pago usam. */
+  details?: MercadoPagoPixOrderDetails;
 }) {
   const sandbox = input.environment === 'sandbox';
+  const details = input.details;
   return requestJson({
     path: '/v1/orders',
     method: 'POST',
     accessToken: input.accessToken,
     idempotencyKey: input.idempotencyKey,
+    deviceSessionId: details?.deviceSessionId,
     body: {
       type: 'online',
       total_amount: input.totalAmount,
@@ -209,13 +231,36 @@ export function createMercadoPagoPixOrder(input: {
             // No teste, o Mercado Pago só aprova a compra predefinida da
             // documentação, que não leva prazo; o vencimento local continua valendo.
             ...(sandbox ? {} : { expiration_time: input.expiration }),
+            ...(details?.statementDescriptor
+              ? { statement_descriptor: details.statementDescriptor }
+              : {}),
           },
         ],
       },
       payer: {
         email: input.payerEmail,
-        ...(sandbox ? { first_name: 'APRO' } : {}),
+        // No teste, o nome "APRO" é o que define a compra aprovada.
+        ...(sandbox
+          ? { first_name: 'APRO' }
+          : details?.payerFirstName
+            ? { first_name: details.payerFirstName }
+            : {}),
+        ...(details?.payerLastName ? { last_name: details.payerLastName } : {}),
       },
+      ...(details?.items.length
+        ? {
+            items: details.items.map((item) => ({
+              title: item.title,
+              quantity: item.quantity,
+              unit_price: item.unitPrice,
+              category_id: item.categoryId,
+              ...(item.externalCode ? { external_code: item.externalCode } : {}),
+            })),
+          }
+        : {}),
+      ...(details?.payerRegistrationDate
+        ? { additional_info: { 'payer.registration_date': details.payerRegistrationDate } }
+        : {}),
     },
     schema: mercadoPagoCreatedOrderSchema,
   });
