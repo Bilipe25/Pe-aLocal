@@ -206,7 +206,9 @@ export function createMercadoPagoPixOrder(input: {
           {
             amount: input.totalAmount,
             payment_method: { id: 'pix', type: 'bank_transfer' },
-            expiration_time: input.expiration,
+            // No teste, o Mercado Pago só aprova a compra predefinida da
+            // documentação, que não leva prazo; o vencimento local continua valendo.
+            ...(sandbox ? {} : { expiration_time: input.expiration }),
           },
         ],
       },

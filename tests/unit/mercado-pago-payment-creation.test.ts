@@ -623,3 +623,83 @@ describe('conciliação diária com o Mercado Pago', () => {
     });
   });
 });
+
+describe('Pix recusado na criação', () => {
+  // Transação genérica: qualquer chamada responde "1 linha"; o teste só
+  // observa o motivo gravado no pedido e o alerta.
+  function permissiveTx(current: Record<string, unknown>) {
+    const calls: Record<string, ReturnType<typeof vi.fn>> = {};
+    const tx = new Proxy({} as Record<string, unknown>, {
+      get: (_target, model: string) =>
+        new Proxy({} as Record<string, unknown>, {
+          get: (_inner, method: string) => {
+            const key = `${model}.${method}`;
+            calls[key] ??= vi.fn(async () =>
+              key === 'order.findFirst'
+                ? current
+                : method === 'findMany'
+                  ? []
+                  : { count: 1, id: 'x' },
+            );
+            return calls[key];
+          },
+        }),
+    });
+    return { tx, calls };
+  }
+
+  const current = {
+    id: 'order-1',
+    tenantId: 'tenant-1',
+    storeId: 'store-1',
+    orderNumber: 77,
+    total: 1234,
+    status: 'AWAITING_PAYMENT',
+    paymentStatus: 'PENDING',
+    version: 1,
+    scheduledFor: null,
+    payment: { id: 'payment-1', status: 'PENDING', amount: 1234, provider: 'MERCADO_PAGO' },
+    couponReservation: null,
+    store: { settings: null },
+  };
+  const failedOrder = {
+    ...canonicalOrder,
+    status: 'failed',
+    status_detail: 'failed',
+    transactions: {
+      payments: [
+        {
+          id: 'PAY01JTEST',
+          amount: '12.34',
+          status: 'failed',
+          status_detail: 'failed',
+          payment_method: { id: 'pix', type: 'bank_transfer' },
+        },
+      ],
+    },
+  };
+
+  it('cancela como "não foi possível gerar o Pix" e avisa a loja, não como pagamento não identificado', async () => {
+    mocks.db.mercadoPagoPayment.findFirst.mockResolvedValue({
+      ...localCreation,
+      providerOrderId: 'ORD01JTEST',
+    });
+    const { tx, calls } = permissiveTx(current);
+    mocks.db.$transaction.mockImplementation(async (callback: (client: unknown) => unknown) =>
+      callback(tx),
+    );
+
+    await reconcileMercadoPagoOrder(failedOrder as never, '321').catch(() => undefined);
+
+    expect(calls['order.updateMany']).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ cancellationReasonCode: 'ONLINE_PAYMENT_CREATION_FAILED' }),
+      }),
+    );
+    expect(calls['paymentProviderAlert.upsert']).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ code: 'ORDER_CREATE_REJECTED' }),
+      }),
+    );
+  });
+});

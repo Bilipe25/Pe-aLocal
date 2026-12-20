@@ -557,14 +557,34 @@ async function reconcileMercadoPagoOrderState(
     const nextPaymentStatus = decision.paymentStatus;
     const nextOrderStatus = decision.orderStatus;
     const reasonCode = decision.reasonCode;
+    // Recusa sem nenhum código Pix entregue ao cliente: o Pix nem chegou a
+    // existir, então não é "pagamento não identificado".
+    const rejectedAtCreation =
+      reasonCode === 'PROVIDER_FAILED' && !local.qrCode && !providerPayment?.payment_method.qr_code;
     const cancellationReasonCode =
       nextOrderStatus === 'CANCELLED'
         ? reasonCode === 'PROVIDER_EXPIRED'
           ? ('PIX_EXPIRED' as const)
           : reasonCode === 'PROVIDER_CANCELLED'
             ? ('PROVIDER_CANCELLED' as const)
-            : ('PAYMENT_NOT_IDENTIFIED' as const)
+            : rejectedAtCreation
+              ? ('ONLINE_PAYMENT_CREATION_FAILED' as const)
+              : ('PAYMENT_NOT_IDENTIFIED' as const)
         : undefined;
+    if (nextOrderStatus === 'CANCELLED' && rejectedAtCreation) {
+      await recordPaymentProviderAlert(
+        {
+          code: 'ORDER_CREATE_REJECTED',
+          priority: 'HIGH',
+          tenantId: current.tenantId,
+          storeId: current.storeId,
+          orderId: current.id,
+          paymentId: current.payment.id,
+          mercadoPagoPaymentId: local.id,
+        },
+        tx,
+      );
+    }
 
     if (current.paymentStatus === nextPaymentStatus && current.status === nextOrderStatus) {
       return {

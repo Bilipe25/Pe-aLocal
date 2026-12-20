@@ -8,6 +8,11 @@ export interface PaymentAlertCopy {
 }
 
 const copyByCode: Record<string, PaymentAlertCopy> = {
+  ORDER_CREATE_REJECTED: {
+    title: 'O Mercado Pago recusou gerar um Pix',
+    action:
+      'O pedido foi cancelado e o cliente pode refazê-lo. Se acontecer de novo, confira a conta conectada e o Pix no app do Mercado Pago.',
+  },
   PAID_AFTER_LOCAL_FINAL_STATE: {
     title: 'Pix recebido em um pedido que já estava cancelado',
     action:

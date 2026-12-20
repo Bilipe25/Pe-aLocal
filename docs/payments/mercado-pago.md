@@ -70,7 +70,7 @@ Use uma conta de teste do tipo vendedor para representar o estabelecimento na au
 4. Como proprietário, clique em **Conectar Mercado Pago** e autentique a conta vendedor de teste.
 5. Confirme que o callback retorna ao staging e a conexão fica `ACTIVE`; `liveMode` é apenas metadado informativo e não define o sandbox.
 6. Confirme que o Worker principal e o `order-events` possuem `MERCADO_PAGO_TEST_APPLICATION_ID` e `MERCADO_PAGO_TEST_ACCESS_TOKEN`, selecione `paymentMode=ONLINE`, gere um pedido Pix sandbox e valide webhook/reconciliação, Central e Merchant Push.
-7. No checkout sandbox, a Orders API aceita somente o cenário Pix predefinido pelo Mercado Pago: total exato de `R$ 50,00`, `payer.email=test_user_br@testuser.com` e `payer.first_name=APRO`. O checkout valida esses valores antes de criar o pedido. Tanto no sandbox quanto em produção, a chamada envia `processing_mode=automatic` e `transactions.payments[].expiration_time=PT30M`, conforme o contrato atual da Orders API. Em produção, o valor e o e-mail reais são usados normalmente.
+7. No checkout sandbox, a Orders API aceita somente o cenário Pix predefinido pelo Mercado Pago: total exato de `R$ 50,00`, `payer.email=test_payer@example.com` e `payer.first_name=APRO`. O checkout valida esses valores antes de criar o pedido. A chamada envia `processing_mode=automatic`; em produção envia também `transactions.payments[].expiration_time=PT30M`. No sandbox o prazo é omitido, como no exemplo oficial, e o vencimento local segue valendo. Em produção, o valor e o e-mail reais são usados normalmente.
 8. Execute o teste negativo: uma conta real, sem a tag `test_user`, deve ser rejeitada em staging e nunca deixar a conexão `ACTIVE`.
 
 Nenhum pagamento real deve ser feito nesse smoke test.
