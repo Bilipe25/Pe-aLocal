@@ -1,9 +1,12 @@
 import { cookies } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
-import { BellRing, MapPin, ReceiptText } from 'lucide-react';
+import { MapPin, ReceiptText } from 'lucide-react';
 import Link from 'next/link';
 
-import { ConsumerLogoutButton } from '@/components/storefront/consumer-account-actions';
+import {
+  ConsumerDeleteAccount,
+  ConsumerLogoutButton,
+} from '@/components/storefront/consumer-account-actions';
 import { ConsumerEmailChange } from '@/components/storefront/consumer-email-change';
 import { ConsumerSessions } from '@/components/storefront/consumer-sessions';
 import { StorePurchaseHeader } from '@/components/storefront/store-purchase-header';
@@ -53,7 +56,7 @@ export default async function ConsumerAccountPage({
             : ''}
         </h1>
         <p className="text-text-secondary mt-1 text-sm">
-          Acesse seus pedidos, endereços e aparelhos conectados.
+          Seus pedidos, endereços e aparelhos conectados.
         </p>
         <nav className="mt-6 grid gap-3" aria-label="Opções da conta">
           <Link
@@ -70,15 +73,7 @@ export default async function ConsumerAccountPage({
             <MapPin className="text-brand-600" aria-hidden="true" />
             Meus endereços
           </Link>
-          {authorized.scope.entitlement?.customerRelationshipEnabled ? (
-            <Link
-              href={`/${store.slug}/account/communications`}
-              className="border-border bg-surface focus-visible:ring-brand-500 flex min-h-16 items-center gap-3 rounded-xl border p-4 font-semibold focus-visible:ring-2 focus-visible:outline-none"
-            >
-              <BellRing className="text-brand-600" aria-hidden="true" />
-              Comunicações
-            </Link>
-          ) : null}
+          {/* "Comunicações" volta quando houver um canal que entregue os avisos (e-mail). */}
         </nav>
         {authorized.scope.entitlement?.consumerConvenienceV2Enabled && (
           <>
@@ -97,8 +92,15 @@ export default async function ConsumerAccountPage({
             </div>
           </>
         )}
-        <div className="mt-8">
+        <div className="mt-8 grid gap-3">
           <ConsumerLogoutButton storeSlug={store.slug} />
+          <ConsumerDeleteAccount storeSlug={store.slug} />
+          <Link
+            href={`/${store.slug}/privacidade`}
+            className="text-text-secondary min-h-11 py-3 text-center text-sm underline underline-offset-4"
+          >
+            Privacidade e seus dados
+          </Link>
         </div>
       </main>
     </div>

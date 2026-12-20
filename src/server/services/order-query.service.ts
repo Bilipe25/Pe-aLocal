@@ -37,6 +37,7 @@ import { decodeOrderCursor, encodeOrderCursor } from '@/lib/orders/cursor';
 import { getStoreDayRangeUtc } from '@/lib/time/store-time';
 import { SCHEDULED_ORDER_RELEASE_LEAD_MINUTES } from '@/features/stores/scheduling';
 import { getDb } from '@/server/database/client';
+import { getStaffCustomerProfiles } from '@/server/services/customer-block.service';
 import { NotFoundError, OrderPaymentConsistencyError } from '@/server/errors';
 import type { TenantRole } from '@/server/permissions';
 import { hasTenantPermission, Permission } from '@/server/permissions';
@@ -1232,6 +1233,7 @@ export async function getOrderDetails(
       select: {
         id: true,
         orderNumber: true,
+        customerId: true,
         customerName: true,
         origin: true,
         createdBy: { select: { id: true, name: true } },
@@ -1381,6 +1383,14 @@ export async function getOrderDetails(
         })
       : [];
 
+    // Anotação e marcadores da ficha ajudam quem prepara e entrega (ex.: alergia).
+    const staffProfile =
+      order.customerId
+        ? ((await getStaffCustomerProfiles(context.tenantId, [order.customerId])).get(
+            order.customerId,
+          ) ?? null)
+        : null;
+
     return {
       id: order.id,
       orderNumber: order.orderNumber,
@@ -1389,6 +1399,7 @@ export async function getOrderDetails(
       customer: {
         name: order.customerName ?? 'Cliente não informado',
         phone: capabilities.canViewCustomerContact ? order.customerPhone : null,
+        profile: staffProfile,
       },
       modality: order.modality,
       diningTable: {

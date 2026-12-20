@@ -19,7 +19,7 @@ export const customerRelationshipFilterSchema = z.enum([
   'RECOVERED',
 ]);
 
-export const customerRelationshipSortSchema = z.enum(['RECENT', 'FREQUENT', 'ATTENTION']);
+export const customerRelationshipSortSchema = z.enum(['RECENT', 'FREQUENT', 'ATTENTION', 'SPENT']);
 
 export const customerReturnCampaignInputSchema = z
   .object({

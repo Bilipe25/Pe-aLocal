@@ -23,6 +23,7 @@ import { getAiProvider } from '@/server/ai';
 import { isAiAvailable } from '@/server/services/ai-assistant.service';
 import { minimumPlanForFeature } from '@/domain/entitlements/plan-upgrade';
 import {
+  isCustomerListIncluded,
   isStoreFeatureAvailable,
   type StoreFeatureKey,
 } from '@/domain/entitlements/store-features';
@@ -40,7 +41,7 @@ const LOCKABLE_NAV_FEATURES: Record<LockableNavKey, StoreFeatureKey> = {
   pos: 'pos',
   kds: 'kds',
   diningRoom: 'dineInQr',
-  customers: 'consumerIdentity',
+  customers: 'advancedReports',
   loyalty: 'loyalty',
   offers: 'combosPromotions',
   reports: 'advancedReports',
@@ -187,7 +188,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
             isAiAvailable(),
           )}
           canViewCustomers={Boolean(
-            activeContext?.store.entitlement?.consumerIdentityEnabled &&
+            activeContext &&
+            isCustomerListIncluded(activeContext.store.entitlement ?? {}) &&
             activeContext?.session.tenantRole &&
             (activeContext.session.tenantRole === 'OWNER' ||
               activeContext.session.tenantRole === 'MANAGER') &&

@@ -23,6 +23,11 @@ import type { CheckoutInput, DineInCheckoutInput } from '@/schemas/checkout';
 import type { PosOrderInput } from '@/schemas/pos';
 import { getDb } from '@/server/database/client';
 import {
+  BLOCKED_CUSTOMER_MESSAGE,
+  isCustomerBlockCheckReady,
+  isCustomerPhoneBlocked,
+} from '@/server/services/customer-block.service';
+import {
   CheckoutError,
   NotFoundError,
   OrderPaymentConsistencyError,
@@ -114,6 +119,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
   const recognitionBrowserToken = dineIn || pos ? null : params.recognitionBrowserToken;
   const deviceTokenHash = dineIn || pos ? null : params.deviceTokenHash;
   const consumerSessionTokenHash = dineIn || pos ? null : params.consumerSessionTokenHash;
+  const blockCheckReady = standardInput ? await isCustomerBlockCheckReady() : false;
 
   return getDb().$transaction(
     async (tx) => {
@@ -377,6 +383,27 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
               },
             })
           : null;
+      // Logado numa conta que ainda não tem ficha nesta empresa, pedindo como
+      // visitante: se o pedido criar uma ficha nova, ela já nasce ligada à conta.
+      const visitorSessionIdentityId =
+        standardInput?.identityMode === 'VISITOR' &&
+        consumerSessionTokenHash &&
+        store.entitlement?.consumerIdentityEnabled
+          ? ((
+              await tx.consumerSession.findFirst({
+                where: {
+                  tokenHash: consumerSessionTokenHash,
+                  revokedAt: null,
+                  expiresAt: { gt: now },
+                  consumerIdentity: {
+                    customers: { none: { tenantId: store.tenantId } },
+                    OR: [{ phoneVerifiedAt: { not: null } }, { emailVerifiedAt: { not: null } }],
+                  },
+                },
+                select: { consumerIdentityId: true },
+              })
+            )?.consumerIdentityId ?? null)
+          : null;
       if (standardInput?.identityMode === 'RECOGNIZED' && !recognizedIdentity) {
         throw new CheckoutError(
           'CART_INVALID',
@@ -432,6 +459,13 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
                   customerPhone: standardInput!.customerPhone,
                   phoneNormalized: normalizePhone(standardInput!.customerPhone),
                 };
+      if (
+        blockCheckReady &&
+        resolvedIdentity.phoneNormalized &&
+        (await isCustomerPhoneBlocked(tx, store.tenantId, resolvedIdentity.phoneNormalized))
+      ) {
+        throw new CheckoutError('CART_INVALID', BLOCKED_CUSTOMER_MESSAGE, 422);
+      }
       const idempotencyFingerprint = pos
         ? createPosOrderFingerprint(posInput!, {
             customerId: resolvedIdentity.customerId,
@@ -1384,6 +1418,8 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
               customerName: resolvedIdentity.customerName ?? undefined,
               customerPhone: resolvedIdentity.customerPhone!,
               recognizedCustomerId,
+              authenticatedCustomerId: authenticatedCustomer?.id ?? null,
+              linkNewCustomerToIdentityId: visitorSessionIdentityId,
               address,
               deliveryZoneId: quote.deliveryZoneId,
               now,

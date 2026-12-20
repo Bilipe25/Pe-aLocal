@@ -493,6 +493,7 @@ enum AuditAction {
   DINING_SESSION_TRANSFERRED
   DINING_SERVICE_REQUEST_RESOLVED
   POS_MANUAL_DISCOUNT_APPLIED
+  DATA_EXPORTED
 }
 
 enum CustomizationRevisionAction {
@@ -669,6 +670,7 @@ model Tenant {
   communicationPreferences       ConsumerCommunicationPreference[]
 
   @@map("tenants")
+  customerProfiles CustomerProfile[]
 }
 
 model TenantMember {
@@ -1748,6 +1750,7 @@ model Customer {
   verificationChallenges       ConsumerVerificationChallenge[]
   relationshipSnapshots        CustomerRelationshipSnapshot[]
   returnCampaignRecipients     CustomerReturnCampaignRecipient[]
+  profile                      CustomerProfile?
 
   @@unique([tenantId, phone])
   @@unique([id, tenantId])
@@ -1889,6 +1892,29 @@ model ConsumerEmailChangeRequest {
   @@index([newEmailNormalized, status, expiresAt])
   @@index([expiresAt, status])
   @@map("consumer_email_change_requests")
+}
+
+/// Dados internos do lojista sobre a ficha: anotação, marcadores e bloqueio.
+/// Tabela separada de `customers` para não tocar no fluxo do checkout.
+model CustomerProfile {
+  id            String    @id @default(uuid())
+  tenantId      String
+  customerId    String    @unique
+  note          String?   @db.VarChar(500)
+  tags          String[]  @default([])
+  blockedAt     DateTime?
+  blockedReason String?   @db.VarChar(200)
+  blockedById   String?
+  updatedById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([customerId, tenantId])
+  @@index([tenantId, blockedAt])
+  @@map("customer_profiles")
 }
 
 model CustomerAddress {

@@ -96,11 +96,10 @@ export default async function ConsumerLoyaltyPage({
                 : 'usar no próximo pedido.'}
             </p>
             <p className="mt-4 text-sm text-[var(--store-muted-text)]">
-              Confirme seu acesso para guardar o progresso. Você continua podendo comprar sem
-              entrar.
+              Entre para guardar seus pontos. Você continua podendo comprar sem entrar.
             </p>
             <Button asChild className="storefront-primary-bg mt-5 min-h-11 w-full text-white">
-              <Link href={`/${store.slug}/orders`}>Confirmar meu acesso</Link>
+              <Link href={`/${store.slug}/orders#entrar`}>Entrar</Link>
             </Button>
           </section>
         ) : (

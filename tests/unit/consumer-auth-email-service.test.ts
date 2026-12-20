@@ -59,9 +59,15 @@ function verificationDb(input: {
   identityFindUnique?: ReturnType<typeof vi.fn>;
   identityUpsert?: ReturnType<typeof vi.fn>;
   identityUpdate?: ReturnType<typeof vi.fn>;
+  orderFindFirst?: ReturnType<typeof vi.fn>;
+  orderCount?: ReturnType<typeof vi.fn>;
 }) {
   const tx = {
     $executeRaw: vi.fn().mockResolvedValue(1),
+    order: {
+      findFirst: input.orderFindFirst ?? vi.fn().mockResolvedValue(null),
+      count: input.orderCount ?? vi.fn().mockResolvedValue(0),
+    },
     consumerVerificationChallenge: {
       findFirst: vi.fn().mockResolvedValue(input.currentChallenge ?? input.outerChallenge),
       update: vi.fn().mockResolvedValue({}),
@@ -122,13 +128,14 @@ describe('consumer email verification service', () => {
     expect(tx.consumerSession.create).toHaveBeenCalledTimes(1);
   });
 
-  it('adds email to the same legacy phone identity only after an exact strong claim', async () => {
+  it('links by email only a customer record born with the claimed order', async () => {
     const challenge = await emailChallenge({
       purpose: 'ORDER_CLAIM',
       phoneNormalized: '5585999999999',
       claimCustomerId: 'customer-1',
       claimOrderId: 'order-1',
     });
+    const orderCreatedAt = new Date('2026-12-01T12:00:00Z');
     const customerFindFirst = vi
       .fn()
       .mockResolvedValueOnce({
@@ -137,6 +144,7 @@ describe('consumer email verification service', () => {
         phoneNormalized: '5585999999999',
         consumerIdentityId: 'legacy-phone-identity',
       })
+      .mockResolvedValueOnce({ createdAt: new Date(orderCreatedAt.getTime() + 5) })
       .mockResolvedValueOnce(null);
     const identityFindUnique = vi
       .fn()
@@ -148,6 +156,7 @@ describe('consumer email verification service', () => {
       customerFindFirst,
       identityFindUnique,
       identityUpdate,
+      orderFindFirst: vi.fn().mockResolvedValue({ createdAt: orderCreatedAt }),
     });
     mocks.getDb.mockReturnValue(db);
 
@@ -170,6 +179,92 @@ describe('consumer email verification service', () => {
     );
   });
 
+  it('refuses an email link when the customer record already had other orders', async () => {
+    const challenge = await emailChallenge({
+      purpose: 'ORDER_CLAIM',
+      phoneNormalized: '5585999999999',
+      claimCustomerId: 'customer-1',
+      claimOrderId: 'order-1',
+    });
+    const customerFindFirst = vi
+      .fn()
+      .mockResolvedValueOnce({
+        id: 'customer-1',
+        name: 'Vítima',
+        phoneNormalized: '5585999999999',
+        consumerIdentityId: null,
+      })
+      .mockResolvedValueOnce({ createdAt: new Date('2025-01-01T00:00:00Z') });
+    const { db, tx } = verificationDb({
+      outerChallenge: challenge,
+      customerFindFirst,
+      orderFindFirst: vi.fn().mockResolvedValue({ createdAt: new Date('2026-12-01T12:00:00Z') }),
+      orderCount: vi.fn().mockResolvedValue(3),
+    });
+    mocks.getDb.mockReturnValue(db);
+
+    await expect(
+      verifyConsumerCode({ storeSlug: 'loja-teste', challengeToken, code: '000000' }),
+    ).rejects.toThrow('só um pedido novo pode ser guardado por e-mail');
+    expect(tx.customer.update).not.toHaveBeenCalled();
+    expect(tx.consumerIdentity.upsert).not.toHaveBeenCalled();
+    expect(tx.consumerSession.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses an order claim by email before sending a code when the record is old', async () => {
+    const db = {
+      store: { findFirst: vi.fn().mockResolvedValue(scope) },
+      order: {
+        findFirst: vi
+          .fn()
+          .mockResolvedValueOnce({
+            id: 'order-1',
+            customerId: 'customer-1',
+            customerPhoneNormalized: '5585999999999',
+            customer: { phoneNormalized: '5585999999999' },
+          })
+          .mockResolvedValueOnce({ createdAt: new Date('2026-12-01T12:00:00Z') }),
+        count: vi.fn().mockResolvedValue(0),
+      },
+      customer: {
+        findFirst: vi.fn().mockResolvedValue({ createdAt: new Date('2025-01-01T00:00:00Z') }),
+      },
+    };
+    mocks.getDb.mockReturnValue(db);
+
+    await expect(
+      resolveConsumerVerificationContext({
+        storeSlug: 'loja-teste',
+        request: {
+          purpose: 'ORDER_CLAIM',
+          email: 'golpista@example.com',
+          trackingToken: '6f1c1c1e-8d3b-4c1a-9b7e-1f2a3b4c5d6e',
+        },
+      }),
+    ).rejects.toThrow('só um pedido novo pode ser guardado por e-mail');
+    expect(db.order.findFirst).toHaveBeenNthCalledWith(1, {
+      where: expect.objectContaining({ status: 'DELIVERED' }),
+      select: expect.any(Object),
+    });
+  });
+
+  it('refuses a device claim when codes go by email', async () => {
+    const db = {
+      store: { findFirst: vi.fn().mockResolvedValue(scope) },
+      customerDeviceRecognition: { findFirst: vi.fn() },
+    };
+    mocks.getDb.mockReturnValue(db);
+
+    await expect(
+      resolveConsumerVerificationContext({
+        storeSlug: 'loja-teste',
+        request: { purpose: 'DEVICE_CLAIM', email: 'golpista@example.com' },
+        deviceToken: 'x'.repeat(43),
+      }),
+    ).rejects.toThrow('só um pedido novo pode ser guardado por e-mail');
+    expect(db.customerDeviceRecognition.findFirst).not.toHaveBeenCalled();
+  });
+
   it('rejects an email already owned by another identity instead of replacing a link', async () => {
     const challenge = await emailChallenge({
       purpose: 'ORDER_CLAIM',
@@ -182,12 +277,14 @@ describe('consumer email verification service', () => {
       name: 'Cliente',
       phoneNormalized: '5585999999999',
       consumerIdentityId: 'legacy-phone-identity',
+      createdAt: new Date('2026-12-01T12:00:01Z'),
     });
     const identityFindUnique = vi.fn().mockResolvedValue({ id: 'another-email-identity' });
     const { db, tx } = verificationDb({
       outerChallenge: challenge,
       customerFindFirst,
       identityFindUnique,
+      orderFindFirst: vi.fn().mockResolvedValue({ createdAt: new Date('2026-12-01T12:00:00Z') }),
     });
     mocks.getDb.mockReturnValue(db);
 

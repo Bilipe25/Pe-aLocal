@@ -7,6 +7,7 @@ import { normalizePhone } from '@/lib/brazil';
 import { buildOrderCompositionSignature } from '@/server/services/consumer-repurchase.service';
 import type { PosOrderInput, PosQuoteInput } from '@/schemas/pos';
 import { getDb } from '@/server/database/client';
+import { getStaffCustomerProfiles } from '@/server/services/customer-block.service';
 import { AuthorizationError, BusinessRuleError, CheckoutError } from '@/server/errors';
 import { hasTenantPermission, Permission } from '@/server/permissions';
 import { createOrder } from '@/server/repositories/order.repository';
@@ -254,7 +255,6 @@ export function buildPosCustomerSearchSql(input: {
         COUNT(DISTINCT order_row.id)::bigint AS "orderCount"
       FROM orders order_row
       INNER JOIN order_items item ON item."orderId" = order_row.id
-        AND item."tenantId" = order_row."tenantId" AND item."storeId" = order_row."storeId"
       WHERE order_row."tenantId" = ${input.tenantId}
         AND order_row."storeId" = ${input.storeId}
         AND order_row."customerId" IN (SELECT id FROM matched)
@@ -407,8 +407,13 @@ export async function searchPosCustomers(search: string) {
       }
     }
   }
+  const staffProfiles = await getStaffCustomerProfiles(
+    context.session.tenantId,
+    customers.map((customer) => customer.id),
+  );
   return customers.map((customer) => ({
     ...customer,
+    profile: staffProfiles.get(customer.id) ?? null,
     completedOrders: Number(customer.completedOrders),
     totalSpent: Number(customer.totalSpent),
     mostOrderedCount: Number(customer.mostOrderedCount ?? 0),

@@ -217,6 +217,8 @@ export interface OrderDetailsDTO {
   customer: {
     name: string;
     phone: string | null;
+    /** Anotação interna e marcadores da ficha (só para a equipe). */
+    profile?: { note: string | null; tags: string[]; blocked: boolean } | null;
   };
   modality: OrderModality;
   diningTable: {

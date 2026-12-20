@@ -78,6 +78,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   DINING_SESSION_TRANSFERRED: 'Mesa transferida',
   DINING_SERVICE_REQUEST_RESOLVED: 'Chamado da mesa atendido',
   POS_MANUAL_DISCOUNT_APPLIED: 'Desconto manual no PDV',
+  DATA_EXPORTED: 'Dados exportados',
 };
 
 /** Nome das entidades mais comuns; as demais aparecem como estão. */

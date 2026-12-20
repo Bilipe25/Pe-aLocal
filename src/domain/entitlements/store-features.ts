@@ -32,7 +32,7 @@ export const STORE_FEATURE_DEFINITIONS = {
     key: 'consumerIdentity',
     label: 'Conta do cliente',
     description:
-      'O cliente entra com o celular, vê os pedidos em qualquer aparelho e a loja ganha a lista de clientes.',
+      'O cliente entra com um código, vê os pedidos em qualquer aparelho e guarda endereços e benefícios.',
     entitlementField: 'consumerIdentityEnabled',
     implementationStatus: 'AVAILABLE',
   },
@@ -107,6 +107,17 @@ export function isStoreFeatureEntitled(
   feature: StoreFeatureKey,
 ): boolean {
   return entitlement[STORE_FEATURE_DEFINITIONS[feature].entitlementField] === true;
+}
+
+/**
+ * A lista de Clientes sai dos pedidos, então não depende da conta do cliente:
+ * entra com os relatórios avançados (plano Profissional) ou com a conta.
+ */
+export function isCustomerListIncluded(entitlement: EntitlementFlags): boolean {
+  return (
+    isStoreFeatureAvailable(entitlement, 'advancedReports') ||
+    isStoreFeatureAvailable(entitlement, 'consumerIdentity')
+  );
 }
 
 export function isStoreFeatureAvailable(

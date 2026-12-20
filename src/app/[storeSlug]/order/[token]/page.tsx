@@ -23,6 +23,7 @@ import {
 import { StorePurchaseHeader } from '@/components/storefront/store-purchase-header';
 import { ConsumerAuthPanel } from '@/components/storefront/consumer-auth-panel';
 import { getConsumerVerificationMethod } from '@/server/consumer-verification/provider';
+import { canOfferOrderClaim } from '@/server/services/consumer-auth.service';
 import { privateCustomerOrderChannel } from '@/lib/pusher/customer-channel';
 import {
   getPublicPaymentStatusLabel,
@@ -385,10 +386,11 @@ export default async function OrderPage({ params }: OrderPageProps) {
               Falar com a loja no WhatsApp
             </a>
           ) : null}
-          {/* Com o pedido em andamento, o convite de conta só disputa atenção. */}
-          {order.customerId &&
-          order.store.entitlement?.consumerIdentityEnabled &&
-          (order.status === 'DELIVERED' || order.status === 'CANCELLED') ? (
+          {/* Só depois da entrega, com o envio de código ligado e se a ficha
+              ainda não tem conta (o servidor recusa a ligação nos outros casos). */}
+          {order.store.entitlement?.consumerIdentityEnabled &&
+          order.status === 'DELIVERED' &&
+          (await canOfferOrderClaim(order.id)) ? (
             <ConsumerAuthPanel
               storeSlug={order.store.slug}
               storeName={order.store.name}

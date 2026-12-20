@@ -30,6 +30,10 @@ interface PersistCheckoutCustomerParams {
   customerName?: string;
   customerPhone?: string;
   recognizedCustomerId?: string | null;
+  /** Ficha do cliente logado (modo AUTHENTICATED), já conferida pela sessão. */
+  authenticatedCustomerId?: string | null;
+  /** Conta logada sem ficha nesta empresa: a ficha criada por este pedido nasce ligada a ela. */
+  linkNewCustomerToIdentityId?: string | null;
   address?: CheckoutCustomerAddress | null;
   deliveryZoneId?: string | null;
   now: Date;
@@ -54,6 +58,8 @@ export async function persistCheckoutCustomerAfterOrder({
   customerName,
   customerPhone,
   recognizedCustomerId = null,
+  authenticatedCustomerId = null,
+  linkNewCustomerToIdentityId = null,
   address = null,
   deliveryZoneId = null,
   now,
@@ -78,7 +84,7 @@ export async function persistCheckoutCustomerAfterOrder({
 
   const existing = await tx.customer.findUnique({
     where: { tenantId_phoneNormalized: { tenantId, phoneNormalized } },
-    select: { id: true, name: true, recognitionEnabled: true },
+    select: { id: true, name: true, recognitionEnabled: true, consumerIdentityId: true },
   });
 
   if (
@@ -86,6 +92,41 @@ export async function persistCheckoutCustomerAfterOrder({
     (recognizedCustomerId && existing?.id !== recognizedCustomerId)
   ) {
     return { customerId: null, addressId: null, nameConflict: true };
+  }
+
+  // Ficha ligada a uma conta só recebe pedidos feitos com essa conta ou pelo
+  // aparelho já reconhecido. Sem isso, quem soubesse nome e telefone de alguém
+  // colocaria um pedido na ficha dessa pessoa e veria os dados dela pela conta.
+  if (
+    existing?.consumerIdentityId &&
+    existing.id !== authenticatedCustomerId &&
+    existing.id !== recognizedCustomerId
+  ) {
+    return { customerId: null, addressId: null, nameConflict: false };
+  }
+
+  // A ficha nova é só deste pedido, então ligá-la à conta não expõe nada antigo
+  // (mesma regra da ligação por e-mail no acompanhamento).
+  let identityLink: {
+    consumerIdentityId: string;
+    consumerIdentityLinkedAt: Date;
+    consumerIdentityLinkProof: 'ORDER_PUBLIC_TOKEN';
+  } | null = null;
+  if (!existing && linkNewCustomerToIdentityId) {
+    await tx.$executeRaw`
+      SELECT pg_advisory_xact_lock(hashtextextended(${`consumer-customer:${tenantId}:${linkNewCustomerToIdentityId}`}, 0))
+    `;
+    const alreadyLinked = await tx.customer.findFirst({
+      where: { tenantId, consumerIdentityId: linkNewCustomerToIdentityId },
+      select: { id: true },
+    });
+    if (!alreadyLinked) {
+      identityLink = {
+        consumerIdentityId: linkNewCustomerToIdentityId,
+        consumerIdentityLinkedAt: now,
+        consumerIdentityLinkProof: 'ORDER_PUBLIC_TOKEN',
+      };
+    }
   }
 
   const customer = existing
@@ -105,6 +146,7 @@ export async function persistCheckoutCustomerAfterOrder({
           phoneNormalized,
           recognitionEnabled: true,
           lastOrderAt: now,
+          ...identityLink,
         },
         select: { id: true },
       });

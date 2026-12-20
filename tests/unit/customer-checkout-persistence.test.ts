@@ -39,6 +39,7 @@ function createTx() {
     $executeRaw: vi.fn().mockResolvedValue(1),
     customer: {
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
       update: vi.fn(),
       create: vi.fn(),
     },
@@ -112,6 +113,112 @@ describe('persistência opcional do consumidor após o pedido', () => {
     expect(tx.customer.update).not.toHaveBeenCalled();
     expect(tx.customer.create).not.toHaveBeenCalled();
     expect(tx.order.update).not.toHaveBeenCalled();
+  });
+
+  it('pedido de visitante não entra na ficha que já tem conta', async () => {
+    const tx = createTx();
+    tx.customer.findUnique.mockResolvedValue({
+      id: 'customer-a',
+      name: 'João Martins',
+      recognitionEnabled: true,
+      consumerIdentityId: 'identity-vitima',
+    });
+
+    const result = await persistCheckoutCustomerAfterOrder({
+      tx: tx as never,
+      tenantId: 'tenant-a',
+      storeId: 'store-a',
+      orderId: 'order-a',
+      input,
+      address,
+      deliveryZoneId: input.deliveryZoneId,
+      now,
+    });
+
+    expect(result).toEqual({ customerId: null, addressId: null, nameConflict: false });
+    expect(tx.customer.update).not.toHaveBeenCalled();
+    expect(tx.customerAddress.create).not.toHaveBeenCalled();
+    expect(tx.order.update).not.toHaveBeenCalled();
+  });
+
+  it('pedido feito com a própria conta continua entrando na ficha ligada', async () => {
+    const tx = createTx();
+    tx.customer.findUnique.mockResolvedValue({
+      id: 'customer-a',
+      name: 'João Martins',
+      recognitionEnabled: true,
+      consumerIdentityId: 'identity-a',
+    });
+    tx.customer.update.mockResolvedValue({ id: 'customer-a' });
+    tx.order.update.mockResolvedValue({ id: 'order-a' });
+
+    const result = await persistCheckoutCustomerAfterOrder({
+      tx: tx as never,
+      tenantId: 'tenant-a',
+      storeId: 'store-a',
+      orderId: 'order-a',
+      input,
+      authenticatedCustomerId: 'customer-a',
+      now,
+    });
+
+    expect(result).toEqual({ customerId: 'customer-a', addressId: null, nameConflict: false });
+    expect(tx.order.update).toHaveBeenCalledWith({
+      where: { id: 'order-a' },
+      data: { customerId: 'customer-a' },
+    });
+  });
+
+  it('ficha nova criada por quem está logado já nasce ligada à conta', async () => {
+    const tx = createTx();
+    tx.customer.findUnique.mockResolvedValue(null);
+    tx.customer.findFirst.mockResolvedValue(null);
+    tx.customer.create.mockResolvedValue({ id: 'customer-new' });
+    tx.order.update.mockResolvedValue({ id: 'order-a' });
+
+    await persistCheckoutCustomerAfterOrder({
+      tx: tx as never,
+      tenantId: 'tenant-a',
+      storeId: 'store-a',
+      orderId: 'order-a',
+      input,
+      linkNewCustomerToIdentityId: 'identity-a',
+      now,
+    });
+
+    expect(tx.customer.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          consumerIdentityId: 'identity-a',
+          consumerIdentityLinkProof: 'ORDER_PUBLIC_TOKEN',
+        }),
+      }),
+    );
+  });
+
+  it('não liga a conta a uma ficha que já existia pelo telefone', async () => {
+    const tx = createTx();
+    tx.customer.findUnique.mockResolvedValue({
+      id: 'customer-a',
+      name: 'João Martins',
+      recognitionEnabled: true,
+      consumerIdentityId: null,
+    });
+    tx.customer.update.mockResolvedValue({ id: 'customer-a' });
+    tx.order.update.mockResolvedValue({ id: 'order-a' });
+
+    await persistCheckoutCustomerAfterOrder({
+      tx: tx as never,
+      tenantId: 'tenant-a',
+      storeId: 'store-a',
+      orderId: 'order-a',
+      input,
+      linkNewCustomerToIdentityId: 'identity-a',
+      now,
+    });
+
+    const data = tx.customer.update.mock.calls[0][0].data as Record<string, unknown>;
+    expect(data).not.toHaveProperty('consumerIdentityId');
   });
 
   it('não reativa silenciosamente reconhecimento previamente desabilitado', async () => {

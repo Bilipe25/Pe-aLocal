@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 
+import { CustomerStaffNotes } from '@/components/shared/customer-staff-notes';
 import { Button } from '@/components/ui/button';
 import {
   formatElapsedMinutes,
@@ -507,6 +508,7 @@ function OrderDetails({
                           : 'Contato protegido'}
                       </p>
                     ) : null}
+                    <CustomerStaffNotes profile={order.customer.profile} className="mt-2" />
                   </div>
                 </div>
                 {order.customer.phone && normalizedPhone ? (

@@ -47,6 +47,10 @@ import {
   isSizeGroup,
   sizeFlavorLimitLabel,
 } from '@/domain/catalog/pizza-sizes';
+import {
+  CustomerStaffNotes,
+  type CustomerStaffProfile,
+} from '@/components/shared/customer-staff-notes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -159,6 +163,7 @@ interface CustomerLookup {
   classification: 'NEW' | 'RECURRING' | 'LAPSED' | null;
   mostOrderedProductName: string | null;
   mostOrderedCount: number;
+  profile?: CustomerStaffProfile;
   v2Enabled: boolean;
   usualOrder: { orderId: string; occurrences: number; summary: string } | null;
   addresses: Array<{
@@ -2151,6 +2156,7 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
                         <span className="text-text-secondary mt-0.5 block text-xs">
                           {customer.phone}
                         </span>
+                        <CustomerStaffNotes profile={customer.profile} className="mt-1" />
                       </span>
                       <span className="text-right">
                         <strong className="block font-mono text-sm">
@@ -2177,6 +2183,7 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
                   <p className="text-success font-semibold">
                     Cliente encontrado · {customerLookup.name}
                   </p>
+                  <CustomerStaffNotes profile={customerLookup.profile} className="mt-2" />
                   <p className="text-success mt-1 text-xs">
                     {customerLookup.completedOrders} compra(s) concluída(s) ·{' '}
                     {formatCurrency(customerLookup.totalSpent)}
