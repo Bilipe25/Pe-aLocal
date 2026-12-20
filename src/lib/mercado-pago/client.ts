@@ -63,7 +63,18 @@ function providerErrorMetadata(payload: unknown, status: number) {
         typeof pathCandidate === 'string' && SAFE_PROVIDER_PATH.test(pathCandidate)
           ? pathCandidate
           : null;
-      return issueCode && path ? [{ code: issueCode, path }] : [];
+      if (issueCode && path) return [{ code: issueCode, path }];
+      // A Orders API devolve os detalhes como frases ("'$.items[0].title' - ..."):
+      // guardamos só o caminho do campo, nunca o texto ou o valor.
+      const details = Array.isArray(record.details) ? record.details : [];
+      return issueCode
+        ? details.flatMap((detail) => {
+            const match = typeof detail === 'string' ? /^'\$\.([^']+)'/.exec(detail) : null;
+            return match?.[1] && SAFE_PROVIDER_PATH.test(match[1])
+              ? [{ code: issueCode, path: match[1] }]
+              : [];
+          })
+        : [];
     })
     .slice(0, 8);
 
