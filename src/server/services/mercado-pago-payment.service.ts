@@ -1380,6 +1380,9 @@ export async function ensureMercadoPagoPixCreated(
       console.info('[MP_ORDER_CREATED]', {
         mercadoPagoPaymentId: local.id,
         orderId: local.orderId,
+        // Só se veio ou não: o valor do Device ID não vai para o registro.
+        withDetails: sendDetails,
+        withDeviceSessionId: Boolean(options.deviceSessionId),
       });
     } catch (error) {
       lastError = error;

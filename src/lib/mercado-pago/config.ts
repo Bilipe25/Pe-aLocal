@@ -55,6 +55,16 @@ export const MERCADO_PAGO_PIX_EXPIRATION = 'PT30M';
 
 type MercadoPagoRuntimeEnv = Record<string, string | undefined>;
 
+/**
+ * Chave pública da aplicação, usada só para iniciar o SDK MercadoPago.js no
+ * checkout (gera o Device ID). É pública por natureza; sem ela o checkout
+ * segue sem o SDK.
+ */
+export function getMercadoPagoPublicKey(env: MercadoPagoRuntimeEnv = process.env) {
+  const value = env.MERCADO_PAGO_PUBLIC_KEY?.trim();
+  return value && /^(APP_USR|TEST)-[A-Za-z0-9-]{8,120}$/u.test(value) ? value : undefined;
+}
+
 export function isMercadoPagoEnabled(env: MercadoPagoRuntimeEnv = process.env): boolean {
   return String(env.MERCADO_PAGO_ENABLED) === 'true';
 }

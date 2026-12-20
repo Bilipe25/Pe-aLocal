@@ -2002,7 +2002,7 @@ export function CheckoutForm({
 
   return (
     <form className="storefront-checkout-form" onSubmit={handleFormSubmit} noValidate>
-      {onlinePayment ? <MercadoPagoDeviceScript /> : null}
+      {onlinePixMethod ? <MercadoPagoDeviceScript publicKey={onlinePixMethod.publicKey} /> : null}
       <nav aria-label="Etapas do checkout" className="storefront-checkout-progress">
         <ol className="grid grid-cols-4 gap-2">
           {STEPS.map((candidate, index) => {

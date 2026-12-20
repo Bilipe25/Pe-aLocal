@@ -9,6 +9,7 @@ import { PUBLIC_TENANT_STATUSES } from '@/domain/tenants/public-visibility';
 import { resolvePublicCustomization } from '@/features/customization/public';
 import { storeAssetUrl } from '@/features/assets/urls';
 import {
+  getMercadoPagoPublicKey,
   isMercadoPagoEnabled,
   isMercadoPagoOrdersCredentialReady,
 } from '@/lib/mercado-pago/config';
@@ -724,6 +725,7 @@ async function getPurchaseStoreFromDb(slug: string) {
                 process.env.APP_ENV === 'production'
                   ? ('PRODUCTION' as const)
                   : ('SANDBOX' as const),
+              publicKey: getMercadoPagoPublicKey(),
             },
             ...manualMethods
               .filter((method) => method !== 'PIX')
