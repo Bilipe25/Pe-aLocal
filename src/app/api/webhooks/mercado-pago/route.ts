@@ -85,6 +85,9 @@ export async function POST(request: Request) {
     console.warn('[MP_WEBHOOK_INVALID_SIGNATURE]', { reason: signatureVerification.reason });
     return response(401);
   }
+  if (signatureVerification.idCasing === 'lowercase') {
+    console.info('[MP_WEBHOOK_SIGNATURE_LOWERCASE_ID]');
+  }
 
   let payload: unknown;
   try {

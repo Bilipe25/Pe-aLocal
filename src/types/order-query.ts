@@ -273,6 +273,8 @@ export interface OrderDetailsDTO {
     refundedAt: string | null;
     refundReasonCode: string | null;
     refundAmount: number | null;
+    /** Id da order no Mercado Pago (Pix automático). */
+    providerOrderId?: string | null;
   };
   status: OrderStatus;
   promisedFulfillmentMinAt: string | null;

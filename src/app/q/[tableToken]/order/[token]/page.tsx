@@ -79,6 +79,8 @@ export default async function DineInOrderPage({
             storeSlug={order.store.slug}
             publicToken={order.publicToken}
             timeZone={order.store.timeZone}
+            amount={order.total}
+            storeName={order.store.name}
             initialPayment={{
               creationStatus: order.mercadoPagoPayment.creationStatus,
               qrCode: order.mercadoPagoPayment.qrCode,

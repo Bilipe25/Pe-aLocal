@@ -100,21 +100,25 @@ export const mercadoPagoOrderSearchSchema = z.object({
 export const mercadoPagoSellerProfileSchema = z.object({
   id: stringId,
   tags: z.array(z.string()).default([]),
+  // Apelido público da conta; só para o lojista conferir qual conta conectou.
+  nickname: z.string().trim().max(100).optional().catch(undefined),
 });
 
-export const mercadoPagoWebhookSchema = z
-  .object({
-    id: stringId,
-    live_mode: z.boolean(),
-    type: z.enum(['orders', 'order', 'mp-connect']),
-    action: z.string(),
-    user_id: stringId,
-    application_id: stringId,
-    api_version: z.string().optional(),
-    date_created: z.string().optional(),
-    data: z.object({ id: stringId }).strict(),
-  })
-  .strict();
+// Os webhooks leem só o que usam e ignoram campos extras (por exemplo `items`,
+// `refunds` ou `total_refunded_amount`): um campo novo do provedor não pode
+// fazer o evento ser recusado. A segurança vem da assinatura e da consulta da
+// order no backend, nunca do corpo.
+export const mercadoPagoWebhookSchema = z.object({
+  id: stringId,
+  live_mode: z.boolean(),
+  type: z.enum(['orders', 'order', 'mp-connect']),
+  action: z.string(),
+  user_id: stringId,
+  application_id: stringId,
+  api_version: z.string().optional(),
+  date_created: z.string().optional(),
+  data: z.object({ id: stringId }),
+});
 
 /**
  * Algumas notificações reais de Orders são entregues sem `id` no nível raiz
@@ -122,69 +126,57 @@ export const mercadoPagoWebhookSchema = z
  * corpo continua sem autoridade: apenas o ID é normalizado e a order é
  * consultada novamente no backend antes de qualquer transição local.
  */
-export const mercadoPagoExpandedOrderWebhookSchema = z
-  .object({
-    action: z.string().regex(/^order\./u),
-    api_version: z.string().optional(),
-    application_id: stringId,
-    id: stringId.optional(),
-    data: z
-      .object({
-        currency_id: z.string().min(1),
-        external_reference: z.string().min(1),
-        id: stringId,
-        status: z.string().min(1),
-        status_detail: z.string().min(1),
-        total_amount: z.union([z.string(), z.number()]),
-        total_paid_amount: z.union([z.string(), z.number()]),
-        transactions: z
-          .object({
-            payments: z.array(z.unknown()).min(1),
-          })
-          .strict(),
-        type: z.string().min(1),
-        version: z.union([z.string(), z.number()]),
-      })
-      .strict(),
-    date_created: z.string().min(1),
-    live_mode: z.boolean(),
-    type: z.literal('order'),
-    user_id: stringId,
-  })
-  .strict();
+export const mercadoPagoExpandedOrderWebhookSchema = z.object({
+  action: z.string().regex(/^order\./u),
+  api_version: z.string().optional(),
+  application_id: stringId,
+  id: stringId.optional(),
+  data: z.object({
+    currency_id: z.string().min(1),
+    external_reference: z.string().min(1),
+    id: stringId,
+    status: z.string().min(1),
+    status_detail: z.string().min(1),
+    total_amount: z.union([z.string(), z.number()]),
+    total_paid_amount: z.union([z.string(), z.number()]),
+    transactions: z.object({
+      payments: z.array(z.unknown()).min(1),
+    }),
+    type: z.string().min(1),
+    version: z.union([z.string(), z.number()]),
+  }),
+  date_created: z.string().min(1),
+  live_mode: z.boolean(),
+  type: z.literal('order'),
+  user_id: stringId,
+});
 
 /**
  * O botão "Testar URL" do painel envia uma sondagem assinada com uma order
  * fictícia expandida, sem o identificador do evento no nível raiz. Essa
  * sondagem comprova apenas conectividade e não pode entrar na reconciliação.
  */
-export const mercadoPagoWebhookUrlValidationProbeSchema = z
-  .object({
-    action: z.string().regex(/^order\./u),
-    api_version: z.string().optional(),
-    application_id: stringId,
-    data: z
-      .object({
-        external_reference: z.string().min(1),
-        id: stringId,
-        status: z.string().min(1),
-        status_detail: z.string().min(1),
-        total_paid_amount: z.union([z.string(), z.number()]),
-        transactions: z
-          .object({
-            payments: z.array(z.unknown()).min(1),
-          })
-          .strict(),
-        type: z.string().min(1),
-        version: z.union([z.string(), z.number()]),
-      })
-      .strict(),
-    date_created: z.string().optional(),
-    live_mode: z.boolean(),
-    type: z.literal('order'),
-    user_id: stringId,
-  })
-  .strict();
+export const mercadoPagoWebhookUrlValidationProbeSchema = z.object({
+  action: z.string().regex(/^order\./u),
+  api_version: z.string().optional(),
+  application_id: stringId,
+  data: z.object({
+    external_reference: z.string().min(1),
+    id: stringId,
+    status: z.string().min(1),
+    status_detail: z.string().min(1),
+    total_paid_amount: z.union([z.string(), z.number()]),
+    transactions: z.object({
+      payments: z.array(z.unknown()).min(1),
+    }),
+    type: z.string().min(1),
+    version: z.union([z.string(), z.number()]),
+  }),
+  date_created: z.string().optional(),
+  live_mode: z.boolean(),
+  type: z.literal('order'),
+  user_id: stringId,
+});
 
 export type MercadoPagoCreatedOrder = z.infer<typeof mercadoPagoCreatedOrderSchema>;
 export type MercadoPagoOrder = z.infer<typeof mercadoPagoOrderSchema>;

@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { projectWebPushDispatch } from '@/server/services/web-push-dispatch.service';
 
-function database(eventType: string, status: string) {
+function database(
+  eventType: string,
+  status: string,
+  options: { paymentStatus?: string; cancellationReasonCode?: string } = {},
+) {
   const orderId = '00000000-0000-4000-8000-000000000001';
   const transaction = {
     webPushDispatch: {
@@ -31,11 +35,16 @@ function database(eventType: string, status: string) {
           orderId,
           orderNumber: 42,
           status,
-          paymentStatus: 'PENDING',
+          paymentStatus: options.paymentStatus ?? 'PENDING',
           version: 2,
           occurredAt: '2026-08-10T12:00:00.000Z',
         },
       }),
+    },
+    order: {
+      findUnique: vi
+        .fn()
+        .mockResolvedValue({ cancellationReasonCode: options.cancellationReasonCode ?? null }),
     },
     $transaction: vi.fn(async (callback: (tx: typeof transaction) => unknown) =>
       callback(transaction),
@@ -81,5 +90,31 @@ describe('projeção Web Push', () => {
       reason: 'ineligible',
     });
     expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('não avisa por push o cancelamento de um Pix que nem chegou a ser gerado', async () => {
+    const { db, transaction } = database('ORDER_CANCELLED', 'CANCELLED', {
+      paymentStatus: 'FAILED',
+      cancellationReasonCode: 'ONLINE_PAYMENT_CREATION_FAILED',
+    });
+    const result = await projectWebPushDispatch(db as never, 'event-1');
+
+    expect(result.projected).toBe(true);
+    expect(transaction.orderPushSubscription.findMany).not.toHaveBeenCalled();
+    expect(transaction.webPushDelivery.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: [] }),
+    );
+    expect(transaction.webPushDispatch.update).toHaveBeenCalled();
+  });
+
+  it('continua avisando o cancelamento por Pix vencido', async () => {
+    const { transaction, db } = database('ORDER_CANCELLED', 'CANCELLED', {
+      paymentStatus: 'FAILED',
+      cancellationReasonCode: 'PIX_EXPIRED',
+    });
+    const result = await projectWebPushDispatch(db as never, 'event-1');
+
+    expect(result).toEqual({ projected: true, deliveries: 1 });
+    expect(transaction.orderPushSubscription.findMany).toHaveBeenCalled();
   });
 });

@@ -15,6 +15,56 @@ async function sha256Hex(value: string) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+const noStore = { 'Cache-Control': 'private, no-store' };
+
+/**
+ * Consulta só o banco local: o webhook e a varredura do worker mantêm o status
+ * atualizado. A tela do cliente usa esta leitura no acompanhamento periódico e
+ * deixa o POST (que consulta o Mercado Pago) para a criação e o "Já paguei".
+ */
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ storeSlug: string; token: string }> },
+) {
+  const { storeSlug, token } = await context.params;
+  const limit = await getRateLimiter().check({
+    identifier: `pix-status:${await sha256Hex(token)}`,
+    ...RATE_LIMITS.readProviderPaymentStatus,
+    strict: isDeployedRuntime(),
+  });
+  if (!limit.allowed || limit.unavailable) {
+    return NextResponse.json(
+      { error: 'Tente novamente em instantes.' },
+      { status: 429, headers: noStore },
+    );
+  }
+  const order = await getDb().order.findFirst({
+    where: {
+      publicToken: token,
+      publicTokenExpiresAt: { gt: new Date() },
+      store: { slug: storeSlug },
+      payment: { provider: 'MERCADO_PAGO' },
+    },
+    select: { id: true, paymentStatus: true },
+  });
+  if (!order) {
+    return NextResponse.json(
+      { error: 'Pagamento não encontrado.' },
+      { status: 404, headers: noStore },
+    );
+  }
+  const presentation = await getMercadoPagoPaymentPresentation(order.id);
+  return NextResponse.json(
+    {
+      paymentStatus: order.paymentStatus,
+      payment: presentation
+        ? { ...presentation, expiresAt: presentation.expiresAt?.toISOString() ?? null }
+        : null,
+    },
+    { headers: noStore },
+  );
+}
+
 export async function POST(
   _request: Request,
   context: { params: Promise<{ storeSlug: string; token: string }> },

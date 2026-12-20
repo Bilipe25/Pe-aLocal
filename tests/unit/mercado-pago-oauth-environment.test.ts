@@ -215,9 +215,9 @@ describe('ambiente e credencial do OAuth Mercado Pago', () => {
     });
 
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe('https://api.mercadolibre.com/users/me');
-    expect(seller).toEqual({ id: '123', tags: ['normal', 'test_user'] });
+    // O apelido é mostrado ao lojista para conferir a conta; o e-mail nunca é guardado.
+    expect(seller).toEqual({ id: '123', tags: ['normal', 'test_user'], nickname: 'TESTSELLER' });
     expect(seller).not.toHaveProperty('email');
-    expect(seller).not.toHaveProperty('nickname');
   });
 
   it('não inclui secrets do request no erro do provedor', async () => {

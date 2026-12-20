@@ -243,7 +243,9 @@ export function CustomerOrderTracking({
   const canRebuildOnlineOrder =
     state.cancellationReasonCode === 'ONLINE_PAYMENT_CREATION_FAILED' ||
     state.cancellationReasonCode === 'PIX_EXPIRED' ||
-    state.cancellationReasonCode === 'PROVIDER_CANCELLED';
+    state.cancellationReasonCode === 'PROVIDER_CANCELLED' ||
+    // Pix recusado pelo provedor também é encerrado com este motivo.
+    (automaticPayment && state.cancellationReasonCode === 'PAYMENT_NOT_IDENTIFIED');
   const rebuildOnlineOrder = () => {
     try {
       const serialized = window.sessionStorage.getItem(`online-order-cart:${publicToken}`);

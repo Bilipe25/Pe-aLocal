@@ -20,6 +20,17 @@ export function decideMercadoPagoTransition(input: {
   const { currentPaymentStatus, currentOrderStatus, mapped } = input;
   if (mapped === 'PENDING' || mapped === 'REVIEW') return { kind: 'NOOP' };
 
+  // Contestação e estorno parcial mexem com dinheiro já recebido: a loja
+  // precisa decidir o que fazer com o pedido, então viram alerta crítico.
+  if (mapped === 'CHARGED_BACK') {
+    return { kind: 'ALERT', code: 'CHARGEBACK', priority: 'CRITICAL' };
+  }
+  if (mapped === 'PARTIALLY_REFUNDED') {
+    return currentPaymentStatus === 'REFUNDED'
+      ? { kind: 'NOOP' }
+      : { kind: 'ALERT', code: 'PARTIAL_REFUND', priority: 'CRITICAL' };
+  }
+
   if (currentPaymentStatus === 'REFUNDED') {
     return mapped === 'REFUNDED'
       ? { kind: 'NOOP' }
@@ -43,6 +54,15 @@ export function decideMercadoPagoTransition(input: {
       return { kind: 'ALERT', code: 'PAID_AFTER_LOCAL_FINAL_STATE', priority: 'CRITICAL' };
     }
     return { kind: 'TRANSITION', paymentStatus: 'PAID', orderStatus: 'PENDING' };
+  }
+
+  // O pedido já foi encerrado sem pagamento (por exemplo, pela varredura de
+  // prazo) e o provedor só confirma o mesmo desfecho: nada a fazer.
+  if (
+    (currentPaymentStatus === 'FAILED' || currentPaymentStatus === 'CANCELLED') &&
+    currentOrderStatus === 'CANCELLED'
+  ) {
+    return { kind: 'NOOP' };
   }
 
   if (currentPaymentStatus !== 'PENDING' || currentOrderStatus !== 'AWAITING_PAYMENT') {

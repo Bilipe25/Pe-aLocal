@@ -634,6 +634,14 @@ function OrderDetails({
                     </dd>
                   </div>
                 ) : null}
+                {order.payment.providerOrderId ? (
+                  <div className="border-border col-span-2 border-t pt-2.5">
+                    <dt className="text-text-secondary text-xs">Cobrança no Mercado Pago</dt>
+                    <dd className="text-text-primary mt-0.5 font-mono text-xs break-all select-all">
+                      {order.payment.providerOrderId}
+                    </dd>
+                  </div>
+                ) : null}
                 {order.payment.method === 'CASH' && order.payment.changeFor ? (
                   <div className="border-border col-span-2 border-t pt-2.5">
                     <dt className="text-text-secondary text-xs">Troco</dt>

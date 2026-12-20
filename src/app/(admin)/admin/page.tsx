@@ -17,7 +17,10 @@ import { TenantStatusAction } from '@/components/admin/tenant-status-action';
 import { TenantStatusBadge } from '@/components/admin/tenant-status-badge';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { resolvePaymentAlertAsAdminAction } from '@/features/admin/actions';
+import { PaymentProviderAlerts } from '@/features/stores/components/payment-provider-alerts';
 import { AUDIT_EXPORT_LIMIT, getAdminDashboardData } from '@/server/services/admin.service';
+import { listOpenPaymentAlertsForAdmin } from '@/server/services/payment-provider-alert-query.service';
 
 function formatDate(value: Date) {
   return new Intl.DateTimeFormat('pt-BR', {
@@ -47,7 +50,11 @@ export default async function AdminPage({
     action: params.auditAction,
     page: params.auditPage,
   };
-  const { metrics, tenants, audit, trials } = await getAdminDashboardData(filters);
+  const [{ metrics, tenants, audit, trials }, paymentAlerts] = await Promise.all([
+    getAdminDashboardData(filters),
+    // Uma falha aqui não pode derrubar o painel da plataforma.
+    listOpenPaymentAlertsForAdmin().catch(() => []),
+  ]);
   const cards = [
     {
       label: 'Estabelecimentos',
@@ -87,6 +94,17 @@ export default async function AdminPage({
           </article>
         ))}
       </section>
+      <PaymentProviderAlerts
+        title="Pagamentos online com problema nas lojas"
+        timeZone="America/Fortaleza"
+        alerts={paymentAlerts.map((alert) => ({
+          ...alert,
+          context:
+            [alert.tenantName, alert.storeName].filter(Boolean).join(' · ') ||
+            `Plataforma · ${alert.code}`,
+        }))}
+        onResolve={resolvePaymentAlertAsAdminAction}
+      />
       <section aria-labelledby="trial-outcomes" className="space-y-3">
         <h2 id="trial-outcomes" className="font-display text-2xl font-bold">
           Do teste à assinatura

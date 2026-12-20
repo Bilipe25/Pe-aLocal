@@ -276,3 +276,29 @@ export function refundMercadoPagoOrder(input: {
     timeoutMs: 15_000,
   });
 }
+
+const mercadoPagoCancelResponseSchema = z.object({
+  id: z.string().min(1),
+  status: z.string().min(1),
+});
+
+/**
+ * Cancela uma order ainda não paga (Orders API). Usado antes de encerrar um
+ * Pix vencido aqui, para que o cliente não consiga pagar uma cobrança de um
+ * pedido que já foi cancelado.
+ */
+export function cancelMercadoPagoOrder(input: {
+  accessToken: string;
+  orderId: string;
+  idempotencyKey: string;
+}) {
+  return requestJson({
+    path: `/v1/orders/${encodeURIComponent(input.orderId)}/cancel`,
+    method: 'POST',
+    accessToken: input.accessToken,
+    idempotencyKey: input.idempotencyKey,
+    jsonWithoutBody: true,
+    schema: mercadoPagoCancelResponseSchema,
+    timeoutMs: 15_000,
+  });
+}

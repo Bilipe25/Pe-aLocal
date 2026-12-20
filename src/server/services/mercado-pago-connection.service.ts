@@ -31,6 +31,10 @@ import {
   sha256Hex,
 } from '@/lib/mercado-pago/crypto';
 import type { MercadoPagoOAuthFailureReason } from '@/lib/mercado-pago/oauth-feedback';
+import { recordPaymentProviderAlert } from '@/server/services/payment-provider-alert.service';
+
+/** Alertas que somem sozinhos quando a conexão volta a funcionar. */
+const CONNECTION_ALERT_CODES = ['CONNECTION_REAUTH_REQUIRED', 'CONNECTION_REFRESH_FAILING'];
 
 const OAUTH_TTL_MS = 10 * 60 * 1000;
 const REFRESH_MARGIN_MS = 5 * 60 * 1000;
@@ -129,6 +133,9 @@ interface MercadoPagoCapabilitySource {
     connectedAt: Date | null;
     refreshedAt: Date | null;
     reauthRequiredAt: Date | null;
+    providerUserId?: string | null;
+    providerNickname?: string | null;
+    tokenExpiresAt?: Date | null;
   }>;
 }
 
@@ -208,6 +215,9 @@ export async function getMercadoPagoCapability(storeId: string) {
           connectedAt: true,
           refreshedAt: true,
           reauthRequiredAt: true,
+          providerUserId: true,
+          providerNickname: true,
+          tokenExpiresAt: true,
         },
       },
     },
@@ -396,6 +406,7 @@ export async function completeMercadoPagoOAuth(state: string, code: string) {
         update: {
           status: 'ACTIVE',
           providerUserId: token.user_id,
+          providerNickname: seller.nickname ?? null,
           liveMode: token.live_mode,
           scopes,
           accessTokenCiphertext: access.ciphertext,
@@ -415,6 +426,7 @@ export async function completeMercadoPagoOAuth(state: string, code: string) {
           provider: 'MERCADO_PAGO',
           status: 'ACTIVE',
           providerUserId: token.user_id,
+          providerNickname: seller.nickname ?? null,
           liveMode: token.live_mode,
           scopes,
           accessTokenCiphertext: access.ciphertext,
@@ -436,6 +448,16 @@ export async function completeMercadoPagoOAuth(state: string, code: string) {
           entityId: connection.id,
           metadata: { provider: 'MERCADO_PAGO', liveMode: token.live_mode, scopes },
         },
+      });
+      await tx.paymentProviderAlert.updateMany({
+        where: {
+          provider: 'MERCADO_PAGO',
+          tenantId: attempt.tenantId,
+          storeId: attempt.storeId,
+          status: 'OPEN',
+          code: { in: CONNECTION_ALERT_CODES },
+        },
+        data: { status: 'RESOLVED', resolvedAt: now },
       });
       console.info('[MP_OAUTH_CONNECTED]', { storeId: attempt.storeId, liveMode: token.live_mode });
       return { returnPath: attempt.returnPath };
@@ -603,6 +625,20 @@ export async function updateStorePaymentMode(
 }
 
 export async function markMercadoPagoReauthRequired(connectionId: string, code: string) {
+  const connection = await getDb().storePaymentProviderConnection.findUnique({
+    where: { id: connectionId },
+    select: { tenantId: true, storeId: true, status: true },
+  });
+  // O lojista precisa saber que o Pix automático caiu, sem depender de abrir
+  // a tela de Pagamentos por acaso.
+  if (connection && connection.status !== 'DISCONNECTED' && connection.status !== 'REVOKED') {
+    await recordPaymentProviderAlert({
+      code: 'CONNECTION_REAUTH_REQUIRED',
+      priority: 'CRITICAL',
+      tenantId: connection.tenantId,
+      storeId: connection.storeId,
+    });
+  }
   await getDb().storePaymentProviderConnection.updateMany({
     where: { id: connectionId },
     data: {
@@ -765,6 +801,7 @@ export async function getMercadoPagoAccessToken(
       data: {
         status: connection.status === 'DISCONNECTED' ? 'DISCONNECTED' : 'ACTIVE',
         providerUserId: token.user_id,
+        ...(seller.nickname ? { providerNickname: seller.nickname } : {}),
         liveMode: token.live_mode,
         scopes: token.scope.split(/\s+/u).filter(Boolean),
         accessTokenCiphertext: access.ciphertext,
@@ -820,6 +857,110 @@ export async function getMercadoPagoAccessToken(
     }
     throw error;
   }
+}
+
+/** Renova com folga: o token vale 180 dias e, vencido, exige nova autorização. */
+const PROACTIVE_REFRESH_WINDOW_MS = 30 * 24 * 60 * 60_000;
+/** Espera entre tentativas de tirar uma conexão do estado ERROR. */
+const ERROR_RETRY_BACKOFF_MS = 10 * 60_000;
+
+/**
+ * Manutenção dos tokens, rodada pelo worker de eventos:
+ * - renova antes de vencer os tokens com menos de 30 dias de validade, mesmo
+ *   de lojas que ficaram um tempo sem vender com Pix;
+ * - tenta de novo, com espera, as conexões que caíram em ERROR por falha
+ *   passageira, para o Pix automático voltar sem o lojista reconectar;
+ * - deixa um alerta visível para a loja quando é preciso reconectar ou quando
+ *   a renovação continua falhando, e resolve o alerta quando volta.
+ */
+export async function maintainMercadoPagoConnections(options: { limit?: number; now?: Date } = {}) {
+  const now = options.now ?? new Date();
+  const db = getDb();
+  const candidates = await db.storePaymentProviderConnection.findMany({
+    where: {
+      provider: 'MERCADO_PAGO',
+      accessTokenCiphertext: { not: null },
+      refreshTokenCiphertext: { not: null },
+      OR: [
+        {
+          status: 'ACTIVE',
+          tokenExpiresAt: { lte: new Date(now.getTime() + PROACTIVE_REFRESH_WINDOW_MS) },
+        },
+        { status: 'ERROR', updatedAt: { lte: new Date(now.getTime() - ERROR_RETRY_BACKOFF_MS) } },
+      ],
+    },
+    orderBy: { tokenExpiresAt: 'asc' },
+    take: options.limit ?? 10,
+    select: { id: true, tenantId: true, storeId: true },
+  });
+
+  let refreshed = 0;
+  let failed = 0;
+  for (const connection of candidates) {
+    try {
+      await getMercadoPagoAccessToken(connection.id, {
+        allowReconciliation: true,
+        forceRefresh: true,
+      });
+      refreshed += 1;
+      await db.paymentProviderAlert.updateMany({
+        where: {
+          provider: 'MERCADO_PAGO',
+          tenantId: connection.tenantId,
+          storeId: connection.storeId,
+          status: 'OPEN',
+          code: { in: CONNECTION_ALERT_CODES },
+        },
+        data: { status: 'RESOLVED', resolvedAt: new Date() },
+      });
+    } catch (error) {
+      if (error instanceof ConflictError) continue; // outra renovação em andamento
+      failed += 1;
+      const current = await db.storePaymentProviderConnection.findUnique({
+        where: { id: connection.id },
+        select: { status: true },
+      });
+      const reauth = current?.status === 'REAUTH_REQUIRED';
+      await recordPaymentProviderAlert({
+        code: reauth ? 'CONNECTION_REAUTH_REQUIRED' : 'CONNECTION_REFRESH_FAILING',
+        priority: reauth ? 'CRITICAL' : 'HIGH',
+        tenantId: connection.tenantId,
+        storeId: connection.storeId,
+      });
+      console.warn('[MP_CONNECTION_MAINTENANCE_FAILED]', {
+        connectionId: connection.id,
+        status: current?.status ?? 'UNKNOWN',
+      });
+    }
+  }
+  // Conexões feitas antes de o apelido ser guardado: busca uma vez, sem
+  // renovar o token, para a tela de Pagamentos mostrar qual conta está ligada.
+  const withoutNickname = await db.storePaymentProviderConnection.findMany({
+    where: {
+      provider: 'MERCADO_PAGO',
+      status: 'ACTIVE',
+      providerNickname: null,
+      accessTokenCiphertext: { not: null },
+    },
+    take: 5,
+    select: { id: true },
+  });
+  for (const connection of withoutNickname) {
+    try {
+      const accessToken = await getMercadoPagoAccessToken(connection.id);
+      const profile = await getMercadoPagoSellerProfile({ accessToken });
+      if (profile.nickname) {
+        await db.storePaymentProviderConnection.updateMany({
+          where: { id: connection.id, providerNickname: null },
+          data: { providerNickname: profile.nickname },
+        });
+      }
+    } catch {
+      // Sem apelido a tela mostra o número da conta; tenta de novo depois.
+    }
+  }
+
+  return { checked: candidates.length, refreshed, failed };
 }
 
 export async function revokeMercadoPagoConnections(providerUserId: string) {

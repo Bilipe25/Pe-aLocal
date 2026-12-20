@@ -111,6 +111,8 @@ export const RATE_LIMITS = {
   aiAssistant: { maxAttempts: 10, windowInSeconds: 60 },
   reportPayment: { maxAttempts: 5, windowInSeconds: 60 },
   resumeProviderPayment: { maxAttempts: 5, windowInSeconds: 60 },
+  // Leitura do status local do Pix (sem chamar o Mercado Pago), a cada 15 s.
+  readProviderPaymentStatus: { maxAttempts: 10, windowInSeconds: 60 },
   diningSessionPublic: { maxAttempts: 8, windowInSeconds: 60 },
   passwordRecovery: { maxAttempts: 5, windowInSeconds: 60 },
   selfSignup: { maxAttempts: 5, windowInSeconds: 60 },
