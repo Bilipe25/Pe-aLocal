@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import './store-interactions.css';
 
 .storefront-offer-conditions {
   padding: 0.75rem 1rem;
@@ -406,12 +407,6 @@ body {
   from {
     opacity: 0;
     transform: scale(0.6);
-  }
-}
-
-@keyframes drawer-in {
-  from {
-    transform: translateX(100%);
   }
 }
 
@@ -11576,6 +11571,7 @@ button.storefront-more-row:active {
 
 .dining-tables-batch-fields input,
 .dining-table-rename input {
+  min-width: 0;
   min-height: 2.75rem;
   border: 1px solid var(--color-border);
   border-radius: 0.625rem;
@@ -11637,7 +11633,7 @@ button.storefront-more-row:active {
 }
 
 .dining-table-actions details {
-  position: relative;
+  min-width: 0;
 }
 
 .dining-table-actions summary {
@@ -11665,12 +11661,9 @@ button.storefront-more-row:active {
 }
 
 .dining-table-qr-panel {
-  position: absolute;
-  top: calc(100% + 0.5rem);
-  right: 0;
-  z-index: 20;
   display: grid;
-  width: min(22rem, calc(100vw - 2rem));
+  width: min(22rem, 100%);
+  margin-top: 0.5rem;
   gap: 0.75rem;
   border: 1px solid var(--color-border);
   border-radius: 0.875rem;
@@ -11680,7 +11673,7 @@ button.storefront-more-row:active {
 }
 
 .dining-table-qr {
-  width: 11rem;
+  width: min(11rem, 100%);
   margin-inline: auto;
 }
 
@@ -11692,8 +11685,8 @@ button.storefront-more-row:active {
 
 .dining-table-qr-panel p {
   overflow-wrap: anywhere;
-  color: var(--color-text-muted);
-  font-size: 0.7rem;
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
 }
 
 .dining-table-qr-panel > div:last-child {
@@ -11784,14 +11777,25 @@ button.storefront-more-row:active {
     flex-direction: column;
   }
 
+  .dining-table-actions summary {
+    min-height: 2.75rem;
+  }
+
   .dining-table-actions {
     width: 100%;
     justify-content: flex-start;
   }
 
-  .dining-table-qr-panel {
-    right: auto;
-    left: 0;
+  .dining-table-actions details[open] {
+    width: 100%;
+  }
+
+  .dining-table-rename {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .dining-table-rename input {
+    grid-column: 1 / -1;
   }
 
   .dining-table-rotation-receipt {

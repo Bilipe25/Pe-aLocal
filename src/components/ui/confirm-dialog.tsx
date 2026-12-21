@@ -68,18 +68,18 @@ export function ConfirmDialog({
       {trigger ? <Dialog.Trigger asChild>{trigger}</Dialog.Trigger> : null}
       <Dialog.Portal container={portalContainer}>
         <Dialog.Overlay
-          className="confirm-dialog-overlay data-[state=open]:animate-fade fixed inset-0 z-40 bg-[rgb(20_18_15/0.45)] backdrop-blur-[2px]"
+          className="confirm-dialog-overlay panel-backdrop fixed inset-0 z-40 bg-[rgb(20_18_15/0.45)] backdrop-blur-[2px]"
           onClick={() => handleOpenChange(false)}
         />
         <Dialog.Content
-          className="confirm-dialog-content bg-surface shadow-overlay data-[state=open]:animate-rise fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl p-5 focus:outline-none sm:p-6"
+          className="confirm-dialog-content bg-surface shadow-overlay panel-motion fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl p-5 focus:outline-none sm:p-6"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             cancelRef.current?.focus();
           }}
         >
           <div className="flex items-start justify-between gap-4">
-            <div>
+            <div className="min-w-0 wrap-anywhere">
               <Dialog.Title className="confirm-dialog-title text-text-primary text-heading font-semibold">
                 {title}
               </Dialog.Title>

@@ -88,6 +88,7 @@ function StoreLogo({
     <div className="storefront-hero-logo" aria-label={name}>
       <Image
         src={src}
+        unoptimized={!logoAssetId}
         fill
         sizes="64px"
         alt={`Logo de ${name}`}
@@ -167,6 +168,7 @@ export function StorefrontHero({
           <Image
             className="storefront-hero-cover"
             src={coverSrc}
+            unoptimized={!coverAssetId}
             fill
             sizes="100vw"
             alt=""

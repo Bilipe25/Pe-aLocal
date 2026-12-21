@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
  */
 
 type SkeletonVariant =
-  'list' | 'form' | 'cards' | 'detail' | 'board' | 'catalog' | 'chat' | 'pos' | 'kds';
+  'store' | 'list' | 'form' | 'cards' | 'detail' | 'board' | 'catalog' | 'chat' | 'pos' | 'kds';
 
 interface RouteSkeleton {
   /** Título real da página; `null` quando depende do registro (nome do produto…). */
@@ -48,19 +48,19 @@ const EXACT_ROUTES: Record<string, RouteSkeleton> = {
   '/dashboard/reports': { title: 'Relatórios', variant: 'cards' },
   '/dashboard/assistant': { title: 'Assistente', variant: 'chat' },
   '/dashboard/plan': { title: 'Plano e recursos', variant: 'cards' },
-  '/dashboard/delivery': { title: 'Entrega', variant: 'form' },
+  '/dashboard/delivery': { title: 'Áreas e taxas de entrega', variant: 'form' },
   '/dashboard/stores': { title: 'Unidades', variant: 'list' },
 };
 
 const STORE_SECTION_TITLES: Record<string, string> = {
-  general: 'Informações gerais',
-  hours: 'Horários de funcionamento',
-  address: 'Endereço',
+  general: 'Nome e contato',
+  hours: 'Horários e feriados',
+  address: 'Endereço da loja',
   payments: 'Pagamentos',
-  appearance: 'Aparência do cardápio',
-  display: 'Exibição no cardápio',
-  operations: 'Operações',
-  tables: 'Mesas e QR Code',
+  appearance: 'Aparência e banners',
+  display: 'Dados exibidos no cardápio',
+  operations: 'Entrega e retirada',
+  tables: 'Mesas e QR Codes',
   setup: 'Configurar a loja',
 };
 
@@ -73,7 +73,7 @@ export function resolveRouteSkeleton(pathname: string): RouteSkeleton | 'overvie
   const store = path.match(/^\/dashboard\/stores\/[^/]+(?:\/([^/]+))?/);
   if (store) {
     const section = store[1];
-    if (!section) return { title: 'Minha loja', variant: 'cards' };
+    if (!section) return { title: 'Minha loja', variant: 'store' };
     return { title: STORE_SECTION_TITLES[section] ?? null, variant: 'form', back: true };
   }
   if (/^\/dashboard\/catalog\/(products|categories)\/[^/]+\/edit$/.test(path)) {
@@ -316,6 +316,19 @@ function KdsSkeleton() {
 }
 
 const BODIES: Partial<Record<SkeletonVariant, () => React.ReactNode>> = {
+  store: () => (
+    <div className="space-y-6">
+      <Bone className="h-64 rounded-xl sm:h-40" />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Bone className="h-80 rounded-xl lg:h-[28rem]" />
+        <div className="space-y-6">
+          {[0, 1, 2].map((group) => (
+            <Bone key={group} className="h-32 rounded-xl" />
+          ))}
+        </div>
+      </div>
+    </div>
+  ),
   list: ListBody,
   form: FormBody,
   cards: CardsBody,

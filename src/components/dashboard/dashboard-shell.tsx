@@ -121,6 +121,7 @@ function Brand({ inverse = false }: { inverse?: boolean }) {
       )}
     >
       <Image
+        unoptimized
         src="/pwa/pedidolocal-icon-v1-192.png"
         alt=""
         width={40}
@@ -875,6 +876,7 @@ export function DashboardShell({
                 className="focus-visible:ring-brand-500 shrink-0 rounded-md focus-visible:ring-2 focus-visible:outline-none"
               >
                 <Image
+                  unoptimized
                   src="/pwa/pedidolocal-icon-v1-192.png"
                   alt=""
                   width={36}
@@ -1078,8 +1080,8 @@ export function DashboardShell({
                 </Dialog.Trigger>
               ) : null}
               <Dialog.Portal>
-                <Dialog.Overlay className="data-[state=open]:animate-fade fixed inset-0 z-40 bg-[rgb(20_18_15/0.45)]" />
-                <Dialog.Content className="bg-surface shadow-overlay fixed inset-y-0 right-0 z-50 flex w-[min(88vw,20rem)] flex-col rounded-l-2xl p-4 focus:outline-none data-[state=open]:animate-[drawer-in_320ms_var(--ease-out)_both]">
+                <Dialog.Overlay className="panel-backdrop fixed inset-0 z-40 bg-[rgb(20_18_15/0.45)]" />
+                <Dialog.Content className="bg-surface shadow-overlay panel-motion panel-motion-drawer fixed inset-y-0 right-0 z-50 flex w-[min(88vw,20rem)] flex-col rounded-l-2xl p-4 focus:outline-none">
                   <div className="flex min-h-11 items-center justify-between">
                     <Dialog.Title className="text-text-primary text-lg font-bold">
                       Menu do painel
@@ -1301,6 +1303,7 @@ export function DashboardShell({
           className={cn(
             'w-full',
             isOverview && 'overview-main',
+            storeSettings && 'store-workspace',
             isOrdersWorkspace
               ? 'px-3 py-4 sm:px-4 xl:max-w-none xl:px-4 xl:py-5'
               : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 xl:px-8 xl:py-8',

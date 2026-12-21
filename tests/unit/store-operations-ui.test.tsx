@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { it, expect, vi } from 'vitest';
 import { DiningTablesManager } from '@/features/dining-tables/dining-tables-manager';
+import { resolveRouteSkeleton } from '@/components/dashboard/route-skeleton';
 import { StoreSwitcher } from '@/components/dashboard/store-switcher';
 import StorePage from '@/app/(dashboard)/dashboard/stores/[storeId]/page';
 
@@ -55,6 +56,7 @@ it('mantém os valores do lote ao informar uma mesa existente e permite corrigir
   fireEvent.change(start, { target: { value: '1' } });
   expect(screen.getByRole('alert')).toHaveTextContent('Mesa 01 já existe');
   expect(start).toHaveValue(1);
+  expect(start).toHaveAccessibleDescription(/Mesa 01 já existe/);
   expect(quantity).toHaveValue(5);
   expect(screen.getByRole('button', { name: 'Criar 5 mesas' })).toBeDisabled();
   fireEvent.change(start, { target: { value: '2' } });
@@ -105,3 +107,28 @@ it.each([
     expect(screen.getByRole('dialog')).toHaveTextContent('não abrirá no próximo horário');
   },
 );
+
+it('mantém o título da seção durante o carregamento da loja', () => {
+  expect(resolveRouteSkeleton('/dashboard/stores/a')).toMatchObject({
+    title: 'Minha loja',
+    variant: 'store',
+  });
+  expect(resolveRouteSkeleton('/dashboard/stores/a/display')).toMatchObject({
+    title: 'Dados exibidos no cardápio',
+  });
+});
+
+it('não sugere criar mesas para quem só pode consultar', () => {
+  render(
+    <DiningTablesManager
+      storeId={store.id}
+      storeName={store.name}
+      enabled
+      canManage={false}
+      siteOrigin="https://example.org"
+      initialTables={[]}
+    />,
+  );
+  expect(screen.getByText('Nenhuma mesa cadastrada.')).toBeVisible();
+  expect(screen.queryByText(/criar|crie/i)).toBeNull();
+});

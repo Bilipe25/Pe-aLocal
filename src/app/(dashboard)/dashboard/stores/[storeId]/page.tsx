@@ -159,7 +159,7 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
         aria-label="Funcionamento da loja"
         className="bg-surface border-border mb-6 rounded-xl border px-4 sm:px-6"
       >
-        <div className="flex flex-wrap items-center justify-between gap-4 py-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 py-4 sm:py-5">
           <div>
             <h2 className="flex items-center gap-2 text-xl font-semibold">
               <span aria-hidden="true" className={`size-3 rounded-full ${effectiveStatus.dot}`} />
@@ -171,7 +171,7 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
                 : availability.reason}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 max-[370px]:w-full max-[370px]:[&>*]:w-full max-[370px]:[&>*]:justify-center">
             {capabilities.changeStatus ? (
               <MobileStoreStatus
                 storeStatus={{
@@ -231,10 +231,14 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
         <StoreReadinessChecklist readiness={readiness} showActions={capabilities.changeStatus} />
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+      <div className="grid gap-5 lg:grid-cols-2 lg:gap-x-6">
         {sections.map((section, index) => (
           <section
-            className={section.title === 'Atendimento e vendas' ? 'lg:row-span-3' : undefined}
+            className={
+              section.title === 'Atendimento e vendas' && sections.length > 1
+                ? 'lg:row-span-3 lg:flex lg:flex-col'
+                : undefined
+            }
             key={section.title}
             aria-labelledby={`store-section-${index}`}
           >
@@ -245,14 +249,14 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
               {section.title}
             </h2>
             <nav
-              className="divide-border border-border bg-surface divide-y overflow-hidden rounded-xl border"
+              className="divide-border border-border bg-surface flex flex-1 flex-col divide-y overflow-hidden rounded-xl border"
               aria-label={section.title}
             >
               {section.links.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="hover:bg-surface-secondary flex min-h-14 items-center gap-3 px-4 py-2.5 transition-colors sm:min-h-16"
+                  className="hover:bg-surface-secondary flex min-h-14 flex-1 items-center gap-3 px-3 py-2.5 transition-colors sm:min-h-16 sm:px-4"
                 >
                   <span className="bg-brand-50 text-brand-700 rounded-lg p-2">
                     <item.icon className="h-5 w-5" aria-hidden="true" />
@@ -269,11 +273,16 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
               {section.title === 'Conta' && !setup.next && (
                 <Link
                   href={setupAssistantHref(store.id)}
-                  className="hover:bg-surface-secondary flex min-h-14 items-center gap-3 px-4 font-semibold sm:min-h-16"
+                  className="hover:bg-surface-secondary flex min-h-14 items-center gap-3 px-3 py-2.5 font-semibold transition-colors sm:min-h-16 sm:px-4"
                 >
-                  <ListChecks className="text-brand-700 mx-2 size-5" />
+                  <span className="bg-brand-50 text-brand-700 rounded-lg p-2">
+                    <ListChecks className="size-5" aria-hidden="true" />
+                  </span>
                   Revisar configuração da loja
-                  <ArrowRight className="text-text-muted ml-auto size-5" />
+                  <ArrowRight
+                    className="text-text-muted ml-auto size-5 shrink-0"
+                    aria-hidden="true"
+                  />
                 </Link>
               )}
             </nav>

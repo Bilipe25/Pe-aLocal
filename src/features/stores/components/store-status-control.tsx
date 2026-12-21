@@ -78,7 +78,7 @@ export function StoreStatusControl({
 
   if (confirmation)
     return (
-      <div aria-busy={pending}>
+      <div key="confirm" className="status-step" aria-busy={pending}>
         <h2 ref={heading} tabIndex={-1} className="font-semibold">
           {confirmation === 'PAUSED' ? 'Pausar novos pedidos?' : 'Manter a loja fechada?'}
         </h2>
@@ -92,7 +92,7 @@ export function StoreStatusControl({
         <p className="mt-3 text-sm">
           Para retomar, volte aqui e escolha <strong>Seguir horários da loja</strong>.
         </p>
-        <div className="mt-4 flex flex-wrap justify-end gap-2">
+        <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button
             type="button"
             variant="outline"
@@ -121,27 +121,31 @@ export function StoreStatusControl({
     );
 
   return (
-    <div>
+    <div key="options" className="status-step" aria-busy={pending}>
       <h2 className="text-text-primary text-sm font-semibold">Recebimento de pedidos</h2>
       <p className="text-text-secondary mt-1 text-sm">
         Pause para interromper o atendimento ou mantenha a loja fechada nos próximos turnos. Nos
         dois casos, você precisa retomar manualmente para voltar a receber pedidos e agendamentos.
       </p>
       <div
-        className="mt-3 grid gap-2 sm:flex sm:flex-wrap"
+        className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2"
         role="group"
         aria-label="Status da loja"
       >
         <Button
           type="button"
           variant={status === 'OPEN' ? 'default' : 'outline'}
-          className="px-2 sm:px-4"
+          className="px-2 sm:col-span-2 sm:px-4"
           aria-pressed={status === 'OPEN'}
           disabled={pending || status === 'OPEN'}
           onClick={openStore}
         >
           <Store aria-hidden="true" />{' '}
-          {status === 'OPEN' ? 'Seguindo os horários da loja' : 'Seguir horários da loja'}
+          {pending
+            ? 'Atualizando…'
+            : status === 'OPEN'
+              ? 'Seguindo os horários da loja'
+              : 'Seguir horários da loja'}
         </Button>
 
         <Button
