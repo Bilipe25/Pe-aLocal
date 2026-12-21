@@ -66,5 +66,7 @@ Thumbs.db
 
 # Scripts temporários
 /scripts/
+/.codex-tmp/
+/.codex-q.mts
 
 deploy-evidence/
