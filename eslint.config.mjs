@@ -7,6 +7,9 @@ const eslintConfig = defineConfig([
   ...nextTs,
   // Override default ignores of eslint-config-next.
   globalIgnores([
+    // Scripts locais de diagnóstico e captura de telas.
+    '.codex-tmp/**',
+    '.codex-q.mts',
     // Default ignores of eslint-config-next:
     '.next/**',
     '.open-next/**',
