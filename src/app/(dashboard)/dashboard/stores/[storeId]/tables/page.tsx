@@ -4,7 +4,7 @@ import { loadStorePageData } from '@/features/stores/page-access';
 import { getDiningTablesPage } from '@/server/services/dining-table.service';
 import { getSiteUrl } from '@/lib/storefront/urls';
 
-export const metadata = { title: 'Mesas e QR Code' };
+export const metadata = { title: 'Mesas e QR Codes' };
 
 export default async function DiningTablesPage({
   params,
@@ -16,7 +16,7 @@ export default async function DiningTablesPage({
   return (
     <div>
       <PageHeader
-        title="Mesas e QR Code"
+        title="Mesas e QR Codes"
         description="Crie um QR por mesa e mantenha o endereço público sob controle."
         backHref={`/dashboard/stores/${storeId}`}
       />

@@ -109,9 +109,10 @@ export function StoreSettingsForm({
     fieldErrors,
     isDirty,
     markDirty,
+    setupLabel,
     handleResult,
     restore,
-  } = useStoreForm(expectedConfigurationVersion);
+  } = useStoreForm(expectedConfigurationVersion, storeId);
 
   const activePayments = paymentLabels(paymentSummary);
   const noFulfillment = !deliveryEnabled && !pickupEnabled;
@@ -130,8 +131,15 @@ export function StoreSettingsForm({
     .join(' · ');
 
   async function handleSubmit(formData: FormData) {
+    if (!schedulingEnabled) {
+      formData.set('schedulingAllowWhileOpen', String(initial.schedulingAllowWhileOpen));
+      formData.set('schedulingLeadMinutes', String(initial.schedulingLeadMinutes));
+      formData.set('schedulingMaxDaysAhead', String(initial.schedulingMaxDaysAhead));
+      formData.set('schedulingSlotMinutes', String(initial.schedulingSlotMinutes));
+      formData.set('schedulingMaxOrdersPerSlot', String(initial.schedulingMaxOrdersPerSlot ?? ''));
+    }
     const result = await updateStoreSettingsAction(storeId, configurationVersion, formData);
-    handleResult(result, 'Configurações operacionais atualizadas!');
+    handleResult(result, 'Configurações operacionais atualizadas!', true);
   }
 
   function handleRestore() {
@@ -173,12 +181,6 @@ export function StoreSettingsForm({
         <dt className="text-text-secondary">Prazo padrão</dt>
         <dd className="text-text-primary font-medium">{estimatedRange}</dd>
       </div>
-      <div className="flex items-start justify-between gap-4 py-3 last:pb-0">
-        <dt className="text-text-secondary">Pagamentos</dt>
-        <dd className="text-text-primary max-w-44 text-right font-medium">
-          {activePayments.length > 0 ? activePayments.join(' · ') : 'Nenhum ativo'}
-        </dd>
-      </div>
     </dl>
   );
 
@@ -201,7 +203,7 @@ export function StoreSettingsForm({
                   Como os pedidos são recebidos
                 </h2>
                 <p className="text-text-secondary mt-0.5 text-sm">
-                  Escolha ao menos uma modalidade disponível no checkout.
+                  Escolha ao menos uma opção para receber pedidos.
                 </p>
               </div>
             </header>
@@ -300,7 +302,9 @@ export function StoreSettingsForm({
               ) : deliveryEnabled ? (
                 <div className="text-success mt-3 flex items-center gap-2 text-sm font-medium">
                   <CheckCircle2 className="size-4" aria-hidden="true" />
-                  Cobertura de entrega configurada.
+                  <Link href="/dashboard/delivery" className="underline">
+                    Ver áreas e taxas de entrega
+                  </Link>
                 </div>
               ) : null}
             </div>
@@ -319,7 +323,7 @@ export function StoreSettingsForm({
                   Regras do pedido
                 </h2>
                 <p className="text-text-secondary mt-0.5 text-sm">
-                  Valores gerais usados no carrinho e no checkout.
+                  Defina o mínimo e o tempo de preparo.
                 </p>
               </div>
             </header>
@@ -400,7 +404,7 @@ export function StoreSettingsForm({
                   </div>
                 </div>
                 <p id="estimatedTime-help" className="text-text-secondary text-sm">
-                  Usado na retirada e como fallback quando a região não possui prazo próprio.
+                  Vale para retirada e para regiões sem prazo próprio.
                 </p>
                 {invalidEstimatedRange ? (
                   <p className="text-error text-sm" role="alert">
@@ -457,31 +461,36 @@ export function StoreSettingsForm({
                   value="true"
                 />
               </div>
-              <div className="flex min-h-20 items-center justify-between gap-4 py-3">
-                <div className="min-w-0">
-                  <Label htmlFor="schedulingAllowWhileOpen" className="text-sm font-semibold">
-                    Também com a loja aberta
-                  </Label>
-                  <p className="text-text-secondary mt-0.5 text-sm">
-                    O cliente pode escolher entre &quot;O quanto antes&quot; e um horário futuro.
-                  </p>
+              <div hidden={!schedulingEnabled}>
+                <div className="flex min-h-20 items-center justify-between gap-4 py-3">
+                  <div className="min-w-0">
+                    <Label htmlFor="schedulingAllowWhileOpen" className="text-sm font-semibold">
+                      Também com a loja aberta
+                    </Label>
+                    <p className="text-text-secondary mt-0.5 text-sm">
+                      O cliente pode escolher entre &quot;O quanto antes&quot; e um horário futuro.
+                    </p>
+                  </div>
+                  <input type="hidden" name="schedulingAllowWhileOpen" value="false" />
+                  <Switch
+                    id="schedulingAllowWhileOpen"
+                    name="schedulingAllowWhileOpen"
+                    checked={schedulingAllowWhileOpen}
+                    disabled={!schedulingEnabled}
+                    onCheckedChange={(value) => {
+                      setSchedulingAllowWhileOpen(value);
+                      markDirty();
+                    }}
+                    value="true"
+                  />
                 </div>
-                <input type="hidden" name="schedulingAllowWhileOpen" value="false" />
-                <Switch
-                  id="schedulingAllowWhileOpen"
-                  name="schedulingAllowWhileOpen"
-                  checked={schedulingAllowWhileOpen}
-                  disabled={!schedulingEnabled}
-                  onCheckedChange={(value) => {
-                    setSchedulingAllowWhileOpen(value);
-                    markDirty();
-                  }}
-                  value="true"
-                />
               </div>
             </div>
 
-            <div className="grid gap-4 p-4 sm:grid-cols-3 sm:p-5">
+            <fieldset
+              disabled={!schedulingEnabled}
+              className={schedulingEnabled ? 'grid gap-4 p-4 sm:grid-cols-3 sm:p-5' : 'hidden'}
+            >
               <div className="space-y-1.5">
                 <Label htmlFor="schedulingLeadMinutes">Antecedência mínima (min)</Label>
                 <Input
@@ -503,7 +512,7 @@ export function StoreSettingsForm({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="schedulingMaxDaysAhead">Até quantos dias à frente</Label>
+                <Label htmlFor="schedulingMaxDaysAhead">Máximo de dias de antecedência</Label>
                 <Input
                   id="schedulingMaxDaysAhead"
                   name="schedulingMaxDaysAhead"
@@ -520,7 +529,7 @@ export function StoreSettingsForm({
                   }
                 />
                 <p id="schedulingMaxDaysAhead-help" className="text-text-secondary text-xs">
-                  0 aceita agendamentos só para hoje.
+                  Use 0 para aceitar apenas hoje.
                 </p>
                 <FieldMessage
                   id="schedulingMaxDaysAhead-error"
@@ -567,7 +576,7 @@ export function StoreSettingsForm({
                   errors={fieldErrors.schedulingMaxOrdersPerSlot}
                 />
               </div>
-            </div>
+            </fieldset>
           </section>
         </fieldset>
 
@@ -576,7 +585,7 @@ export function StoreSettingsForm({
             <summary className="focus-visible:ring-brand-500 flex min-h-12 cursor-pointer list-none items-center gap-2 px-4 py-3 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
               <Store className="text-brand-700 size-5" aria-hidden="true" />
               <span className="text-text-primary flex-1 text-sm font-semibold">
-                Como ficará no checkout
+                O que o cliente verá
               </span>
               {isDirty ? <Badge variant="warning">Prévia</Badge> : null}
               <ChevronDown
@@ -590,7 +599,7 @@ export function StoreSettingsForm({
           <aside className="border-border bg-surface sticky top-24 hidden rounded-xl border p-4 lg:block">
             <div className="flex items-center gap-2">
               <Store className="text-brand-700 size-5" aria-hidden="true" />
-              <h2 className="text-text-primary font-semibold">Como ficará no checkout</h2>
+              <h2 className="text-text-primary font-semibold">O que o cliente verá</h2>
               {isDirty ? <Badge variant="warning">Prévia</Badge> : null}
             </div>
             <div className="mt-4">{summaryContent}</div>
@@ -635,8 +644,7 @@ export function StoreSettingsForm({
         <FormActions
           isDirty={isDirty}
           onRestore={handleRestore}
-          submitLabel="Salvar alterações"
-          compactMobile
+          submitLabel={setupLabel ?? 'Salvar alterações'}
           submitDisabled={
             noFulfillment || openStoreWithoutEffectiveFulfillment || invalidEstimatedRange
           }

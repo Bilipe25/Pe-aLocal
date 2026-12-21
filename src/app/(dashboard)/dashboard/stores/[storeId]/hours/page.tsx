@@ -3,7 +3,7 @@ import { HoursForm } from '@/features/stores/components/hours-form';
 import { loadStorePageData } from '@/features/stores/page-access';
 import { getStoreHoursSettings } from '@/server/services/store-settings.service';
 
-export const metadata = { title: 'Horários de funcionamento' };
+export const metadata = { title: 'Horários e feriados' };
 
 export default async function StoreHoursPage({ params }: { params: Promise<{ storeId: string }> }) {
   const { storeId } = await params;
@@ -14,7 +14,7 @@ export default async function StoreHoursPage({ params }: { params: Promise<{ sto
   return (
     <div>
       <PageHeader
-        title="Horários de funcionamento"
+        title="Horários e feriados"
         description="Configure os dias e horários em que esta unidade aceita pedidos."
         backHref={`/dashboard/stores/${storeId}`}
       />

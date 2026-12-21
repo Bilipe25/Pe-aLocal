@@ -12,6 +12,7 @@ import { useStoreForm } from '@/features/stores/use-store-form';
 import { formatPhone } from '@/lib/brazil';
 
 interface StoreGeneralFormProps {
+  publicUrl: string;
   storeId: string;
   expectedConfigurationVersion: number;
   readOnly?: boolean;
@@ -25,6 +26,7 @@ interface StoreGeneralFormProps {
 }
 
 export function StoreGeneralForm({
+  publicUrl,
   storeId,
   expectedConfigurationVersion,
   store,
@@ -37,13 +39,14 @@ export function StoreGeneralForm({
     fieldErrors,
     isDirty,
     markDirty,
+    setupLabel,
     handleResult,
     restore,
-  } = useStoreForm(expectedConfigurationVersion);
+  } = useStoreForm(expectedConfigurationVersion, storeId);
 
   async function handleSubmit(formData: FormData) {
     const result = await updateStoreAction(storeId, configurationVersion, formData);
-    handleResult(result, 'Loja atualizada com sucesso!');
+    handleResult(result, 'Loja atualizada com sucesso!', true);
   }
 
   return (
@@ -64,9 +67,11 @@ export function StoreGeneralForm({
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="slug">Endereço da loja</Label>
+          <Label htmlFor="slug">Link do cardápio</Label>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <span className="text-text-secondary shrink-0 text-sm">pedidolocal.com.br/</span>
+            <span className="text-text-secondary min-w-0 text-sm break-all">
+              {publicUrl.slice(0, publicUrl.lastIndexOf('/') + 1)}
+            </span>
             <Input
               id="slug"
               name="slug"
@@ -78,7 +83,10 @@ export function StoreGeneralForm({
             />
           </div>
           <p id="slug-help" className="text-text-secondary text-sm">
-            Este é o link público do seu cardápio. Use letras minúsculas, números e hífens.
+            <a href={publicUrl} target="_blank" rel="noreferrer" className="underline">
+              Ver cardápio atual
+            </a>{' '}
+            · Use letras minúsculas, números e hífens.
           </p>
           <FieldMessage id="slug-error" errors={fieldErrors.slug} />
         </div>
@@ -133,7 +141,11 @@ export function StoreGeneralForm({
       </fieldset>
 
       {!readOnly && (
-        <FormActions isDirty={isDirty} onRestore={restore} submitLabel="Salvar alterações" />
+        <FormActions
+          isDirty={isDirty}
+          onRestore={restore}
+          submitLabel={setupLabel ?? 'Salvar alterações'}
+        />
       )}
     </PreservingForm>
   );

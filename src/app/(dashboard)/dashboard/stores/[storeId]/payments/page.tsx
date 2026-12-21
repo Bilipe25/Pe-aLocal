@@ -51,7 +51,7 @@ export default async function StorePaymentsPage({
         description="Defina as formas aceitas e mantenha os dados Pix desta unidade protegidos."
         backHref={`/dashboard/stores/${storeId}`}
       />
-      <section className="max-w-5xl" aria-label="Configurações de pagamento">
+      <section className="max-w-4xl space-y-5" aria-label="Configurações de pagamento">
         {paymentAlerts ? (
           <PaymentProviderAlerts
             alerts={paymentAlerts.alerts}
@@ -60,6 +60,13 @@ export default async function StorePaymentsPage({
             onResolve={canEdit ? resolveStorePaymentAlertAction.bind(null, storeId) : undefined}
           />
         ) : null}
+        <PaymentSettingsForm
+          key={`manual-${store.configurationVersion}`}
+          storeId={storeId}
+          expectedConfigurationVersion={store.configurationVersion}
+          settings={store.settings}
+          readOnly={!canEdit}
+        />
         {onlineCapability ? (
           <OnlinePaymentSettings
             key={store.configurationVersion}
@@ -77,26 +84,24 @@ export default async function StorePaymentsPage({
             <span className="text-text-primary font-semibold">Pix automático: </span>
             {onlineUnavailableReason === 'not_in_plan' ? (
               <>
-                não faz parte do plano desta loja. Os pedidos usam o Pix manual configurado abaixo.{' '}
+                não faz parte do plano desta loja. Os pedidos usam o Pix manual configurado acima.{' '}
                 <Link href="/dashboard/plan" className="text-brand-700 font-medium underline">
                   Ver o plano da loja
                 </Link>
               </>
             ) : (
-              'faz parte do seu plano e será liberado assim que a integração com o Mercado Pago estiver pronta na plataforma. Até lá, os pedidos usam o Pix manual configurado abaixo.'
+              'faz parte do seu plano e será liberado assim que a integração com o Mercado Pago estiver pronta na plataforma. Até lá, os pedidos usam o Pix manual configurado acima.'
             )}
           </p>
         ) : null}
         {receipts && (onlineCapability || receipts.paidCount > 0) ? (
-          <OnlinePaymentReceipts receipts={receipts} />
+          <details className="border-border bg-surface rounded-xl border px-4">
+            <summary className="cursor-pointer py-4 font-semibold">
+              Recebimentos dos últimos 30 dias
+            </summary>
+            <OnlinePaymentReceipts receipts={receipts} />
+          </details>
         ) : null}
-        <PaymentSettingsForm
-          key={`manual-${store.configurationVersion}`}
-          storeId={storeId}
-          expectedConfigurationVersion={store.configurationVersion}
-          settings={store.settings}
-          readOnly={!canEdit}
-        />
       </section>
     </div>
   );

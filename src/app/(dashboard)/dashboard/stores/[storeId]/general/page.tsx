@@ -1,10 +1,11 @@
+import { getStorefrontUrl } from '@/lib/storefront/urls';
 import { PageHeader } from '@/components/shared/page-header';
 import { ReadOnlyNotice } from '@/components/shared/read-only-notice';
 import { StoreGeneralForm } from '@/features/stores/components/store-general-form';
 import { loadStorePageData } from '@/features/stores/page-access';
 import { getStoreGeneralSettings } from '@/server/services/store-settings.service';
 
-export const metadata = { title: 'Informações gerais' };
+export const metadata = { title: 'Nome e contato' };
 
 export default async function StoreGeneralPage({
   params,
@@ -17,7 +18,7 @@ export default async function StoreGeneralPage({
   return (
     <div>
       <PageHeader
-        title="Informações gerais"
+        title="Nome e contato"
         description="Nome, endereço público, descrição e contatos da unidade."
         backHref={`/dashboard/stores/${storeId}`}
       />
@@ -27,6 +28,7 @@ export default async function StoreGeneralPage({
       >
         {!canEdit && <ReadOnlyNotice />}
         <StoreGeneralForm
+          publicUrl={getStorefrontUrl(store.slug)}
           storeId={storeId}
           expectedConfigurationVersion={store.configurationVersion}
           store={store}

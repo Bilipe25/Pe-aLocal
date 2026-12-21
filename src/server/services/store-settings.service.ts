@@ -208,6 +208,7 @@ export async function getStoreOverview(storeId: string) {
       hasAddress: Boolean(store.address),
     },
     readiness: state.readiness,
+    schedulingEnabled: state.snapshot?.settings?.schedulingEnabled ?? false,
     availability: state.availability,
     capabilities: getStorePageCapabilities(session.tenantRole),
   };
@@ -231,6 +232,7 @@ export async function getStoreAddressSettings(storeId: string) {
 
   return {
     store,
+    canViewDisplay: hasTenantPermission(session.tenantRole, Permission.VIEW_STOREFRONT_DISPLAY),
     canEdit: hasTenantPermission(session.tenantRole, Permission.EDIT_STORE_ADDRESS),
   };
 }
@@ -305,6 +307,7 @@ export async function getStorefrontDisplaySettings(storeId: string) {
 
   return {
     store,
+    canViewAddress: hasTenantPermission(session.tenantRole, Permission.VIEW_STORE_ADDRESS),
     canEdit: hasTenantPermission(session.tenantRole, Permission.EDIT_STOREFRONT_DISPLAY),
   };
 }

@@ -102,7 +102,7 @@ export function MobileStoreStatus({
       <Dialog.Portal>
         <Dialog.Overlay className="order-details-overlay fixed inset-0 z-40" />
         <Dialog.Content
-          className="bg-surface fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-xl rounded-t-2xl p-4 shadow-lg focus:outline-none"
+          className="bg-surface fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl p-4 shadow-lg focus:outline-none sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2 sm:rounded-xl"
           style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
         >
           <div className="flex min-h-11 items-start justify-between gap-3">

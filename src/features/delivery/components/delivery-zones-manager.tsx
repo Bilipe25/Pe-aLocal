@@ -109,25 +109,24 @@ export function DeliveryZonesManager({
                 }
               >
                 {summary.checkoutReady
-                  ? 'Disponível no checkout'
+                  ? 'Entrega disponível'
                   : deliveryEnabled
                     ? 'Cobertura incompleta'
                     : 'Entrega desativada'}
               </Badge>
             </div>
             <p className="text-text-secondary mt-1 hidden max-w-2xl text-sm text-pretty sm:block">
-              As regiões ativas determinam a taxa, o pedido mínimo e o prazo confirmados no
-              checkout.
+              Na cobrança por região, o CEP define a taxa, o pedido mínimo e o prazo.
             </p>
           </div>
           <div className="flex flex-wrap gap-2 sm:shrink-0">
             <Link
               href={operationSettingsHref}
               className={buttonVariants({ variant: 'outline', size: 'sm' })}
-              aria-label="Configurar operação da loja"
+              aria-label="Configurar entrega e retirada"
             >
               <Settings2 aria-hidden="true" />
-              <span className="hidden min-[360px]:inline">Configurar operação</span>
+              <span className="hidden min-[360px]:inline">Entrega e retirada</span>
             </Link>
             {canEdit ? (
               <Button type="button" size="sm" onClick={() => openEditor('new')}>
@@ -175,7 +174,7 @@ export function DeliveryZonesManager({
         <div className="border-warning/30 bg-warning-light text-text-primary flex items-start gap-3 rounded-xl border p-3 text-sm">
           <AlertTriangle className="text-warning mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <p>
-            A entrega está habilitada, mas nenhuma faixa ativa pode ser usada. O checkout manterá
+            A entrega está habilitada, mas nenhuma faixa ativa pode ser usada. O pedido manterá
             somente as modalidades válidas até a cobertura ser configurada.
           </p>
         </div>
@@ -195,7 +194,7 @@ export function DeliveryZonesManager({
         <EmptyState
           illustration="bag"
           title="Defina sua área de entrega"
-          description="Cadastre uma região com pelo menos uma faixa de CEP para liberar o cálculo seguro no checkout."
+          description="Cadastre uma região com pelo menos uma faixa de CEP para calcular o valor da entrega."
           action={
             canEdit ? (
               <Button type="button" onClick={() => openEditor('new')}>
@@ -307,7 +306,7 @@ export function DeliveryZonesManager({
                     </Button>
                     <ConfirmDialog
                       title={`Excluir “${zone.name}”?`}
-                      description="A região deixará de aparecer no checkout. Pedidos existentes manterão os valores e o endereço já confirmados."
+                      description="A região deixará de aceitar entregas. Pedidos existentes manterão os valores e o endereço já confirmados."
                       confirmLabel="Excluir região"
                       pendingLabel="Excluindo…"
                       destructive
@@ -364,7 +363,7 @@ export function DeliveryZonesManager({
                     id="delivery-zone-editor-description"
                     className="text-text-secondary mt-1 text-sm text-pretty"
                   >
-                    Defina como o checkout valida e calcula a entrega nesta região.
+                    Informe a taxa e os CEPs atendidos nesta região.
                   </Dialog.Description>
                 </div>
                 <Dialog.Close asChild>

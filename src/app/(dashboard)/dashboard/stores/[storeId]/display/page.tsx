@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { PageHeader } from '@/components/shared/page-header';
 import { ReadOnlyNotice } from '@/components/shared/read-only-notice';
 import { StorefrontDisplaySettingsForm } from '@/features/stores/components/storefront-display-settings-form';
@@ -5,7 +6,7 @@ import { loadStorePageData } from '@/features/stores/page-access';
 import { formatZipCode } from '@/lib/brazil';
 import { getStorefrontDisplaySettings } from '@/server/services/store-settings.service';
 
-export const metadata = { title: 'Exibição no cardápio' };
+export const metadata = { title: 'Informações e privacidade' };
 
 function formatAddress(
   address: {
@@ -33,7 +34,9 @@ export default async function StorefrontDisplayPage({
   params: Promise<{ storeId: string }>;
 }) {
   const { storeId } = await params;
-  const { store, canEdit } = await loadStorePageData(() => getStorefrontDisplaySettings(storeId));
+  const { store, canEdit, canViewAddress } = await loadStorePageData(() =>
+    getStorefrontDisplaySettings(storeId),
+  );
   const settings = {
     showEstimatedTimeInHero: store.settings?.showEstimatedTimeInHero ?? true,
     showFulfillmentInHero: store.settings?.showFulfillmentInHero ?? false,
@@ -53,7 +56,7 @@ export default async function StorefrontDisplayPage({
   return (
     <div>
       <PageHeader
-        title="Exibição no cardápio"
+        title="Informações e privacidade"
         description="Controle as informações da capa e a privacidade do painel Sobre a loja."
         backHref={`/dashboard/stores/${storeId}`}
       />
@@ -70,6 +73,7 @@ export default async function StorefrontDisplayPage({
           expectedConfigurationVersion={store.configurationVersion}
           settings={settings}
           preview={{
+            storeName: store.name,
             estimatedTime: `${store.settings?.estimatedTimeMinMinutes ?? 30}–${store.settings?.estimatedTimeMaxMinutes ?? 50} min`,
             minOrderValue: store.settings?.minOrderValue ?? 0,
             fulfillment: fulfillment || null,
@@ -79,6 +83,15 @@ export default async function StorefrontDisplayPage({
           readOnly={!canEdit}
         />
       </section>
+      {canViewAddress && (
+        <Link
+          className="text-brand-700 mt-3 inline-flex min-h-11 items-center text-sm font-semibold underline"
+          href={`/dashboard/stores/${storeId}/address`}
+        >
+          {' '}
+          Editar endereço da loja →
+        </Link>
+      )}
     </div>
   );
 }

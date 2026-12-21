@@ -65,7 +65,7 @@ describe('gestão de regiões de entrega', () => {
       />,
     );
 
-    expect(screen.getByText('Disponível no checkout')).toBeInTheDocument();
+    expect(screen.getByText('Entrega disponível')).toBeInTheDocument();
     expect(screen.getByText('1 de 1')).toBeInTheDocument();
     expect(screen.getAllByText('R$ 5,00')).toHaveLength(2);
     expect(screen.getByText('Mínimo geral')).toBeInTheDocument();

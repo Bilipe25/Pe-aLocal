@@ -117,7 +117,7 @@ export function DeliveryFeeModeForm({
     <section className="border-border bg-surface mb-6 rounded-xl border p-4 sm:p-5">
       <h2 className="text-text-primary text-base font-semibold">Como cobrar a entrega</h2>
       <p className="text-text-secondary mt-1 text-sm">
-        Escolha uma forma. Você pode trocar quando quiser; as regiões cadastradas ficam guardadas.
+        Ao mudar a cobrança, as regiões cadastradas ficam salvas.
       </p>
       <PreservingForm action={handleSubmit} className="mt-4 space-y-4">
         <FormMessage message={error} />
@@ -260,7 +260,7 @@ export function DeliveryFeeModeForm({
           )}
         </fieldset>
         {canEdit && (
-          <div className="flex justify-end">
+          <div className="bg-surface sticky bottom-[var(--dashboard-bottom-nav-offset,0px)] z-20 flex justify-end py-2">
             <FormSubmitButton pendingLabel="Salvando…">Salvar forma de cobrança</FormSubmitButton>
           </div>
         )}

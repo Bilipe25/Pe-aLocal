@@ -51,7 +51,7 @@ export function StoreStatusControl({
 
     toast.success(
       nextStatus === 'OPEN'
-        ? 'Loja aberta para novos pedidos.'
+        ? 'Horário automático ativado.'
         : nextStatus === 'PAUSED'
           ? 'Pedidos pausados temporariamente.'
           : 'Loja fechada para novos pedidos.',
@@ -70,11 +70,11 @@ export function StoreStatusControl({
     <div>
       <h2 className="text-text-primary text-sm font-semibold">Recebimento de pedidos</h2>
       <p className="text-text-secondary mt-1 text-sm">
-        Ao abrir, a loja aceita pedidos somente dentro dos horários configurados e quando estiver
-        operacionalmente pronta.
+        O horário automático segue o expediente da loja. Pausar ou fechar também bloqueia os
+        agendamentos.
       </p>
       <div
-        className="mt-3 grid grid-cols-3 gap-2 sm:flex sm:flex-wrap"
+        className="mt-3 grid gap-2 sm:flex sm:flex-wrap"
         role="group"
         aria-label="Status da loja"
       >
@@ -86,7 +86,8 @@ export function StoreStatusControl({
           disabled={pending || status === 'OPEN'}
           onClick={openStore}
         >
-          <Store aria-hidden="true" /> {status === 'OPEN' ? 'Aberta' : 'Abrir'}
+          <Store aria-hidden="true" />{' '}
+          {status === 'OPEN' ? 'Horário automático ativo' : 'Seguir horários'}
         </Button>
 
         <ConfirmDialog
@@ -120,7 +121,8 @@ export function StoreStatusControl({
               aria-pressed={status === 'CLOSED'}
               disabled={status === 'CLOSED'}
             >
-              <LockKeyhole aria-hidden="true" /> {status === 'CLOSED' ? 'Fechada' : 'Fechar'}
+              <LockKeyhole aria-hidden="true" />{' '}
+              {status === 'CLOSED' ? 'Fechada' : 'Fechar manualmente'}
             </Button>
           }
         />

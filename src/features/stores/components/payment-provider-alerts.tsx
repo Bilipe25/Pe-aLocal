@@ -110,7 +110,7 @@ export function PaymentProviderAlerts({
                 {alert.orderNumber !== null ? (
                   alert.orderId && linkOrders ? (
                     <Link
-                      href={`/dashboard/orders?open=${encodeURIComponent(alert.orderId)}`}
+                      href={`/dashboard/orders?order=${encodeURIComponent(alert.orderId)}`}
                       className="underline"
                     >
                       Pedido #{String(alert.orderNumber).padStart(4, '0')}

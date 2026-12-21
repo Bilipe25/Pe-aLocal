@@ -254,6 +254,11 @@ export function CustomizationEditor({
 
   function requireReason(): boolean {
     if (reason.trim().length >= 3) return true;
+    const input = document.getElementById('publication-reason');
+    const panel = input?.closest('details');
+    if (panel) panel.open = true;
+    input?.focus();
+    input?.scrollIntoView({ block: 'center' });
     setFeedback({ tone: 'error', message: 'Informe um motivo com pelo menos 3 caracteres.' });
     return false;
   }
@@ -296,6 +301,7 @@ export function CustomizationEditor({
     );
   }
 
+  const [reviewing, setReviewing] = useState(false);
   function publish() {
     if (!requireReason()) return;
     startTransition(async () => {
@@ -375,13 +381,21 @@ export function CustomizationEditor({
   }
 
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-6 pb-24 xl:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)] xl:pb-0">
+    <div className="grid min-w-0 grid-cols-1 gap-6 pb-36 xl:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)] xl:pb-0">
       <UnsavedChangesGuard active={dirty} />
-      <div className="order-2 min-w-0 space-y-6 xl:order-1">
+      <ConfirmDialog
+        open={reviewing}
+        onOpenChange={setReviewing}
+        title={`Publicar o rascunho ${draftVersion}?`}
+        description={`O cardápio de ${storeName} será atualizado para todos os clientes. Motivo: ${reason}`}
+        confirmLabel="Publicar agora"
+        onConfirm={publish}
+      />
+      <div className="order-2 min-w-0 space-y-3 xl:order-1">
         <section className="border-border bg-surface rounded-xl border p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-text-primary font-semibold">Estado da personalização</h2>
+              <h2 className="text-text-primary font-semibold">Versões do cardápio</h2>
               <p className="text-text-secondary mt-1 text-sm">
                 Versão publicada {publishedVersion} · rascunho {draftVersion}
                 {publishedAt
@@ -401,6 +415,22 @@ export function CustomizationEditor({
               {dirty ? 'Alterações não salvas' : hasDraft ? 'Rascunho salvo' : 'Publicado'}
             </span>
           </div>
+          {criticalContrast.length > 0 && (
+            <button
+              type="button"
+              className="text-error mt-3 min-h-11 text-sm font-semibold underline"
+              onClick={() => {
+                const panel = document.getElementById('palette-title')?.closest('details');
+                if (panel) {
+                  panel.open = true;
+                  panel.querySelector('summary')?.focus();
+                  panel.scrollIntoView({ block: 'center' });
+                }
+              }}
+            >
+              Corrija o contraste para publicar · Revisar cores
+            </button>
+          )}
           {feedback && (
             <p
               role={feedback.tone === 'error' ? 'alert' : 'status'}
@@ -415,62 +445,64 @@ export function CustomizationEditor({
           )}
         </section>
 
-        <section className="border-border bg-surface rounded-xl border p-5">
-          <h2 className="text-text-primary font-semibold">Publicação e recuperação</h2>
-          <p className="text-text-secondary mt-1 text-sm">
-            Registre o motivo antes de publicar ou restaurar uma versão. O histórico ficará
-            disponível para auditoria.
-          </p>
-          <label className="text-text-secondary mt-4 grid gap-1.5 text-sm">
-            Motivo da alteração
-            <textarea
-              value={reason}
-              maxLength={500}
-              rows={3}
-              onChange={(event) => setReason(event.target.value)}
-              placeholder="Ex.: atualização da campanha de inverno"
-              className="border-border bg-surface text-text-primary placeholder:text-text-muted min-h-24 rounded-md border px-3 py-2.5"
-            />
-          </label>
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-            <ConfirmDialog
-              title="Descartar o rascunho?"
-              description="A configuração voltará para a última versão publicada."
-              confirmLabel="Descartar rascunho"
-              destructive
-              onConfirm={discardDraft}
-              trigger={
-                <button
-                  type="button"
-                  disabled={isPending || !hasDraft}
-                  className="border-border text-text-secondary hover:bg-surface-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-4 text-sm disabled:opacity-50"
-                >
-                  <RotateCcw className="h-4 w-4" /> Descartar rascunho
-                </button>
-              }
-            />
-            <ConfirmDialog
-              title="Restaurar a configuração padrão?"
-              description="Um novo rascunho será criado. A versão publicada continuará no ar."
-              confirmLabel="Criar rascunho padrão"
-              onConfirm={restoreDefault}
-              trigger={
-                <button
-                  type="button"
-                  disabled={isPending}
-                  className="border-border text-text-secondary hover:bg-surface-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-4 text-sm disabled:opacity-50"
-                >
-                  <RotateCcw className="h-4 w-4" /> Restaurar configuração padrão
-                </button>
-              }
-            />
+        <details className="border-border bg-surface rounded-xl border px-5">
+          <summary className="cursor-pointer py-4 font-semibold">Publicação e recuperação</summary>
+          <div className="pb-5">
+            <p className="text-text-secondary mt-1 text-sm">
+              Registre o motivo antes de publicar ou restaurar uma versão. O histórico ficará
+              disponível para auditoria.
+            </p>
+            <label className="text-text-secondary mt-4 grid gap-1.5 text-sm">
+              Motivo da publicação ou restauração (mínimo de 3 caracteres)
+              <textarea
+                id="publication-reason"
+                value={reason}
+                maxLength={500}
+                rows={3}
+                onChange={(event) => setReason(event.target.value)}
+                placeholder="Ex.: atualização da campanha de inverno"
+                className="border-border bg-surface text-text-primary placeholder:text-text-muted min-h-24 rounded-md border px-3 py-2.5"
+              />
+            </label>
+            <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              <ConfirmDialog
+                title="Descartar o rascunho?"
+                description="A configuração voltará para a última versão publicada."
+                confirmLabel="Descartar rascunho"
+                destructive
+                onConfirm={discardDraft}
+                trigger={
+                  <button
+                    type="button"
+                    disabled={isPending || !hasDraft}
+                    className="border-border text-text-secondary hover:bg-surface-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-4 text-sm disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-4 w-4" /> Descartar rascunho
+                  </button>
+                }
+              />
+              <ConfirmDialog
+                title="Restaurar a configuração padrão?"
+                description="Um novo rascunho será criado. A versão publicada continuará no ar."
+                confirmLabel="Criar rascunho padrão"
+                onConfirm={restoreDefault}
+                trigger={
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    className="border-border text-text-secondary hover:bg-surface-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-4 text-sm disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-4 w-4" /> Restaurar configuração padrão
+                  </button>
+                }
+              />
+            </div>
           </div>
-        </section>
+        </details>
 
         <CustomizationGroup
-          title="Identidade e aparência"
-          description="Defina textos, cores, tipografia e a estrutura visual do cardápio."
-          defaultOpen
+          title="Textos da loja"
+          description="Slogan, descrição curta e apresentação."
         >
           <section className="border-border bg-surface rounded-xl border p-5 shadow-sm">
             <h3 className="text-text-primary text-lg font-semibold">Identidade</h3>
@@ -518,7 +550,11 @@ export function CustomizationEditor({
               </label>
             </div>
           </section>
-
+        </CustomizationGroup>
+        <CustomizationGroup
+          title="Estilo do cardápio"
+          description="Escolha um modelo e mantenha ou substitua suas cores."
+        >
           <section className="border-border bg-surface rounded-xl border p-5 shadow-sm">
             <h3 className="text-text-primary text-lg font-semibold">Estilo pronto</h3>
             <p className="text-text-secondary mt-1 text-sm">
@@ -536,9 +572,15 @@ export function CustomizationEditor({
               />
             </div>
           </section>
-
+        </CustomizationGroup>
+        <CustomizationGroup
+          title="Cores e contraste"
+          description="Ajuste os botões, os textos e o fundo."
+        >
           <section className="border-border bg-surface rounded-xl border p-5 shadow-sm">
-            <h3 className="text-text-primary text-lg font-semibold">Cores</h3>
+            <h3 className="text-text-primary text-lg font-semibold" id="palette-title">
+              Cores
+            </h3>
             <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
               {(Object.keys(PALETTE_LABELS) as (keyof typeof PALETTE_LABELS)[]).map((key) => (
                 <label key={key} className="text-text-secondary grid gap-1.5 text-sm">
@@ -577,7 +619,11 @@ export function CustomizationEditor({
               </div>
             )}
           </section>
-
+        </CustomizationGroup>
+        <CustomizationGroup
+          title="Fontes e estrutura"
+          description="Organize a capa, as categorias e os produtos."
+        >
           <section className="border-border bg-surface rounded-xl border p-5 shadow-sm">
             <h3 className="text-text-primary text-lg font-semibold">Fontes, estrutura e seções</h3>
             <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -684,11 +730,7 @@ export function CustomizationEditor({
           </section>
         </CustomizationGroup>
 
-        <CustomizationGroup
-          title="Conteúdo visual"
-          description="Organize imagens da marca, categorias e banners promocionais."
-          defaultOpen
-        >
+        <CustomizationGroup title="Logo e capa" description="Gerencie arquivos e imagens da marca.">
           <div className="flex flex-wrap gap-2">
             <ChangeScopeBadge scope="draft" />
             <span className="text-text-secondary self-center text-xs">
@@ -706,7 +748,11 @@ export function CustomizationEditor({
               updateSection('identity', { ...config.identity, [field]: assetId })
             }
           />
-
+        </CustomizationGroup>
+        <CustomizationGroup
+          title="Imagens das categorias"
+          description="Escolha a imagem de cada categoria."
+        >
           <StoreCategoryImagesManager
             tenantId={tenantId}
             storeId={storeId}
@@ -720,7 +766,11 @@ export function CustomizationEditor({
             onAssociationsChange={(categoryImages) => change({ ...config, categoryImages })}
             onAssetUploaded={addAsset}
           />
-
+        </CustomizationGroup>
+        <CustomizationGroup
+          title="Banners · publicação independente"
+          description="As alterações entram em vigor ao salvar o banner, conforme o período definido."
+        >
           <StoreBannersManager
             tenantId={tenantId}
             storeId={storeId}
@@ -734,7 +784,7 @@ export function CustomizationEditor({
         </CustomizationGroup>
 
         <CustomizationGroup
-          title="Endereço e descoberta"
+          title="Busca e domínio"
           description="Configure como a loja aparece em buscadores e quais endereços públicos utiliza."
         >
           <section className="border-border bg-surface rounded-xl border p-5 shadow-sm">
@@ -894,31 +944,17 @@ export function CustomizationEditor({
         </CustomizationGroup>
       </div>
 
-      <aside className="order-1 min-w-0 space-y-5 xl:sticky xl:top-6 xl:order-2 xl:self-start">
-        <StorefrontPreview
-          config={deferredConfig}
-          storeName={storeName}
-          storeStatus={storeStatus}
-          logoUrl={logoUrl}
-          coverUrl={coverUrl}
-          categories={destinations.categories}
-          assets={assets}
-          displaySettings={displaySettings}
-        />
-
-        <InstallableAppPreview
-          config={deferredConfig}
-          storeName={storeName}
-          storeSlug={storeSlug}
-          assets={assets}
-        />
-
-        <section className="border-border bg-surface rounded-xl border p-5 shadow-sm">
+      <aside className="order-1 min-w-0 space-y-2 xl:sticky xl:top-20 xl:order-2 xl:max-h-[calc(100dvh-6rem)] xl:self-start xl:overflow-auto">
+        <section className="border-border bg-surface hidden rounded-xl border p-4 xl:block">
           <h2 className="text-text-primary font-semibold">Aplicar alterações</h2>
           <p className="text-text-secondary mt-1 text-sm">
-            Salve o rascunho antes de publicar a nova versão.
+            {dirty
+              ? 'Salve o rascunho antes de publicar.'
+              : hasDraft
+                ? 'Rascunho salvo.'
+                : 'Sem alterações para publicar.'}
           </p>
-          <div className="mt-4 grid gap-2">
+          <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
               disabled={isPending || !dirty}
@@ -935,7 +971,9 @@ export function CustomizationEditor({
             <button
               type="button"
               disabled={isPending || dirty || !hasDraft || criticalContrast.length > 0}
-              onClick={publish}
+              onClick={() => {
+                if (requireReason()) setReviewing(true);
+              }}
               className={cn(
                 'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium disabled:opacity-50',
                 hasDraft && !dirty && criticalContrast.length === 0
@@ -956,9 +994,38 @@ export function CustomizationEditor({
             </p>
           )}
         </section>
+        <StorefrontPreview
+          config={deferredConfig}
+          storeName={storeName}
+          storeStatus={storeStatus}
+          logoUrl={logoUrl}
+          coverUrl={coverUrl}
+          categories={destinations.categories}
+          assets={assets}
+          displaySettings={displaySettings}
+        />
+
+        <details>
+          <summary className="cursor-pointer py-3 font-semibold">Prévia do aplicativo</summary>
+          <InstallableAppPreview
+            config={deferredConfig}
+            storeName={storeName}
+            storeSlug={storeSlug}
+            assets={assets}
+          />
+        </details>
       </aside>
 
-      <div className="border-border bg-surface fixed inset-x-0 bottom-0 z-30 border-t px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_8px_rgba(0,0,0,0.08)] xl:hidden">
+      <div className="border-border bg-surface fixed inset-x-0 bottom-[var(--dashboard-bottom-nav-offset,0px)] z-30 border-t px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_8px_rgba(0,0,0,0.08)] xl:hidden">
+        <p className="text-text-secondary mb-2 text-center text-xs" role="status">
+          {dirty
+            ? 'Salve o rascunho antes de publicar.'
+            : criticalContrast.length
+              ? 'Publicação bloqueada por contraste.'
+              : hasDraft
+                ? 'Rascunho salvo.'
+                : 'Sem alterações para publicar.'}
+        </p>
         <div className="mx-auto grid max-w-xl grid-cols-2 gap-2">
           <button
             type="button"
@@ -976,7 +1043,9 @@ export function CustomizationEditor({
           <button
             type="button"
             disabled={isPending || dirty || !hasDraft || criticalContrast.length > 0}
-            onClick={publish}
+            onClick={() => {
+              if (requireReason()) setReviewing(true);
+            }}
             className={cn(
               'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-3 text-sm font-medium disabled:opacity-50',
               hasDraft && !dirty && criticalContrast.length === 0

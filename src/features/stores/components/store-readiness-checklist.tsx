@@ -84,7 +84,7 @@ export function StoreReadinessChecklist({
           <div className="flex flex-wrap items-center gap-2">
             <h2 id="store-readiness-title" className="text-text-primary font-semibold">
               {readiness.isReady
-                ? 'Pronta para receber pedidos'
+                ? 'Configuração completa'
                 : `${blockerCount} ${blockerCount === 1 ? 'pendência' : 'pendências'} antes de abrir`}
             </h2>
             <Badge variant={readiness.isReady ? 'success' : 'destructive'}>
@@ -102,7 +102,7 @@ export function StoreReadinessChecklist({
       {readiness.issues.length > 0 && (
         <div className="border-border mt-4 space-y-4 border-t pt-4">
           <IssueList
-            title="Bloqueadores"
+            title="O que falta para receber pedidos"
             issues={readiness.blockers}
             type="blocker"
             showActions={showActions}

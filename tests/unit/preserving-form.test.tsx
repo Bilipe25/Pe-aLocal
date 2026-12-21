@@ -3,13 +3,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   updateStore: vi.fn(),
+  push: vi.fn(),
+  query: '',
   refresh: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
 
 vi.mock('@/features/stores/actions', () => ({ updateStoreAction: mocks.updateStore }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/dashboard/stores/store-1/general',
+  useSearchParams: () => new URLSearchParams(mocks.query),
+  useRouter: () => ({ push: mocks.push, refresh: mocks.refresh }),
+}));
 vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
 
 import { FormSubmitButton } from '@/components/shared/form-submit-button';
@@ -71,7 +77,32 @@ describe('PreservingForm', () => {
 });
 
 describe('StoreGeneralForm', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    mocks.query = '';
+    vi.clearAllMocks();
+  });
+  it('só avança no guia após salvar com sucesso', async () => {
+    mocks.query = 'setup=1';
+    mocks.updateStore
+      .mockResolvedValueOnce({ success: false, error: { message: 'Revise o nome' } })
+      .mockResolvedValueOnce({ success: true, data: { configurationVersion: 4 } });
+    render(
+      <StoreGeneralForm
+        publicUrl="https://pedido.local/burger-do-ze"
+        storeId="store-1"
+        expectedConfigurationVersion={3}
+        store={store}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText('Nome da loja'), { target: { value: 'Burger Centro' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar e continuar' }));
+    await screen.findByRole('alert');
+    expect(mocks.push).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar e continuar' }));
+    await waitFor(() =>
+      expect(mocks.push).toHaveBeenCalledWith('/dashboard/stores/store-1/address?setup=1'),
+    );
+  });
 
   it('não apaga a edição quando o servidor rejeita os dados', async () => {
     mocks.updateStore.mockResolvedValue({
@@ -81,20 +112,27 @@ describe('StoreGeneralForm', () => {
       fieldErrors: { slug: ['Este slug é reservado.'] },
     });
 
-    render(<StoreGeneralForm storeId="store-1" expectedConfigurationVersion={3} store={store} />);
+    render(
+      <StoreGeneralForm
+        publicUrl="https://pedido.local/burger-do-ze"
+        storeId="store-1"
+        expectedConfigurationVersion={3}
+        store={store}
+      />,
+    );
 
     fireEvent.change(screen.getByLabelText('Nome da loja'), {
       target: { value: 'Burger do Zé Centro' },
     });
-    fireEvent.change(screen.getByLabelText('Endereço da loja'), { target: { value: 'admin' } });
+    fireEvent.change(screen.getByLabelText('Link do cardápio'), { target: { value: 'admin' } });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar alterações' }));
 
     await waitFor(() => expect(mocks.updateStore).toHaveBeenCalledOnce());
     expect(await screen.findByRole('alert')).toHaveTextContent('Revise os campos destacados.');
-    expect(screen.getByLabelText('Endereço da loja')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Link do cardápio')).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByLabelText('Nome da loja')).toHaveValue('Burger do Zé Centro');
-    expect(screen.getByLabelText('Endereço da loja')).toHaveValue('admin');
-    expect(screen.getByText('Alterações ainda não salvas')).toBeVisible();
+    expect(screen.getByLabelText('Link do cardápio')).toHaveValue('admin');
+    expect(screen.getByText('Alterações não salvas')).toBeVisible();
     expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
@@ -106,7 +144,14 @@ describe('StoreGeneralForm', () => {
       message: 'Alterações salvas.',
     });
 
-    render(<StoreGeneralForm storeId="store-1" expectedConfigurationVersion={3} store={store} />);
+    render(
+      <StoreGeneralForm
+        publicUrl="https://pedido.local/burger-do-ze"
+        storeId="store-1"
+        expectedConfigurationVersion={3}
+        store={store}
+      />,
+    );
 
     fireEvent.change(screen.getByLabelText('Descrição'), {
       target: { value: 'Agora com entrega' },
@@ -116,6 +161,8 @@ describe('StoreGeneralForm', () => {
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce());
     expect(mocks.updateStore).toHaveBeenCalledWith('store-1', 3, expect.any(FormData));
     expect(screen.getByLabelText('Descrição')).toHaveValue('Agora com entrega');
-    expect(screen.getByText('Nenhuma alteração pendente')).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Salvar alterações', hidden: true }),
+    ).not.toBeVisible();
   });
 });

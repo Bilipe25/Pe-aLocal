@@ -255,7 +255,7 @@ export function StoreAssetsManager({
                         <ConfirmDialog
                           title={`Excluir ${group.label.toLowerCase()}?`}
                           description="Referências publicadas ou históricas impedirão a exclusão. A tentativa será auditada."
-                          confirmLabel="Excluir asset"
+                          confirmLabel={`Excluir ${group.label.toLowerCase()}`}
                           destructive
                           onConfirm={() => removeAsset(asset)}
                           trigger={

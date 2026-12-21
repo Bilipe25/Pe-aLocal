@@ -37,13 +37,14 @@ export function AddressForm({
     fieldErrors,
     isDirty,
     markDirty,
+    setupLabel,
     handleResult,
     restore,
-  } = useStoreForm(expectedConfigurationVersion);
+  } = useStoreForm(expectedConfigurationVersion, storeId);
 
   async function handleSubmit(formData: FormData) {
     const result = await updateAddressAction(storeId, configurationVersion, formData);
-    handleResult(result, 'Endereço atualizado!');
+    handleResult(result, 'Endereço atualizado!', true);
   }
 
   return (
@@ -154,7 +155,11 @@ export function AddressForm({
       </fieldset>
 
       {!readOnly && (
-        <FormActions isDirty={isDirty} onRestore={restore} submitLabel="Salvar endereço" />
+        <FormActions
+          isDirty={isDirty}
+          onRestore={restore}
+          submitLabel={setupLabel ?? 'Salvar endereço'}
+        />
       )}
     </PreservingForm>
   );

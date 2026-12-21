@@ -55,7 +55,7 @@ export function OnlinePaymentReceipts({ receipts }: { receipts: OnlinePaymentRec
               className="flex flex-wrap items-center justify-between gap-2 py-2"
             >
               <Link
-                href={`/dashboard/orders?open=${encodeURIComponent(row.orderId)}`}
+                href={`/dashboard/orders?order=${encodeURIComponent(row.orderId)}`}
                 className="text-text-primary font-medium underline-offset-2 hover:underline"
               >
                 Pedido #{String(row.orderNumber).padStart(4, '0')}

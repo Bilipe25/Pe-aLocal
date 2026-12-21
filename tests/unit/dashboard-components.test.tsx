@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => mocks.pathname,
   useRouter: () => ({ refresh: mocks.refresh, push: vi.fn() }),
 }));
@@ -258,6 +259,13 @@ describe('componentes do painel do tenant', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Terça-feira' }));
     expect(screen.getByLabelText('Abertura de Terça-feira')).toBeInTheDocument();
     expect(screen.getByLabelText('Fechamento de Terça-feira')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Copiar horários de segunda-feira'));
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar e revisar' }));
+    expect(screen.getByRole('switch', { name: 'Quarta-feira' })).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText('Ativar também os dias fechados'));
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar e revisar' }));
+    expect(screen.getByRole('switch', { name: 'Quarta-feira' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Sábado' })).not.toBeChecked();
   });
 
   it('mostra bloqueadores de prontidão com atalho direto para correção', () => {
@@ -420,7 +428,7 @@ describe('componentes do painel do tenant', () => {
     fireEvent.click(fulfillment);
     expect(fulfillment).toBeChecked();
     expect(screen.getByRole('button', { name: 'Salvar exibição' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Restaurar valores salvos' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Descartar alterações' }));
     expect(fulfillment).not.toBeChecked();
 
     rerender(

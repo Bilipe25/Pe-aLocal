@@ -88,9 +88,10 @@ export function PaymentSettingsForm({
     fieldErrors,
     isDirty,
     markDirty,
+    setupLabel,
     handleResult,
     restore,
-  } = useStoreForm(expectedConfigurationVersion);
+  } = useStoreForm(expectedConfigurationVersion, storeId);
 
   const noPaymentMethod = !acceptsPix && !acceptsCash && !acceptsCardOnDelivery;
   const pixNeedsReplacement = acceptsPix && !settings?.hasValidPixConfiguration;
@@ -98,7 +99,7 @@ export function PaymentSettingsForm({
 
   async function handleSubmit(formData: FormData) {
     const result = await updateStorePaymentSettingsAction(storeId, configurationVersion, formData);
-    handleResult(result, 'Configurações de pagamento atualizadas!');
+    handleResult(result, 'Configurações de pagamento atualizadas!', true);
   }
 
   function handleRestore() {
@@ -143,7 +144,7 @@ export function PaymentSettingsForm({
             </span>
             <div className="min-w-0">
               <h2 id="payment-methods-heading" className="text-text-primary font-semibold">
-                Formas aceitas no checkout
+                Formas de pagamento
               </h2>
               <p className="text-text-secondary mt-0.5 text-sm">
                 Mantenha ao menos uma opção disponível para o cliente.
@@ -368,9 +369,7 @@ export function PaymentSettingsForm({
                       {acceptsCash ? 'Ativo' : 'Inativo'}
                     </Badge>
                   </div>
-                  <p className="text-text-secondary mt-0.5 text-sm">
-                    O checkout permite informar o valor para troco.
-                  </p>
+                  <p className="text-text-secondary mt-0.5 text-sm">O cliente pode pedir troco.</p>
                 </div>
               </div>
               <input type="hidden" name="acceptsCash" value="false" />
@@ -472,44 +471,39 @@ export function PaymentSettingsForm({
         </div>
       </fieldset>
 
-      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-end sm:justify-between">
-        {!readOnly && settings?.hasPixKey ? (
-          <ConfirmDialog
-            title="Remover os dados Pix?"
-            description="A chave e as instruções serão removidas desta unidade, e o Pix será desativado. Esta ação não pode ser desfeita."
-            confirmLabel="Remover dados Pix"
-            destructive
-            onConfirm={removePixConfiguration}
-            trigger={
-              <Button
-                type="button"
-                variant="ghost"
-                className="text-error hover:bg-error-light hover:text-error justify-start"
-                disabled={isDirty}
-                title={
-                  isDirty ? 'Salve ou restaure as alterações antes de remover o Pix.' : undefined
-                }
-              >
-                <Trash2 aria-hidden="true" /> Remover dados Pix
-              </Button>
-            }
-          />
-        ) : (
-          <span />
-        )}
+      {!readOnly && settings?.hasPixKey ? (
+        <ConfirmDialog
+          title="Remover os dados Pix?"
+          description="A chave e as instruções serão removidas desta unidade, e o Pix será desativado. Esta ação não pode ser desfeita."
+          confirmLabel="Remover dados Pix"
+          destructive
+          onConfirm={removePixConfiguration}
+          trigger={
+            <Button
+              type="button"
+              variant="ghost"
+              className="text-error hover:bg-error-light hover:text-error justify-start"
+              disabled={isDirty}
+              title={
+                isDirty ? 'Salve ou restaure as alterações antes de remover o Pix.' : undefined
+              }
+            >
+              <Trash2 aria-hidden="true" /> Remover dados Pix
+            </Button>
+          }
+        />
+      ) : (
+        <span />
+      )}
 
-        {!readOnly ? (
-          <div className="min-w-0 flex-1">
-            <FormActions
-              isDirty={isDirty}
-              onRestore={handleRestore}
-              submitLabel="Salvar pagamentos"
-              compactMobile
-              submitDisabled={noPaymentMethod}
-            />
-          </div>
-        ) : null}
-      </div>
+      {!readOnly ? (
+        <FormActions
+          isDirty={isDirty}
+          onRestore={handleRestore}
+          submitLabel={setupLabel ?? 'Salvar pagamentos'}
+          submitDisabled={noPaymentMethod}
+        />
+      ) : null}
     </PreservingForm>
   );
 }

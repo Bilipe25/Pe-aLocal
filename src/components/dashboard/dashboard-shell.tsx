@@ -169,7 +169,11 @@ function Navigation({
 }) {
   const prefetchOnIntent = useIntentPrefetch();
   const fallbackHref = '/dashboard/stores';
-  const activePath = useOptimisticPathname(pathname);
+  const currentPath = useOptimisticPathname(pathname);
+  const activePath =
+    activeStoreId && ['/dashboard/plan', '/dashboard/delivery'].includes(currentPath)
+      ? '/dashboard/stores/' + activeStoreId
+      : currentPath;
   const navItems = [
     {
       href: activeStoreId ? '/dashboard' : fallbackHref,
@@ -634,7 +638,11 @@ function MobileBottomNav({
 }) {
   const prefetchOnIntent = useIntentPrefetch();
   const fallbackHref = '/dashboard/stores';
-  const activePath = useOptimisticPathname(pathname);
+  const currentPath = useOptimisticPathname(pathname);
+  const activePath =
+    activeStoreId && ['/dashboard/plan', '/dashboard/delivery'].includes(currentPath)
+      ? '/dashboard/stores/' + activeStoreId
+      : currentPath;
   const items = [
     {
       href: activeStoreId ? '/dashboard' : fallbackHref,
@@ -753,6 +761,8 @@ export function DashboardShell({
 }: DashboardShellProps) {
   const pathname = usePathname();
   const isOverview = pathname === '/dashboard';
+  const storeSettings = /^\/dashboard\/(stores|delivery|plan)(\/|$)/.test(pathname);
+  const storeHome = pathname === '/dashboard/stores/' + activeStore?.id;
   const { theme, toggle: toggleTheme } = useDeviceTheme('pedidolocal:dashboard-theme');
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -891,7 +901,7 @@ export function DashboardShell({
             </div>
           )}
           <div className="flex shrink-0 items-center gap-1">
-            {storeStatus ? (
+            {storeStatus && !storeHome ? (
               <MobileStoreStatus
                 storeStatus={storeStatus}
                 share={
@@ -1208,7 +1218,7 @@ export function DashboardShell({
             <span className="flex-1" />
           )}
           <div className="ml-auto flex min-w-0 items-center gap-1.5">
-            {isOverview && canUseAssistant && activeStore && (
+            {(isOverview || storeSettings) && canUseAssistant && activeStore && (
               <AiAssistantLauncher storeId={activeStore.id} inHeader />
             )}
             {activeStoreTimeZone && (
@@ -1307,7 +1317,7 @@ export function DashboardShell({
             onOpenMenu={() => setMenuOpen(true)}
           />
         )}
-        {!isOverview && canUseAssistant && activeStore ? (
+        {!isOverview && !storeSettings && canUseAssistant && activeStore ? (
           <AiAssistantLauncher storeId={activeStore.id} />
         ) : null}
       </div>
