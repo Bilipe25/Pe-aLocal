@@ -1,10 +1,11 @@
+import Link from 'next/link';
 import { PageHeader } from '@/components/shared/page-header';
 import { ReadOnlyNotice } from '@/components/shared/read-only-notice';
 import { AddressForm } from '@/features/stores/components/address-form';
 import { loadStorePageData } from '@/features/stores/page-access';
 import { getStoreAddressSettings } from '@/server/services/store-settings.service';
 
-export const metadata = { title: 'Endereço' };
+export const metadata = { title: 'Endereço da loja' };
 
 export default async function StoreAddressPage({
   params,
@@ -12,12 +13,14 @@ export default async function StoreAddressPage({
   params: Promise<{ storeId: string }>;
 }) {
   const { storeId } = await params;
-  const { store, canEdit } = await loadStorePageData(() => getStoreAddressSettings(storeId));
+  const { store, canEdit, canViewDisplay } = await loadStorePageData(() =>
+    getStoreAddressSettings(storeId),
+  );
 
   return (
     <div>
       <PageHeader
-        title="Endereço"
+        title="Endereço da loja"
         description="Informe o local usado como referência para retirada e entregas desta unidade."
         backHref={`/dashboard/stores/${storeId}`}
       />
@@ -33,6 +36,15 @@ export default async function StoreAddressPage({
           readOnly={!canEdit}
         />
       </section>
+      {canViewDisplay && (
+        <Link
+          className="text-brand-700 mt-3 inline-flex min-h-11 items-center text-sm font-semibold underline"
+          href={`/dashboard/stores/${storeId}/display`}
+        >
+          {' '}
+          Privacidade do endereço →
+        </Link>
+      )}
     </div>
   );
 }

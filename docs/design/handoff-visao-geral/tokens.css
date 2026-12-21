@@ -1,0 +1,7 @@
+/* Tokens do PedidoLocal — :root (claro) e .dark (escuro) */
+
+:root{--bg:#F6F3EE;--card:#FFFFFF;--bg3:#EFEBE4;--tx:#1C1915;--tx2:#5A534B;--tx3:#6F665C;--bd:rgba(0,0,0,.11);--bd2:rgba(0,0,0,.07);--or:#D9480F;--or2:#C43D0C;--orT:#A2320B;--orS:#FDF3EE;--orS2:#FBE4D8;--sel:#173A2F;--selTx:#FFFFFF;--ok:#276B43;--okB:#E7F3EC;--wa:#95580A;--waB:#FBF0D6;--er:#B42318;--erB:#FDECEA;--in:#2A5D84;--inB:#E5EEF5;--swOn:#276B43;--swOff:#8A8176;--scrim:rgba(28,25,21,.5);--sk:#E7E2DA;--side:#173A2F;--sideTx:#EAF1ED;--sideTx2:#A9C3B7;--sideSel:rgba(255,255,255,.11);background:var(--bg);color:var(--tx);font-family:'Schibsted Grotesk',system-ui,sans-serif}
+.dark{--bg:#15130F;--card:#1E1B17;--bg3:#29251F;--tx:#F3EFE9;--tx2:#C9C1B6;--tx3:#ADA497;--bd:rgba(255,255,255,.13);--bd2:rgba(255,255,255,.07);--or:#D9480F;--or2:#E0571F;--orT:#FF9A6B;--orS:#2B1B13;--orS2:#3B2217;--sel:#E6EFEA;--selTx:#173A2F;--ok:#7FD3A0;--okB:#15301F;--wa:#F0C063;--waB:#342711;--er:#F6978E;--erB:#3A1A17;--in:#94C3EA;--inB:#16283A;--swOn:#3E9B66;--swOff:#746B60;--scrim:rgba(0,0,0,.62);--sk:#2B2721;--side:#0F2820;--sideTx:#EAF1ED;--sideTx2:#9DB9AC;--sideSel:rgba(255,255,255,.09)}
+
+/* Ponto de status piscando */
+.pulse{animation:pl-pulse 2s ease-out infinite}@keyframes pl-pulse{0%{box-shadow:0 0 0 0 rgba(127,211,160,.7)}70%{box-shadow:0 0 0 8px rgba(127,211,160,0)}100%{box-shadow:0 0 0 0 rgba(127,211,160,0)}}@media (prefers-reduced-motion:reduce){.pulse{animation:none}}

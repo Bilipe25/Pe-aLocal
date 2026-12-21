@@ -118,7 +118,7 @@ export function DeliveryZoneForm({
             Regras comerciais
           </h3>
           <p className="text-text-secondary mt-1 text-sm">
-            Estes valores serão recalculados no servidor antes da confirmação do pedido.
+            O cliente verá a taxa e o prazo antes de confirmar o pedido.
           </p>
         </div>
 
@@ -201,8 +201,7 @@ export function DeliveryZoneForm({
           Faixas de CEP atendidas
         </legend>
         <p className="text-text-secondary text-sm text-pretty">
-          O checkout cruza o CEP informado com estas faixas. Intervalos da mesma loja não podem se
-          sobrepor.
+          Cada CEP pode pertencer a uma única faixa da loja.
         </p>
 
         {postalRanges.map((range, index) => {
@@ -318,7 +317,7 @@ export function DeliveryZoneForm({
         <div className="min-w-0">
           <Label htmlFor={`${prefix}-active`}>Região ativa</Label>
           <p className="text-text-secondary text-sm text-pretty">
-            Regiões inativas ficam salvas, mas não aparecem no checkout.
+            Regiões inativas ficam salvas, mas não aceitam novas entregas.
           </p>
         </div>
         <input type="hidden" name="isActive" value="false" />

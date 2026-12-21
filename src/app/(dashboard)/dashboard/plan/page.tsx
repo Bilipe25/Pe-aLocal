@@ -73,6 +73,7 @@ export default async function StorePlanPage() {
     <div className="max-w-3xl">
       <PageHeader
         title="Plano e recursos"
+        backHref={`/dashboard/stores/${overview.storeId}`}
         description={`O que está liberado para ${overview.storeName} e o que outros planos acrescentam.`}
       />
 
@@ -92,7 +93,7 @@ export default async function StorePlanPage() {
         <p className="text-text-secondary text-sm">Plano atual</p>
         <p className="text-text-primary mt-1 text-2xl font-bold">{overview.planLabel}</p>
         {overview.limits ? (
-          <dl className="mt-4 grid grid-cols-3 gap-3 text-sm">
+          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
             <div>
               <dt className="text-text-secondary">Imagens</dt>
               <dd className="text-text-primary font-semibold">
@@ -157,8 +158,10 @@ export default async function StorePlanPage() {
       ]
         .filter((group) => group.items.length > 0)
         .map((group) => (
-          <section key={group.title} className="border-border bg-surface mt-4 rounded-xl border">
-            <h2 className="text-text-primary px-5 pt-5 text-base font-semibold">{group.title}</h2>
+          <details key={group.title} className="border-border bg-surface mt-4 rounded-xl border">
+            <summary className="text-text-primary cursor-pointer p-5 text-base font-semibold">
+              {group.title}
+            </summary>
             <ul className="divide-border mt-2 divide-y">
               {group.items.map((feature) => (
                 <li key={feature.key} className="flex items-start justify-between gap-4 px-5 py-3">
@@ -184,12 +187,14 @@ export default async function StorePlanPage() {
                 </li>
               ))}
             </ul>
-          </section>
+          </details>
         ))}
 
       {overview.branding.length > 0 ? (
-        <section className="border-border bg-surface mt-4 rounded-xl border">
-          <h2 className="text-text-primary px-5 pt-5 text-base font-semibold">Marca e cardápio</h2>
+        <details className="border-border bg-surface mt-4 rounded-xl border">
+          <summary className="text-text-primary cursor-pointer p-5 text-base font-semibold">
+            Marca e cardápio
+          </summary>
           <ul className="divide-border mt-2 divide-y">
             {overview.branding.map((item) => (
               <li
@@ -201,7 +206,7 @@ export default async function StorePlanPage() {
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       ) : null}
     </div>
   );

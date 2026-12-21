@@ -1,12 +1,19 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { findSetupStepIndex, SETUP_STEPS, setupStepHref, SETUP_QUERY_PARAM } from './setup-steps';
+import { usePathname, useSearchParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 
 import type { StoreFormActionResult } from '@/features/stores/form-state';
 
-export function useStoreForm(expectedConfigurationVersion: number) {
+export function useStoreForm(expectedConfigurationVersion: number, storeId?: string) {
+  const pathname = usePathname();
+  const query = useSearchParams();
+  const index =
+    storeId && query.get(SETUP_QUERY_PARAM) === '1' ? findSetupStepIndex(pathname, storeId) : -1;
+  const next = index >= 0 ? SETUP_STEPS[index + 1] : undefined;
+  const nextHref = next && storeId ? setupStepHref(next, storeId) : null;
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const dirtyRef = useRef(false);
@@ -60,7 +67,11 @@ export function useStoreForm(expectedConfigurationVersion: number) {
     });
   }
 
-  function handleResult(result: StoreFormActionResult, successMessage: string) {
+  function handleResult(
+    result: StoreFormActionResult,
+    successMessage: string,
+    continueSetup = false,
+  ) {
     if (result.success) {
       const nextVersion = result.configurationVersion ?? result.data.configurationVersion;
       setConfigurationVersion(nextVersion);
@@ -68,7 +79,8 @@ export function useStoreForm(expectedConfigurationVersion: number) {
       setFieldErrors({});
       setDirty(false);
       toast.success(result.message ?? successMessage);
-      router.refresh();
+      if (continueSetup && nextHref) router.push(nextHref);
+      else router.refresh();
       return true;
     }
 
@@ -93,6 +105,7 @@ export function useStoreForm(expectedConfigurationVersion: number) {
     formError,
     fieldErrors,
     isDirty,
+    setupLabel: nextHref ? 'Salvar e continuar' : undefined,
     markDirty: () => setDirty(true),
     handleResult,
     restore,

@@ -13,7 +13,7 @@ interface StoreShareCardProps {
   storeName: string;
   storeUrl: string;
   /** `compact`: só os botões, para o menu do celular. */
-  variant?: 'card' | 'compact' | 'overview';
+  variant?: 'settings' | 'card' | 'compact' | 'overview';
   className?: string;
 }
 
@@ -81,12 +81,22 @@ export function StoreShareCard({
           variant="outline"
           className={variant === 'overview' ? 'overview-button flex-1 px-2' : undefined}
         >
-          <QrCode aria-hidden="true" /> QR Code
+          {variant === 'settings' ? (
+            <>
+              <MessageCircle aria-hidden="true" />
+              Compartilhar cardápio
+            </>
+          ) : (
+            <>
+              <QrCode aria-hidden="true" />
+              QR Code
+            </>
+          )}
         </Button>
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="bg-tinta/50 fixed inset-0 z-50" />
-        <Dialog.Content className="bg-surface fixed top-1/2 left-1/2 z-50 w-[min(92vw,24rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl p-5 shadow-lg focus:outline-none">
+        <Dialog.Content className="bg-surface fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[min(92vw,24rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl p-5 shadow-lg focus:outline-none">
           <div className="flex items-start justify-between gap-3">
             <div>
               <Dialog.Title className="text-text-primary text-lg font-bold">
@@ -128,6 +138,20 @@ export function StoreShareCard({
               <Download aria-hidden="true" /> PNG
             </Button>
           </div>
+          {variant === 'settings' && (
+            <Button asChild className="mt-4 w-full">
+              <a
+                href={
+                  'https://wa.me/?text=' +
+                  encodeURIComponent('Conheça o cardápio de ' + storeName + ' ' + storeUrl)
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Compartilhar no WhatsApp
+              </a>
+            </Button>
+          )}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -148,6 +172,26 @@ export function StoreShareCard({
     </div>
   );
 
+  if (variant === 'settings')
+    return (
+      <div className="border-border flex flex-wrap items-center gap-2 border-t py-3 max-[370px]:[&_button]:w-full max-sm:[&_button]:min-h-11 max-sm:[&_button]:grow max-sm:[&_button]:px-2 max-sm:[&_svg]:hidden">
+        <a
+          href={storeUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="text-brand-700 mr-auto block min-w-0 text-sm underline max-sm:w-full max-sm:py-2 max-sm:wrap-anywhere sm:flex-1 sm:truncate"
+          title={storeUrl}
+        >
+          <span className="sm:hidden">Ver cardápio ↗ · </span>
+          {displayUrl}
+        </a>
+        <Button type="button" variant="outline" onClick={handleCopy}>
+          {copied ? <Check /> : <Copy />}
+          {copied ? 'Copiado' : 'Copiar link'}
+        </Button>
+        {qrAction}
+      </div>
+    );
   if (variant === 'overview') {
     return (
       <section className={cn('overview-card p-4', className)} aria-labelledby="store-share-title">

@@ -39,6 +39,7 @@ interface StorefrontDisplaySettingsFormProps {
   readOnly?: boolean;
   settings: DisplaySettings;
   preview: {
+    storeName?: string;
     estimatedTime: string;
     minOrderValue: number;
     fulfillment: string | null;
@@ -142,7 +143,7 @@ export function StorefrontDisplaySettingsForm({
         <section aria-labelledby="commercial-display-heading">
           <div className="mb-4">
             <h2 id="commercial-display-heading" className="text-text-primary font-semibold">
-              Vitrines comerciais
+              Seleções do cardápio
             </h2>
             <p className="text-text-secondary mt-1 text-sm">
               Escolha quais seleções de produtos aparecem antes do catálogo completo.
@@ -328,13 +329,13 @@ export function StorefrontDisplaySettingsForm({
         <div className="flex items-center gap-2">
           <Eye className="text-brand-700 h-5 w-5" aria-hidden="true" />
           <h2 id="hero-preview-heading" className="text-text-primary font-semibold">
-            Prévia compacta da capa
+            Prévia da capa
           </h2>
         </div>
         <div className="bg-surface border-border mt-4 rounded-xl border p-4">
-          <p className="text-text-primary font-bold">Sua loja</p>
+          <p className="text-text-primary font-bold">{preview.storeName ?? 'Sua loja'}</p>
           {previewItems.length > 0 ? (
-            <div className="mt-3 grid grid-cols-2 gap-2">
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {previewItems.map((item) => {
                 const Icon = item.icon;
                 return (

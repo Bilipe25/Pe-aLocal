@@ -78,14 +78,15 @@ describe('CustomizationEditor', () => {
   it('expõe controles amigáveis sem editor manual de JSON', () => {
     renderEditor();
 
-    expect(screen.getByRole('heading', { name: 'Identidade e aparência' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Conteúdo visual' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Endereço e descoberta' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Textos da loja' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Logo e capa' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Busca e domínio' })).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { name: 'Plano, recursos e histórico' }),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText(/json/i)).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Prévia responsiva' })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Prévia do aplicativo'));
     expect(screen.getByRole('heading', { name: 'Aplicativo instalável' })).toBeInTheDocument();
     expect(screen.getByLabelText('Tipo de domínio')).toBeInTheDocument();
     expect(screen.getByLabelText('Endereço do domínio')).toBeInTheDocument();
@@ -96,6 +97,7 @@ describe('CustomizationEditor', () => {
     const saveButton = screen.getByRole('button', { name: 'Salvar rascunho' });
     expect(saveButton).toBeDisabled();
 
+    fireEvent.click(screen.getByText('Textos da loja'));
     fireEvent.change(screen.getByLabelText('Slogan'), { target: { value: 'Sabor local' } });
 
     expect(screen.getByText('Alterações não salvas')).toBeInTheDocument();
@@ -117,6 +119,7 @@ describe('CustomizationEditor', () => {
 
   it('intercepta navegação interna quando existem alterações não salvas', () => {
     renderEditor();
+    fireEvent.click(screen.getByText('Textos da loja'));
     fireEvent.change(screen.getByLabelText('Slogan'), { target: { value: 'Sabor local' } });
     const link = document.createElement('a');
     link.href = '/admin/tenants';

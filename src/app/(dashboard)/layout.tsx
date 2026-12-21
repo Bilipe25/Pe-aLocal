@@ -97,7 +97,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // Status efetivo (horário, pausa, prontidão) para o atalho do cabeçalho no celular.
   const availability = activeContext
     ? await getStoreAvailabilityStateForTenant(session.tenantId, activeContext.store.id)
-        .then((state) => state.availability)
+        .then(({ availability, snapshot }) => ({
+          ...availability,
+          schedulingEnabled: snapshot.settings?.schedulingEnabled ?? false,
+        }))
         .catch(() => null)
     : null;
   // Sem QR no salão, o Salão some do menu, a não ser que ainda haja mesa
@@ -144,6 +147,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
                   status: activeContext.store.status,
                   configurationVersion: activeContext.store.configurationVersion,
                   state: availability.state,
+                  schedulingEnabled: availability.schedulingEnabled,
                   reason: availability.reason,
                   canChange: hasTenantPermission(
                     session.tenantRole,

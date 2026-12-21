@@ -31,7 +31,7 @@ export interface SetupStepDefinition {
 export const SETUP_STEPS: readonly SetupStepDefinition[] = [
   {
     key: 'general',
-    title: 'Dados da loja',
+    title: 'Nome e contato',
     description: 'Nome, endereço do cardápio, descrição e WhatsApp.',
     path: '/dashboard/stores/:storeId/general',
     issueCodes: ['ESSENTIAL_DATA_MISSING', 'TENANT_NOT_ACTIVE', 'STORE_INACTIVE'],
@@ -52,22 +52,22 @@ export const SETUP_STEPS: readonly SetupStepDefinition[] = [
   },
   {
     key: 'operations',
-    title: 'Entrega, retirada e pagamento',
-    description: 'Como o cliente recebe o pedido e como ele paga.',
+    title: 'Entrega e retirada',
+    description: 'Modalidades, pedido mínimo e prazo.',
     path: '/dashboard/stores/:storeId/operations',
     issueCodes: ['MODALITY_REQUIRED', 'PAYMENT_METHOD_REQUIRED'],
   },
   {
     key: 'payments',
-    title: 'Chave Pix',
-    description: 'Necessária se você aceita Pix.',
+    title: 'Pagamentos',
+    description: 'Formas aceitas e chave Pix, se necessário.',
     path: '/dashboard/stores/:storeId/payments',
     issueCodes: ['PIX_CONFIGURATION_INVALID'],
     optional: true,
   },
   {
     key: 'delivery',
-    title: 'Área de entrega',
+    title: 'Áreas e taxas de entrega',
     description: 'Faixas de CEP atendidas e taxa de cada uma.',
     path: '/dashboard/delivery',
     issueCodes: ['DELIVERY_ZONE_REQUIRED'],

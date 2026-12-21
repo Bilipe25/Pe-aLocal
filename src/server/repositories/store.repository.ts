@@ -49,8 +49,10 @@ export async function findStoreOverviewById(id: string, tenantId: string) {
         where: { isActive: true },
         select: { dayOfWeek: true },
       },
+      customization: { select: { draftOrigin: true } },
       _count: {
         select: {
+          diningTables: { where: { isActive: true } },
           categories: { where: { archivedAt: null } },
           products: { where: { archivedAt: null } },
           deliveryZones: true,

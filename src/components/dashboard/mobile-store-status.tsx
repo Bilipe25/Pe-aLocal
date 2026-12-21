@@ -17,6 +17,7 @@ export interface DashboardStoreStatus {
   state: EffectiveStoreAvailabilityState;
   reason: string;
   canChange: boolean;
+  schedulingEnabled?: boolean;
 }
 
 export const STATE_PRESENTATION: Record<
@@ -87,7 +88,7 @@ export function MobileStoreStatus({
         {trigger ?? (
           <button
             type="button"
-            aria-label={`Status da loja: ${presentation.label}. Alterar status`}
+            aria-label={`Status da loja: ${presentation.label}. Gerenciar funcionamento`}
             className={cn(
               'dashboard-status-pill focus-visible:ring-brand-500 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border pr-2 pl-2.5 text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none',
               presentation.pill,
@@ -102,7 +103,7 @@ export function MobileStoreStatus({
       <Dialog.Portal>
         <Dialog.Overlay className="order-details-overlay fixed inset-0 z-40" />
         <Dialog.Content
-          className="bg-surface fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-xl rounded-t-2xl p-4 shadow-lg focus:outline-none"
+          className="bg-surface fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl p-4 shadow-lg focus:outline-none sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2 sm:rounded-xl"
           style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
         >
           <div className="flex min-h-11 items-start justify-between gap-3">

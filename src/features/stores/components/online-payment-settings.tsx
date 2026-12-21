@@ -268,10 +268,14 @@ export function OnlinePaymentSettings({
               O valor é recebido diretamente na conta conectada pela loja.
             </p>
             {connection?.providerUserId || connection?.tokenExpiresAt ? (
-              <dl className="text-text-secondary mt-2 grid gap-0.5 text-sm">
+              <dl className="text-text-secondary mt-2 grid gap-0.5 text-sm break-all">
                 {connection.providerUserId ? (
                   <div className="flex gap-1">
-                    <dt>Conta conectada:</dt>
+                    <dt>
+                      {connection.status === 'ACTIVE'
+                        ? 'Conta conectada:'
+                        : 'Última conta vinculada:'}
+                    </dt>
                     <dd className="text-text-primary font-medium">
                       {connection.providerNickname
                         ? `${connection.providerNickname} (nº ${connection.providerUserId})`
@@ -281,7 +285,7 @@ export function OnlinePaymentSettings({
                 ) : null}
                 {connection.connectedAt ? (
                   <div className="flex gap-1">
-                    <dt>Conectada em:</dt>
+                    <dt>{connection.status === 'ACTIVE' ? 'Conectada em:' : 'Vinculada em:'}</dt>
                     <dd>{formatDay(connection.connectedAt)}</dd>
                   </div>
                 ) : null}

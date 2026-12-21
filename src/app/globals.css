@@ -440,6 +440,19 @@ body {
   --dashboard-bottom-nav-offset: calc(3.5rem + 1px + env(safe-area-inset-bottom));
 }
 
+/* Durante a edição, a barra de ações ocupa o lugar da navegação móvel. */
+@media (max-width: 79.999rem) {
+  .dashboard-shell:has([data-store-actions]:not([hidden])) {
+    --dashboard-bottom-nav-offset: 0px;
+  }
+  .dashboard-shell:has([data-store-actions]:not([hidden])) .dashboard-bottom-nav {
+    display: none;
+  }
+  .dashboard-shell:has([data-store-actions]) main :is(input, select, textarea, summary, button) {
+    scroll-margin-block: 5rem 10rem;
+  }
+}
+
 .dashboard-shell[data-bottom-nav='false'] {
   --dashboard-bottom-nav-offset: 0px;
 }

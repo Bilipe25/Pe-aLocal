@@ -127,6 +127,7 @@ describe('StoreSettingsService', () => {
     mocks.findStorefrontDisplaySettingsById.mockResolvedValue(store);
 
     await expect(getStorefrontDisplaySettings('store-a')).resolves.toEqual({
+      canViewAddress: true,
       store,
       canEdit: false,
     });

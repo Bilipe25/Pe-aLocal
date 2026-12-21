@@ -41,6 +41,16 @@ export const mercadoPagoOAuthTokenSchema = z
     live_mode: normalizeLiveMode(token.live_mode) as boolean,
   }));
 
+// Sem confirmação explícita de live_mode=false, trate o OAuth como capaz de
+// cobrar em produção. Assim o sandbox usa a credencial de teste da aplicação
+// para Orders. A identidade e a tag test_user continuam obrigatórias no serviço.
+export const mercadoPagoSandboxOAuthTokenSchema = z.preprocess((value) => {
+  if (value && typeof value === 'object' && !Array.isArray(value) && !('live_mode' in value)) {
+    return { ...value, live_mode: true };
+  }
+  return value;
+}, mercadoPagoOAuthTokenSchema);
+
 const amountSchema = z.string().regex(/^\d+(?:\.\d{1,2})?$/u);
 
 const mercadoPagoPaymentMethodSchema = z.object({

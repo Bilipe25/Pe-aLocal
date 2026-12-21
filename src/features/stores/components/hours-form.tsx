@@ -86,9 +86,13 @@ export function HoursForm({
     fieldErrors,
     isDirty,
     markDirty,
+    setupLabel,
     handleResult,
     restore,
-  } = useStoreForm(expectedConfigurationVersion);
+  } = useStoreForm(expectedConfigurationVersion, storeId);
+  const [includeClosed, setIncludeClosed] = useState(false);
+  const [editingDay, setEditingDay] = useState<string | null>(null);
+  const [weekdays, setWeekdays] = useState(true);
   const [timeZone, setTimeZone] = useState(initialTimeZone);
   const [hours, setHours] = useState<HourEntry[]>(() =>
     DAYS.map((day) => {
@@ -117,7 +121,7 @@ export function HoursForm({
     setError(null);
     try {
       const result = await updateHoursAction(storeId, configurationVersion, { timeZone, hours });
-      handleResult(result, 'Horários atualizados!');
+      handleResult(result, 'Horários atualizados!', true);
     } finally {
       setSaving(false);
     }
@@ -214,49 +218,66 @@ export function HoursForm({
           </p>
           <FieldMessage id="timeZone-error" errors={fieldErrors.timeZone} />
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              const monday = hours.find((hour) => hour.dayOfWeek === 'MONDAY');
-              if (!monday) return;
-              setHours((current) =>
-                current.map((hour) =>
-                  ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'].includes(hour.dayOfWeek)
-                    ? {
-                        ...hour,
-                        openTime: monday.openTime,
-                        closeTime: monday.closeTime,
-                        isActive: true,
-                      }
-                    : hour,
-                ),
-              );
-              markDirty();
-            }}
-          >
-            Aplicar segunda a sexta
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => {
-              const monday = hours.find((hour) => hour.dayOfWeek === 'MONDAY');
-              if (!monday) return;
-              setHours((current) =>
-                current.map((hour) => ({
-                  ...hour,
-                  openTime: monday.openTime,
-                  closeTime: monday.closeTime,
-                })),
-              );
-              markDirty();
-            }}
-          >
-            Copiar horário de segunda para todos
-          </Button>
-        </div>
+        <details className="border-border rounded-lg border px-4">
+          <summary className="text-brand-700 cursor-pointer py-3 font-semibold">
+            Copiar horários de segunda-feira
+          </summary>
+          <div className="space-y-3 pb-4 text-sm">
+            <select
+              aria-label="Dias de destino"
+              className="border-border min-h-11 w-full rounded-lg border px-2"
+              value={weekdays ? 'week' : 'all'}
+              onChange={(e) => setWeekdays(e.target.value === 'week')}
+            >
+              <option value="week">Segunda a sexta</option>
+              <option value="all">Todos os dias</option>
+            </select>
+            <label className="flex min-h-11 items-center gap-2">
+              <input
+                type="checkbox"
+                checked={includeClosed}
+                onChange={(e) => setIncludeClosed(e.target.checked)}
+              />
+              Ativar também os dias fechados
+            </label>
+            <p aria-live="polite">
+              Dias que receberão o horário de segunda:{' '}
+              {DAYS.filter(
+                (day) =>
+                  (!weekdays || !['SATURDAY', 'SUNDAY'].includes(day.value)) &&
+                  (includeClosed || hours.some((h) => h.dayOfWeek === day.value && h.isActive)),
+              )
+                .map((d) => d.label)
+                .join(', ') || 'nenhum'}
+              .
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                const monday = hours.find((h) => h.dayOfWeek === 'MONDAY');
+                if (!monday) return;
+                setHours(
+                  hours.map((h) =>
+                    (weekdays && ['SATURDAY', 'SUNDAY'].includes(h.dayOfWeek)) ||
+                    (!includeClosed && !h.isActive)
+                      ? h
+                      : {
+                          ...h,
+                          openTime: monday.openTime,
+                          closeTime: monday.closeTime,
+                          isActive: true,
+                        },
+                  ),
+                );
+                markDirty();
+                setIncludeClosed(false);
+              }}
+            >
+              Copiar horários e revisar
+            </Button>
+          </div>
+        </details>
         <div className="border-border overflow-hidden rounded-lg border">
           {hours.map((hour, index) => {
             const day = DAYS.find((d) => d.value === hour.dayOfWeek);
@@ -269,22 +290,53 @@ export function HoursForm({
                 }`}
               >
                 <legend className="sr-only">Horários de {day?.label}</legend>
-                <div className="flex min-h-11 items-center gap-2">
+                <div className="flex min-h-11 flex-wrap items-center gap-2">
                   <Switch
                     id={`${dayId}-active`}
                     name={`hours.${index}.isActive`}
                     checked={hour.isActive}
-                    onCheckedChange={(checked) => updateHour(index, 'isActive', checked)}
+                    onCheckedChange={(checked) => {
+                      updateHour(index, 'isActive', checked);
+                      setEditingDay(checked ? dayId : null);
+                    }}
                   />
                   <Label htmlFor={`${dayId}-active`} className="text-sm font-medium">
                     {day?.label}
                   </Label>
+                  {hour.isActive && (
+                    <button
+                      type="button"
+                      aria-label={`Editar horário de ${day?.label}`}
+                      aria-controls={dayId + '-times'}
+                      aria-expanded={
+                        editingDay === dayId ||
+                        Boolean(
+                          fieldErrors[`hours.${index}.openTime`] ||
+                          fieldErrors[`hours.${index}.closeTime`],
+                        )
+                      }
+                      className="text-brand-700 ml-auto min-h-11 shrink-0 text-xs font-semibold underline underline-offset-4 sm:hidden"
+                      onClick={() => setEditingDay(editingDay === dayId ? null : dayId)}
+                    >
+                      {hour.openTime}–{hour.closeTime}
+                      {hour.closeTime <= hour.openTime ? ' +1 dia' : ''}
+                    </button>
+                  )}
                   {!hour.isActive && (
                     <span className="text-text-secondary ml-auto text-sm sm:hidden">Fechado</span>
                   )}
                 </div>
                 {hour.isActive ? (
-                  <div>
+                  <div
+                    id={dayId + '-times'}
+                    className={
+                      editingDay === dayId ||
+                      fieldErrors[`hours.${index}.openTime`] ||
+                      fieldErrors[`hours.${index}.closeTime`]
+                        ? undefined
+                        : 'hidden sm:block'
+                    }
+                  >
                     <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
                       <div className="space-y-1">
                         <Label htmlFor={`${dayId}-open`} className="sr-only text-xs sm:not-sr-only">
@@ -356,6 +408,8 @@ export function HoursForm({
         <FormActions
           isDirty={isDirty}
           onRestore={() => {
+            setIncludeClosed(false);
+            setEditingDay(null);
             setTimeZone(initialTimeZone);
             setHours(
               DAYS.map(
@@ -370,7 +424,7 @@ export function HoursForm({
             );
             restore();
           }}
-          submitLabel="Salvar horários"
+          submitLabel={setupLabel ?? 'Salvar horários'}
           pending={saving}
         />
       </form>
@@ -427,78 +481,83 @@ export function HoursForm({
           </ul>
         ) : (
           <p className="text-text-secondary text-sm" role="status">
-            Nenhuma exceção futura cadastrada. O horário semanal será usado normalmente.
+            Sem datas especiais. Vale o horário semanal.
           </p>
         )}
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="exception-date">Data</Label>
-            <Input
-              id="exception-date"
-              type="date"
-              value={exceptionDate}
-              onChange={(event) => setExceptionDate(event.target.value)}
-            />
+        <details>
+          <summary className="text-brand-700 cursor-pointer py-3 font-semibold">
+            Adicionar data especial
+          </summary>
+          <div className="mb-4 grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="exception-date">Data</Label>
+              <Input
+                id="exception-date"
+                type="date"
+                value={exceptionDate}
+                onChange={(event) => setExceptionDate(event.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="exception-type">Tipo</Label>
+              <select
+                id="exception-type"
+                value={exceptionType}
+                onChange={(event) =>
+                  setExceptionType(event.target.value as 'CLOSED' | 'CUSTOM_HOURS')
+                }
+                className="border-border bg-surface text-text-primary focus-visible:ring-brand-500 min-h-11 w-full rounded-lg border px-3 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+              >
+                <option value="CLOSED">Fechada o dia inteiro</option>
+                <option value="CUSTOM_HOURS">Horário especial</option>
+              </select>
+            </div>
+            {exceptionType === 'CUSTOM_HOURS' && (
+              <>
+                <div className="space-y-1.5">
+                  <Label htmlFor="exception-open">Abertura</Label>
+                  <Input
+                    id="exception-open"
+                    type="time"
+                    value={exceptionOpenTime}
+                    onChange={(event) => setExceptionOpenTime(event.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="exception-close">Fechamento</Label>
+                  <Input
+                    id="exception-close"
+                    type="time"
+                    value={exceptionCloseTime}
+                    onChange={(event) => setExceptionCloseTime(event.target.value)}
+                  />
+                </div>
+              </>
+            )}
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="exception-reason">Motivo (opcional)</Label>
+              <Input
+                id="exception-reason"
+                value={exceptionReason}
+                maxLength={200}
+                onChange={(event) => setExceptionReason(event.target.value)}
+                placeholder="Ex.: feriado municipal"
+              />
+            </div>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="exception-type">Tipo</Label>
-            <select
-              id="exception-type"
-              value={exceptionType}
-              onChange={(event) =>
-                setExceptionType(event.target.value as 'CLOSED' | 'CUSTOM_HOURS')
-              }
-              className="border-border bg-surface text-text-primary focus-visible:ring-brand-500 min-h-11 w-full rounded-lg border px-3 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleSaveException}
+              disabled={exceptionPending || !exceptionDate || isDirty}
+              aria-busy={exceptionPending}
             >
-              <option value="CLOSED">Fechada o dia inteiro</option>
-              <option value="CUSTOM_HOURS">Horário especial</option>
-            </select>
+              {exceptionPending ? 'Salvando…' : 'Adicionar exceção'}
+            </Button>
           </div>
-          {exceptionType === 'CUSTOM_HOURS' && (
-            <>
-              <div className="space-y-1.5">
-                <Label htmlFor="exception-open">Abertura</Label>
-                <Input
-                  id="exception-open"
-                  type="time"
-                  value={exceptionOpenTime}
-                  onChange={(event) => setExceptionOpenTime(event.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="exception-close">Fechamento</Label>
-                <Input
-                  id="exception-close"
-                  type="time"
-                  value={exceptionCloseTime}
-                  onChange={(event) => setExceptionCloseTime(event.target.value)}
-                />
-              </div>
-            </>
-          )}
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="exception-reason">Motivo (opcional)</Label>
-            <Input
-              id="exception-reason"
-              value={exceptionReason}
-              maxLength={200}
-              onChange={(event) => setExceptionReason(event.target.value)}
-              placeholder="Ex.: feriado municipal"
-            />
-          </div>
-        </div>
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleSaveException}
-            disabled={exceptionPending || !exceptionDate || isDirty}
-            aria-busy={exceptionPending}
-          >
-            {exceptionPending ? 'Salvando…' : 'Adicionar exceção'}
-          </Button>
-        </div>
+        </details>
       </section>
     </div>
   );

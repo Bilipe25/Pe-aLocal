@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Smartphone } from 'lucide-react';
 
 import type { AdminStoreAssetItem } from '@/components/admin/store-assets-manager';
@@ -33,11 +34,15 @@ export function InstallableAppPreview({
   const iconUrl = source
     ? storePwaIconUrl(source.id, 'any-192')
     : '/pwa/pedidolocal-icon-v1-192.png';
-  const sourceLabel = source
-    ? source.id === favicon?.id
-      ? 'Favicon da loja'
-      : 'Logo da loja'
-    : 'Ícone PedidoLocal de contingência';
+  const [failedUrl, setFailedUrl] = useState('');
+  const failed = failedUrl === iconUrl;
+  const sourceLabel = failed
+    ? 'Imagem indisponível'
+    : source
+      ? source.id === favicon?.id
+        ? 'Favicon da loja'
+        : 'Logo da loja'
+      : 'Ícone PedidoLocal de contingência';
 
   return (
     <section className="border-border bg-surface rounded-xl border p-5 shadow-sm">
@@ -49,7 +54,7 @@ export function InstallableAppPreview({
           </div>
           <p className="text-text-secondary mt-1 text-xs">Prévia baseada no rascunho atual.</p>
         </div>
-        {source ? (
+        {source && !failed ? (
           <CheckCircle2 className="text-success h-5 w-5 shrink-0" aria-label="Ícone válido" />
         ) : (
           <AlertTriangle className="text-warning h-5 w-5 shrink-0" aria-label="Usando fallback" />
@@ -62,7 +67,12 @@ export function InstallableAppPreview({
           style={{ backgroundColor: config.palette.background }}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={iconUrl} alt="" className="h-full w-full object-cover" />
+          <img
+            onError={() => setFailedUrl(iconUrl)}
+            src={failed ? '/pwa/pedidolocal-icon-v1-192.png' : iconUrl}
+            alt=""
+            className="h-full w-full object-cover"
+          />
         </div>
         <div className="min-w-0">
           <p className="text-text-primary truncate font-semibold">{storeName}</p>
@@ -70,6 +80,7 @@ export function InstallableAppPreview({
           <span
             className="mt-2 inline-block h-2.5 w-16 rounded-full"
             style={{ backgroundColor: config.palette.primary }}
+            role="img"
             aria-label={`Cor do tema ${config.palette.primary}`}
           />
         </div>

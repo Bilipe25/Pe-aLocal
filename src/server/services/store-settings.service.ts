@@ -196,10 +196,32 @@ export async function getStoreOverview(storeId: string) {
   ]);
   if (!storeRecord) missingStore();
 
-  const { _count, ...store } = storeRecord;
+  const { _count, customization, ...store } = storeRecord;
+  const settings = state.snapshot?.settings;
+  const capabilities = getStorePageCapabilities(session.tenantRole);
 
   return {
     store,
+    operations: {
+      activeTables: capabilities.viewDiningTables ? _count.diningTables : undefined,
+      hasDraft: capabilities.editDisplay && !!customization?.draftOrigin,
+      fulfillment:
+        capabilities.viewOperations && settings
+          ? [settings.deliveryEnabled && 'Entrega', settings.pickupEnabled && 'Retirada']
+              .filter(Boolean)
+              .join(' · ')
+          : '',
+      payments:
+        capabilities.viewPayments && settings
+          ? [
+              settings.acceptsPix && 'Pix',
+              settings.acceptsCash && 'Dinheiro',
+              (settings.acceptsCardOnDelivery || settings.acceptsCardInPerson) && 'Cartão',
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          : '',
+    },
     summary: {
       categoryCount: _count.categories,
       productCount: _count.products,
@@ -208,8 +230,9 @@ export async function getStoreOverview(storeId: string) {
       hasAddress: Boolean(store.address),
     },
     readiness: state.readiness,
+    schedulingEnabled: state.snapshot?.settings?.schedulingEnabled ?? false,
     availability: state.availability,
-    capabilities: getStorePageCapabilities(session.tenantRole),
+    capabilities,
   };
 }
 
@@ -231,6 +254,7 @@ export async function getStoreAddressSettings(storeId: string) {
 
   return {
     store,
+    canViewDisplay: hasTenantPermission(session.tenantRole, Permission.VIEW_STOREFRONT_DISPLAY),
     canEdit: hasTenantPermission(session.tenantRole, Permission.EDIT_STORE_ADDRESS),
   };
 }
@@ -305,6 +329,7 @@ export async function getStorefrontDisplaySettings(storeId: string) {
 
   return {
     store,
+    canViewAddress: hasTenantPermission(session.tenantRole, Permission.VIEW_STORE_ADDRESS),
     canEdit: hasTenantPermission(session.tenantRole, Permission.EDIT_STOREFRONT_DISPLAY),
   };
 }

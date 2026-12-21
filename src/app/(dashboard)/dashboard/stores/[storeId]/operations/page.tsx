@@ -4,7 +4,7 @@ import { StoreSettingsForm } from '@/features/stores/components/store-settings-f
 import { loadStorePageData } from '@/features/stores/page-access';
 import { getStoreOperationalSettings } from '@/server/services/store-settings.service';
 
-export const metadata = { title: 'Operações' };
+export const metadata = { title: 'Entrega e retirada' };
 
 export default async function StoreOperationsPage({
   params,
@@ -19,8 +19,8 @@ export default async function StoreOperationsPage({
   return (
     <div>
       <PageHeader
-        title="Operações"
-        description="Defina modalidades, pedido mínimo e prazo; confira os pagamentos ativos."
+        title="Entrega e retirada"
+        description="Defina como e quando o cliente pode receber o pedido."
         backHref={`/dashboard/stores/${storeId}`}
       />
       <section className="max-w-6xl" aria-label="Configurações operacionais">

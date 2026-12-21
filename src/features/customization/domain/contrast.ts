@@ -1,6 +1,9 @@
 import type { StoreCustomizationConfig } from '@/schemas/customization';
 
+type Palette = StoreCustomizationConfig['palette'];
+
 export interface ContrastIssue {
+  field: keyof Palette;
   pair: string;
   foreground: string;
   background: string;
@@ -32,6 +35,7 @@ export function contrastRatio(foreground: string, background: string): number {
 }
 
 function issue(
+  field: keyof Palette,
   pair: string,
   foreground: string,
   background: string,
@@ -41,6 +45,7 @@ function issue(
   const ratio = contrastRatio(foreground, background);
   if (ratio >= minimum) return null;
   return {
+    field,
     pair,
     foreground,
     background,
@@ -54,20 +59,105 @@ function issue(
 export function evaluateCustomizationContrast(config: StoreCustomizationConfig): ContrastIssue[] {
   const { palette } = config;
   return [
-    issue('Texto sobre fundo', palette.text, palette.background, 4.5, 'error'),
-    issue('Texto sobre cartão', palette.text, palette.surface, 4.5, 'error'),
-    issue('Texto do botão', palette.buttonText, palette.buttonBackground, 4.5, 'error'),
-    issue('Texto secundário sobre fundo', palette.mutedText, palette.background, 4.5, 'error'),
-    issue('Texto secundário sobre cartão', palette.mutedText, palette.surface, 4.5, 'error'),
-    issue('Ação outline sobre fundo', palette.buttonBackground, palette.background, 4.5, 'error'),
-    issue('Ação outline sobre cartão', palette.buttonBackground, palette.surface, 4.5, 'error'),
-    issue('Texto sobre fundo editorial', palette.buttonText, palette.secondary, 4.5, 'error'),
-    issue('Links sobre fundo', palette.primary, palette.background, 4.5, 'warning'),
-    issue('Elemento selecionado', palette.primary, palette.surface, 3, 'warning'),
-    issue('Borda sobre cartão', palette.border, palette.surface, 3, 'warning'),
+    issue('text', 'Texto sobre fundo', palette.text, palette.background, 4.5, 'error'),
+    issue('text', 'Texto sobre cartão', palette.text, palette.surface, 4.5, 'error'),
+    issue(
+      'buttonText',
+      'Texto do botão',
+      palette.buttonText,
+      palette.buttonBackground,
+      4.5,
+      'error',
+    ),
+    issue(
+      'mutedText',
+      'Texto secundário sobre fundo',
+      palette.mutedText,
+      palette.background,
+      4.5,
+      'error',
+    ),
+    issue(
+      'mutedText',
+      'Texto secundário sobre cartão',
+      palette.mutedText,
+      palette.surface,
+      4.5,
+      'error',
+    ),
+    issue(
+      'buttonBackground',
+      'Ação outline sobre fundo',
+      palette.buttonBackground,
+      palette.background,
+      4.5,
+      'error',
+    ),
+    issue(
+      'buttonBackground',
+      'Ação outline sobre cartão',
+      palette.buttonBackground,
+      palette.surface,
+      4.5,
+      'error',
+    ),
+    issue(
+      'buttonText',
+      'Texto sobre fundo editorial',
+      palette.buttonText,
+      palette.secondary,
+      4.5,
+      'error',
+    ),
+    issue('primary', 'Links sobre fundo', palette.primary, palette.background, 4.5, 'warning'),
+    issue('primary', 'Elemento selecionado', palette.primary, palette.surface, 3, 'warning'),
+    issue('border', 'Borda sobre cartão', palette.border, palette.surface, 3, 'warning'),
   ].filter((value): value is ContrastIssue => value !== null);
 }
 
 export function hasCriticalContrastIssues(config: StoreCustomizationConfig): boolean {
   return evaluateCustomizationContrast(config).some((item) => item.severity === 'error');
+}
+
+// Try the smallest tint or shade that passes on every surface using this color.
+function readableTone(color: string, backgrounds: string[], minimum = 4.5) {
+  const channels = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  for (let step = 0; step <= 100; step++) {
+    for (const end of [0, 255]) {
+      const candidate =
+        '#' +
+        channels
+          .map((c) =>
+            Math.round(c + ((end - c) * step) / 100)
+              .toString(16)
+              .padStart(2, '0'),
+          )
+          .join('');
+      if (backgrounds.every((bg) => contrastRatio(candidate, bg) >= minimum)) return candidate;
+    }
+  }
+  return null;
+}
+
+export function adjustPaletteContrast(palette: Palette): Palette {
+  const next = { ...palette };
+  const backgrounds = [next.background, next.surface];
+  // A light and a dark surface may have no common readable foreground.
+  if (!readableTone(next.text, backgrounds)) {
+    next.surface = next.background;
+    backgrounds[1] = next.surface;
+  }
+  for (const key of ['text', 'mutedText', 'buttonBackground', 'primary'] as const) {
+    next[key] =
+      readableTone(next[key], backgrounds) ??
+      readableTone(next[key], [next.background]) ??
+      next[key];
+  }
+  next.border = readableTone(next.border, [next.surface], 3) ?? next.border;
+  next.buttonText =
+    readableTone(next.buttonText, [next.buttonBackground, next.secondary]) ??
+    readableTone(next.buttonText, [next.buttonBackground]) ??
+    next.buttonText;
+  next.secondary = readableTone(next.secondary, [next.buttonText]) ?? next.secondary;
+  return next;
 }

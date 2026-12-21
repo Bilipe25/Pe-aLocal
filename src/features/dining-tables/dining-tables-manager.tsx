@@ -46,8 +46,22 @@ export function DiningTablesManager({
 }) {
   const [tables, setTables] = useState(initialTables);
   const [prefix, setPrefix] = useState('Mesa');
-  const [start, setStart] = useState(1);
+  const [start, setStart] = useState(() =>
+    Math.min(
+      9999,
+      1 + Math.max(0, ...initialTables.map((t) => Number(/^Mesa (\d+)$/i.exec(t.label)?.[1] ?? 0))),
+    ),
+  );
+  const [creating, setCreating] = useState(!initialTables.length);
   const [count, setCount] = useState(12);
+  const duplicate = tables.find((t) => {
+    const number = Number(t.label.slice(prefix.trim().length + 1));
+    return (
+      number >= start &&
+      number < start + count &&
+      t.label.toLowerCase() === prefix.trim().toLowerCase() + ' ' + String(number).padStart(2, '0')
+    );
+  });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingLabel, setEditingLabel] = useState('');
   const [printTarget, setPrintTarget] = useState<string | 'ALL' | null>(null);
@@ -72,7 +86,8 @@ export function DiningTablesManager({
       return false;
     }
     setTables((current) => [...current, ...result.data.tables]);
-    setStart(start + count);
+    setStart(Math.min(9999, start + count));
+    setCreating(false);
     toast.success(`${result.data.tables.length} mesas criadas.`);
     return true;
   }
@@ -150,11 +165,30 @@ export function DiningTablesManager({
       data-print-target={printTarget ?? undefined}
       data-print-mode={printTarget === 'ALL' ? 'A4' : printTarget ? 'A6' : undefined}
     >
-      {canManage ? (
+      {canManage && (
+        <div className="flex justify-end print:hidden">
+          <Button
+            type="button"
+            variant="outline"
+            aria-expanded={creating}
+            onClick={() => setCreating(!creating)}
+          >
+            {creating ? 'Cancelar cadastro' : '+ Criar mesas'}
+          </Button>
+        </div>
+      )}
+      {canManage && creating ? (
         <section className="dining-tables-batch" aria-labelledby="dining-batch-title">
           <div>
             <h2 id="dining-batch-title">Criar mesas em lote</h2>
-            <p>Comece com 12 mesas ou ajuste a sequência ao seu salão.</p>
+            <p>
+              Escolha a sequência e revise antes de criar.
+              {duplicate && (
+                <span id="table-conflict" role="alert" className="text-error block">
+                  {duplicate.label} já existe. Altere o início ou o prefixo.
+                </span>
+              )}
+            </p>
           </div>
           <div className="dining-tables-batch-fields">
             <label>
@@ -171,6 +205,8 @@ export function DiningTablesManager({
                 type="number"
                 min={1}
                 max={9999}
+                aria-invalid={!!duplicate}
+                aria-describedby={duplicate ? 'table-conflict' : undefined}
                 value={start}
                 onChange={(event) => setStart(Number(event.target.value))}
               />
@@ -187,7 +223,7 @@ export function DiningTablesManager({
             </label>
             <ConfirmDialog
               trigger={
-                <Button type="button" disabled={isPending}>
+                <Button type="button" disabled={isPending || !!duplicate}>
                   <Plus aria-hidden="true" /> Criar {count} mesas
                 </Button>
               }
@@ -214,7 +250,7 @@ export function DiningTablesManager({
           disabled={!printableTables.length}
           onClick={() => print('ALL')}
         >
-          <Printer aria-hidden="true" /> Imprimir todos
+          <Printer aria-hidden="true" /> Imprimir ativos
         </Button>
       </header>
 
@@ -300,34 +336,39 @@ export function DiningTablesManager({
                         >
                           <Pencil aria-hidden="true" /> Renomear
                         </Button>
-                        <ConfirmDialog
-                          trigger={
-                            <Button type="button" variant="ghost" size="sm">
-                              <ToggleLeft aria-hidden="true" />{' '}
-                              {table.isActive ? 'Desativar' : 'Reativar'}
-                            </Button>
-                          }
-                          title={`${table.isActive ? 'Desativar' : 'Reativar'} ${table.label}?`}
-                          description={
-                            table.isActive
-                              ? 'O QR deixará de aceitar novos pedidos. Pedidos existentes continuam intactos.'
-                              : 'O QR atual voltará a aceitar novos pedidos.'
-                          }
-                          confirmLabel={table.isActive ? 'Desativar mesa' : 'Reativar mesa'}
-                          onConfirm={() => toggle(table)}
-                        />
-                        <ConfirmDialog
-                          trigger={
-                            <Button type="button" variant="ghost" size="sm">
-                              <RefreshCw aria-hidden="true" /> Rotacionar QR
-                            </Button>
-                          }
-                          title={`Rotacionar o QR de ${table.label}?`}
-                          description="O QR impresso anteriormente deixará de funcionar imediatamente. Será necessário imprimir o novo cartão."
-                          confirmLabel="Rotacionar QR"
-                          onConfirm={() => rotate(table)}
-                          destructive
-                        />
+                        <details>
+                          <summary className="cursor-pointer py-3 text-sm font-medium">
+                            Mais ações
+                          </summary>
+                          <ConfirmDialog
+                            trigger={
+                              <Button type="button" variant="ghost" size="sm">
+                                <ToggleLeft aria-hidden="true" />{' '}
+                                {table.isActive ? 'Desativar' : 'Reativar'}
+                              </Button>
+                            }
+                            title={`${table.isActive ? 'Desativar' : 'Reativar'} ${table.label}?`}
+                            description={
+                              table.isActive
+                                ? 'O QR deixará de aceitar novos pedidos. Pedidos existentes continuam intactos.'
+                                : 'O QR atual voltará a aceitar novos pedidos.'
+                            }
+                            confirmLabel={table.isActive ? 'Desativar mesa' : 'Reativar mesa'}
+                            onConfirm={() => toggle(table)}
+                          />
+                          <ConfirmDialog
+                            trigger={
+                              <Button type="button" variant="ghost" size="sm">
+                                <RefreshCw aria-hidden="true" /> Gerar novo QR
+                              </Button>
+                            }
+                            title={`Gerar novo QR para ${table.label}?`}
+                            description="O QR impresso anteriormente deixará de funcionar imediatamente. Será necessário imprimir o novo cartão."
+                            confirmLabel="Gerar novo QR"
+                            onConfirm={() => rotate(table)}
+                            destructive
+                          />
+                        </details>
                       </>
                     ) : null}
                   </div>

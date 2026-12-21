@@ -36,8 +36,9 @@ export default async function DeliveryPage() {
   return (
     <div>
       <PageHeader
-        title="Entrega"
-        description="Controle a cobertura, as taxas e os prazos exibidos no checkout."
+        title="Áreas e taxas de entrega"
+        backHref={`/dashboard/stores/${store.id}`}
+        description="Defina onde entregar, quanto cobrar e o prazo para cada região."
       />
       {feeSettings?.settings && (
         <DeliveryFeeModeForm

@@ -8,6 +8,7 @@ import {
   mercadoPagoOAuthTokenSchema,
   mercadoPagoOrderSchema,
   mercadoPagoOrderSearchSchema,
+  mercadoPagoSandboxOAuthTokenSchema,
   mercadoPagoSellerProfileSchema,
 } from './schemas';
 
@@ -170,16 +171,19 @@ export function exchangeMercadoPagoAuthorizationCode(input: {
       client_id: input.clientId,
       client_secret: input.clientSecret,
       grant_type: 'authorization_code',
-      ...(input.environment === 'sandbox' ? { test_token: true } : {}),
       code: input.code,
       code_verifier: input.codeVerifier,
       redirect_uri: input.redirectUri,
     },
-    schema: mercadoPagoOAuthTokenSchema,
+    schema:
+      input.environment === 'sandbox'
+        ? mercadoPagoSandboxOAuthTokenSchema
+        : mercadoPagoOAuthTokenSchema,
   });
 }
 
 export function refreshMercadoPagoToken(input: {
+  environment: 'sandbox' | 'production';
   clientId: string;
   clientSecret: string;
   refreshToken: string;
@@ -193,7 +197,10 @@ export function refreshMercadoPagoToken(input: {
       grant_type: 'refresh_token',
       refresh_token: input.refreshToken,
     },
-    schema: mercadoPagoOAuthTokenSchema,
+    schema:
+      input.environment === 'sandbox'
+        ? mercadoPagoSandboxOAuthTokenSchema
+        : mercadoPagoOAuthTokenSchema,
   });
 }
 

@@ -21,7 +21,11 @@ export function PageHeader({ title, description, backHref, actions, eyebrow }: P
         {backHref && (
           <Link
             href={backHref}
-            aria-label={`Voltar: ${title}`}
+            aria-label={
+              /^\/dashboard\/stores\/[^/]+$/.test(backHref)
+                ? 'Voltar para Minha loja'
+                : `Voltar: ${title}`
+            }
             className="text-text-secondary hover:bg-surface hover:text-text-primary focus-visible:ring-brand-600 -ml-2 flex size-10 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:ring-2 focus-visible:outline-none sm:mt-0.5 pointer-coarse:size-11"
           >
             <ArrowLeft className="size-5" aria-hidden="true" />

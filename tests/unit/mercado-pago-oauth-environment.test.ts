@@ -94,7 +94,7 @@ describe('ambiente e credencial do OAuth Mercado Pago', () => {
   });
 
   it.each(['development', 'staging', 'production'] as const)(
-    '%s solicita test_token somente para uma autorização de sandbox',
+    '%s solicita o OAuth do vendedor sem pedir uma credencial TEST de aplicação',
     async (appEnv) => {
       const response =
         appEnv === 'production' ? { ...tokenResponse, live_mode: true } : tokenResponse;
@@ -115,8 +115,7 @@ describe('ambiente e credencial do OAuth Mercado Pago', () => {
         grant_type: 'authorization_code',
         code_verifier: 'pkce-verifier',
       });
-      if (appEnv === 'production') expect(requestBody(fetchMock)).not.toHaveProperty('test_token');
-      else expect(requestBody(fetchMock)).toHaveProperty('test_token', true);
+      expect(requestBody(fetchMock)).not.toHaveProperty('test_token');
     },
   );
 
@@ -155,17 +154,20 @@ describe('ambiente e credencial do OAuth Mercado Pago', () => {
   });
 
   it.each([
-    ['TEST-token-de-sandbox', false, 'access_token', 'custom'],
-    ['APP_USR-token-sem-live-mode', undefined, 'live_mode', 'invalid_type'],
+    ['sandbox', 'TEST-token-de-sandbox', false, 'access_token', 'custom'],
+    ['sandbox', 'TEST-token-de-sandbox', undefined, 'access_token', 'custom'],
+    ['sandbox', 'APP_USR-token', null, 'live_mode', 'custom'],
+    ['sandbox', 'APP_USR-token', 'inválido', 'live_mode', 'custom'],
+    ['production', 'APP_USR-token-sem-live-mode', undefined, 'live_mode', 'invalid_type'],
   ] as const)(
-    'rejeita resposta incompatível (%s)',
-    async (accessToken, liveMode, issuePath, issueCode) => {
+    'rejeita resposta incompatível (%s, %s, %s)',
+    async (environment, accessToken, liveMode, issuePath, issueCode) => {
       const response = { ...tokenResponse, access_token: accessToken, live_mode: liveMode };
       const fetchMock = vi.fn().mockResolvedValue(jsonResponse(response));
       vi.stubGlobal('fetch', fetchMock);
 
       const error = await exchangeMercadoPagoAuthorizationCode({
-        environment: 'sandbox',
+        environment,
         clientId: 'client-id',
         clientSecret: 'client-secret',
         redirectUri: 'https://example.test/oauth/callback',
@@ -261,6 +263,7 @@ describe('refresh do OAuth Mercado Pago', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const token = await refreshMercadoPagoToken({
+      environment,
       clientId: 'client-id',
       clientSecret: 'client-secret',
       refreshToken: 'refresh-token',

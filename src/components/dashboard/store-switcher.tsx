@@ -1,4 +1,6 @@
 'use client';
+import { storePresentation } from '@/features/stores/status-presentation';
+import type { DashboardStoreStatus } from './mobile-store-status';
 
 import { useState } from 'react';
 import { ChevronDown, Store } from 'lucide-react';
@@ -16,25 +18,29 @@ export interface StoreSwitcherItem {
   isActive: boolean;
 }
 
-const STATUS_LABELS = {
-  OPEN: { label: 'Aberta', dotClassName: 'bg-success' },
-  CLOSED: { label: 'Fechada', dotClassName: 'bg-error' },
-  PAUSED: { label: 'Pausada', dotClassName: 'bg-warning' },
-} as const;
-
 interface StoreSwitcherProps {
+  effectiveStatus?: DashboardStoreStatus | null;
   stores: StoreSwitcherItem[];
   activeStore: StoreSwitcherItem | null;
   returnTo: string;
   className?: string;
 }
 
-export function StoreSwitcher({ stores, activeStore, returnTo, className }: StoreSwitcherProps) {
+export function StoreSwitcher({
+  effectiveStatus,
+  stores,
+  activeStore,
+  returnTo,
+  className,
+}: StoreSwitcherProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (stores.length === 0) return null;
 
-  const status = activeStore ? STATUS_LABELS[activeStore.status] : null;
+  const status =
+    effectiveStatus && effectiveStatus.storeId === activeStore?.id
+      ? storePresentation(effectiveStatus.state, effectiveStatus.schedulingEnabled)
+      : null;
 
   if (stores.length === 1 && activeStore) {
     return (
@@ -43,6 +49,7 @@ export function StoreSwitcher({ stores, activeStore, returnTo, className }: Stor
           'border-border bg-surface flex min-h-11 min-w-0 items-center gap-3 rounded-lg border px-3 shadow-sm',
           className,
         )}
+        role="group"
         aria-label={`Unidade ativa: ${activeStore.name}, ${status?.label ?? 'status indisponível'}`}
       >
         <Store className="text-brand-600 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -50,10 +57,7 @@ export function StoreSwitcher({ stores, activeStore, returnTo, className }: Stor
           {activeStore.name}
         </span>
         {status && (
-          <span
-            className={cn('h-2 w-2 shrink-0 rounded-full', status.dotClassName)}
-            aria-hidden="true"
-          />
+          <span className={cn('h-2 w-2 shrink-0 rounded-full', status.dot)} aria-hidden="true" />
         )}
       </div>
     );
@@ -87,7 +91,8 @@ export function StoreSwitcher({ stores, activeStore, returnTo, className }: Stor
         </option>
         {stores.map((store) => (
           <option key={store.id} value={store.id}>
-            {store.name} · {STATUS_LABELS[store.status].label}
+            {store.name}
+            {store.id === activeStore?.id && status ? ' · ' + status.label : ''}
           </option>
         ))}
       </select>
