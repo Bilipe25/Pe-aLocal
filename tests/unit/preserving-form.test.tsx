@@ -98,7 +98,9 @@ describe('StoreGeneralForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Salvar e continuar' }));
     await screen.findByRole('alert');
     expect(mocks.push).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Salvar e continuar' }));
+    const retry = await screen.findByRole('button', { name: 'Salvar e continuar' });
+    expect(retry).toBeEnabled();
+    fireEvent.click(retry);
     await waitFor(() =>
       expect(mocks.push).toHaveBeenCalledWith('/dashboard/stores/store-1/address?setup=1'),
     );
@@ -132,7 +134,7 @@ describe('StoreGeneralForm', () => {
     expect(screen.getByLabelText('Link do cardápio')).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByLabelText('Nome da loja')).toHaveValue('Burger do Zé Centro');
     expect(screen.getByLabelText('Link do cardápio')).toHaveValue('admin');
-    expect(screen.getByText('Alterações não salvas')).toBeVisible();
+    expect(await screen.findByText('Alterações não salvas')).toBeVisible();
     expect(mocks.refresh).not.toHaveBeenCalled();
   });
 

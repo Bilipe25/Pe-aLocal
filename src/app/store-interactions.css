@@ -1,0 +1,125 @@
+/* Mantém o translate usado para centralizar os painéis do Radix. */
+@keyframes panel-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--panel-x, 0), var(--panel-y, 5px), 0);
+  }
+}
+
+@keyframes panel-leave {
+  to {
+    opacity: 0;
+    transform: translate3d(var(--panel-x, 0), var(--panel-y, 5px), 0);
+  }
+}
+
+@keyframes panel-dim {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes panel-clear {
+  to {
+    opacity: 0;
+  }
+}
+
+.panel-motion-drawer {
+  --panel-x: 24px;
+  --panel-y: 0;
+}
+
+@media (max-width: 39.999rem) {
+  .panel-motion-sheet {
+    --panel-y: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .panel-backdrop[data-state='open'] {
+    animation: panel-dim 160ms ease-out;
+  }
+
+  .panel-backdrop[data-state='closed'] {
+    animation: panel-clear 120ms ease-in;
+  }
+
+  .panel-motion[data-state='open'] {
+    animation: panel-enter 180ms var(--ease-out);
+  }
+
+  .panel-motion[data-state='closed'] {
+    animation: panel-leave 120ms ease-in;
+  }
+
+  .status-step,
+  .setup-current-step,
+  .store-workspace .dining-tables-batch,
+  .store-workspace [data-store-actions]:not([hidden]) {
+    --panel-y: 3px;
+    animation: panel-enter 140ms var(--ease-out);
+  }
+
+  .copy-result,
+  .store-workspace :is([role='alert'], p.text-error, #storefront-preview-canvas) {
+    animation: panel-dim 120ms ease-out;
+  }
+
+  .store-workspace details:not([open])::details-content {
+    pointer-events: none;
+    opacity: 0;
+    transition:
+      opacity 120ms ease-out,
+      content-visibility 120ms allow-discrete;
+  }
+
+  .store-workspace details[open]::details-content {
+    /* Ao abrir, o campo precisa receber foco no mesmo quadro. */
+    opacity: 1;
+    transition: opacity 120ms ease-out;
+  }
+
+  .store-workspace button:enabled:active,
+  .panel-motion button:enabled:active {
+    scale: 0.98;
+  }
+
+  :is(.store-workspace, .panel-motion) button {
+    transition-property: color, background-color, border-color, scale;
+    transition-duration: 100ms;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.store-workspace, .panel-motion) :is(button, a, summary, svg) {
+    transition: none;
+    animation: none;
+    scale: none;
+  }
+}
+
+/* O contorno interno evita cortes nas bordas do grupo. */
+.store-workspace nav[aria-label] a:focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: -3px;
+}
+
+:is(.store-workspace, .panel-motion) :is(summary, button, a, [tabindex='0']):focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}
+
+.store-workspace .dining-tables-batch-fields input[aria-invalid='true'] {
+  border-color: var(--color-error);
+}
+
+.store-workspace [data-store-actions] button[aria-busy='true'] {
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .store-workspace [data-route-skeleton] * {
+    animation: none;
+  }
+}

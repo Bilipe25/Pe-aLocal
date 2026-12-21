@@ -32,7 +32,11 @@ export function SetupStepBar({ storeId }: { storeId: string | null }) {
       aria-label="Assistente de configuração"
       className="border-brand-200 bg-brand-50 mb-5 flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between"
     >
-      <p className="text-brand-800 flex items-center gap-2 text-sm font-semibold">
+      <p
+        key={step.title}
+        aria-live="polite"
+        className="setup-current-step text-brand-800 flex items-center gap-2 text-sm font-semibold"
+      >
         <ListChecks className="h-4 w-4 shrink-0" aria-hidden="true" />
         Passo {index + 1} de {SETUP_STEPS.length}: {step.title}
       </p>

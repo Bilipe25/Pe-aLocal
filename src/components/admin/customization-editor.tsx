@@ -390,6 +390,44 @@ export function CustomizationEditor({
     );
   }
 
+  function renderActions(compact: boolean) {
+    return (
+      <div
+        aria-busy={isPending}
+        className="mx-auto grid max-w-xl grid-cols-2 gap-2 xl:mt-3 xl:flex xl:flex-wrap"
+      >
+        <button
+          type="button"
+          disabled={isPending || !dirty}
+          onClick={saveDraft}
+          className={cn(
+            'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-3 text-sm font-medium disabled:opacity-50',
+            dirty
+              ? 'border-brand-600 bg-brand-600 hover:bg-brand-700 text-white'
+              : 'border-border text-text-secondary',
+          )}
+        >
+          <Save className="h-4 w-4" /> {compact ? 'Salvar' : 'Salvar rascunho'}
+        </button>
+        <button
+          type="button"
+          disabled={isPending || dirty || !hasDraft || criticalContrast.length > 0}
+          onClick={() => {
+            if (requireReason()) setReviewing(true);
+          }}
+          className={cn(
+            'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-3 text-sm font-medium disabled:opacity-50',
+            hasDraft && !dirty && criticalContrast.length === 0
+              ? 'border-brand-600 bg-brand-600 hover:bg-brand-700 text-white'
+              : 'border-border text-text-secondary',
+          )}
+        >
+          <Send className="h-4 w-4" /> Publicar
+        </button>
+      </div>
+    );
+  }
+
   function applyPresetProposal(replacePalette: boolean) {
     change(applyVisualPreset(config, selectedPreset, replacePalette));
   }
@@ -995,43 +1033,16 @@ export function CustomizationEditor({
       <aside className="order-1 min-w-0 space-y-2 xl:sticky xl:top-20 xl:order-2 xl:max-h-[calc(100dvh-6rem)] xl:self-start xl:overflow-auto">
         <section className="border-border bg-surface hidden rounded-xl border p-4 xl:block">
           <h2 className="text-text-primary font-semibold">Aplicar alterações</h2>
-          <p className="text-text-secondary mt-1 text-sm">
-            {dirty
-              ? 'Salve o rascunho antes de publicar.'
-              : hasDraft
-                ? 'Rascunho salvo.'
-                : 'Sem alterações para publicar.'}
+          <p className="text-text-secondary mt-1 text-sm" role="status">
+            {isPending
+              ? 'Aplicando alterações…'
+              : dirty
+                ? 'Salve o rascunho antes de publicar.'
+                : hasDraft
+                  ? 'Rascunho salvo.'
+                  : 'Sem alterações para publicar.'}
           </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={isPending || !dirty}
-              onClick={saveDraft}
-              className={cn(
-                'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium disabled:opacity-50',
-                dirty
-                  ? 'border-brand-600 bg-brand-600 hover:bg-brand-700 text-white'
-                  : 'border-border text-text-secondary',
-              )}
-            >
-              <Save className="h-4 w-4" /> Salvar rascunho
-            </button>
-            <button
-              type="button"
-              disabled={isPending || dirty || !hasDraft || criticalContrast.length > 0}
-              onClick={() => {
-                if (requireReason()) setReviewing(true);
-              }}
-              className={cn(
-                'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium disabled:opacity-50',
-                hasDraft && !dirty && criticalContrast.length === 0
-                  ? 'border-brand-600 bg-brand-600 hover:bg-brand-700 text-white'
-                  : 'border-border text-text-secondary',
-              )}
-            >
-              <Send className="h-4 w-4" /> Publicar
-            </button>
-          </div>
+          {renderActions(false)}
           {criticalContrast.length === 0 ? (
             <p className="text-success mt-3 flex items-center gap-1.5 text-xs">
               <Check className="h-3.5 w-3.5" /> Contraste suficiente para publicar.
@@ -1067,44 +1078,17 @@ export function CustomizationEditor({
         className="border-border bg-surface fixed inset-x-0 bottom-[var(--dashboard-bottom-nav-offset,0px)] z-30 border-t px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_8px_rgba(0,0,0,0.08)] xl:hidden"
       >
         <p className="text-text-secondary mb-2 text-center text-xs" role="status">
-          {dirty
-            ? 'Salve o rascunho antes de publicar.'
-            : criticalContrast.length
-              ? 'Ajuste as cores para publicar.'
-              : hasDraft
-                ? 'Rascunho salvo.'
-                : 'Sem alterações para publicar.'}
+          {isPending
+            ? 'Aplicando alterações…'
+            : dirty
+              ? 'Salve o rascunho antes de publicar.'
+              : criticalContrast.length
+                ? 'Ajuste as cores para publicar.'
+                : hasDraft
+                  ? 'Rascunho salvo.'
+                  : 'Sem alterações para publicar.'}
         </p>
-        <div className="mx-auto grid max-w-xl grid-cols-2 gap-2">
-          <button
-            type="button"
-            disabled={isPending || !dirty}
-            onClick={saveDraft}
-            className={cn(
-              'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-3 text-sm font-medium disabled:opacity-50',
-              dirty
-                ? 'border-brand-600 bg-brand-600 text-white'
-                : 'border-border text-text-secondary',
-            )}
-          >
-            <Save className="h-4 w-4" /> Salvar
-          </button>
-          <button
-            type="button"
-            disabled={isPending || dirty || !hasDraft || criticalContrast.length > 0}
-            onClick={() => {
-              if (requireReason()) setReviewing(true);
-            }}
-            className={cn(
-              'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-3 text-sm font-medium disabled:opacity-50',
-              hasDraft && !dirty && criticalContrast.length === 0
-                ? 'border-brand-600 bg-brand-600 text-white'
-                : 'border-border text-text-secondary',
-            )}
-          >
-            <Send className="h-4 w-4" /> Publicar
-          </button>
-        </div>
+        {renderActions(true)}
       </div>
     </div>
   );

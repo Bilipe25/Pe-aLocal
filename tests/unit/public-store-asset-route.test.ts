@@ -34,6 +34,32 @@ describe('rota pública de StoreAsset', () => {
     expect(response.headers.get('x-store-asset-failure')).not.toContain('connection');
   });
 
+  it('usa a origem de desenvolvimento apenas para imagem pública ausente no R2 local', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('STORE_ASSETS_DEV_FALLBACK_URL', 'https://staging.example.org');
+    const fallback = vi
+      .fn()
+      .mockResolvedValue(new Response('imagem', { headers: { 'content-type': 'image/webp' } }));
+    vi.stubGlobal('fetch', fallback);
+    try {
+      mocks.findPublicStoreAsset.mockResolvedValue({ id: 'asset-a' });
+      mocks.serveStoreAsset.mockResolvedValue(new Response(null, { status: 404 }));
+      const request = new Request('http://localhost/api/store-assets/asset-a?width=384');
+      const params = Promise.resolve({ assetId: 'asset-a' });
+      expect((await GET(request, { params })).status).toBe(200);
+      expect(fallback).toHaveBeenCalledWith(
+        new URL('https://staging.example.org/api/store-assets/asset-a?width=384'),
+        expect.anything(),
+      );
+      vi.stubEnv('NODE_ENV', 'production');
+      expect((await GET(request, { params })).status).toBe(404);
+      expect(fallback).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('preserva 404 para um asset inexistente', async () => {
     mocks.findPublicStoreAsset.mockResolvedValue(null);
 

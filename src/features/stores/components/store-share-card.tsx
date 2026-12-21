@@ -65,7 +65,7 @@ export function StoreShareCard({
     try {
       await copyText(storeUrl);
       setCopied(true);
-      toast.success('Link do cardápio copiado.');
+      if (variant !== 'settings') toast.success('Link do cardápio copiado.');
       if (copyTimeout.current !== null) window.clearTimeout(copyTimeout.current);
       copyTimeout.current = window.setTimeout(() => setCopied(false), 2_000);
     } catch {
@@ -95,8 +95,8 @@ export function StoreShareCard({
         </Button>
       </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="bg-tinta/50 fixed inset-0 z-50" />
-        <Dialog.Content className="bg-surface fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[min(92vw,24rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl p-5 shadow-lg focus:outline-none">
+        <Dialog.Overlay className="panel-backdrop bg-tinta/50 fixed inset-0 z-50" />
+        <Dialog.Content className="panel-motion bg-surface fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[min(92vw,24rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl p-5 shadow-lg focus:outline-none">
           <div className="flex items-start justify-between gap-3">
             <div>
               <Dialog.Title className="text-text-primary text-lg font-bold">
@@ -123,16 +123,19 @@ export function StoreShareCard({
             <Button
               type="button"
               variant="outline"
-              onClick={() => downloadBlob(svg, 'image/svg+xml', `${filename}.svg`)}
+              onClick={() => {
+                downloadBlob(svg, 'image/svg+xml', `${filename}.svg`);
+                toast.success('Download do QR Code em SVG iniciado.');
+              }}
             >
               <Download aria-hidden="true" /> SVG
             </Button>
             <Button
               type="button"
               onClick={() =>
-                void downloadQrPng(svg, `${filename}.png`).catch(() =>
-                  toast.error('Não foi possível gerar o PNG.'),
-                )
+                void downloadQrPng(svg, `${filename}.png`)
+                  .then(() => toast.success('Download do QR Code em PNG iniciado.'))
+                  .catch(() => toast.error('Não foi possível gerar o PNG.'))
               }
             >
               <Download aria-hidden="true" /> PNG
@@ -182,12 +185,20 @@ export function StoreShareCard({
           className="text-brand-700 mr-auto block min-w-0 text-sm underline max-sm:w-full max-sm:py-2 max-sm:wrap-anywhere sm:flex-1 sm:truncate"
           title={storeUrl}
         >
-          <span className="sm:hidden">Ver cardápio ↗ · </span>
+          <span className="sm:hidden">
+            Ver cardápio ↗<span className="max-[370px]:hidden"> · </span>
+            <br className="min-[371px]:hidden" />
+          </span>
           {displayUrl}
         </a>
-        <Button type="button" variant="outline" onClick={handleCopy}>
+        <Button type="button" aria-live="polite" variant="outline" onClick={handleCopy}>
           {copied ? <Check /> : <Copy />}
-          {copied ? 'Copiado' : 'Copiar link'}
+          <span key={String(copied)} className="copy-result inline-grid">
+            <span aria-hidden="true" className="invisible col-start-1 row-start-1">
+              Copiar link
+            </span>
+            <span className="col-start-1 row-start-1">{copied ? 'Copiado' : 'Copiar link'}</span>
+          </span>
         </Button>
         {qrAction}
       </div>

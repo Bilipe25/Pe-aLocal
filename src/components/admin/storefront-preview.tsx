@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
 
@@ -65,7 +65,7 @@ function PreviewFrame({
   const [scale, setScale] = useState(1);
 
   // Encolhe a moldura para caber na coluna, mantendo a largura real do aparelho por dentro.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!container) return;
     const update = () => setScale(Math.min(1, container.clientWidth / width));
     update();
@@ -73,6 +73,20 @@ function PreviewFrame({
     const observer = new ResizeObserver(update);
     observer.observe(container);
     return () => observer.disconnect();
+  }, [container, width]);
+
+  // Keep the iframe mounted and cancel the previous cue on rapid mode changes.
+  useEffect(() => {
+    if (
+      !container?.animate ||
+      !window.matchMedia('(prefers-reduced-motion: no-preference)').matches
+    )
+      return;
+    const cue = container.animate([{ opacity: 0.65 }, { opacity: 1 }], {
+      duration: 140,
+      easing: 'ease-out',
+    });
+    return () => cue.cancel();
   }, [container, width]);
 
   useEffect(() => {

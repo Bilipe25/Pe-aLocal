@@ -181,12 +181,13 @@ export function DiningTablesManager({
         <section className="dining-tables-batch" aria-labelledby="dining-batch-title">
           <div>
             <h2 id="dining-batch-title">Criar mesas em lote</h2>
-            <p>
-              Escolha a sequência e revise antes de criar.
-              {duplicate && (
+            <p className="min-h-10 sm:min-h-5">
+              {duplicate ? (
                 <span id="table-conflict" role="alert" className="text-error block">
                   {duplicate.label} já existe. Altere o início ou o prefixo.
                 </span>
+              ) : (
+                'Escolha a sequência e revise antes de criar.'
               )}
             </p>
           </div>
@@ -257,7 +258,13 @@ export function DiningTablesManager({
       {tables.length === 0 ? (
         <div className="dining-tables-empty">
           <p>Nenhuma mesa cadastrada.</p>
-          <span>Crie a primeira sequência acima.</span>
+          {canManage && (
+            <span>
+              {creating
+                ? 'Escolha a numeração acima para criar as mesas.'
+                : 'Selecione “Criar mesas” para começar.'}
+            </span>
+          )}
         </div>
       ) : (
         <ul className="dining-tables-list">
@@ -390,7 +397,7 @@ export function DiningTablesManager({
                       autoFocus
                     />
                     <Button type="submit" size="sm" disabled={isPending}>
-                      Salvar
+                      {isPending ? 'Salvando…' : 'Salvar'}
                     </Button>
                     <Button
                       type="button"

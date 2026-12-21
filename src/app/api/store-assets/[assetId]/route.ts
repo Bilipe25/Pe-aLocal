@@ -38,11 +38,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ asse
   try {
     const asset = await getCachedPublicAsset(assetId);
     if (!asset) return new Response('Asset não encontrado.', { status: 404 });
-    return await serveStoreAsset(
+    const response = await serveStoreAsset(
       request,
       asset,
       'public, max-age=86400, s-maxage=31536000, immutable',
     );
+    // O R2 local pode estar vazio mesmo quando a imagem pública existe em staging.
+    if (process.env.NODE_ENV === 'development' && response.status === 404) {
+      return (await fetchDevelopmentAssetFallback(request, assetId)) ?? response;
+    }
+    return response;
   } catch (error) {
     const fallback = await fetchDevelopmentAssetFallback(request, assetId);
     if (fallback) return fallback;
