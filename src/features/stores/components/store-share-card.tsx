@@ -84,7 +84,7 @@ export function StoreShareCard({
           {variant === 'settings' ? (
             <>
               <MessageCircle aria-hidden="true" />
-              Compartilhar
+              Compartilhar cardápio
             </>
           ) : (
             <>
@@ -174,13 +174,17 @@ export function StoreShareCard({
 
   if (variant === 'settings')
     return (
-      <div className="border-border flex flex-wrap items-center gap-2 border-t py-3 max-sm:[&_button]:flex-1 max-sm:[&_button]:px-2 max-[360px]:[&_svg]:hidden">
-        <span
-          className="text-text-secondary mr-auto hidden min-w-0 flex-1 truncate text-sm sm:block"
+      <div className="border-border flex flex-wrap items-center gap-2 border-t py-3 max-[370px]:[&_button]:w-full max-sm:[&_button]:min-h-11 max-sm:[&_button]:grow max-sm:[&_button]:px-2 max-sm:[&_svg]:hidden">
+        <a
+          href={storeUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="text-brand-700 mr-auto block min-w-0 text-sm underline max-sm:w-full max-sm:py-2 max-sm:wrap-anywhere sm:flex-1 sm:truncate"
           title={storeUrl}
         >
+          <span className="sm:hidden">Ver cardápio ↗ · </span>
           {displayUrl}
-        </span>
+        </a>
         <Button type="button" variant="outline" onClick={handleCopy}>
           {copied ? <Check /> : <Copy />}
           {copied ? 'Copiado' : 'Copiar link'}

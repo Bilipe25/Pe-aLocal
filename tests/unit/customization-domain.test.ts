@@ -6,6 +6,7 @@ import {
   createCustomizationFromLegacy,
   createDefaultCustomization,
   CUSTOMIZATION_PRESETS,
+  adjustPaletteContrast,
   evaluateCustomizationContrast,
 } from '@/features/customization/domain';
 import { storeCustomizationConfigSchema, VISUAL_PRESETS } from '@/schemas/customization';
@@ -58,6 +59,17 @@ describe('domínio de personalização', () => {
     });
 
     expect(config).toEqual(createDefaultCustomization());
+  });
+
+  it('ajusta cores que impedem a publicação, inclusive em superfícies opostas', () => {
+    const config = createDefaultCustomization();
+    config.palette.background = '#FFFFFF';
+    config.palette.surface = '#000000';
+    config.palette.buttonBackground = '#F59E0B';
+    config.palette.buttonText = '#FFFFFF';
+    const palette = adjustPaletteContrast(config.palette);
+    expect(evaluateCustomizationContrast({ ...config, palette })).toEqual([]);
+    expect(config.palette.buttonBackground).toBe('#F59E0B');
   });
 
   it('calcula contraste e sinaliza combinações críticas', () => {

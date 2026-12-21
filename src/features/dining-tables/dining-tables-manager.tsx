@@ -53,6 +53,7 @@ export function DiningTablesManager({
     ),
   );
   const [creating, setCreating] = useState(!initialTables.length);
+  const [count, setCount] = useState(12);
   const duplicate = tables.find((t) => {
     const number = Number(t.label.slice(prefix.trim().length + 1));
     return (
@@ -61,7 +62,6 @@ export function DiningTablesManager({
       t.label.toLowerCase() === prefix.trim().toLowerCase() + ' ' + String(number).padStart(2, '0')
     );
   });
-  const [count, setCount] = useState(12);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingLabel, setEditingLabel] = useState('');
   const [printTarget, setPrintTarget] = useState<string | 'ALL' | null>(null);
@@ -184,7 +184,7 @@ export function DiningTablesManager({
             <p>
               Escolha a sequência e revise antes de criar.
               {duplicate && (
-                <span role="alert" className="text-error block">
+                <span id="table-conflict" role="alert" className="text-error block">
                   {duplicate.label} já existe. Altere o início ou o prefixo.
                 </span>
               )}
@@ -205,6 +205,8 @@ export function DiningTablesManager({
                 type="number"
                 min={1}
                 max={9999}
+                aria-invalid={!!duplicate}
+                aria-describedby={duplicate ? 'table-conflict' : undefined}
                 value={start}
                 onChange={(event) => setStart(Number(event.target.value))}
               />

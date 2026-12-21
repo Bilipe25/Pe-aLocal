@@ -1,3 +1,4 @@
+import { storePresentation } from '@/features/stores/status-presentation';
 import Link from 'next/link';
 import {
   BadgeCheck,
@@ -26,23 +27,12 @@ import { getStoreOverview } from '@/server/services/store-settings.service';
 
 export const metadata = { title: 'Minha loja' };
 
-const EFFECTIVE_STATUS_MAP = {
-  OPEN: { label: 'Aceitando pedidos' },
-  CLOSED_BY_SCHEDULE: { label: 'Fechada agora' },
-  MANUALLY_CLOSED: { label: 'Fechada manualmente' },
-  PAUSED: { label: 'Pedidos pausados' },
-  TENANT_SUSPENDED: { label: 'Indisponível' },
-  BILLING_LOCKED: { label: 'Mensalidade vencida' },
-  STORE_INACTIVE: { label: 'Unidade inativa' },
-  NOT_READY: { label: 'Configuração incompleta' },
-};
-
 export default async function StorePage({ params }: { params: Promise<{ storeId: string }> }) {
   const { storeId } = await params;
-  const { store, readiness, availability, capabilities, schedulingEnabled } =
+  const { store, readiness, availability, capabilities, schedulingEnabled, operations, summary } =
     await loadStorePageData(() => getStoreOverview(storeId));
   const storeUrl = getStorefrontUrl(store.slug);
-  const effectiveStatus = EFFECTIVE_STATUS_MAP[availability.state];
+  const effectiveStatus = storePresentation(availability.state, schedulingEnabled);
   const basePath = `/dashboard/stores/${store.id}`;
 
   const setup = buildSetupSteps({
@@ -68,24 +58,34 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
           title: 'Entrega e retirada',
           href: `${basePath}/operations`,
           icon: Truck,
+          detail: operations.fulfillment,
           visible: capabilities.viewOperations,
         },
         {
           title: 'Áreas e taxas de entrega',
           href: '/dashboard/delivery',
           icon: Route,
+          detail:
+            summary.deliveryZoneCount === 1
+              ? '1 região cadastrada'
+              : summary.deliveryZoneCount + ' regiões cadastradas',
           visible: capabilities.viewOperations,
         },
         {
           title: 'Pagamentos',
           href: `${basePath}/payments`,
           icon: CreditCard,
+          detail: operations.payments,
           visible: capabilities.viewPayments,
         },
         {
           title: 'Mesas e QR Codes',
           href: `${basePath}/tables`,
           icon: QrCode,
+          detail:
+            operations.activeTables === 1
+              ? '1 mesa ativa'
+              : operations.activeTables + ' mesas ativas',
           visible: capabilities.viewDiningTables,
         },
       ],
@@ -114,10 +114,11 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
           title: 'Aparência e banners',
           href: `${basePath}/appearance`,
           icon: Palette,
+          detail: operations.hasDraft ? 'Rascunho pendente' : undefined,
           visible: capabilities.editDisplay,
         },
         {
-          title: 'Informações e privacidade',
+          title: 'Dados exibidos no cardápio',
           href: `${basePath}/display`,
           icon: Eye,
           visible: capabilities.viewDisplay,
@@ -161,13 +162,8 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
         <div className="flex flex-wrap items-center justify-between gap-4 py-5">
           <div>
             <h2 className="flex items-center gap-2 text-xl font-semibold">
-              <span
-                aria-hidden="true"
-                className={`size-3 rounded-full ${availability.state === 'OPEN' ? 'bg-success' : availability.state === 'CLOSED_BY_SCHEDULE' ? 'bg-text-secondary' : 'bg-warning'}`}
-              />
-              {availability.state === 'CLOSED_BY_SCHEDULE' && schedulingEnabled
-                ? 'Somente agendamentos'
-                : effectiveStatus.label}
+              <span aria-hidden="true" className={`size-3 rounded-full ${effectiveStatus.dot}`} />
+              {effectiveStatus.label}
             </h2>
             <p className="text-text-secondary mt-1 text-sm">
               {availability.nextTransitionAt
@@ -192,7 +188,7 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
                     type="button"
                     className="bg-brand-600 hover:bg-brand-700 min-h-11 rounded-lg px-4 text-sm font-semibold text-white"
                   >
-                    Alterar status
+                    Gerenciar funcionamento
                   </button>
                 }
               />
@@ -238,7 +234,7 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
       <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
         {sections.map((section, index) => (
           <section
-            className={section.title === 'Atendimento e vendas' ? 'lg:row-span-2' : undefined}
+            className={section.title === 'Atendimento e vendas' ? 'lg:row-span-3' : undefined}
             key={section.title}
             aria-labelledby={`store-section-${index}`}
           >
@@ -256,13 +252,16 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="hover:bg-surface-secondary flex min-h-14 items-center gap-3 px-4 py-2 transition-colors sm:min-h-16"
+                  className="hover:bg-surface-secondary flex min-h-14 items-center gap-3 px-4 py-2.5 transition-colors sm:min-h-16"
                 >
                   <span className="bg-brand-50 text-brand-700 rounded-lg p-2">
                     <item.icon className="h-5 w-5" aria-hidden="true" />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="text-text-primary font-semibold">{item.title}</span>
+                    {item.detail && (
+                      <span className="text-text-secondary block text-sm">{item.detail}</span>
+                    )}
                   </span>
                   <ArrowRight className="text-text-muted shrink-0" aria-hidden="true" />
                 </Link>
@@ -273,7 +272,7 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
                   className="hover:bg-surface-secondary flex min-h-14 items-center gap-3 px-4 font-semibold sm:min-h-16"
                 >
                   <ListChecks className="text-brand-700 mx-2 size-5" />
-                  Revisar configuração
+                  Revisar configuração da loja
                   <ArrowRight className="text-text-muted ml-auto size-5" />
                 </Link>
               )}

@@ -18,8 +18,9 @@ export function FormActions({
 }) {
   return (
     <div
+      data-store-actions=""
       hidden={!isDirty && !pending}
-      className="sticky bottom-[var(--dashboard-bottom-nav-offset,0px)] z-20"
+      className="max-xl:bg-surface sticky bottom-[var(--dashboard-bottom-nav-offset,0px)] z-20 max-xl:pb-[env(safe-area-inset-bottom)]"
     >
       <div className="border-border bg-surface flex flex-wrap items-center justify-between gap-2 border-t py-3">
         <span aria-live="polite" className="text-text-secondary sr-only text-sm sm:not-sr-only">

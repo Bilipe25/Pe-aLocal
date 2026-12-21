@@ -260,10 +260,10 @@ describe('componentes do painel do tenant', () => {
     expect(screen.getByLabelText('Abertura de Terça-feira')).toBeInTheDocument();
     expect(screen.getByLabelText('Fechamento de Terça-feira')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Copiar horários de segunda-feira'));
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar e revisar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar horários e revisar' }));
     expect(screen.getByRole('switch', { name: 'Quarta-feira' })).not.toBeChecked();
     fireEvent.click(screen.getByLabelText('Ativar também os dias fechados'));
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar e revisar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar horários e revisar' }));
     expect(screen.getByRole('switch', { name: 'Quarta-feira' })).toBeChecked();
     expect(screen.getByRole('switch', { name: 'Sábado' })).not.toBeChecked();
   });

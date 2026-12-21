@@ -196,10 +196,32 @@ export async function getStoreOverview(storeId: string) {
   ]);
   if (!storeRecord) missingStore();
 
-  const { _count, ...store } = storeRecord;
+  const { _count, customization, ...store } = storeRecord;
+  const settings = state.snapshot?.settings;
+  const capabilities = getStorePageCapabilities(session.tenantRole);
 
   return {
     store,
+    operations: {
+      activeTables: capabilities.viewDiningTables ? _count.diningTables : undefined,
+      hasDraft: capabilities.editDisplay && !!customization?.draftOrigin,
+      fulfillment:
+        capabilities.viewOperations && settings
+          ? [settings.deliveryEnabled && 'Entrega', settings.pickupEnabled && 'Retirada']
+              .filter(Boolean)
+              .join(' · ')
+          : '',
+      payments:
+        capabilities.viewPayments && settings
+          ? [
+              settings.acceptsPix && 'Pix',
+              settings.acceptsCash && 'Dinheiro',
+              (settings.acceptsCardOnDelivery || settings.acceptsCardInPerson) && 'Cartão',
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          : '',
+    },
     summary: {
       categoryCount: _count.categories,
       productCount: _count.products,
@@ -210,7 +232,7 @@ export async function getStoreOverview(storeId: string) {
     readiness: state.readiness,
     schedulingEnabled: state.snapshot?.settings?.schedulingEnabled ?? false,
     availability: state.availability,
-    capabilities: getStorePageCapabilities(session.tenantRole),
+    capabilities,
   };
 }
 

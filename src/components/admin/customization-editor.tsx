@@ -49,7 +49,10 @@ import {
   restoreDefaultCustomizationAction,
   saveCustomizationDraftAction,
 } from '@/features/customization/actions';
-import { evaluateCustomizationContrast } from '@/features/customization/domain/contrast';
+import {
+  adjustPaletteContrast,
+  evaluateCustomizationContrast,
+} from '@/features/customization/domain/contrast';
 import { applyVisualPreset } from '@/features/customization/domain/presets';
 import {
   LAYOUT_TEMPLATES,
@@ -151,8 +154,8 @@ function CustomizationGroup({
 }
 
 const PALETTE_LABELS: Record<keyof StoreCustomizationConfig['palette'], string> = {
-  primary: 'Primária',
-  secondary: 'Secundária',
+  primary: 'Cor principal',
+  secondary: 'Cor secundária',
   accent: 'Destaque',
   background: 'Fundo',
   surface: 'Cartões',
@@ -213,6 +216,17 @@ export function CustomizationEditor({
     assets.find((asset) => asset.id === deferredConfig.identity.logoAssetId)?.previewUrl ?? null;
   const coverUrl =
     assets.find((asset) => asset.id === deferredConfig.identity.coverAssetId)?.url ?? null;
+
+  const invalidColor = Object.values(config.palette).some(
+    (value) => !/^#[0-9a-f]{6}$/i.test(value),
+  );
+  function focusColor(field: keyof StoreCustomizationConfig['palette']) {
+    const input = document.getElementById('palette-' + field);
+    const panel = input?.closest('details');
+    if (panel) panel.open = true;
+    input?.focus({ preventScroll: true });
+    input?.scrollIntoView({ block: 'center' });
+  }
 
   function change(next: StoreCustomizationConfig) {
     setConfig(next);
@@ -419,16 +433,9 @@ export function CustomizationEditor({
             <button
               type="button"
               className="text-error mt-3 min-h-11 text-sm font-semibold underline"
-              onClick={() => {
-                const panel = document.getElementById('palette-title')?.closest('details');
-                if (panel) {
-                  panel.open = true;
-                  panel.querySelector('summary')?.focus();
-                  panel.scrollIntoView({ block: 'center' });
-                }
-              }}
+              onClick={() => focusColor(criticalContrast[0].field)}
             >
-              Corrija o contraste para publicar · Revisar cores
+              Ajuste as cores para publicar · Revisar cores
             </button>
           )}
           {feedback && (
@@ -583,11 +590,12 @@ export function CustomizationEditor({
             </h3>
             <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
               {(Object.keys(PALETTE_LABELS) as (keyof typeof PALETTE_LABELS)[]).map((key) => (
-                <label key={key} className="text-text-secondary grid gap-1.5 text-sm">
+                <div key={key} className="text-text-secondary grid gap-1.5 text-sm">
                   {PALETTE_LABELS[key]}
                   <span className="flex gap-2">
                     <input
                       type="color"
+                      aria-label={PALETTE_LABELS[key]}
                       value={config.palette[key]}
                       onChange={(event) =>
                         updateSection('palette', { ...config.palette, [key]: event.target.value })
@@ -596,6 +604,8 @@ export function CustomizationEditor({
                     />
                     <input
                       value={config.palette[key]}
+                      id={'palette-' + key}
+                      aria-label={'Código da cor: ' + PALETTE_LABELS[key]}
                       maxLength={7}
                       onChange={(event) =>
                         updateSection('palette', { ...config.palette, [key]: event.target.value })
@@ -603,19 +613,57 @@ export function CustomizationEditor({
                       className="border-border bg-surface text-text-primary min-h-11 min-w-0 flex-1 rounded-md border px-3 py-2 font-mono uppercase"
                     />
                   </span>
-                </label>
+                </div>
               ))}
             </div>
             {contrastIssues.length > 0 && (
-              <div className="bg-warning-light text-warning mt-5 rounded-lg p-4 text-sm">
-                <div className="flex items-center gap-2 font-medium">
-                  <AlertTriangle className="h-4 w-4" /> Revisão de contraste
-                </div>
-                <ul className="mt-2 list-disc space-y-1 pl-5">
-                  {contrastIssues.map((item) => (
-                    <li key={item.pair}>{item.message}</li>
+              <div className="bg-warning-light text-text-primary mt-5 rounded-lg p-4 text-sm">
+                <p className="flex items-center gap-2 font-semibold">
+                  <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
+                  Algumas cores dificultam a leitura
+                </p>
+                <p className="mt-2">
+                  {invalidColor
+                    ? 'Complete os códigos das cores com # e seis dígitos.'
+                    : criticalContrast.length
+                      ? 'Ajuste estas cores antes de publicar. Você pode conferir o resultado na prévia.'
+                      : 'Estas melhorias são opcionais.'}
+                </p>
+                <div className="flex flex-wrap gap-x-4">
+                  {[...new Set(contrastIssues.map((i) => i.field))].map((field) => (
+                    <button
+                      key={field}
+                      type="button"
+                      className="min-h-11 underline"
+                      onClick={() => focusColor(field)}
+                    >
+                      Revisar {PALETTE_LABELS[field].toLowerCase()}
+                    </button>
                   ))}
-                </ul>
+                </div>
+                <button
+                  type="button"
+                  className="bg-brand-700 mt-2 min-h-11 rounded-lg px-3 py-2 font-semibold text-white disabled:opacity-50"
+                  disabled={invalidColor || isPending}
+                  onClick={() => {
+                    updateSection('palette', adjustPaletteContrast(config.palette));
+                    setFeedback({
+                      tone: 'success',
+                      message: 'Cores ajustadas. Confira a prévia antes de salvar o rascunho.',
+                    });
+                    focusColor('primary');
+                  }}
+                >
+                  Ajustar contraste automaticamente
+                </button>
+                <details className="mt-3">
+                  <summary className="cursor-pointer py-3 font-medium">Detalhes técnicos</summary>
+                  <ul className="list-disc space-y-1 pl-5">
+                    {contrastIssues.map((item) => (
+                      <li key={item.pair}>{item.message}</li>
+                    ))}
+                  </ul>
+                </details>
               </div>
             )}
           </section>
@@ -986,12 +1034,10 @@ export function CustomizationEditor({
           </div>
           {criticalContrast.length === 0 ? (
             <p className="text-success mt-3 flex items-center gap-1.5 text-xs">
-              <Check className="h-3.5 w-3.5" /> Sem contraste crítico.
+              <Check className="h-3.5 w-3.5" /> Contraste suficiente para publicar.
             </p>
           ) : (
-            <p className="text-error mt-3 text-xs">
-              A publicação está bloqueada por contraste crítico.
-            </p>
+            <p className="text-error mt-3 text-xs">Ajuste as cores para publicar.</p>
           )}
         </section>
         <StorefrontPreview
@@ -1016,12 +1062,15 @@ export function CustomizationEditor({
         </details>
       </aside>
 
-      <div className="border-border bg-surface fixed inset-x-0 bottom-[var(--dashboard-bottom-nav-offset,0px)] z-30 border-t px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_8px_rgba(0,0,0,0.08)] xl:hidden">
+      <div
+        data-store-actions={dirty ? '' : undefined}
+        className="border-border bg-surface fixed inset-x-0 bottom-[var(--dashboard-bottom-nav-offset,0px)] z-30 border-t px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_8px_rgba(0,0,0,0.08)] xl:hidden"
+      >
         <p className="text-text-secondary mb-2 text-center text-xs" role="status">
           {dirty
             ? 'Salve o rascunho antes de publicar.'
             : criticalContrast.length
-              ? 'Publicação bloqueada por contraste.'
+              ? 'Ajuste as cores para publicar.'
               : hasDraft
                 ? 'Rascunho salvo.'
                 : 'Sem alterações para publicar.'}

@@ -6,7 +6,7 @@ import { loadStorePageData } from '@/features/stores/page-access';
 import { formatZipCode } from '@/lib/brazil';
 import { getStorefrontDisplaySettings } from '@/server/services/store-settings.service';
 
-export const metadata = { title: 'Informações e privacidade' };
+export const metadata = { title: 'Dados exibidos no cardápio' };
 
 function formatAddress(
   address: {
@@ -56,7 +56,7 @@ export default async function StorefrontDisplayPage({
   return (
     <div>
       <PageHeader
-        title="Informações e privacidade"
+        title="Dados exibidos no cardápio"
         description="Controle as informações da capa e a privacidade do painel Sobre a loja."
         backHref={`/dashboard/stores/${storeId}`}
       />

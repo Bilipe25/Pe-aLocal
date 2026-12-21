@@ -274,7 +274,7 @@ export function HoursForm({
                 setIncludeClosed(false);
               }}
             >
-              Aplicar e revisar
+              Copiar horários e revisar
             </Button>
           </div>
         </details>

@@ -1092,6 +1092,7 @@ export function DashboardShell({
                   </div>
                   <div className="mt-4 flex-1 overflow-y-auto" onKeyDown={handleMenuKeyDown}>
                     <StoreSwitcher
+                      effectiveStatus={storeStatus}
                       stores={stores}
                       activeStore={activeStore}
                       returnTo={pathname}
@@ -1188,6 +1189,7 @@ export function DashboardShell({
             />
           ) : (
             <StoreSwitcher
+              effectiveStatus={storeStatus}
               stores={stores}
               activeStore={activeStore}
               returnTo={pathname}

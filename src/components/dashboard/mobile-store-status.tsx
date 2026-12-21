@@ -17,6 +17,7 @@ export interface DashboardStoreStatus {
   state: EffectiveStoreAvailabilityState;
   reason: string;
   canChange: boolean;
+  schedulingEnabled?: boolean;
 }
 
 export const STATE_PRESENTATION: Record<
@@ -87,7 +88,7 @@ export function MobileStoreStatus({
         {trigger ?? (
           <button
             type="button"
-            aria-label={`Status da loja: ${presentation.label}. Alterar status`}
+            aria-label={`Status da loja: ${presentation.label}. Gerenciar funcionamento`}
             className={cn(
               'dashboard-status-pill focus-visible:ring-brand-500 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border pr-2 pl-2.5 text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none',
               presentation.pill,

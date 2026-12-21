@@ -161,8 +161,10 @@ describe('StoreGeneralForm', () => {
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce());
     expect(mocks.updateStore).toHaveBeenCalledWith('store-1', 3, expect.any(FormData));
     expect(screen.getByLabelText('Descrição')).toHaveValue('Agora com entrega');
-    expect(
-      screen.getByRole('button', { name: 'Salvar alterações', hidden: true }),
-    ).not.toBeVisible();
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Salvar alterações', hidden: true }),
+      ).not.toBeVisible();
+    });
   });
 });
