@@ -29,8 +29,20 @@ export interface KdsOrderDTO {
   version: number;
   stageStartedAt: string;
   stageAlertThresholdMinutes: number;
+  /** Início e fim do horário agendado; nulos em pedido para agora. */
+  scheduledFor: string | null;
+  scheduledUntil: string | null;
   notes: string | null;
   items: KdsOrderItemDTO[];
+}
+
+/** Pedido que a cozinha já tinha recebido e foi cancelado há pouco. */
+export interface KdsCancelledOrderDTO extends Pick<
+  KdsOrderDTO,
+  'id' | 'orderNumber' | 'modality' | 'diningTableLabel' | 'stageStartedAt' | 'items'
+> {
+  /** Etapa em que estava, para o aviso aparecer no mesmo lugar do cartão. */
+  lane: KdsLaneKey;
 }
 
 export interface KdsLaneDTO {
@@ -41,6 +53,7 @@ export interface KdsLaneDTO {
 
 export interface KdsSnapshotDTO {
   lanes: Record<KdsLaneKey, KdsLaneDTO>;
+  cancelled: KdsCancelledOrderDTO[];
   total: number;
   truncated: boolean;
   estimatedTimeMaxMinutes: number;

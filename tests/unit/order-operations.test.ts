@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   getOrderOperationalSnapshot,
+  getOrderStageAlertThresholdMinutes,
   type OrderOperationalInput,
 } from '@/domain/orders/order-operations';
 
@@ -176,5 +177,15 @@ describe('pedidos agendados no relógio operacional', () => {
     expect(confirmed.alerts).toContainEqual(
       expect.objectContaining({ code: 'PREPARATION_OVERDUE', severity: 'warning' }),
     );
+  });
+
+  it('usa o mesmo limite de 15 min para mesa pronta no cartão e no painel', () => {
+    const limit = (modality: 'DINE_IN' | 'PICKUP' | 'DELIVERY') =>
+      getOrderStageAlertThresholdMinutes({
+        status: 'READY',
+        modality,
+        estimatedTimeMaxMinutes: 50,
+      });
+    expect([limit('DINE_IN'), limit('PICKUP'), limit('DELIVERY')]).toEqual([15, 15, 5]);
   });
 });

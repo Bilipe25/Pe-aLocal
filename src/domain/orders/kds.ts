@@ -1,6 +1,12 @@
 import { getOrderStageAlertThresholdMinutes } from '@/domain/orders/order-operations';
-import type { KdsLaneKey, KdsOrderStatus, KdsUrgency } from '@/types/kds';
-import type { KdsSnapshotDTO } from '@/types/kds';
+import type {
+  KdsCancelledOrderDTO,
+  KdsLaneKey,
+  KdsOrderDTO,
+  KdsOrderStatus,
+  KdsSnapshotDTO,
+  KdsUrgency,
+} from '@/types/kds';
 import { KDS_ORDER_STATUSES } from '@/types/kds';
 
 export const KDS_LANES: readonly KdsLaneKey[] = ['TODO', 'MAKING', 'READY'];
@@ -33,20 +39,69 @@ export function getKdsUrgency(elapsedSeconds: number, thresholdMinutes: number):
   return 'NORMAL';
 }
 
+/** Mesa só conclui com o pagamento: o prato servido não é atraso da cozinha. */
+export function getKdsOrderUrgency(
+  order: Pick<KdsOrderDTO, 'modality' | 'status' | 'stageStartedAt' | 'stageAlertThresholdMinutes'>,
+  nowMs: number,
+): KdsUrgency {
+  if (order.status === 'READY' && order.modality === 'DINE_IN') return 'NORMAL';
+  return getKdsUrgency(
+    getKdsElapsedSeconds(order.stageStartedAt, nowMs),
+    order.stageAlertThresholdMinutes,
+  );
+}
+
+export type KdsLaneEntry =
+  { kind: 'order'; order: KdsOrderDTO } | { kind: 'cancelled'; order: KdsCancelledOrderDTO };
+
+/**
+ * Cartões de uma etapa na ordem da tela. O cancelado fica onde o pedido estava, para os
+ * outros não mudarem de lugar sob o dedo; em Prontos, as mesas vão depois do que vai sair.
+ */
+export function getKdsLaneEntries(
+  snapshot: KdsSnapshotDTO,
+  lane: KdsLaneKey,
+  isAcknowledged: (orderId: string) => boolean,
+): KdsLaneEntry[] {
+  const isTable = (entry: KdsLaneEntry) =>
+    lane === 'READY' && entry.order.modality === 'DINE_IN' ? 1 : 0;
+  return [
+    ...snapshot.lanes[lane].items.map((order) => ({ kind: 'order' as const, order })),
+    ...snapshot.cancelled
+      .filter((order) => order.lane === lane && !isAcknowledged(order.id))
+      .map((order) => ({ kind: 'cancelled' as const, order })),
+  ].sort(
+    (left, right) =>
+      isTable(left) - isTable(right) ||
+      new Date(left.order.stageStartedAt).getTime() -
+        new Date(right.order.stageStartedAt).getTime() ||
+      left.order.id.localeCompare(right.order.id),
+  );
+}
+
+/** `04:19` até uma hora; depois `1h44` e, a partir de um dia, `2d 5h`. */
 export function formatKdsElapsed(elapsedSeconds: number): string {
   const normalized = Math.max(0, Math.floor(elapsedSeconds));
-  const minutes = Math.floor(normalized / 60)
-    .toString()
-    .padStart(2, '0');
-  const seconds = (normalized % 60).toString().padStart(2, '0');
-  return `${minutes}:${seconds}`;
+  const minutes = Math.floor(normalized / 60);
+  const pad = (value: number) => value.toString().padStart(2, '0');
+  if (minutes < 60) return `${pad(minutes)}:${pad(normalized % 60)}`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h${pad(minutes % 60)}`;
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
 export function formatKdsElapsedAccessible(elapsedSeconds: number): string {
   const normalized = Math.max(0, Math.floor(elapsedSeconds));
+  const unit = (value: number, one: string, many: string) => `${value} ${value === 1 ? one : many}`;
   const minutes = Math.floor(normalized / 60);
-  const seconds = normalized % 60;
-  return `${minutes} ${minutes === 1 ? 'minuto' : 'minutos'} e ${seconds} ${seconds === 1 ? 'segundo' : 'segundos'}`;
+  const hours = Math.floor(minutes / 60);
+  if (hours >= 24) {
+    return `${unit(Math.floor(hours / 24), 'dia', 'dias')} e ${unit(hours % 24, 'hora', 'horas')}`;
+  }
+  if (hours > 0) {
+    return `${unit(hours, 'hora', 'horas')} e ${unit(minutes % 60, 'minuto', 'minutos')}`;
+  }
+  return `${unit(minutes, 'minuto', 'minutos')} e ${unit(normalized % 60, 'segundo', 'segundos')}`;
 }
 
 export function getKdsStageAccessibleLabel(status: KdsOrderStatus): string {
@@ -60,17 +115,16 @@ export function getKdsStageAccessibleLabel(status: KdsOrderStatus): string {
   }
 }
 
-export function getKdsUrgencyLabel(status: KdsOrderStatus, urgency: KdsUrgency): string | null {
+export function getKdsUrgencyLabel(
+  { status, modality }: Pick<KdsOrderDTO, 'status' | 'modality'>,
+  urgency: KdsUrgency,
+): string | null {
   if (urgency === 'NORMAL') return null;
-  if (urgency === 'WARNING') return status === 'READY' ? 'Aguardando saída' : 'Atenção';
-  switch (status) {
-    case 'CONFIRMED':
-      return 'Prioridade alta';
-    case 'PREPARING':
-      return 'Passou do tempo';
-    case 'READY':
-      return 'Aguardando saída';
+  if (status === 'READY') {
+    return modality === 'DELIVERY' ? 'Aguardando saída' : 'Aguardando retirada';
   }
+  if (urgency === 'WARNING') return 'Atenção';
+  return status === 'CONFIRMED' ? 'Prioridade alta' : 'Passou do tempo';
 }
 
 export function applyConfirmedKdsTransition(

@@ -51,9 +51,10 @@ function row(status: KdsStatus) {
 describe('consulta dedicada do KDS', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.findMany.mockImplementation(async (query: { where: { status: KdsStatus } }) => [
-      row(query.where.status),
-    ]);
+    mocks.findMany.mockImplementation(
+      async (query: { where: { status: KdsStatus | 'CANCELLED' } }) =>
+        query.where.status === 'CANCELLED' ? [] : [row(query.where.status)],
+    );
     mocks.groupBy.mockResolvedValue([
       { status: 'CONFIRMED', _count: { _all: 1 } },
       { status: 'PREPARING', _count: { _all: 1 } },
@@ -64,8 +65,10 @@ describe('consulta dedicada do KDS', () => {
   it('isola tenant/loja, exclui PII e ordena a etapa pelo ciclo atual', async () => {
     const result = await getKdsSnapshot(context);
 
-    expect(mocks.findMany).toHaveBeenCalledTimes(3);
-    const query = mocks.findMany.mock.calls[0]?.[0];
+    expect(mocks.findMany).toHaveBeenCalledTimes(4);
+    const query = mocks.findMany.mock.calls.find(
+      ([call]) => call.where.status === 'CONFIRMED',
+    )?.[0];
     expect(query.where).toEqual({
       tenantId: 'tenant-a',
       storeId: 'store-a',
@@ -152,5 +155,68 @@ describe('consulta dedicada do KDS', () => {
     expect(
       Math.max(...Object.values(limits)) - Math.min(...Object.values(limits)),
     ).toBeLessThanOrEqual(1);
+  });
+
+  it('conta o tempo do agendado desde a liberação e envia o horário', async () => {
+    const scheduledFor = new Date('2026-08-18T22:00:00.000Z');
+    mocks.findMany.mockImplementation(async (query: { where: { status: KdsStatus } }) =>
+      query.where.status === 'CONFIRMED'
+        ? [
+            // Aceito de manhã, para a noite: o banco devolve primeiro.
+            {
+              ...row('CONFIRMED'),
+              id: 'agendado',
+              scheduledFor,
+              promisedFulfillmentMaxAt: new Date('2026-08-18T22:30:00.000Z'),
+            },
+            { ...row('CONFIRMED'), id: 'agora', acceptedAt: new Date('2026-08-18T20:50:00.000Z') },
+          ]
+        : [{ ...row(query.where.status), scheduledFor }],
+    );
+
+    const { lanes } = await getKdsSnapshot(context);
+
+    expect(lanes.TODO.items.map((item) => item.id)).toEqual(['agora', 'agendado']);
+    expect(lanes.TODO.items[0]).toMatchObject({ scheduledFor: null, scheduledUntil: null });
+    expect(lanes.TODO.items[1]).toMatchObject({
+      stageStartedAt: '2026-08-18T21:00:00.000Z',
+      scheduledFor: '2026-08-18T22:00:00.000Z',
+      scheduledUntil: '2026-08-18T22:30:00.000Z',
+    });
+    // Em preparo o tempo é o do preparo, mesmo em pedido agendado.
+    expect(lanes.MAKING.items[0].stageStartedAt).toBe('2026-08-18T12:00:00.000Z');
+  });
+
+  it('avisa só os cancelados que a cozinha já tinha recebido', async () => {
+    const at = (time: string) => new Date(`2026-08-18T${time}:00.000Z`);
+    const cancelled = {
+      ...row('CONFIRMED'),
+      status: 'CANCELLED',
+      acceptedAt: at('12:00'),
+      statusChangedAt: at('12:30'),
+    };
+    mocks.groupBy.mockResolvedValue([]);
+    mocks.findMany.mockResolvedValue([
+      { ...cancelled, id: 'na-fila' },
+      { ...cancelled, id: 'em-preparo', preparingAt: at('12:10') },
+      { ...cancelled, id: 'pronto', preparingAt: at('12:10'), readyAt: at('12:20') },
+      { ...cancelled, id: 'agendado-nao-liberado', scheduledFor: at('22:00') },
+    ]);
+
+    const result = await getKdsSnapshot(context);
+
+    expect(mocks.findMany.mock.calls[0]?.[0].where).toMatchObject({
+      tenantId: 'tenant-a',
+      storeId: 'store-a',
+      status: 'CANCELLED',
+      acceptedAt: { not: null },
+      dispatchedAt: null,
+    });
+    expect(result.total).toBe(0);
+    expect(result.cancelled.map(({ id, lane }) => [id, lane])).toEqual([
+      ['na-fila', 'TODO'],
+      ['em-preparo', 'MAKING'],
+      ['pronto', 'READY'],
+    ]);
   });
 });

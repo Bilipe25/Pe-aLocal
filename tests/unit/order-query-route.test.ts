@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   getOrderBoardSnapshotAction: vi.fn(),
   getNewOrderBadgeCountAction: vi.fn(),
+  getKdsSnapshotAction: vi.fn(),
 }));
+
+vi.mock('@/features/kds/actions', () => ({ getKdsSnapshotAction: mocks.getKdsSnapshotAction }));
 
 vi.mock('@/features/orders/query-actions', () => ({
   getActiveOrderCountsAction: vi.fn(),
@@ -83,5 +86,12 @@ describe('POST /dashboard/api/orders/query', () => {
       }),
     );
     expect(response.status).toBe(403);
+  });
+
+  it('lê a cozinha fora da fila de ações, para a loja que a tela mostra', async () => {
+    mocks.getKdsSnapshotAction.mockResolvedValue({ success: true, data: { total: 0 } });
+    const response = await POST(request({ query: 'kdsSnapshot', input: { storeId: 'store-a' } }));
+    expect(await response.json()).toEqual({ success: true, data: { total: 0 } });
+    expect(mocks.getKdsSnapshotAction).toHaveBeenCalledWith({ storeId: 'store-a' });
   });
 });

@@ -101,7 +101,7 @@ export function InstallAppButton({
           setMode('hidden');
         }}
       >
-        <Download aria-hidden="true" /> {label}
+        <Download aria-hidden="true" /> <span>{label}</span>
       </Button>
     );
   }
@@ -110,7 +110,7 @@ export function InstallAppButton({
     <Dialog.Root>
       <Dialog.Trigger asChild>
         <Button type="button" variant="outline" size="sm" className={triggerClass}>
-          <Download aria-hidden="true" /> {label}
+          <Download aria-hidden="true" /> <span>{label}</span>
         </Button>
       </Dialog.Trigger>
       <Dialog.Portal>

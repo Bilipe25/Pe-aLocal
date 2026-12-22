@@ -56,7 +56,10 @@ const SCHEDULED_RELEASE_LEAD_MINUTES = 60;
  * Pedidos agendados aguardando aceite ou preparo só contam tempo a partir da janela de
  * liberação (1 h antes do horário), para não gerar alertas de atraso antecipados.
  */
-function operationalClockStart(input: OrderOperationalInput, stageStartedAt: Date) {
+export function operationalClockStart(
+  input: Pick<OrderOperationalInput, 'status' | 'scheduledFor'>,
+  stageStartedAt: Date,
+) {
   if (!input.scheduledFor || (input.status !== 'PENDING' && input.status !== 'CONFIRMED')) {
     return stageStartedAt;
   }
@@ -78,9 +81,9 @@ export function getOrderStageAlertThresholdMinutes(
     case 'PREPARING':
       return Math.max(1, input.estimatedTimeMaxMinutes);
     case 'READY':
-      return input.modality === 'PICKUP'
-        ? READY_PICKUP_ALERT_MINUTES
-        : READY_DISPATCH_ALERT_MINUTES;
+      return input.modality === 'DELIVERY'
+        ? READY_DISPATCH_ALERT_MINUTES
+        : READY_PICKUP_ALERT_MINUTES;
     case 'OUT_FOR_DELIVERY':
       return Math.max(15, input.estimatedTimeMaxMinutes);
     case 'DELIVERED':

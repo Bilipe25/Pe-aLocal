@@ -22,6 +22,13 @@ export async function runOrderQuery<K extends OrderQueryName>(
     cache: 'no-store',
     signal,
   });
+  // Sessão vencida: o middleware manda para o login em vez de responder a consulta.
+  if (response.redirected && new URL(response.url).pathname === '/login') {
+    return {
+      success: false,
+      error: { code: 'AUTHENTICATION_ERROR', message: 'Sua sessão expirou. Entre de novo.' },
+    } as OrderQueryResult<K>;
+  }
   const result = (await response.json().catch(() => null)) as OrderQueryResult<K> | null;
   if (!result || typeof result !== 'object' || !('success' in result)) {
     throw new Error('Não foi possível atualizar os pedidos. Tente de novo.');

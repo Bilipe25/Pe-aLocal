@@ -22,6 +22,7 @@ import {
   cancelOrderInputSchema,
   addInternalOrderNoteInputSchema,
   markPaymentFailedInputSchema,
+  orderStatusInputSchema,
   orderVersionInputSchema,
   refundPaymentInputSchema,
   type CancelOrderInput,
@@ -123,8 +124,10 @@ async function runStatusAction(
   ) => Promise<OrderStatusMutationResult>,
 ): Promise<ActionResult<OrderStatusActionData>> {
   try {
-    const input = parseActionInput(orderVersionInputSchema, rawInput);
-    const context = await requireActiveStoreContext(permission);
+    const { expectedStoreId, ...input } = parseActionInput(orderStatusInputSchema, rawInput);
+    const context = expectedStoreId
+      ? await requireActiveStoreContext(permission, expectedStoreId)
+      : await requireActiveStoreContext(permission);
     const result = await operation(mutationContext(context), input);
     const notificationPending = await publishMutation(result, true);
     return actionSuccess({
