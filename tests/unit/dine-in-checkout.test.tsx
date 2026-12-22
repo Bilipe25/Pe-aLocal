@@ -125,6 +125,25 @@ describe('fechamento do pedido na mesa', () => {
     });
   });
 
+  it('não pergunta nome e pagamento de novo na segunda rodada', () => {
+    rememberDiningVisit(scope, {
+      sessionToken: 'session-token',
+      orderToken: 'order-token',
+      orderNumber: 12,
+      orderTableToken: 'table-token',
+      customerName: 'Ana',
+      paymentMethod: 'CASH',
+    });
+    mocks.visit.mockResolvedValue({ success: false, error: {} });
+    checkout([pix, cash]);
+    expect(screen.getByLabelText('Como podemos chamar você?')).toHaveValue('Ana');
+    expect(screen.getByRole('radio', { name: /Dinheiro/ })).toBeChecked();
+    expect(screen.getByRole('link', { name: 'Voltar à sacola' })).toHaveAttribute(
+      'href',
+      '/q/table-token/cart',
+    );
+  });
+
   it('envia o atendimento guardado e oferece a mesa nova quando o servidor recusa', async () => {
     rememberDiningVisit(scope, {
       sessionToken: 'session-token',

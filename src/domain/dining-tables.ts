@@ -1,3 +1,6 @@
+/** Limite por envio; a tela e o servidor usam o mesmo número. */
+export const DINING_TABLE_BATCH_LIMIT = 50;
+
 export const DINING_TABLE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 export function normalizeDiningTableLabel(value: string) {

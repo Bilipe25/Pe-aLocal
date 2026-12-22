@@ -80,11 +80,11 @@ O token de QR da mesa inicia pedidos. O token da sessão mantém a capability m�
 - caminho server-side para fazer outro pedido;
 - ações mínimas de chamar atendimento e pedir conta.
 
-Ele nunca retorna telefone, endereço, e-mail, nomes de terceiros, observações, itens da conta, forma de pagamento ou tokens internos. O aparelho guarda por até 12 horas o atendimento em que pediu, para reencontrá-lo ao recarregar ou escanear de novo; se a equipe trocou a mesa, o checkout da mesa antiga é recusado e a sacola vai junto para a nova. O tracking individual continua protegido por `Order.publicToken`.
+Ele nunca retorna telefone, endereço, e-mail, nomes de terceiros, observações, itens da conta, forma de pagamento ou tokens internos. O aparelho guarda por até 12 horas o atendimento em que pediu, o nome informado e a forma de pagamento escolhida, para reencontrá-lo ao recarregar ou escanear de novo; se a equipe trocou a mesa, o checkout da mesa antiga é recusado e a sacola vai junto para a nova. O tracking individual continua protegido por `Order.publicToken`.
 
 ## Salão, Central e KDS
 
-`/dashboard/dining-room` é a superfície operacional separada de “Mesas e QR Code”. O snapshot carrega mesas e suas relações em consultas agregadas, sem uma consulta por card, e suporta 100–200 mesas. A ordem visual é atendimento solicitado, conta solicitada, demais sessões abertas e mesas livres.
+`/dashboard/dining-room` é a superfície operacional separada de “Mesas e QR Code”. O snapshot carrega mesas e suas relações em consultas agregadas, sem uma consulta por card, e suporta 100–200 mesas. A ordem visual é: mesas que precisam de atenção (quem espera há mais tempo primeiro), demais sessões abertas em linhas compactas e mesas livres.
 
 Central continua sendo o local das ações completas de pedido e pagamento. KDS continua exibindo somente `CONFIRMED`, `PREPARING` e `READY`; sessão, conta e solicitações não entram no workflow da cozinha.
 
@@ -107,6 +107,14 @@ O Service Worker existente trata `/q/s/*` como navegação sensível e nunca arm
 ## Observabilidade
 
 Os eventos estruturados são `DINING_SESSION_OPENED`, `DINING_SESSION_CLOSED`, `DINING_SESSION_TRANSFERRED`, `DINING_ASSISTANCE_REQUESTED`, `DINING_BILL_REQUESTED` e `DINING_REQUEST_RESOLVED`. Logs não incluem token público, nome do cliente, telefone, endereço, notas ou detalhes de pagamento.
+
+## Cadastro e placas
+
+- cada lote cria no máximo 50 mesas (`DINING_TABLE_BATCH_LIMIT`, usado na tela e no servidor);
+- só mesa sem pedido e sem atendimento pode ser excluída; as demais são desativadas para preservar o histórico;
+- “Organizar” grava a ordem completa de uma vez e recusa a gravação se a lista mudou nesse meio-tempo;
+- “Imprimir ativos” gera folhas A4 com quatro placas e “Placa A6” gera uma página A6. As placas usam o logo e a cor publicados no cardápio;
+- SVG e PNG trazem o nome da mesa e a margem de quatro módulos do QR Code.
 
 ## Rollout
 

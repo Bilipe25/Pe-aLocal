@@ -21,6 +21,7 @@ import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Textarea } from '@/components/ui/textarea';
 import {
   closeDiningSessionAction,
@@ -217,6 +218,45 @@ function RoomTableCard({
   );
 }
 
+/** Mesa que segue sem pendência: uma linha basta, e o celular mostra várias de uma vez. */
+function OpenTableRow({
+  table,
+  nowMs,
+  onOpen,
+}: {
+  table: DiningRoomTableDto;
+  nowMs: number;
+  onOpen: () => void;
+}) {
+  const elapsed = elapsedLabel(table.openedAt, nowMs);
+  return (
+    <li className="border-border bg-surface flex items-center justify-between gap-3 rounded-xl border px-4 py-3">
+      <div className="min-w-0">
+        <h3 className="text-text-primary font-bold break-words">{table.label}</h3>
+        <p className="text-text-secondary text-sm">
+          {[elapsed ? `Aberta há ${elapsed}` : null, ...progressLabels(table)]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
+        <p className="text-text-primary text-sm">
+          {table.pendingCents > 0
+            ? `Falta receber ${formatCurrency(table.pendingCents)}`
+            : `${formatCurrency(table.totalConsideredCents)} pagos`}
+        </p>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        className="shrink-0"
+        aria-label={`Abrir ${table.label}`}
+        onClick={onOpen}
+      >
+        Abrir
+      </Button>
+    </li>
+  );
+}
+
 export function DiningRoomWorkspace({
   storeId,
   authorizationScope,
@@ -369,7 +409,7 @@ export function DiningRoomWorkspace({
   );
 
   async function closeSession() {
-    if (!detail.data) return;
+    if (!detail.data) return false;
     setBusyId(`close:${detail.data.sessionId}`);
     try {
       const result = await closeDiningSessionAction(storeId, {
@@ -380,14 +420,16 @@ export function DiningRoomWorkspace({
       if (!result.success) {
         toast.error(result.error.message);
         invalidateRoom();
-        return;
+        return false;
       }
       toast.success('Mesa fechada e disponível para um novo atendimento.');
       setSelectedSessionId(null);
       invalidateRoom();
+      return true;
     } catch {
       toast.error('Não foi possível fechar a mesa. Tente novamente.');
       invalidateRoom();
+      return false;
     } finally {
       setBusyId(null);
     }
@@ -570,18 +612,16 @@ export function DiningRoomWorkspace({
             <Badge variant="success">{open.length}</Badge>
           </div>
           {open.length ? (
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            <ul className="grid gap-2 md:grid-cols-2 md:gap-3 xl:grid-cols-3">
               {open.map((table) => (
-                <RoomTableCard
+                <OpenTableRow
                   key={table.tableId}
                   table={table}
                   nowMs={nowMs}
-                  busy={false}
                   onOpen={() => selectSession(table.sessionId)}
-                  onResolve={() => undefined}
                 />
               ))}
-            </div>
+            </ul>
           ) : (
             <p className="bg-surface-secondary text-text-secondary rounded-xl p-4 text-sm">
               Nenhuma outra mesa está em atendimento.
@@ -600,18 +640,18 @@ export function DiningRoomWorkspace({
             <Badge variant="secondary">{free.length}</Badge>
           </div>
           {free.length ? (
-            <ul className="divide-border border-border bg-surface divide-y overflow-hidden rounded-xl border">
+            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
               {free.map((table) => (
                 <li
                   key={table.tableId}
-                  className="flex min-h-14 items-center justify-between gap-4 px-4 py-2.5"
+                  className="border-border bg-surface flex min-h-11 flex-wrap items-center justify-between gap-x-3 rounded-lg border px-3 py-2"
                 >
                   <span className="text-text-primary min-w-0 font-semibold break-words">
                     {table.label}
                   </span>
-                  <span className="text-text-muted shrink-0 text-sm">
-                    {table.isActive ? 'Livre' : 'Desativada'}
-                  </span>
+                  {table.isActive ? null : (
+                    <span className="text-text-muted shrink-0 text-sm">Desativada</span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -834,24 +874,31 @@ export function DiningRoomWorkspace({
                       />
                     </div>
                   ) : null}
-                  <Button
-                    type="button"
-                    className="mt-4"
-                    disabled={
-                      (closesStale
-                        ? staleReason.trim().length < 3
-                        : !detail.data.closeEvaluation.canClose) ||
-                      busyId === `close:${detail.data.sessionId}`
+                  <ConfirmDialog
+                    trigger={
+                      <Button
+                        type="button"
+                        className="mt-4"
+                        disabled={
+                          (closesStale
+                            ? staleReason.trim().length < 3
+                            : !detail.data.closeEvaluation.canClose) || busyId !== null
+                        }
+                      >
+                        <Check aria-hidden="true" />{' '}
+                        {closesStale ? 'Encerrar mesa esquecida' : 'Fechar mesa'}
+                      </Button>
                     }
-                    onClick={() => void closeSession()}
-                  >
-                    {busyId === `close:${detail.data.sessionId}` ? (
-                      <Loader2 className="animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Check aria-hidden="true" />
-                    )}{' '}
-                    {closesStale ? 'Encerrar mesa esquecida' : 'Fechar mesa'}
-                  </Button>
+                    title={`${closesStale ? 'Encerrar' : 'Fechar'} ${detail.data.table.label}?`}
+                    description={
+                      closesStale
+                        ? 'A mesa fica livre e o próximo pedido abre outra conta. As pendências continuam na Central de pedidos.'
+                        : 'O atendimento termina e a mesa fica livre. O próximo pedido abre outra conta.'
+                    }
+                    confirmLabel={closesStale ? 'Encerrar atendimento' : 'Fechar agora'}
+                    pendingLabel="Fechando…"
+                    onConfirm={closeSession}
+                  />
                 </section>
               </div>
             )}

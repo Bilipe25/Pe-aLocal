@@ -194,6 +194,8 @@ describe('visão operacional do salão', () => {
       target: { value: ' Esqueceram de fechar ' },
     });
     fireEvent.click(button);
+    expect(mocks.close).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Encerrar atendimento' }));
     await waitFor(() =>
       expect(mocks.close).toHaveBeenCalledWith('store-a', {
         sessionId: 'session-02',

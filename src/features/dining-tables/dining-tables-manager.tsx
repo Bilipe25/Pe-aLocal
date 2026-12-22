@@ -1,21 +1,41 @@
 'use client';
 
 import Link from 'next/link';
-import { Download, Eye, Pencil, Plus, Printer, RefreshCw, ToggleLeft } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Download,
+  Eye,
+  Pencil,
+  Plus,
+  Printer,
+  RefreshCw,
+  ToggleLeft,
+  Trash2,
+} from 'lucide-react';
 import { useMemo, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { DINING_TABLE_BATCH_LIMIT } from '@/domain/dining-tables';
+import {
+  DiningTablePrint,
+  type DiningTableCardStore,
+} from '@/features/dining-tables/dining-table-print';
 import {
   downloadBlob,
   downloadQrPng as downloadPng,
+  labeledQrSvg,
   qrSvg,
   safeFilename as qrFilename,
 } from '@/lib/qr/qr-download';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   createDiningTablesBatchAction,
+  deleteDiningTableAction,
   renameDiningTableAction,
+  reorderDiningTablesAction,
   rotateDiningTableTokenAction,
   setDiningTableActiveAction,
 } from '@/features/dining-tables/actions';
@@ -27,11 +47,15 @@ interface DiningTableItem {
   publicToken: string;
   isActive: boolean;
   version: number;
+  /** Só mesa que nunca teve pedido pode ser excluída. */
+  canDelete: boolean;
 }
+
+const tableCollator = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
 
 export function DiningTablesManager({
   storeId,
-  storeName,
+  cardStore,
   enabled,
   canManage,
   initialTables,
@@ -39,7 +63,7 @@ export function DiningTablesManager({
   acceptsPayment,
 }: {
   storeId: string;
-  storeName: string;
+  cardStore: DiningTableCardStore;
   enabled: boolean;
   canManage: boolean;
   initialTables: DiningTableItem[];
@@ -57,6 +81,15 @@ export function DiningTablesManager({
   );
   const [creating, setCreating] = useState(!initialTables.length);
   const [count, setCount] = useState(12);
+  const invalidBatch =
+    !Number.isInteger(count) || count < 1 || count > DINING_TABLE_BATCH_LIMIT
+      ? `Crie de 1 a ${DINING_TABLE_BATCH_LIMIT} mesas por vez.`
+      : !Number.isInteger(start) || start < 1 || start > 9999
+        ? 'O primeiro número deve ficar entre 1 e 9999.'
+        : !prefix.trim()
+          ? 'Informe o prefixo, por exemplo “Mesa”.'
+          : null;
+  const batchLabel = `Criar ${count} ${count === 1 ? 'mesa' : 'mesas'}`;
   const duplicate = tables.find((t) => {
     const number = Number(t.label.slice(prefix.trim().length + 1));
     return (
@@ -68,18 +101,53 @@ export function DiningTablesManager({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingLabel, setEditingLabel] = useState('');
   const [printTarget, setPrintTarget] = useState<string | 'ALL' | null>(null);
-  const [rotationReceipt, setRotationReceipt] = useState<{ tableId: string; at: Date } | null>(
-    null,
-  );
+  const [receipt, setReceipt] = useState<{
+    tableId: string;
+    kind: 'ROTATED' | 'RENAMED';
+    at: Date;
+  } | null>(null);
+  /** Ordem ainda não salva; nula fora do modo de organizar. */
+  const [draftOrder, setDraftOrder] = useState<DiningTableItem[] | null>(null);
   const [isPending, startTransition] = useTransition();
   const printableTables = useMemo(() => tables.filter((table) => table.isActive), [tables]);
 
-  function print(target: string | 'ALL') {
-    setPrintTarget(target);
-    window.setTimeout(() => {
-      window.print();
-      setPrintTarget(null);
-    }, 50);
+  function move(index: number, offset: -1 | 1) {
+    setDraftOrder((current) => {
+      if (!current) return current;
+      const next = [...current];
+      const [table] = next.splice(index, 1);
+      next.splice(index + offset, 0, table!);
+      return next;
+    });
+  }
+
+  function saveOrder(order: DiningTableItem[]) {
+    startTransition(async () => {
+      const result = await reorderDiningTablesAction(storeId, {
+        tableIds: order.map((table) => table.id),
+      });
+      if (!result.success) {
+        toast.error(result.error.message);
+        return;
+      }
+      setTables(order.map((table, sortOrder) => ({ ...table, sortOrder })));
+      setDraftOrder(null);
+      toast.success('Ordem das mesas salva.');
+    });
+  }
+
+  async function remove(table: DiningTableItem) {
+    const result = await deleteDiningTableAction(storeId, {
+      tableId: table.id,
+      expectedVersion: table.version,
+    });
+    if (!result.success) {
+      toast.error(result.error.message);
+      return false;
+    }
+    setTables((current) => current.filter((item) => item.id !== table.id));
+    toast.success(`${table.label} excluída.`);
+    return true;
   }
 
   async function createBatch() {
@@ -88,10 +156,17 @@ export function DiningTablesManager({
       toast.error(result.error.message);
       return false;
     }
-    setTables((current) => [...current, ...result.data.tables]);
+    setTables((current) => [
+      ...current,
+      ...result.data.tables.map((table) => ({ ...table, canDelete: true })),
+    ]);
     setStart(Math.min(9999, start + count));
     setCreating(false);
-    toast.success(`${result.data.tables.length} mesas criadas.`);
+    toast.success(
+      result.data.tables.length === 1
+        ? '1 mesa criada.'
+        : `${result.data.tables.length} mesas criadas.`,
+    );
     return true;
   }
 
@@ -110,6 +185,7 @@ export function DiningTablesManager({
         current.map((item) => (item.id === table.id ? { ...item, ...result.data.table } : item)),
       );
       setEditingId(null);
+      setReceipt({ tableId: table.id, kind: 'RENAMED', at: new Date() });
       toast.success('Mesa renomeada. Pedidos antigos mantêm o nome original.');
     });
   }
@@ -142,7 +218,7 @@ export function DiningTablesManager({
     setTables((current) =>
       current.map((item) => (item.id === table.id ? { ...item, ...result.data.table } : item)),
     );
-    setRotationReceipt({ tableId: table.id, at: new Date() });
+    setReceipt({ tableId: table.id, kind: 'ROTATED', at: new Date() });
     toast.success('QR Code rotacionado. O anterior deixou de funcionar.');
     return true;
   }
@@ -165,14 +241,23 @@ export function DiningTablesManager({
   const temporaryAddress = new URL(siteOrigin).hostname.endsWith('.workers.dev');
 
   return (
-    <div
-      className="dining-tables-admin max-w-6xl"
-      data-print-target={printTarget ?? undefined}
-      data-print-mode={printTarget === 'ALL' ? 'A4' : printTarget ? 'A6' : undefined}
-    >
+    <div className="dining-tables-admin max-w-6xl">
+      {printTarget ? (
+        <DiningTablePrint
+          tables={
+            printTarget === 'ALL'
+              ? printableTables
+              : tables.filter((table) => table.id === printTarget)
+          }
+          store={cardStore}
+          siteOrigin={siteOrigin}
+          format={printTarget === 'ALL' ? 'A4' : 'A6'}
+          onDone={() => setPrintTarget(null)}
+        />
+      ) : null}
       {!acceptsPayment ? (
         <div
-          className="bg-warning-light text-text-primary mb-4 rounded-xl p-4 text-sm print:hidden"
+          className="bg-warning-light text-text-primary mb-4 rounded-xl p-4 text-sm"
           role="status"
         >
           <strong className="block">Os clientes não conseguem pedir pela mesa</strong>
@@ -187,16 +272,16 @@ export function DiningTablesManager({
       ) : null}
       {temporaryAddress ? (
         <div
-          className="bg-warning-light text-text-primary mb-4 rounded-xl p-4 text-sm print:hidden"
+          className="bg-warning-light text-text-primary mb-4 rounded-xl p-4 text-sm"
           role="status"
         >
           <strong className="block">Ainda não imprima os QR Codes</strong>
-          Este endereço é provisório. Quando o site mudar para o endereço definitivo, os cartões
-          impressos agora podem parar de funcionar.
+          Este endereço é provisório. Quando o site mudar para o endereço definitivo, as placas
+          impressas agora podem parar de funcionar.
         </div>
       ) : null}
       {canManage && (
-        <div className="flex justify-end print:hidden">
+        <div className="flex justify-end">
           <Button
             type="button"
             variant="outline"
@@ -215,6 +300,10 @@ export function DiningTablesManager({
               {duplicate ? (
                 <span id="table-conflict" role="alert" className="text-error block">
                   {duplicate.label} já existe. Altere o início ou o prefixo.
+                </span>
+              ) : invalidBatch ? (
+                <span id="table-conflict" role="alert" className="text-error block">
+                  {invalidBatch}
                 </span>
               ) : (
                 'Escolha a sequência e revise antes de criar.'
@@ -247,20 +336,21 @@ export function DiningTablesManager({
               <input
                 type="number"
                 min={1}
-                max={100}
+                max={DINING_TABLE_BATCH_LIMIT}
+                aria-describedby={invalidBatch ? 'table-conflict' : undefined}
                 value={count}
                 onChange={(event) => setCount(Number(event.target.value))}
               />
             </label>
             <ConfirmDialog
               trigger={
-                <Button type="button" disabled={isPending || !!duplicate}>
-                  <Plus aria-hidden="true" /> Criar {count} mesas
+                <Button type="button" disabled={isPending || !!duplicate || !!invalidBatch}>
+                  <Plus aria-hidden="true" /> {batchLabel}
                 </Button>
               }
-              title={`Criar ${count} mesas?`}
+              title={`${batchLabel}?`}
               description={`Serão criadas ${prefix} ${String(start).padStart(2, '0')} até ${prefix} ${String(start + count - 1).padStart(2, '0')}. Revise a sequência antes de confirmar.`}
-              confirmLabel={`Criar ${count} mesas`}
+              confirmLabel={batchLabel}
               pendingLabel="Criando mesas…"
               onConfirm={createBatch}
             />
@@ -275,14 +365,28 @@ export function DiningTablesManager({
             {tables.length} no total · {printableTables.length} ativas
           </p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!printableTables.length}
-          onClick={() => print('ALL')}
-        >
-          <Printer aria-hidden="true" /> Imprimir ativos
-        </Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          {canManage && tables.length > 1 && !draftOrder ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setEditingId(null);
+                setDraftOrder(tables);
+              }}
+            >
+              <ArrowUpDown aria-hidden="true" /> Organizar
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!printableTables.length || !!draftOrder}
+            onClick={() => setPrintTarget('ALL')}
+          >
+            <Printer aria-hidden="true" /> Imprimir ativos
+          </Button>
+        </div>
       </header>
 
       {tables.length === 0 ? (
@@ -296,18 +400,71 @@ export function DiningTablesManager({
             </span>
           )}
         </div>
+      ) : draftOrder ? (
+        <section aria-label="Organizar mesas">
+          <div className="flex flex-wrap items-center gap-2 pb-3">
+            <Button type="button" disabled={isPending} onClick={() => saveOrder(draftOrder)}>
+              {isPending ? 'Salvando…' : 'Salvar ordem'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isPending}
+              onClick={() =>
+                setDraftOrder(
+                  draftOrder.toSorted((left, right) =>
+                    tableCollator.compare(left.label, right.label),
+                  ),
+                )
+              }
+            >
+              Ordenar por nome
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={isPending}
+              onClick={() => setDraftOrder(null)}
+            >
+              Cancelar
+            </Button>
+          </div>
+          <ol className="dining-tables-list">
+            {draftOrder.map((table, index) => (
+              <li key={table.id} className="flex items-center justify-between gap-4 px-4 py-2">
+                <strong className="text-text-primary min-w-0 break-words">{table.label}</strong>
+                <span className="flex shrink-0 gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Subir ${table.label}`}
+                    disabled={isPending || index === 0}
+                    onClick={() => move(index, -1)}
+                  >
+                    <ArrowUp aria-hidden="true" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Descer ${table.label}`}
+                    disabled={isPending || index === draftOrder.length - 1}
+                    onClick={() => move(index, 1)}
+                  >
+                    <ArrowDown aria-hidden="true" />
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
       ) : (
         <ul className="dining-tables-list">
           {tables.map((table) => {
             const url = `${siteOrigin}/q/${encodeURIComponent(table.publicToken)}`;
-            const svg = qrSvg(url);
             return (
-              <li
-                key={table.id}
-                data-table-id={table.id}
-                data-active={table.isActive}
-                data-print-selected={printTarget === 'ALL' || printTarget === table.id}
-              >
+              <li key={table.id} data-table-id={table.id} data-active={table.isActive}>
                 <div className="dining-table-row">
                   <div className="dining-table-identity">
                     <strong>{table.label}</strong>
@@ -321,7 +478,7 @@ export function DiningTablesManager({
                       <div className="dining-table-qr-panel">
                         <div
                           className="dining-table-qr"
-                          dangerouslySetInnerHTML={{ __html: svg }}
+                          dangerouslySetInnerHTML={{ __html: qrSvg(url, 4) }}
                         />
                         <p>{url}</p>
                         <div>
@@ -331,7 +488,7 @@ export function DiningTablesManager({
                             size="sm"
                             onClick={() =>
                               downloadBlob(
-                                svg,
+                                labeledQrSvg(url, table.label, cardStore.name),
                                 'image/svg+xml',
                                 `${qrFilename(table.label, 'mesa')}.svg`,
                               )
@@ -344,7 +501,10 @@ export function DiningTablesManager({
                             variant="outline"
                             size="sm"
                             onClick={() =>
-                              void downloadPng(svg, `${qrFilename(table.label, 'mesa')}.png`)
+                              void downloadPng(
+                                labeledQrSvg(url, table.label, cardStore.name),
+                                `${qrFilename(table.label, 'mesa')}.png`,
+                              ).catch(() => toast.error('Não foi possível gerar o PNG.'))
                             }
                           >
                             <Download aria-hidden="true" /> PNG
@@ -353,9 +513,9 @@ export function DiningTablesManager({
                             type="button"
                             variant="outline"
                             size="sm"
-                            onClick={() => print(table.id)}
+                            onClick={() => setPrintTarget(table.id)}
                           >
-                            <Printer aria-hidden="true" /> Cartão A6
+                            <Printer aria-hidden="true" /> Placa A6
                           </Button>
                         </div>
                       </div>
@@ -400,11 +560,25 @@ export function DiningTablesManager({
                               </Button>
                             }
                             title={`Gerar novo QR para ${table.label}?`}
-                            description="O QR impresso anteriormente deixará de funcionar imediatamente. Será necessário imprimir o novo cartão."
+                            description="O QR impresso anteriormente deixará de funcionar imediatamente. Será necessário imprimir a nova placa."
                             confirmLabel="Gerar novo QR"
                             onConfirm={() => rotate(table)}
                             destructive
                           />
+                          {table.canDelete ? (
+                            <ConfirmDialog
+                              trigger={
+                                <Button type="button" variant="ghost" size="sm">
+                                  <Trash2 aria-hidden="true" /> Excluir
+                                </Button>
+                              }
+                              title={`Excluir ${table.label}?`}
+                              description="A mesa some da lista e o QR impresso deixa de funcionar. Não é possível desfazer."
+                              confirmLabel="Excluir mesa"
+                              onConfirm={() => remove(table)}
+                              destructive
+                            />
+                          ) : null}
                         </details>
                       </>
                     ) : null}
@@ -439,31 +613,25 @@ export function DiningTablesManager({
                     </Button>
                   </form>
                 ) : null}
-                {rotationReceipt?.tableId === table.id ? (
+                {receipt?.tableId === table.id ? (
                   <div className="dining-table-rotation-receipt" role="status">
                     <div>
-                      <strong>Novo QR ativo</strong>
+                      <strong>
+                        {receipt.kind === 'ROTATED'
+                          ? 'Novo QR ativo'
+                          : 'A placa ficou desatualizada'}
+                      </strong>
                       <span>
-                        Rotacionado às{' '}
-                        {rotationReceipt.at.toLocaleTimeString('pt-BR', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                        . O anterior foi invalidado.
+                        {receipt.kind === 'ROTATED'
+                          ? `Trocado às ${receipt.at.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. O anterior foi invalidado.`
+                          : 'O QR impresso continua funcionando, mas a placa ainda mostra o nome antigo.'}
                       </span>
                     </div>
-                    <Button type="button" size="sm" onClick={() => print(table.id)}>
-                      <Printer aria-hidden="true" /> Imprimir e substituir cartão
+                    <Button type="button" size="sm" onClick={() => setPrintTarget(table.id)}>
+                      <Printer aria-hidden="true" /> Imprimir e substituir placa
                     </Button>
                   </div>
                 ) : null}
-                <article className="dining-table-print-card" aria-hidden="true">
-                  <p>{storeName}</p>
-                  <h3>{table.label}</h3>
-                  <div dangerouslySetInnerHTML={{ __html: svg }} />
-                  <strong>Escaneie para pedir</strong>
-                  <span>Cardápio, pedido e acompanhamento no seu celular.</span>
-                </article>
               </li>
             );
           })}

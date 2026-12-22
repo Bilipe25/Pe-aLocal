@@ -8,6 +8,9 @@ export interface DiningVisit {
   orderNumber: number;
   /** Mesa em que o pedido foi feito: é a do link de acompanhamento. */
   orderTableToken: string;
+  /** Para não perguntar de novo na próxima rodada da mesma visita. */
+  customerName?: string;
+  paymentMethod?: string;
   expiresAt: number;
 }
 

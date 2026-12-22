@@ -11603,6 +11603,22 @@ button.storefront-more-row:active {
   color: var(--store-text);
 }
 
+.dine-in-back-link {
+  display: flex;
+  min-height: 2.75rem;
+  width: fit-content;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--store-text);
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.dine-in-back-link svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
 .dine-in-checkout-header {
   display: grid;
   gap: 0.35rem;
@@ -11973,8 +11989,7 @@ button.storefront-more-row:active {
   margin-inline: auto;
 }
 
-.dining-table-qr svg,
-.dining-table-print-card svg {
+.dining-table-qr svg {
   width: 100%;
   height: auto;
 }
@@ -12050,10 +12065,6 @@ button.storefront-more-row:active {
   font-size: 0.875rem;
 }
 
-.dining-table-print-card {
-  display: none;
-}
-
 @media (max-width: 767px) {
   .dining-tables-batch-fields {
     grid-template-columns: 1fr 1fr;
@@ -12071,10 +12082,6 @@ button.storefront-more-row:active {
 
   .dining-table-row {
     flex-direction: column;
-  }
-
-  .dining-table-actions summary {
-    min-height: 2.75rem;
   }
 
   .dining-table-actions {
@@ -12100,101 +12107,92 @@ button.storefront-more-row:active {
   }
 }
 
-@page dine-a4 {
-  size: A4 portrait;
-  margin: 0;
+@media (max-width: 767px), (pointer: coarse) {
+  .dining-table-actions summary {
+    min-height: 2.75rem;
+  }
 }
 
-@page dine-a6 {
-  size: A6 portrait;
-  margin: 0;
+.dining-print-root {
+  display: none;
 }
 
 @media print {
-  body:has(.dining-tables-admin[data-print-target]) > * {
-    visibility: hidden;
+  body:has(> .dining-print-root) {
+    background: white !important;
   }
 
-  body:has(.dining-tables-admin[data-print-target]) .dining-tables-admin,
-  body:has(.dining-tables-admin[data-print-target]) .dining-tables-admin * {
-    visibility: visible;
-  }
-
-  .dining-tables-admin[data-print-target] {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    grid-template-columns: repeat(2, 105mm);
-    align-content: start;
-    width: 210mm;
-    gap: 0;
-    background: white;
-  }
-
-  .dining-tables-admin[data-print-mode='A4'] {
-    page: dine-a4;
-  }
-
-  .dining-tables-admin[data-print-mode='A6'] {
-    page: dine-a6;
-    grid-template-columns: 105mm;
-    width: 105mm;
-  }
-
-  .dining-tables-admin[data-print-target] > :not(.dining-tables-list),
-  .dining-tables-admin[data-print-target] .dining-table-row,
-  .dining-tables-admin[data-print-target] .dining-table-rename,
-  .dining-tables-admin[data-print-target] .dining-tables-list > li[data-active='false'] {
+  body:has(> .dining-print-root) > :not(.dining-print-root) {
     display: none !important;
   }
 
-  .dining-tables-admin[data-print-target] .dining-tables-list {
-    display: contents;
+  .dining-print-root {
+    display: grid;
+    width: 105mm;
   }
 
-  .dining-tables-admin[data-print-target] .dining-tables-list > li {
-    display: block;
-    border: 0;
+  .dining-print-root[data-format='A4'] {
+    width: 210mm;
+    grid-template-columns: repeat(2, 105mm);
   }
 
-  .dining-tables-admin[data-print-target] .dining-tables-list > li[data-print-selected='false'] {
-    display: none;
-  }
-
-  .dining-table-print-card {
+  .dining-print-card {
     display: flex;
     width: 105mm;
-    height: 148mm;
+    height: 147.9mm;
+    overflow: hidden;
     break-inside: avoid;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 4mm;
+    gap: 3mm;
     border: 0.3mm solid #d4cec2;
-    padding: 10mm;
+    border-top: 5mm solid #24211d;
+    padding: 5mm 8mm;
     color: #24211d;
     text-align: center;
   }
 
-  .dining-table-print-card p {
+  .dining-print-card img {
+    width: auto;
+    max-width: 50mm;
+    height: 16mm;
+    object-fit: contain;
+  }
+
+  .dining-print-card p {
     font-size: 11pt;
     font-weight: 650;
   }
 
-  .dining-table-print-card h3 {
+  .dining-print-card h3 {
+    max-width: 100%;
     font-size: 24pt;
     font-weight: 850;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
   }
 
-  .dining-table-print-card > div {
-    width: 62mm;
-  }
-
-  .dining-table-print-card strong {
+  .dining-print-card h3[data-long='true'] {
     font-size: 15pt;
   }
 
-  .dining-table-print-card span {
+  .dining-print-card > div {
+    width: 62mm;
+    flex: none;
+  }
+
+  .dining-print-card svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .dining-print-card strong {
+    font-size: 15pt;
+  }
+
+  .dining-print-card span {
     max-width: 72mm;
     color: #625e57;
     font-size: 9pt;
@@ -12557,12 +12555,20 @@ button.storefront-more-row:active {
   padding-inline: 0.9rem;
   border: 1.5px solid var(--store-primary);
   border-radius: 9999px;
-  color: var(--store-primary);
+  /* Um pouco do texto na cor da loja garante a leitura em letra pequena. */
+  color: color-mix(in srgb, var(--store-primary) 82%, var(--store-text));
   background: var(--store-surface);
   box-shadow: none;
   font-size: 0.8125rem;
   font-weight: 700;
   letter-spacing: 0.01em;
+}
+
+/* O botão continua discreto, mas a área de toque chega a 44 px. */
+.storefront-product-card .storefront-product-add.is-options::after {
+  position: absolute;
+  inset: -0.35rem;
+  content: '';
 }
 
 .storefront-product-card .storefront-product-add.is-options:hover:not(:disabled) {

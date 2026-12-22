@@ -1,6 +1,14 @@
 'use client';
 
-import { Banknote, CreditCard, Loader2, QrCode, ReceiptText, Utensils } from 'lucide-react';
+import {
+  ArrowLeft,
+  Banknote,
+  CreditCard,
+  Loader2,
+  QrCode,
+  ReceiptText,
+  Utensils,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 
@@ -64,13 +72,20 @@ export function DineInCheckout({
   const clearCart = useCartStore((state) => state.clearCart);
   const getCartSnapshot = useCartStore((state) => state.getSnapshot);
   const couponCode = useCartStore((state) => state.couponCode);
-  const [customerName, setCustomerName] = useState('');
+  // Na segunda rodada, nome e pagamento já vêm preenchidos e podem ser trocados.
+  const [lastVisit] = useState(() => readDiningVisit(cartScopeId));
+  const [customerName, setCustomerName] = useState(
+    typeof lastVisit?.customerName === 'string' ? lastVisit.customerName : '',
+  );
   const [notes, setNotes] = useState('');
   const [payerEmail, setPayerEmail] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
   const [payerEmailError, setPayerEmailError] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<DineInPaymentMethod>(
-    paymentMethods[0]?.method ?? 'CASH',
+    (
+      paymentMethods.find((option) => option.method === lastVisit?.paymentMethod) ??
+      paymentMethods[0]
+    )?.method ?? 'CASH',
   );
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [visitCheck, setVisitCheck] = useState(0);
@@ -187,6 +202,8 @@ export function DineInCheckout({
           orderToken: result.data.publicToken,
           orderNumber: result.data.orderNumber,
           orderTableToken: tableToken,
+          customerName: payload.customerName,
+          paymentMethod,
         });
       }
       clearCart();
@@ -254,6 +271,9 @@ export function DineInCheckout({
           publicKey={paymentMethods.find((method) => method.processing === 'ONLINE')?.publicKey}
         />
       ) : null}
+      <Link href={`/q/${tableToken}/cart`} className="dine-in-back-link">
+        <ArrowLeft aria-hidden="true" /> Voltar à sacola
+      </Link>
       <header className="dine-in-checkout-header">
         <p className="dine-in-table-chip">
           <Utensils aria-hidden="true" /> Você está na {tableLabel}
