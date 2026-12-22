@@ -1241,6 +1241,29 @@ describe('cotação autoritativa do checkout', () => {
     );
   });
 
+  it('cobra pedido mínimo fora da mesa e libera quem está nela', async () => {
+    const quoteFor = async (modality: 'PICKUP' | 'DINE_IN') => {
+      const client = createClient();
+      const store = await client.store.findUnique();
+      client.store.findUnique.mockResolvedValue({
+        ...store,
+        entitlement: { ...store.entitlement, dineInQrEnabled: true },
+        settings: { ...store.settings, minOrderValue: 9_000 },
+      });
+      return calculateCheckoutQuote('loja-a', { ...input(), modality } as never, {
+        client: client as never,
+        now,
+      });
+    };
+    const codes = (quote: Awaited<ReturnType<typeof quoteFor>>) =>
+      (quote?.issues ?? []).map((issue) => issue.code);
+
+    expect(codes(await quoteFor('PICKUP'))).toContain('MIN_ORDER_NOT_REACHED');
+    const table = await quoteFor('DINE_IN');
+    expect(codes(table)).not.toContain('MIN_ORDER_NOT_REACHED');
+    expect(table?.minOrderValue).toBe(0);
+  });
+
   it('resolve entrega por CEP e cupom somente dentro de tenant e loja', async () => {
     const client = createClient();
     client.deliveryZone.findMany.mockResolvedValue([

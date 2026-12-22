@@ -500,6 +500,7 @@ function nextActionLabel(
       status: order.paymentStatus,
       method: order.paymentMethod,
       orderStatus: order.status,
+      modality: order.modality,
     },
     'CONFIRM_MANUALLY',
   );
@@ -1174,12 +1175,14 @@ function allowedActions(
     ? Date.now() - latestHistory.createdAt.getTime() <= 2 * 60 * 1000
     : false;
   const completionPaymentAllowed =
+    order.modality === 'DINE_IN' ||
     order.paymentStatus === 'PAID' ||
     (order.paymentMethod !== 'PIX' && capabilities.canConfirmPayment);
   const paymentWorkflowContext = {
     status: order.paymentStatus,
     method: order.paymentMethod,
     orderStatus: order.status,
+    modality: order.modality,
   };
 
   return {

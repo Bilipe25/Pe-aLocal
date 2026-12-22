@@ -39,7 +39,7 @@ export function getKdsUrgency(elapsedSeconds: number, thresholdMinutes: number):
   return 'NORMAL';
 }
 
-/** Mesa só conclui com o pagamento: o prato servido não é atraso da cozinha. */
+/** Levar o prato à mesa é tarefa do salão: o pedido pronto não é atraso da cozinha. */
 export function getKdsOrderUrgency(
   order: Pick<KdsOrderDTO, 'modality' | 'status' | 'stageStartedAt' | 'stageAlertThresholdMinutes'>,
   nowMs: number,

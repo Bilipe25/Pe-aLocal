@@ -92,6 +92,7 @@ async function requestPix(
 export function OnlinePixPayment({
   storeSlug,
   publicToken,
+  rebuildBaseHref = `/${encodeURIComponent(storeSlug)}`,
   timeZone,
   initialPayment,
   amount,
@@ -99,6 +100,8 @@ export function OnlinePixPayment({
 }: {
   storeSlug: string;
   publicToken: string;
+  /** Cardápio para refazer o pedido: na mesa é o do QR Code, não o da entrega. */
+  rebuildBaseHref?: string;
   timeZone: string;
   initialPayment: PixPresentation;
   /** Total do pedido em centavos, mostrado ao lado do QR. */
@@ -124,9 +127,9 @@ export function OnlinePixPayment({
       const cart = useCartStore.getState();
       cart.setStore(backup.storeId, storeSlug);
       cart.restoreSnapshot(backup.snapshot, useCartStore.getState().revision);
-      navigate(`/${encodeURIComponent(storeSlug)}/cart`);
+      navigate(`${rebuildBaseHref}/cart`);
     } catch {
-      navigate(`/${encodeURIComponent(storeSlug)}`);
+      navigate(rebuildBaseHref);
     }
   };
 

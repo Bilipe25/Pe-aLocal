@@ -1,7 +1,7 @@
 'use client';
 
 import encodeQR from 'qr';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 import { formatCurrency } from '@/lib/utils';
@@ -45,7 +45,7 @@ const MODALITY_LABEL: Record<PosPrintableOrder['modality'], string> = {
   DINE_IN: 'Mesa',
 };
 
-function formatDateTime(value: string) {
+export function formatPrintDateTime(value: string) {
   return new Intl.DateTimeFormat('pt-BR', {
     day: '2-digit',
     month: '2-digit',
@@ -59,7 +59,15 @@ function orderNumberLabel(orderNumber: number) {
   return `#${String(orderNumber).padStart(4, '0')}`;
 }
 
-function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+export function PrintRow({
+  label,
+  value,
+  strong,
+}: {
+  label: string;
+  value: string;
+  strong?: boolean;
+}) {
   return (
     <div className={strong ? 'pos-print-row pos-print-strong' : 'pos-print-row'}>
       <span>{label}</span>
@@ -78,12 +86,12 @@ function Receipt({ order }: { order: PosPrintableOrder }) {
       <p className="pos-print-center pos-print-strong">{order.storeName}</p>
       <p className="pos-print-center">Comprovante de pedido · não é documento fiscal</p>
       <hr />
-      <Row
+      <PrintRow
         label={`Pedido ${orderNumberLabel(order.orderNumber)}`}
         value={MODALITY_LABEL[order.modality]}
         strong
       />
-      <p>{formatDateTime(order.createdAt)}</p>
+      <p>{formatPrintDateTime(order.createdAt)}</p>
       {order.tableLabel ? <p>Mesa: {order.tableLabel}</p> : null}
       {order.customerName ? <p>Cliente: {order.customerName}</p> : null}
       {order.customerPhone ? <p>Telefone: {order.customerPhone}</p> : null}
@@ -91,7 +99,7 @@ function Receipt({ order }: { order: PosPrintableOrder }) {
       <hr />
       {order.lines.map((line) => (
         <div key={line.lineId} className="pos-print-line">
-          <Row label={`${line.quantity}× ${line.label}`} value={formatCurrency(line.total)} />
+          <PrintRow label={`${line.quantity}× ${line.label}`} value={formatCurrency(line.total)} />
           {line.details.map((detail) => (
             <p key={detail} className="pos-print-detail">
               {detail}
@@ -105,24 +113,27 @@ function Receipt({ order }: { order: PosPrintableOrder }) {
         </div>
       ))}
       <hr />
-      <Row label="Subtotal" value={formatCurrency(order.subtotal)} />
+      <PrintRow label="Subtotal" value={formatCurrency(order.subtotal)} />
       {order.promotionsDiscount > 0 ? (
-        <Row label="Promoções e cupom" value={`-${formatCurrency(order.promotionsDiscount)}`} />
+        <PrintRow
+          label="Promoções e cupom"
+          value={`-${formatCurrency(order.promotionsDiscount)}`}
+        />
       ) : null}
       {order.manualDiscount > 0 ? (
-        <Row label="Desconto" value={`-${formatCurrency(order.manualDiscount)}`} />
+        <PrintRow label="Desconto" value={`-${formatCurrency(order.manualDiscount)}`} />
       ) : null}
       {order.modality === 'DELIVERY' ? (
-        <Row label="Entrega" value={formatCurrency(order.deliveryFee)} />
+        <PrintRow label="Entrega" value={formatCurrency(order.deliveryFee)} />
       ) : null}
-      <Row label="Total" value={formatCurrency(order.total)} strong />
+      <PrintRow label="Total" value={formatCurrency(order.total)} strong />
       <hr />
-      <Row label="Pagamento" value={order.paymentLabel} />
-      <Row label="Situação" value={order.paidNow ? 'Pago' : 'A receber'} />
+      <PrintRow label="Pagamento" value={order.paymentLabel} />
+      <PrintRow label="Situação" value={order.paidNow ? 'Pago' : 'A receber'} />
       {order.changeFor != null ? (
-        <Row label="Valor recebido" value={formatCurrency(order.changeFor)} />
+        <PrintRow label="Valor recebido" value={formatCurrency(order.changeFor)} />
       ) : null}
-      {change != null ? <Row label="Troco" value={formatCurrency(change)} strong /> : null}
+      {change != null ? <PrintRow label="Troco" value={formatCurrency(change)} strong /> : null}
       {order.notes ? (
         <>
           <hr />
@@ -143,7 +154,7 @@ function KitchenTicket({ order }: { order: PosPrintableOrder }) {
         {MODALITY_LABEL[order.modality]}
         {order.tableLabel ? ` · Mesa ${order.tableLabel}` : ''}
       </p>
-      <p className="pos-print-center">{formatDateTime(order.createdAt)}</p>
+      <p className="pos-print-center">{formatPrintDateTime(order.createdAt)}</p>
       {order.customerName ? <p className="pos-print-center">{order.customerName}</p> : null}
       <hr />
       {order.lines.map((line) => (
@@ -176,24 +187,22 @@ function KitchenTicket({ order }: { order: PosPrintableOrder }) {
 }
 
 /**
- * Folhas de impressão do PDV, fora do layout do painel (portal no <body>).
+ * Folhas para impressora de cupom, fora do layout do painel (portal no <body>).
  * Na tela não aparecem; na impressão, só elas saem, no tamanho da bobina.
  */
-export function PosPrintSheets({
-  order,
-  target,
+export function ThermalPrintRoot({
   paper,
+  children,
 }: {
-  order: PosPrintableOrder | null;
-  target: PosPrintTarget | null;
   paper: PosPaperWidth;
+  children: ReactNode;
 }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
     const timeout = window.setTimeout(() => setMounted(true), 0);
     return () => window.clearTimeout(timeout);
   }, []);
-  if (!mounted || !order || !target) return null;
+  if (!mounted) return null;
   const width = paper === '58' ? '58mm' : '80mm';
   const contentWidth = paper === '58' ? '52mm' : '72mm';
   return createPortal(
@@ -219,10 +228,27 @@ export function PosPrintSheets({
           .pos-print-sheet + .pos-print-sheet { break-before: page; page-break-before: always; }
         }
       `}</style>
-      {target !== 'ticket' ? <Receipt order={order} /> : null}
-      {target !== 'receipt' ? <KitchenTicket order={order} /> : null}
+      {children}
     </div>,
     document.body,
+  );
+}
+
+export function PosPrintSheets({
+  order,
+  target,
+  paper,
+}: {
+  order: PosPrintableOrder | null;
+  target: PosPrintTarget | null;
+  paper: PosPaperWidth;
+}) {
+  if (!order || !target) return null;
+  return (
+    <ThermalPrintRoot paper={paper}>
+      {target !== 'ticket' ? <Receipt order={order} /> : null}
+      {target !== 'receipt' ? <KitchenTicket order={order} /> : null}
+    </ThermalPrintRoot>
   );
 }
 

@@ -1735,7 +1735,11 @@ export async function calculateCheckoutQuote(
     });
   }
 
-  const minOrderValue = Math.max(store.settings?.minOrderValue ?? 0, zoneMinOrderValue);
+  // Pedido mínimo cobre o custo da entrega: quem está na mesa pode pedir só uma água.
+  const minOrderValue =
+    input.modality === 'DINE_IN'
+      ? 0
+      : Math.max(store.settings?.minOrderValue ?? 0, zoneMinOrderValue);
   const missingForMinimum = Math.max(0, minOrderValue - subtotal);
   if (missingForMinimum > 0) {
     issues.push({

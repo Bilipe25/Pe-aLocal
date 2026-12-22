@@ -12,45 +12,44 @@ import {
   RefreshCw,
   Store,
   Utensils,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
-import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Textarea } from '@/components/ui/textarea';
 import {
   closeDiningSessionAction,
+  receiveDiningBillAction,
   resolveDiningServiceRequestAction,
   transferDiningSessionAction,
 } from '@/features/dining-room/actions';
+import { DiningSessionBill } from '@/features/dining-room/dining-session-bill';
+import { acceptOrderAction, completeOrderAction } from '@/features/orders/admin-actions';
 import { useDiningRoom, useDiningSessionDetail } from '@/hooks/use-dining-room';
+import { useOrderNotificationSound } from '@/hooks/use-order-notification-sound';
 import { useOrderRealtime } from '@/hooks/use-order-realtime';
-import {
-  invalidateDiningRoomData,
-  invalidateOperationalOrderData,
-} from '@/lib/query/invalidation';
+import { invalidateDiningRoomData, invalidateOperationalOrderData } from '@/lib/query/invalidation';
 import { formatCurrency } from '@/lib/utils';
-import type { DiningRoomSnapshotDto, DiningRoomTableDto } from '@/types/dining-room';
+import type {
+  DiningRoomSnapshotDto,
+  DiningRoomTableDto,
+  DiningSessionDetailDto,
+} from '@/types/dining-room';
 
 type RoomFilter = 'ALL' | 'OPEN' | 'ATTENTION';
-
-const orderStatusLabels: Record<string, string> = {
-  PENDING: 'Novo',
-  AWAITING_PAYMENT: 'Aguardando Pix',
-  CONFIRMED: 'Confirmado',
-  PREPARING: 'Em preparo',
-  READY: 'Pronto',
-  DELIVERED: 'Entregue',
-  CANCELLED: 'Cancelado',
-};
 
 function elapsedLabel(start: string | null, nowMs: number) {
   if (!start) return null;
   const minutes = Math.max(0, Math.floor((nowMs - new Date(start).getTime()) / 60_000));
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
+  if (hours >= 48) return `${Math.floor(hours / 24)} dias`;
   const rest = minutes % 60;
   return rest ? `${hours}h ${rest}min` : `${hours}h`;
 }
@@ -65,10 +64,63 @@ function statePresentation(table: DiningRoomTableDto) {
   if (table.state === 'BILL') {
     return { label: 'Conta solicitada', variant: 'default' as const, icon: ReceiptText };
   }
+  if (table.isStale) {
+    return { label: 'Esquecida aberta', variant: 'warning' as const, icon: Clock3 };
+  }
+  if (table.readyOrderCount > 0) {
+    return { label: 'Pronto para servir', variant: 'warning' as const, icon: Utensils };
+  }
+  if (table.newOrderCount > 0) {
+    return { label: 'Pedido novo', variant: 'warning' as const, icon: Bell };
+  }
   if (table.state === 'OPEN') {
     return { label: 'Em atendimento', variant: 'success' as const, icon: Utensils };
   }
   return { label: 'Livre', variant: 'secondary' as const, icon: Check };
+}
+
+function needsAttention(table: DiningRoomTableDto) {
+  return (
+    table.state === 'ASSISTANCE' ||
+    table.state === 'BILL' ||
+    table.isStale ||
+    table.newOrderCount > 0 ||
+    table.readyOrderCount > 0
+  );
+}
+
+/** Quem espera há mais tempo vem primeiro; mesa esquecida não passa na frente de cliente. */
+function byWaitingTime(left: DiningRoomTableDto, right: DiningRoomTableDto) {
+  if (left.isStale !== right.isStale) return left.isStale ? 1 : -1;
+  return (
+    Date.parse(left.waitingSince ?? '9999-12-31') -
+      Date.parse(right.waitingSince ?? '9999-12-31') || left.sortOrder - right.sortOrder
+  );
+}
+
+function progressLabels(table: DiningRoomTableDto) {
+  const count = (value: number, one: string, many: string) =>
+    value > 0 ? [`${value} ${value === 1 ? one : many}`] : [];
+  return [
+    ...count(table.newOrderCount, 'pedido novo', 'pedidos novos'),
+    ...count(table.preparingOrderCount, 'em preparo', 'em preparo'),
+    ...count(table.readyOrderCount, 'pronto para servir', 'prontos para servir'),
+  ];
+}
+
+/** Identifica cada motivo de aviso para tocar o som uma única vez. */
+function attentionKeys(tables: readonly DiningRoomTableDto[]) {
+  return tables.flatMap((table) => [
+    ...(table.openRequest ? [`request:${table.openRequest.id}`] : []),
+    ...Array.from(
+      { length: table.newOrderCount },
+      (_, index) => `new:${table.sessionId}:${table.orderCount - index}`,
+    ),
+    ...Array.from(
+      { length: table.readyOrderCount },
+      (_, index) => `ready:${table.sessionId}:${index}`,
+    ),
+  ]);
 }
 
 function RoomTableCard({
@@ -87,6 +139,8 @@ function RoomTableCard({
   const presentation = statePresentation(table);
   const Icon = presentation.icon;
   const elapsed = elapsedLabel(table.openedAt, nowMs);
+  const waiting = elapsedLabel(table.waitingSince, nowMs);
+  const progress = progressLabels(table);
   return (
     <article className="border-border bg-surface rounded-xl border p-4">
       <div className="flex min-w-0 items-start justify-between gap-3">
@@ -99,28 +153,46 @@ function RoomTableCard({
         </div>
         {elapsed ? (
           <span className="text-text-secondary flex shrink-0 items-center gap-1 text-sm">
-            <Clock3 aria-hidden="true" className="h-4 w-4" /> {elapsed}
+            <Clock3 aria-hidden="true" className="h-4 w-4" />
+            <span className="sr-only">Mesa aberta há</span> {elapsed}
           </span>
         ) : null}
       </div>
+      {waiting && !table.isStale ? (
+        <p className="text-text-primary mt-3 text-sm font-semibold">Esperando há {waiting}</p>
+      ) : null}
+      {progress.length ? (
+        <p className="text-text-secondary mt-1 text-sm">{progress.join(' · ')}</p>
+      ) : null}
+      {table.needsPresenceCheck ? (
+        <p className="text-text-primary mt-1 text-sm">
+          Primeiro pedido da mesa: confira se há alguém nela.
+        </p>
+      ) : null}
       <dl className="border-border mt-4 grid grid-cols-2 gap-3 border-t pt-3 text-sm">
         <div>
-          <dt className="text-text-muted">Pedidos</dt>
-          <dd className="text-text-primary font-mono font-bold">{table.orderCount}</dd>
-        </div>
-        <div>
-          <dt className="text-text-muted">Total considerado</dt>
+          <dt className="text-text-muted">Total</dt>
           <dd className="text-text-primary font-mono font-bold">
             {formatCurrency(table.totalConsideredCents)}
           </dd>
         </div>
+        <div>
+          <dt className="text-text-muted">Falta receber</dt>
+          <dd className="text-text-primary font-mono font-bold">
+            {formatCurrency(table.pendingCents)}
+          </dd>
+        </div>
       </dl>
       <div className="mt-4 flex flex-wrap gap-2">
-        {table.openRequest ? (
+        {table.openRequest?.type === 'BILL' ? (
+          <Button type="button" aria-label={`Receber conta de ${table.label}`} onClick={onOpen}>
+            <ReceiptText aria-hidden="true" /> Receber conta
+          </Button>
+        ) : table.openRequest ? (
           <Button
             type="button"
             disabled={busy}
-            aria-label={`${table.openRequest.type === 'ASSISTANCE' ? 'Atender chamado' : 'Preparar conta'} de ${table.label}`}
+            aria-label={`Atender chamado de ${table.label}`}
             onClick={onResolve}
           >
             {busy ? (
@@ -128,19 +200,60 @@ function RoomTableCard({
             ) : (
               <Check aria-hidden="true" />
             )}
-            {table.openRequest.type === 'ASSISTANCE' ? 'Atender chamado' : 'Preparar conta'}
+            Atender chamado
           </Button>
         ) : null}
-        <Button
-          type="button"
-          variant={table.openRequest ? 'outline' : 'default'}
-          aria-label={`Abrir ${table.label}`}
-          onClick={onOpen}
-        >
-          Abrir mesa
-        </Button>
+        {table.openRequest?.type !== 'BILL' ? (
+          <Button
+            type="button"
+            variant={table.openRequest ? 'outline' : 'default'}
+            aria-label={`Abrir ${table.label}`}
+            onClick={onOpen}
+          >
+            Abrir mesa
+          </Button>
+        ) : null}
       </div>
     </article>
+  );
+}
+
+/** Mesa que segue sem pendência: uma linha basta, e o celular mostra várias de uma vez. */
+function OpenTableRow({
+  table,
+  nowMs,
+  onOpen,
+}: {
+  table: DiningRoomTableDto;
+  nowMs: number;
+  onOpen: () => void;
+}) {
+  const elapsed = elapsedLabel(table.openedAt, nowMs);
+  return (
+    <li className="border-border bg-surface flex items-center justify-between gap-3 rounded-xl border px-4 py-3">
+      <div className="min-w-0">
+        <h3 className="text-text-primary font-bold break-words">{table.label}</h3>
+        <p className="text-text-secondary text-sm">
+          {[elapsed ? `Aberta há ${elapsed}` : null, ...progressLabels(table)]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
+        <p className="text-text-primary text-sm">
+          {table.pendingCents > 0
+            ? `Falta receber ${formatCurrency(table.pendingCents)}`
+            : `${formatCurrency(table.totalConsideredCents)} pagos`}
+        </p>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        className="shrink-0"
+        aria-label={`Abrir ${table.label}`}
+        onClick={onOpen}
+      >
+        Abrir
+      </Button>
+    </li>
   );
 }
 
@@ -160,6 +273,7 @@ export function DiningRoomWorkspace({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [destinationTableId, setDestinationTableId] = useState('');
   const [confirmingTransfer, setConfirmingTransfer] = useState(false);
+  const [staleReason, setStaleReason] = useState('');
 
   const invalidateRoom = () => {
     void invalidateDiningRoomData(queryClient, storeId);
@@ -177,6 +291,22 @@ export function DiningRoomWorkspace({
   const room = useDiningRoom(storeId, authorizationScope, initialSnapshot, realtimeState);
   const detail = useDiningSessionDetail(storeId, authorizationScope, selectedSessionId);
   const snapshot = room.data;
+  const openRequests = (detail.data?.requests ?? []).filter((request) => request.status === 'OPEN');
+  // Mesma preferência de som da Central de pedidos.
+  const sound = useOrderNotificationSound(`${authorizationScope}:${storeId}`, {
+    warnWhenBlocked: true,
+  });
+  const seenAttention = useRef<Set<string> | null>(null);
+  const announceAttention = useEffectEvent((tables: readonly DiningRoomTableDto[]) => {
+    const keys = attentionKeys(tables);
+    const seen = seenAttention.current;
+    seenAttention.current = new Set(keys);
+    if (seen && keys.some((key) => !seen.has(key))) void sound.play();
+  });
+
+  useEffect(() => {
+    announceAttention(snapshot.tables);
+  }, [snapshot.tables]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
@@ -184,11 +314,11 @@ export function DiningRoomWorkspace({
   }, []);
 
   const attention = useMemo(
-    () => snapshot.tables.filter((table) => table.state === 'ASSISTANCE' || table.state === 'BILL'),
+    () => snapshot.tables.filter(needsAttention).toSorted(byWaitingTime),
     [snapshot.tables],
   );
   const open = useMemo(
-    () => snapshot.tables.filter((table) => table.state === 'OPEN'),
+    () => snapshot.tables.filter((table) => table.state === 'OPEN' && !needsAttention(table)),
     [snapshot.tables],
   );
   const free = useMemo(
@@ -196,13 +326,12 @@ export function DiningRoomWorkspace({
     [snapshot.tables],
   );
 
-  async function resolveRequest(table: DiningRoomTableDto) {
-    if (!table.openRequest) return;
-    setBusyId(table.openRequest.id);
+  async function resolveRequest(request: NonNullable<DiningRoomTableDto['openRequest']>) {
+    setBusyId(request.id);
     try {
       const result = await resolveDiningServiceRequestAction(storeId, {
-        requestId: table.openRequest.id,
-        expectedVersion: table.openRequest.version,
+        requestId: request.id,
+        expectedVersion: request.version,
       });
       if (!result.success) {
         toast.error(result.error.message);
@@ -210,9 +339,7 @@ export function DiningRoomWorkspace({
         return;
       }
       toast.success(
-        table.openRequest.type === 'ASSISTANCE'
-          ? 'Chamado atendido.'
-          : 'Pedido de conta reconhecido.',
+        request.type === 'ASSISTANCE' ? 'Chamado atendido.' : 'Aviso de conta dispensado.',
       );
       invalidateRoom();
     } catch {
@@ -223,25 +350,86 @@ export function DiningRoomWorkspace({
     }
   }
 
+  async function receiveBill(orders: DiningSessionDetailDto['orders']) {
+    if (!detail.data) return false;
+    setBusyId('receive');
+    try {
+      const result = await receiveDiningBillAction(storeId, {
+        sessionId: detail.data.sessionId,
+        orders: orders.map((order) => ({ orderId: order.id, expectedVersion: order.version })),
+      });
+      if (!result.success) {
+        toast.error(result.error.message);
+        return false;
+      }
+      toast.success(
+        result.data.settled
+          ? `${formatCurrency(result.data.receivedCents)} recebidos. A conta está paga.`
+          : `${formatCurrency(result.data.receivedCents)} recebidos. Ainda falta valor nesta mesa.`,
+      );
+      return true;
+    } catch {
+      toast.error('Não foi possível confirmar o recebimento. Confira a conta e tente novamente.');
+      return false;
+    } finally {
+      setBusyId(null);
+      invalidateOperationalData();
+    }
+  }
+
+  async function runOrderAction(order: DiningSessionDetailDto['orders'][number]) {
+    if (!order.nextAction) return;
+    const serving = order.nextAction === 'SERVE';
+    setBusyId(`order:${order.id}`);
+    try {
+      const result = await (serving ? completeOrderAction : acceptOrderAction)({
+        orderId: order.id,
+        expectedVersion: order.version,
+        expectedStoreId: storeId,
+      });
+      if (!result.success) {
+        toast.error(result.error.message);
+        return;
+      }
+      toast.success(
+        serving
+          ? `Pedido #${order.orderNumber} servido.`
+          : `Pedido #${order.orderNumber} aceito e enviado para a cozinha.`,
+      );
+    } catch {
+      toast.error('Não foi possível atualizar o pedido. Tente novamente.');
+    } finally {
+      setBusyId(null);
+      invalidateOperationalData();
+    }
+  }
+
+  const closesStale = Boolean(
+    detail.data && detail.data.isStale && !detail.data.closeEvaluation.canClose,
+  );
+
   async function closeSession() {
-    if (!detail.data) return;
+    if (!detail.data) return false;
     setBusyId(`close:${detail.data.sessionId}`);
     try {
       const result = await closeDiningSessionAction(storeId, {
         sessionId: detail.data.sessionId,
         expectedVersion: detail.data.version,
+        staleReason: closesStale ? staleReason.trim() : undefined,
       });
       if (!result.success) {
         toast.error(result.error.message);
         invalidateRoom();
-        return;
+        return false;
       }
       toast.success('Mesa fechada e disponível para um novo atendimento.');
       setSelectedSessionId(null);
       invalidateRoom();
+      return true;
     } catch {
       toast.error('Não foi possível fechar a mesa. Tente novamente.');
       invalidateRoom();
+      return false;
     } finally {
       setBusyId(null);
     }
@@ -280,6 +468,7 @@ export function DiningRoomWorkspace({
   function selectSession(sessionId: string | null) {
     setDestinationTableId('');
     setConfirmingTransfer(false);
+    setStaleReason('');
     setSelectedSessionId(sessionId);
   }
 
@@ -292,7 +481,7 @@ export function DiningRoomWorkspace({
           </h1>
           <p className="text-text-secondary mt-2 max-w-[65ch]">
             {snapshot.totals.open} de {snapshot.totals.tables} mesas em atendimento ·{' '}
-            {snapshot.totals.assistance + snapshot.totals.bill} precisam de atenção
+            {attention.length} {attention.length === 1 ? 'precisa' : 'precisam'} de atenção
           </p>
         </div>
         <div className="text-text-secondary flex items-center gap-2 text-sm">
@@ -308,7 +497,18 @@ export function DiningRoomWorkspace({
           <Button
             type="button"
             variant="ghost"
+            aria-pressed={sound.enabled}
+            disabled={sound.isActivating}
+            onClick={() => void sound.toggle()}
+          >
+            {sound.enabled ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
+            {sound.enabled ? 'Som ligado' : 'Ligar som'}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
             size="icon"
+            className="shrink-0"
             aria-label="Atualizar salão"
             onClick={() => void room.refetch()}
             disabled={room.isFetching}
@@ -317,6 +517,12 @@ export function DiningRoomWorkspace({
           </Button>
         </div>
       </header>
+
+      {sound.error ? (
+        <p className="bg-warning-light text-text-primary rounded-xl p-4 text-sm" role="status">
+          {sound.error}
+        </p>
+      ) : null}
 
       {!snapshot.enabledForNewOrders ? (
         <div className="bg-warning-light text-text-primary rounded-xl p-4 text-sm" role="status">
@@ -384,7 +590,7 @@ export function DiningRoomWorkspace({
                   nowMs={nowMs}
                   busy={busyId === table.openRequest?.id}
                   onOpen={() => selectSession(table.sessionId)}
-                  onResolve={() => void resolveRequest(table)}
+                  onResolve={() => table.openRequest && void resolveRequest(table.openRequest)}
                 />
               ))}
             </div>
@@ -406,18 +612,16 @@ export function DiningRoomWorkspace({
             <Badge variant="success">{open.length}</Badge>
           </div>
           {open.length ? (
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            <ul className="grid gap-2 md:grid-cols-2 md:gap-3 xl:grid-cols-3">
               {open.map((table) => (
-                <RoomTableCard
+                <OpenTableRow
                   key={table.tableId}
                   table={table}
                   nowMs={nowMs}
-                  busy={false}
                   onOpen={() => selectSession(table.sessionId)}
-                  onResolve={() => undefined}
                 />
               ))}
-            </div>
+            </ul>
           ) : (
             <p className="bg-surface-secondary text-text-secondary rounded-xl p-4 text-sm">
               Nenhuma outra mesa está em atendimento.
@@ -436,18 +640,18 @@ export function DiningRoomWorkspace({
             <Badge variant="secondary">{free.length}</Badge>
           </div>
           {free.length ? (
-            <ul className="divide-border border-border bg-surface divide-y overflow-hidden rounded-xl border">
+            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
               {free.map((table) => (
                 <li
                   key={table.tableId}
-                  className="flex min-h-14 items-center justify-between gap-4 px-4 py-2.5"
+                  className="border-border bg-surface flex min-h-11 flex-wrap items-center justify-between gap-x-3 rounded-lg border px-3 py-2"
                 >
                   <span className="text-text-primary min-w-0 font-semibold break-words">
                     {table.label}
                   </span>
-                  <span className="text-text-muted shrink-0 text-sm">
-                    {table.isActive ? 'Livre' : 'Desativada'}
-                  </span>
+                  {table.isActive ? null : (
+                    <span className="text-text-muted shrink-0 text-sm">Desativada</span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -502,69 +706,52 @@ export function DiningRoomWorkspace({
               </div>
             ) : (
               <div className="divide-border divide-y">
-                <section className="py-6" aria-labelledby="session-orders-title">
-                  <h2 id="session-orders-title" className="text-text-primary text-lg font-bold">
-                    Pedidos
-                  </h2>
-                  <ul className="divide-border mt-3 divide-y">
-                    {detail.data.orders.map((order) => (
-                      <li key={order.id} className="flex items-center justify-between gap-4 py-3">
-                        <div>
-                          <Link
-                            href={`/dashboard/orders?query=${encodeURIComponent(`#${order.orderNumber}`)}`}
-                            className="text-brand-600 focus-visible:ring-brand-500 font-mono font-bold underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                {openRequests.length ? (
+                  <section className="py-6" aria-labelledby="session-requests-title">
+                    <h2 id="session-requests-title" className="text-text-primary text-lg font-bold">
+                      Chamados
+                    </h2>
+                    <ul className="mt-3 space-y-3">
+                      {openRequests.map((request) => (
+                        <li
+                          key={request.id}
+                          className="bg-warning-light flex flex-wrap items-center justify-between gap-3 rounded-xl p-4"
+                        >
+                          <span className="text-text-primary text-sm">
+                            <strong className="block">
+                              {request.type === 'ASSISTANCE'
+                                ? 'Pediu atendimento'
+                                : 'Pediu a conta'}
+                            </strong>
+                            há {elapsedLabel(request.createdAt, nowMs)}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={busyId !== null}
+                            onClick={() => void resolveRequest(request)}
                           >
-                            #{order.orderNumber}
-                          </Link>
-                          <p className="text-text-secondary mt-1 text-sm">
-                            {orderStatusLabels[order.status] ?? order.status} · origem{' '}
-                            {order.originalTableLabel}
-                          </p>
-                        </div>
-                        <strong className="text-text-primary shrink-0 font-mono">
-                          {formatCurrency(order.total)}
-                        </strong>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-
-                <section className="py-6" aria-labelledby="session-summary-title">
-                  <h2 id="session-summary-title" className="text-text-primary text-lg font-bold">
-                    Resumo
-                  </h2>
-                  <dl className="mt-3 grid grid-cols-2 gap-x-5 gap-y-4">
-                    <div>
-                      <dt className="text-text-muted text-sm">Pedidos</dt>
-                      <dd className="text-text-primary font-mono font-bold">
-                        {detail.data.financialSummary.orderCount}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-text-muted text-sm">Total considerado</dt>
-                      <dd className="text-text-primary font-mono font-bold">
-                        {formatCurrency(detail.data.financialSummary.totalConsideredCents)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-text-muted text-sm">Pago</dt>
-                      <dd className="text-success font-mono font-bold">
-                        {formatCurrency(detail.data.financialSummary.paidCents)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-text-muted text-sm">Pendente</dt>
-                      <dd className="text-warning font-mono font-bold">
-                        {formatCurrency(detail.data.financialSummary.pendingCents)}
-                      </dd>
-                    </div>
-                  </dl>
-                  {detail.data.financialSummary.paymentsRequiringAction > 0 ? (
-                    <Button asChild variant="outline" className="mt-4">
-                      <Link href="/dashboard/orders">Resolver pagamentos na Central</Link>
-                    </Button>
-                  ) : null}
-                </section>
+                            {busyId === request.id ? (
+                              <Loader2 className="animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Check aria-hidden="true" />
+                            )}
+                            {request.type === 'ASSISTANCE'
+                              ? 'Marcar como atendido'
+                              : 'Dispensar aviso'}
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
+                <DiningSessionBill
+                  key={detail.data.sessionId}
+                  detail={detail.data}
+                  busyId={busyId}
+                  onReceive={receiveBill}
+                  onOrderAction={(order) => void runOrderAction(order)}
+                />
 
                 <section className="py-6" aria-labelledby="session-transfer-title">
                   <h2 id="session-transfer-title" className="text-text-primary text-lg font-bold">
@@ -655,7 +842,7 @@ export function DiningRoomWorkspace({
                     Encerrar atendimento
                   </h2>
                   <p className="text-text-secondary mt-1 text-sm">
-                    Feche a mesa somente depois de concluir pedidos, pagamentos e solicitações.
+                    Feche a mesa depois de servir os pedidos, receber a conta e atender os chamados.
                   </p>
                   {!detail.data.closeEvaluation.canClose ? (
                     <p
@@ -665,22 +852,53 @@ export function DiningRoomWorkspace({
                       {detail.data.closeEvaluation.message}
                     </p>
                   ) : null}
-                  <Button
-                    type="button"
-                    className="mt-4"
-                    disabled={
-                      !detail.data.closeEvaluation.canClose ||
-                      busyId === `close:${detail.data.sessionId}`
+                  {closesStale ? (
+                    <div className="mt-4 space-y-2">
+                      <p id="stale-close-help" className="text-text-secondary text-sm">
+                        Esta mesa está há horas sem pedido nem chamado. Você pode encerrar mesmo
+                        assim: os pedidos e valores pendentes continuam na Central de pedidos.
+                      </p>
+                      <label
+                        className="text-text-primary block text-sm font-medium"
+                        htmlFor="stale-close-reason"
+                      >
+                        Motivo do encerramento
+                      </label>
+                      <Textarea
+                        id="stale-close-reason"
+                        aria-describedby="stale-close-help"
+                        value={staleReason}
+                        maxLength={200}
+                        placeholder="Ex.: esqueceram de fechar a mesa ontem"
+                        onChange={(event) => setStaleReason(event.target.value)}
+                      />
+                    </div>
+                  ) : null}
+                  <ConfirmDialog
+                    trigger={
+                      <Button
+                        type="button"
+                        className="mt-4"
+                        disabled={
+                          (closesStale
+                            ? staleReason.trim().length < 3
+                            : !detail.data.closeEvaluation.canClose) || busyId !== null
+                        }
+                      >
+                        <Check aria-hidden="true" />{' '}
+                        {closesStale ? 'Encerrar mesa esquecida' : 'Fechar mesa'}
+                      </Button>
                     }
-                    onClick={() => void closeSession()}
-                  >
-                    {busyId === `close:${detail.data.sessionId}` ? (
-                      <Loader2 className="animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Check aria-hidden="true" />
-                    )}{' '}
-                    Fechar mesa
-                  </Button>
+                    title={`${closesStale ? 'Encerrar' : 'Fechar'} ${detail.data.table.label}?`}
+                    description={
+                      closesStale
+                        ? 'A mesa fica livre e o próximo pedido abre outra conta. As pendências continuam na Central de pedidos.'
+                        : 'O atendimento termina e a mesa fica livre. O próximo pedido abre outra conta.'
+                    }
+                    confirmLabel={closesStale ? 'Encerrar atendimento' : 'Fechar agora'}
+                    pendingLabel="Fechando…"
+                    onConfirm={closeSession}
+                  />
                 </section>
               </div>
             )}

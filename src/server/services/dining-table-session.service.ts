@@ -5,18 +5,26 @@ import { Prisma } from '@prisma/client';
 
 import {
   buildDiningSessionFinancialSummary,
+  buildDiningTableProgress,
   canAutoRolloverDiningSession,
+  countBlockingServiceRequests,
   DINING_SERVICE_REQUEST_COOLDOWN_MS,
   evaluateDiningSessionClose,
+  getDiningSessionLastActivity,
+  isDiningSessionStale,
 } from '@/domain/dining-room';
+import { diningCartScopeId } from '@/domain/dining-tables';
+import { canTransitionOrder } from '@/domain/orders/order-workflow';
+import { canTransitionPayment } from '@/domain/orders/payment-workflow';
+import { getOrderCapabilities } from '@/features/orders/capabilities';
 import {
+  closeDiningSessionSchema,
   diningServiceRequestSchema,
-  diningSessionMutationSchema,
   diningSessionTokenSchema,
   resolveDiningServiceRequestSchema,
   transferDiningSessionSchema,
+  type CloseDiningSessionInput,
   type DiningServiceRequestInput,
-  type DiningSessionMutationInput,
   type ResolveDiningServiceRequestInput,
   type TransferDiningSessionInput,
 } from '@/schemas/dining-room';
@@ -31,11 +39,12 @@ import {
   ValidationError,
 } from '@/server/errors';
 import { triggerDiningRoomUpdated } from '@/lib/pusher/server';
-import { Permission } from '@/server/permissions';
+import { hasTenantPermission, Permission } from '@/server/permissions';
 import * as auditRepo from '@/server/repositories/audit-log.repository';
 import * as sessionRepo from '@/server/repositories/dining-table-session.repository';
 import { createDiningRoomOperationalEvent } from '@/server/services/operational-outbox.service';
 import type {
+  DiningBillItemDto,
   DiningRoomSnapshotDto,
   DiningSessionDetailDto,
   PublicDiningSessionDto,
@@ -47,7 +56,7 @@ function generateSessionToken() {
   return randomBytes(32).toString('base64url');
 }
 
-function parseOrThrow<T>(
+export function parseDiningInput<T>(
   result:
     | { success: true; data: T }
     | { success: false; error: { issues: Array<{ path: PropertyKey[]; message: string }> } },
@@ -63,7 +72,9 @@ function isRetryableTransactionError(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034';
 }
 
-async function serializable<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>) {
+export async function runSerializableDiningOperation<T>(
+  operation: (tx: Prisma.TransactionClient) => Promise<T>,
+) {
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
       return await getDb().$transaction(operation, {
@@ -76,6 +87,37 @@ async function serializable<T>(operation: (tx: Prisma.TransactionClient) => Prom
     }
   }
   throw new Error('unreachable dining session transaction retry state');
+}
+
+function billItem(item: {
+  id: string;
+  productName: string;
+  quantity: number;
+  itemTotal: number;
+  notes: string | null;
+  options: Array<{ optionName: string }>;
+}): DiningBillItemDto {
+  return {
+    id: item.id,
+    name: item.productName,
+    quantity: item.quantity,
+    totalCents: item.itemTotal,
+    details: item.options.map((option) => option.optionName),
+    notes: item.notes,
+  };
+}
+
+export async function resolveOpenServiceRequests(
+  tx: Prisma.TransactionClient,
+  sessionId: string,
+  now: Date,
+  resolvedById?: string,
+  type?: 'ASSISTANCE' | 'BILL',
+) {
+  return tx.diningTableServiceRequest.updateMany({
+    where: { diningTableSessionId: sessionId, status: 'OPEN', ...(type ? { type } : {}) },
+    data: { status: 'RESOLVED', resolvedAt: now, resolvedById, version: { increment: 1 } },
+  });
 }
 
 export async function getOrCreateDiningSessionForCheckout(
@@ -94,23 +136,49 @@ export async function getOrCreateDiningSessionForCheckout(
   });
 
   if (current) {
-    const lastActivityAt = current.orders.reduce<Date>(
-      (latest, order) => (order.createdAt > latest ? order.createdAt : latest),
-      current.openedAt,
-    );
+    const lastActivityAt = getDiningSessionLastActivity({
+      openedAt: current.openedAt,
+      orders: current.orders,
+      openRequests: current.serviceRequests,
+    });
+    const isStale = isDiningSessionStale(lastActivityAt, now);
     const canRollover = canAutoRolloverDiningSession({
       orders: current.orders,
-      openRequestCount: current.serviceRequests.length,
+      openRequestCount: countBlockingServiceRequests(current.serviceRequests),
       lastActivityAt,
       now,
     });
-    if (!canRollover) return { id: current.id, publicToken: current.publicToken };
+    if (!canRollover && !isStale) return { id: current.id, publicToken: current.publicToken };
 
     const closed = await tx.diningTableSession.updateMany({
       where: { id: current.id, status: 'OPEN', version: current.version },
       data: { status: 'CLOSED', closedAt: now, version: { increment: 1 } },
     });
     if (closed.count !== 1) throw new ConcurrencyError('O atendimento da mesa');
+    if (current.serviceRequests.length > 0) await resolveOpenServiceRequests(tx, current.id, now);
+    if (!canRollover) {
+      // Esquecido aberto: os pedidos e valores pendentes continuam na Central.
+      const pending = evaluateDiningSessionClose({
+        orders: current.orders,
+        openRequestCount: current.serviceRequests.length,
+      });
+      await auditRepo.createAuditLog(
+        {
+          tenantId: table.tenantId,
+          storeId: table.storeId,
+          action: 'DINING_SESSION_CLOSED',
+          entity: 'DiningTableSession',
+          entityId: current.id,
+          metadata: {
+            diningTableId: table.id,
+            source: 'AUTO_STALE',
+            activeOrderCount: pending.activeOrderCount,
+            paymentsRequiringAction: pending.paymentsRequiringAction,
+          },
+        },
+        tx,
+      );
+    }
   }
 
   const created = await tx.diningTableSession.create({
@@ -156,9 +224,14 @@ export async function getDiningRoomSnapshotForStore(input: {
   enabledForNewOrders: boolean;
 }): Promise<DiningRoomSnapshotDto> {
   const rows = await sessionRepo.listDiningRoomRows(input.tenantId, input.storeId);
+  const now = new Date();
   const tables = rows.map((table) => {
     const session = table.sessions[0] ?? null;
     const financial = buildDiningSessionFinancialSummary(session?.orders ?? []);
+    const progress = buildDiningTableProgress({
+      orders: session?.orders ?? [],
+      openRequests: session?.serviceRequests ?? [],
+    });
     const assistance = session?.serviceRequests.find((request) => request.type === 'ASSISTANCE');
     const bill = session?.serviceRequests.find((request) => request.type === 'BILL');
     const request = assistance ?? bill ?? null;
@@ -173,9 +246,24 @@ export async function getDiningRoomSnapshotForStore(input: {
       sessionVersion: session?.version ?? null,
       openedAt: session?.openedAt.toISOString() ?? null,
       lastOrderAt: session?.lastOrderAt.toISOString() ?? null,
+      isStale: session
+        ? isDiningSessionStale(
+            getDiningSessionLastActivity({
+              openedAt: session.openedAt,
+              orders: session.orders,
+              openRequests: session.serviceRequests,
+            }),
+            now,
+          )
+        : false,
       orderCount: financial.orderCount,
       totalConsideredCents: financial.totalConsideredCents,
       pendingCents: financial.pendingCents,
+      newOrderCount: progress.newOrderCount,
+      preparingOrderCount: progress.preparingOrderCount,
+      readyOrderCount: progress.readyOrderCount,
+      waitingSince: progress.waitingSince?.toISOString() ?? null,
+      needsPresenceCheck: progress.needsPresenceCheck,
       openRequest: request
         ? {
             id: request.id,
@@ -199,7 +287,7 @@ export async function getDiningRoomSnapshotForStore(input: {
     enabledForNewOrders: input.enabledForNewOrders,
     storeId: input.storeId,
     storeName: input.storeName,
-    generatedAt: new Date().toISOString(),
+    generatedAt: now.toISOString(),
     totals,
     tables,
   };
@@ -233,16 +321,34 @@ export async function getDiningSessionDetail(sessionId: string): Promise<DiningS
         )
       : Promise.resolve([]),
   ]);
+  const openRequests = row.serviceRequests.filter((request) => request.status === 'OPEN');
   const closeEvaluation = evaluateDiningSessionClose({
     orders: row.orders,
-    openRequestCount: row.serviceRequests.filter((request) => request.status === 'OPEN').length,
+    openRequestCount: countBlockingServiceRequests(openRequests),
   });
+  const capabilities = getOrderCapabilities(session.tenantRole);
+  const operates = hasTenantPermission(session.tenantRole, Permission.OPERATE_DINING_ROOM);
   return {
     sessionId: row.id,
+    storeName: store.name,
     version: row.version,
     status: row.status,
     openedAt: row.openedAt.toISOString(),
     closedAt: row.closedAt?.toISOString() ?? null,
+    isStale:
+      row.status === 'OPEN' &&
+      isDiningSessionStale(
+        getDiningSessionLastActivity({ openedAt: row.openedAt, orders: row.orders, openRequests }),
+        new Date(),
+      ),
+    needsPresenceCheck: buildDiningTableProgress({ orders: row.orders, openRequests })
+      .needsPresenceCheck,
+    canLaunchOrder:
+      row.status === 'OPEN' &&
+      row.diningTable.isActive &&
+      store.entitlement?.posEnabled === true &&
+      store.entitlement.dineInQrEnabled &&
+      hasTenantPermission(session.tenantRole, Permission.OPERATE_POS),
     table: row.diningTable,
     orders: row.orders.map((order) => ({
       id: order.id,
@@ -253,6 +359,30 @@ export async function getDiningSessionDetail(sessionId: string): Promise<DiningS
       total: order.total,
       originalTableLabel: order.diningTableLabelSnapshot ?? 'Mesa não identificada',
       createdAt: order.createdAt.toISOString(),
+      version: order.version,
+      customerName: order.customerName,
+      items: order.items.map(billItem),
+      onlinePayment: Boolean(order.payment?.provider),
+      canReceive:
+        operates &&
+        capabilities.canConfirmPayment &&
+        !order.payment?.provider &&
+        order.status !== 'CANCELLED' &&
+        canTransitionPayment(
+          {
+            status: order.paymentStatus,
+            method: order.paymentMethod,
+            orderStatus: order.status,
+            modality: order.modality,
+          },
+          'CONFIRM_MANUALLY',
+        ),
+      nextAction:
+        capabilities.canAcceptOrder && canTransitionOrder(order, 'CONFIRMED')
+          ? ('ACCEPT' as const)
+          : capabilities.canComplete && canTransitionOrder(order, 'DELIVERED')
+            ? ('SERVE' as const)
+            : null,
     })),
     financialSummary,
     closeEvaluation,
@@ -279,14 +409,41 @@ export async function getPublicDiningSession(
       storeName: session.store.name,
     };
   }
+  const orders = await sessionRepo.findPublicSessionBill(session.id);
+  const summary = buildDiningSessionFinancialSummary(orders);
   return {
     state: 'OPEN',
+    bill: {
+      totalCents: summary.totalConsideredCents,
+      paidCents: summary.paidCents,
+      pendingCents: summary.pendingCents,
+      orders: orders.map((order) => ({
+        id: order.id,
+        orderNumber: order.orderNumber,
+        status: order.status,
+        paid: order.paymentStatus === 'PAID',
+        totalCents: order.total,
+      })),
+    },
     tableLabel: session.diningTable.label,
     storeName: session.store.name,
     continueOrderingHref: `/q/s/${session.publicToken}/menu`,
     publicOperationsEnabled: session.store.entitlement?.dineInQrEnabled === true,
     assistanceRequested: session.serviceRequests.some((request) => request.type === 'ASSISTANCE'),
     billRequested: session.serviceRequests.some((request) => request.type === 'BILL'),
+  };
+}
+
+/** Onde está o atendimento que este aparelho guardou: a equipe pode ter trocado a mesa. */
+export async function getDiningVisit(publicToken: unknown) {
+  const parsed = diningSessionTokenSchema.safeParse(publicToken);
+  const session = parsed.success ? await sessionRepo.findPublicSession(parsed.data) : null;
+  if (!session || session.status !== 'OPEN') return { state: 'ENDED' as const };
+  return {
+    state: 'OPEN' as const,
+    tableLabel: session.diningTable.label,
+    tableToken: session.diningTable.publicToken,
+    cartScopeId: diningCartScopeId(session.storeId, session.diningTable.publicToken),
   };
 }
 
@@ -302,9 +459,9 @@ export async function createPublicDiningServiceRequest(
   publicToken: unknown,
   rawInput: DiningServiceRequestInput,
 ) {
-  const token = parseOrThrow(diningSessionTokenSchema.safeParse(publicToken));
-  const input = parseOrThrow(diningServiceRequestSchema.safeParse(rawInput));
-  const result = await serializable(async (tx) => {
+  const token = parseDiningInput(diningSessionTokenSchema.safeParse(publicToken));
+  const input = parseDiningInput(diningServiceRequestSchema.safeParse(rawInput));
+  const result = await runSerializableDiningOperation(async (tx) => {
     const session = await tx.diningTableSession.findUnique({
       where: { publicToken: token },
       select: {
@@ -416,8 +573,8 @@ export async function resolveDiningServiceRequest(
     storeId,
     Permission.OPERATE_DINING_ROOM,
   );
-  const input = parseOrThrow(resolveDiningServiceRequestSchema.safeParse(rawInput));
-  const result = await serializable(async (tx) => {
+  const input = parseDiningInput(resolveDiningServiceRequestSchema.safeParse(rawInput));
+  const result = await runSerializableDiningOperation(async (tx) => {
     const request = await tx.diningTableServiceRequest.findFirst({
       where: { id: input.requestId, tenantId: session.tenantId, storeId: store.id },
       select: {
@@ -481,13 +638,13 @@ export async function resolveDiningServiceRequest(
   return { changed: result.changed };
 }
 
-export async function closeDiningSession(storeId: string, rawInput: DiningSessionMutationInput) {
+export async function closeDiningSession(storeId: string, rawInput: CloseDiningSessionInput) {
   const { session, store } = await requireTenantStoreAccess(
     storeId,
     Permission.OPERATE_DINING_ROOM,
   );
-  const input = parseOrThrow(diningSessionMutationSchema.safeParse(rawInput));
-  const result = await serializable(async (tx) => {
+  const input = parseDiningInput(closeDiningSessionSchema.safeParse(rawInput));
+  const result = await runSerializableDiningOperation(async (tx) => {
     await tx.$executeRaw`SELECT "id" FROM "dining_table_sessions" WHERE "id" = ${input.sessionId} FOR UPDATE`;
     const current = await tx.diningTableSession.findFirst({
       where: { id: input.sessionId, tenantId: session.tenantId, storeId: store.id },
@@ -496,28 +653,52 @@ export async function closeDiningSession(storeId: string, rawInput: DiningSessio
         status: true,
         version: true,
         diningTableId: true,
+        openedAt: true,
         orders: { select: sessionRepo.diningSessionOrderSelect },
-        serviceRequests: { where: { status: 'OPEN' }, select: { id: true } },
+        serviceRequests: {
+          where: { status: 'OPEN' },
+          select: { id: true, type: true, createdAt: true },
+        },
       },
     });
     if (!current) throw new NotFoundError('Atendimento da mesa');
     if (current.status === 'CLOSED') return { current, changed: false, outboxEvent: null };
     const evaluation = evaluateDiningSessionClose({
       orders: current.orders,
-      openRequestCount: current.serviceRequests.length,
+      openRequestCount: countBlockingServiceRequests(current.serviceRequests),
     });
-    if (!evaluation.canClose)
+    const now = new Date();
+    const closingStale = !evaluation.canClose && input.staleReason !== undefined;
+    if (!evaluation.canClose && !closingStale)
       throw new BusinessRuleError(evaluation.message ?? 'A mesa ainda não pode ser fechada.');
+    if (
+      closingStale &&
+      !isDiningSessionStale(
+        getDiningSessionLastActivity({
+          openedAt: current.openedAt,
+          orders: current.orders,
+          openRequests: current.serviceRequests,
+        }),
+        now,
+      )
+    ) {
+      throw new BusinessRuleError(
+        'Esta mesa teve atividade recente. Conclua as pendências antes de fechar.',
+      );
+    }
     const updated = await tx.diningTableSession.updateMany({
       where: { id: current.id, status: 'OPEN', version: input.expectedVersion },
       data: {
         status: 'CLOSED',
-        closedAt: new Date(),
+        closedAt: now,
         closedById: session.userId,
         version: { increment: 1 },
       },
     });
     if (updated.count !== 1) throw new ConcurrencyError('O atendimento da mesa');
+    if (current.serviceRequests.length > 0) {
+      await resolveOpenServiceRequests(tx, current.id, now, session.userId);
+    }
     await auditRepo.createAuditLog(
       {
         tenantId: session.tenantId,
@@ -526,7 +707,17 @@ export async function closeDiningSession(storeId: string, rawInput: DiningSessio
         action: 'DINING_SESSION_CLOSED',
         entity: 'DiningTableSession',
         entityId: current.id,
-        metadata: { diningTableId: current.diningTableId },
+        metadata: {
+          diningTableId: current.diningTableId,
+          ...(closingStale
+            ? {
+                source: 'MANUAL_STALE',
+                reason: input.staleReason,
+                activeOrderCount: evaluation.activeOrderCount,
+                paymentsRequiringAction: evaluation.paymentsRequiringAction,
+              }
+            : {}),
+        },
       },
       tx,
     );
@@ -559,8 +750,8 @@ export async function transferDiningSession(storeId: string, rawInput: TransferD
     storeId,
     Permission.OPERATE_DINING_ROOM,
   );
-  const input = parseOrThrow(transferDiningSessionSchema.safeParse(rawInput));
-  const result = await serializable(async (tx) => {
+  const input = parseDiningInput(transferDiningSessionSchema.safeParse(rawInput));
+  const result = await runSerializableDiningOperation(async (tx) => {
     const lockKeys = [input.sessionId, input.destinationTableId].sort();
     for (const key of lockKeys) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`dining-transfer:${session.tenantId}:${store.id}:${key}`}, 0))`;

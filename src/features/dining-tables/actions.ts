@@ -4,14 +4,18 @@ import { revalidatePath } from 'next/cache';
 
 import type {
   CreateDiningTablesBatchInput,
+  DeleteDiningTableInput,
   RenameDiningTableInput,
+  ReorderDiningTablesInput,
   RotateDiningTableTokenInput,
   SetDiningTableActiveInput,
 } from '@/schemas/dining-table';
 import { actionError, actionSuccess } from '@/server/errors';
 import {
   createDiningTablesBatch,
+  deleteDiningTable,
   renameDiningTable,
+  reorderDiningTables,
   rotateDiningTableToken,
   setDiningTableActive,
 } from '@/server/services/dining-table.service';
@@ -64,6 +68,26 @@ export async function rotateDiningTableTokenAction(
     const table = await rotateDiningTableToken(storeId, input);
     refreshDiningTables(storeId);
     return actionSuccess({ table });
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function deleteDiningTableAction(storeId: string, input: DeleteDiningTableInput) {
+  try {
+    await deleteDiningTable(storeId, input);
+    refreshDiningTables(storeId);
+    return actionSuccess({ deleted: true });
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function reorderDiningTablesAction(storeId: string, input: ReorderDiningTablesInput) {
+  try {
+    await reorderDiningTables(storeId, input);
+    refreshDiningTables(storeId);
+    return actionSuccess({ reordered: true });
   } catch (error) {
     return actionError(error);
   }

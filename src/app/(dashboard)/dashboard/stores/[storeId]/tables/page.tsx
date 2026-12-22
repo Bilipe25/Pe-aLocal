@@ -1,6 +1,7 @@
 import { PageHeader } from '@/components/shared/page-header';
 import { DiningTablesManager } from '@/features/dining-tables/dining-tables-manager';
 import { loadStorePageData } from '@/features/stores/page-access';
+import { getPublicStoreShellBySlug } from '@/server/queries/public-store';
 import { getDiningTablesPage } from '@/server/services/dining-table.service';
 import { getSiteUrl } from '@/lib/storefront/urls';
 
@@ -13,6 +14,7 @@ export default async function DiningTablesPage({
 }) {
   const { storeId } = await params;
   const data = await loadStorePageData(() => getDiningTablesPage(storeId));
+  const shell = await getPublicStoreShellBySlug(data.store.slug);
   return (
     <div>
       <PageHeader
@@ -22,9 +24,14 @@ export default async function DiningTablesPage({
       />
       <DiningTablesManager
         storeId={storeId}
-        storeName={data.store.name}
+        cardStore={{
+          name: data.store.name,
+          logoUrl: shell?.customization.assets.logo?.url ?? shell?.logoUrl ?? null,
+          color: shell?.customization.config.palette.primary ?? null,
+        }}
         enabled={data.enabled}
         canManage={data.canManage}
+        acceptsPayment={data.acceptsPayment}
         siteOrigin={getSiteUrl().origin}
         initialTables={data.tables.map((table) => ({
           id: table.id,
@@ -33,6 +40,7 @@ export default async function DiningTablesPage({
           publicToken: table.publicToken,
           isActive: table.isActive,
           version: table.version,
+          canDelete: table.canDelete,
         }))}
       />
     </div>

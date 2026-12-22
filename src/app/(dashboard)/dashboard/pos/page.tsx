@@ -5,10 +5,19 @@ import { isActiveStoreFeatureIncluded } from '@/server/services/store-feature-ga
 
 export const metadata = { title: 'PDV — Novo pedido' };
 
-export default async function PosPage() {
+export default async function PosPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ mesa?: string | string[] }>;
+}) {
   if (!(await isActiveStoreFeatureIncluded('pos'))) {
     return <FeatureNotIncluded feature="pos" />;
   }
-  const workspace = await getPosWorkspace();
-  return <PosWorkspace initialData={workspace} />;
+  const [workspace, { mesa }] = await Promise.all([getPosWorkspace(), searchParams]);
+  return (
+    <PosWorkspace
+      initialData={workspace}
+      initialTableId={typeof mesa === 'string' ? mesa : undefined}
+    />
+  );
 }

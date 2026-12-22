@@ -117,7 +117,8 @@ export async function processOrderOutboxMessage(
     if (payload.orderId !== current.orderId || payload.version !== current.aggregateVersion) {
       throw new Error('Order event payload does not match its outbox aggregate.');
     }
-    if (current.eventType === 'ORDER_COMPLETED') {
+    // Mesa pode ser paga depois de servida: as projeções conferem DELIVERED + PAID.
+    if (current.eventType === 'ORDER_COMPLETED' || current.eventType === 'PAYMENT_UPDATED') {
       await db.$transaction(async (tx) => {
         await processLoyaltyForOrder(tx, {
           tenantId: current.tenantId,

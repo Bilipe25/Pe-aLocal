@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { OrderStatus, PaymentStatus } from '@prisma/client';
 import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -486,7 +487,16 @@ export function OrdersPanel({
       if (isOrderVersionOnBoard(queryClient, storeId, event.orderId, event.version)) return;
       scheduleRefresh([event.orderId]);
     },
-    onDiningRoomUpdated: () => scheduleRefresh([], true),
+    onDiningRoomUpdated: (event) => {
+      scheduleRefresh([], true);
+      if (event.reason !== 'REQUEST_OPENED') return;
+      void soundRef.current.play();
+      toast.warning('Uma mesa chamou a equipe.', {
+        id: `dining-request:${event.sessionId}`,
+        duration: 20_000,
+        action: { label: 'Abrir Salão', onClick: () => router.push('/dashboard/dining-room') },
+      });
+    },
     onReconcileRequired: () => scheduleRefresh([], true),
   });
   const pollingInterval = orderPollingInterval(connectionState);

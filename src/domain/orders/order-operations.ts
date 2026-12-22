@@ -117,7 +117,7 @@ export function getOrderStageLabel(status: OrderStatus, modality: OrderModality)
     case 'OUT_FOR_DELIVERY':
       return 'Em entrega';
     case 'DELIVERED':
-      return 'Concluído';
+      return modality === 'DINE_IN' ? 'Servido' : 'Concluído';
     case 'CANCELLED':
       return 'Cancelado';
   }

@@ -1,5 +1,5 @@
 import { BusinessRuleError } from '@/server/errors';
-import type { OrderStatus, PaymentMethod, PaymentStatus } from '@/types';
+import type { OrderModality, OrderStatus, PaymentMethod, PaymentStatus } from '@/types';
 
 export type PaymentOperation =
   | 'REPORT_BY_CUSTOMER'
@@ -14,6 +14,8 @@ export interface PaymentWorkflowContext {
   readonly status: PaymentStatus;
   readonly method: PaymentMethod;
   readonly orderStatus: OrderStatus;
+  /** Na mesa a conta é paga depois de servir; nas outras modalidades, não. */
+  readonly modality?: OrderModality;
 }
 
 const PAYMENT_TRANSITIONS: Record<PaymentStatus, readonly PaymentStatus[]> = {
@@ -86,7 +88,11 @@ export function canTransitionPayment(
   if (!getAllowedPaymentTransitions(context).includes(target)) return false;
   if (!operationMatchesMethod(context, operation)) return false;
 
-  if (context.orderStatus === 'DELIVERED' && operation !== 'REFUND') {
+  if (
+    context.orderStatus === 'DELIVERED' &&
+    context.modality !== 'DINE_IN' &&
+    operation !== 'REFUND'
+  ) {
     return false;
   }
 

@@ -50,10 +50,10 @@ export const ORDER_ACTION_PRESENTATION: Record<OrderOperationalAction, OrderActi
       'border border-border bg-surface text-text-primary hover:bg-surface-secondary shadow-none',
   },
   COMPLETE_DINE_IN: {
-    label: 'Entregue na mesa',
-    compactLabel: 'Entregue',
-    errorVerb: 'marcar como entregue na mesa o pedido',
-    successMessage: 'Pedido entregue na mesa.',
+    label: 'Marcar como servido',
+    compactLabel: 'Servido',
+    errorVerb: 'marcar como servido o pedido',
+    successMessage: 'Pedido servido na mesa.',
     className:
       'border border-border bg-surface text-text-primary hover:bg-surface-secondary shadow-none',
   },

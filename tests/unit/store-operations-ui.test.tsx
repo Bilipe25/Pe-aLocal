@@ -33,9 +33,10 @@ it('mantém os valores do lote ao informar uma mesa existente e permite corrigir
   render(
     <DiningTablesManager
       storeId={store.id}
-      storeName={store.name}
+      cardStore={{ name: store.name, logoUrl: null, color: null }}
       enabled
       canManage
+      acceptsPayment
       siteOrigin="https://example.org"
       initialTables={[
         {
@@ -45,6 +46,7 @@ it('mantém os valores do lote ao informar uma mesa existente e permite corrigir
           isActive: true,
           sortOrder: 1,
           version: 1,
+          canDelete: false,
         },
       ]}
     />,
@@ -122,9 +124,10 @@ it('não sugere criar mesas para quem só pode consultar', () => {
   render(
     <DiningTablesManager
       storeId={store.id}
-      storeName={store.name}
+      cardStore={{ name: store.name, logoUrl: null, color: null }}
       enabled
       canManage={false}
+      acceptsPayment
       siteOrigin="https://example.org"
       initialTables={[]}
     />,

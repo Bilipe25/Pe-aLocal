@@ -184,6 +184,7 @@ export class CheckoutError extends DomainError {
       | 'COUPON_INVALID'
       | 'PAYMENT_CREATION_FAILED'
       | 'STORE_UNAVAILABLE'
+      | 'DINING_TABLE_CHANGED'
       | 'SCHEDULE_UNAVAILABLE',
     message: string,
     statusCode: 400 | 409 | 413 | 422 = 422,

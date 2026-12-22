@@ -158,6 +158,7 @@ export function CustomerOrderTracking({
   initialState,
   publicVapidKey,
   automaticPayment = false,
+  rebuildBaseHref = `/${encodeURIComponent(storeSlug)}`,
   storeWhatsapp = null,
   storeName,
   storeId,
@@ -170,6 +171,8 @@ export function CustomerOrderTracking({
   initialState: CustomerOrderTrackingStateDTO;
   publicVapidKey?: string | null;
   automaticPayment?: boolean;
+  /** Cardápio para refazer o pedido: na mesa é o do QR Code, não o da entrega. */
+  rebuildBaseHref?: string;
   storeWhatsapp?: string | null;
   storeName?: string;
   /** Com a loja informada, o pedido concluído oferece "Pedir de novo". */
@@ -236,7 +239,9 @@ export function CustomerOrderTracking({
       : state.status === 'READY'
         ? state.modality === 'PICKUP'
           ? 'Seu pedido está pronto para retirada.'
-          : 'Seu pedido está pronto e aguarda a saída para entrega.'
+          : state.modality === 'DINE_IN'
+            ? 'Seu pedido está pronto e já vai para a sua mesa.'
+            : 'Seu pedido está pronto e aguarda a saída para entrega.'
         : state.status === 'DELIVERED'
           ? deliveredDescription[state.modality]
           : presentation.description;
@@ -254,9 +259,9 @@ export function CustomerOrderTracking({
       const cart = useCartStore.getState();
       cart.setStore(backup.storeId, storeSlug);
       cart.restoreSnapshot(backup.snapshot, useCartStore.getState().revision);
-      navigate(`/${encodeURIComponent(storeSlug)}/cart`);
+      navigate(`${rebuildBaseHref}/cart`);
     } catch {
-      navigate(`/${encodeURIComponent(storeSlug)}`);
+      navigate(rebuildBaseHref);
     }
   };
 

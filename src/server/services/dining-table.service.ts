@@ -9,12 +9,19 @@ import {
   diningTableMutationSchema,
   diningTableTokenSchema,
   renameDiningTableSchema,
+  reorderDiningTablesSchema,
   setDiningTableActiveSchema,
   type CreateDiningTablesBatchInput,
+  type DeleteDiningTableInput,
   type RenameDiningTableInput,
+  type ReorderDiningTablesInput,
   type RotateDiningTableTokenInput,
   type SetDiningTableActiveInput,
 } from '@/schemas/dining-table';
+import {
+  isMercadoPagoEnabled,
+  isMercadoPagoOrdersCredentialReady,
+} from '@/lib/mercado-pago/config';
 import { requireTenantStoreAccess } from '@/server/auth';
 import { getDb, type DatabaseClient } from '@/server/database/client';
 import {
@@ -30,6 +37,8 @@ import {
   diningTableAdminSelect,
   findDiningTableByPublicToken,
   listDiningTables,
+  listUnusedDiningTableIds,
+  unusedDiningTableWhere,
 } from '@/server/repositories/dining-table.repository';
 
 function generateDiningTableToken() {
@@ -62,21 +71,51 @@ async function requireDiningTableEntitlement(
   }
 }
 
+export function isDineInOnlinePixAvailable(store: {
+  entitlement: { onlinePaymentsEnabled: boolean } | null;
+  settings: { paymentMode: string } | null;
+  paymentProviderConnections: readonly unknown[];
+}) {
+  return Boolean(
+    isMercadoPagoEnabled() &&
+    isMercadoPagoOrdersCredentialReady() &&
+    store.entitlement?.onlinePaymentsEnabled &&
+    store.settings?.paymentMode === 'ONLINE' &&
+    store.paymentProviderConnections.length > 0,
+  );
+}
+
 export async function getDiningTablesPage(storeId: string) {
   const { session, store } = await requireTenantStoreAccess(storeId, Permission.VIEW_DINING_TABLES);
-  const [entitlement, tables] = await Promise.all([
-    getDb().storeEntitlement.findFirst({
-      where: { tenantId: session.tenantId, storeId: store.id },
-      select: { dineInQrEnabled: true },
+  const [details, tables, unused] = await Promise.all([
+    getDb().store.findFirst({
+      where: { id: store.id, tenantId: session.tenantId },
+      select: {
+        entitlement: { select: { dineInQrEnabled: true, onlinePaymentsEnabled: true } },
+        settings: { select: { acceptsCash: true, acceptsCardInPerson: true, paymentMode: true } },
+        paymentProviderConnections: {
+          where: { provider: 'MERCADO_PAGO', status: 'ACTIVE' },
+          take: 1,
+          select: { id: true },
+        },
+      },
     }),
     listDiningTables(session.tenantId, store.id),
+    listUnusedDiningTableIds(session.tenantId, store.id),
   ]);
+  const unusedIds = new Set(unused.map((table) => table.id));
 
   return {
     store,
-    enabled: entitlement?.dineInQrEnabled === true,
+    enabled: details?.entitlement?.dineInQrEnabled === true,
+    acceptsPayment: Boolean(
+      details &&
+      (details.settings?.acceptsCash ||
+        details.settings?.acceptsCardInPerson ||
+        isDineInOnlinePixAvailable(details)),
+    ),
     canManage: session.tenantRole === 'OWNER' || session.tenantRole === 'MANAGER',
-    tables,
+    tables: tables.map((table) => ({ ...table, canDelete: unusedIds.has(table.id) })),
   };
 }
 
@@ -290,5 +329,89 @@ export async function rotateDiningTableToken(storeId: string, input: RotateDinin
       where: { id: parsed.tableId },
       select: diningTableAdminSelect,
     });
+  });
+}
+
+export async function deleteDiningTable(storeId: string, input: DeleteDiningTableInput) {
+  const { session, store } = await requireTenantStoreAccess(
+    storeId,
+    Permission.MANAGE_DINING_TABLES,
+  );
+  const parsed = parseOrThrow(diningTableMutationSchema.safeParse(input));
+  const scope = { id: parsed.tableId, tenantId: session.tenantId, storeId: store.id };
+
+  return getDb().$transaction(
+    async (tx) => {
+      const current = await tx.storeDiningTable.findFirst({
+        where: scope,
+        select: { label: true, version: true },
+      });
+      if (!current) throw new NotFoundError('Mesa');
+      if (current.version !== parsed.expectedVersion) throw new ConcurrencyError('A mesa');
+      const deleted = await tx.storeDiningTable.deleteMany({
+        where: { ...scope, version: parsed.expectedVersion, ...unusedDiningTableWhere },
+      });
+      if (deleted.count !== 1) {
+        throw new BusinessRuleError(
+          `${current.label} já teve pedidos e faz parte do histórico. Desative a mesa em vez de excluir.`,
+        );
+      }
+      await auditRepo.createAuditLog(
+        {
+          tenantId: session.tenantId,
+          storeId: store.id,
+          userId: session.userId,
+          action: 'DELETE',
+          entity: 'StoreDiningTable',
+          entityId: parsed.tableId,
+          metadata: { label: current.label },
+        },
+        tx,
+      );
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+  );
+}
+
+export async function reorderDiningTables(storeId: string, input: ReorderDiningTablesInput) {
+  const { session, store } = await requireTenantStoreAccess(
+    storeId,
+    Permission.MANAGE_DINING_TABLES,
+  );
+  const { tableIds } = parseOrThrow(reorderDiningTablesSchema.safeParse(input));
+
+  await getDb().$transaction(async (tx) => {
+    // Mesmo bloqueio da criação em lote: uma mesa nova não pode entrar no meio da troca.
+    await tx.$executeRaw`
+      SELECT pg_advisory_xact_lock(hashtextextended(${`dining-tables:${store.id}`}, 0))
+    `;
+    const current = await tx.storeDiningTable.findMany({
+      where: { tenantId: session.tenantId, storeId: store.id },
+      select: { id: true },
+    });
+    const known = new Set(current.map((table) => table.id));
+    if (known.size !== tableIds.length || tableIds.some((id) => !known.has(id))) {
+      throw new ConcurrencyError('A lista de mesas');
+    }
+    await tx.$executeRaw`
+      UPDATE "store_dining_tables" AS "table"
+      SET "sortOrder" = ("position"."index" - 1)::int
+      FROM unnest(${tableIds}::text[]) WITH ORDINALITY AS "position"("id", "index")
+      WHERE "table"."id" = "position"."id"
+        AND "table"."tenantId" = ${session.tenantId}
+        AND "table"."storeId" = ${store.id}
+    `;
+    await auditRepo.createAuditLog(
+      {
+        tenantId: session.tenantId,
+        storeId: store.id,
+        userId: session.userId,
+        action: 'UPDATE',
+        entity: 'StoreDiningTableBatch',
+        entityId: store.id,
+        metadata: { changedFields: ['sortOrder'], count: tableIds.length },
+      },
+      tx,
+    );
   });
 }

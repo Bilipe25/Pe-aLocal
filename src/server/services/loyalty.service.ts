@@ -328,7 +328,8 @@ async function verifiedIdentityForOrder(
   orderId: string,
 ) {
   const order = await tx.order.findFirst({
-    where: { id: orderId, tenantId, storeId, status: 'DELIVERED' },
+    // Pedido de mesa pode ser servido antes de pago: só conta para a fidelidade depois de pago.
+    where: { id: orderId, tenantId, storeId, status: 'DELIVERED', paymentStatus: 'PAID' },
     select: {
       id: true,
       deliveredAt: true,

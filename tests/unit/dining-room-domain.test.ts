@@ -2,16 +2,62 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildDiningSessionFinancialSummary,
+  buildDiningTableProgress,
   canAutoRolloverDiningSession,
   evaluateDiningSessionClose,
+  getDiningSessionLastActivity,
+  isDiningSessionStale,
+  splitDiningBill,
 } from '@/domain/dining-room';
 
 const order = (
   id: string,
   status: 'PENDING' | 'AWAITING_PAYMENT' | 'DELIVERED' | 'CANCELLED',
-  paymentStatus: 'PENDING' | 'PAID' | 'CANCELLED' | 'REFUNDED',
+  paymentStatus: 'PENDING' | 'PAID' | 'FAILED' | 'CANCELLED' | 'REFUNDED',
   total: number,
 ) => ({ id, status, paymentStatus, total });
+
+describe('andamento e divisão da conta', () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 7, 20, 18, minute));
+  const active = (status: 'PENDING' | 'PREPARING' | 'READY', minute: number, origin?: 'POS') => ({
+    ...order(`${status}-${minute}`, 'PENDING', 'PENDING', 1_000),
+    status,
+    origin: origin ?? ('DINE_IN_QR' as const),
+    statusChangedAt: at(minute),
+  });
+
+  it('mostra o que falta fazer e conta a espera desde o aviso mais antigo', () => {
+    expect(
+      buildDiningTableProgress({
+        orders: [active('PENDING', 20), active('PREPARING', 5), active('READY', 12)],
+        openRequests: [{ createdAt: at(15) }],
+      }),
+    ).toEqual({
+      newOrderCount: 1,
+      preparingOrderCount: 1,
+      readyOrderCount: 1,
+      waitingSince: at(12),
+      needsPresenceCheck: false,
+    });
+  });
+
+  it('pede para conferir a mesa só no primeiro pedido feito pelo QR', () => {
+    const check = (orders: ReturnType<typeof active>[]) =>
+      buildDiningTableProgress({ orders, openRequests: [] }).needsPresenceCheck;
+    expect(check([active('PENDING', 1)])).toBe(true);
+    expect(check([active('PENDING', 1, 'POS')])).toBe(false);
+    expect(check([active('PREPARING', 1), active('PENDING', 2)])).toBe(false);
+    expect(check([])).toBe(false);
+  });
+
+  it('divide a conta sem perder centavos', () => {
+    expect(splitDiningBill(10_000, 3)).toEqual([
+      { people: 2, amountCents: 3_333 },
+      { people: 1, amountCents: 3_334 },
+    ]);
+    expect(splitDiningBill(9_000, 3)).toEqual([{ people: 3, amountCents: 3_000 }]);
+  });
+});
 
 describe('domínio da sessão de mesa', () => {
   it('deriva total, pago, pendente, cancelado e reembolsado sem duplicar saldo', () => {
@@ -64,6 +110,39 @@ describe('domínio da sessão de mesa', () => {
       pendingCents: 0,
       paymentsRequiringAction: 1,
     });
+  });
+
+  it('Pix vencido ou recusado não prende a mesa', () => {
+    const orders = [
+      order('1', 'DELIVERED', 'PAID', 1_000),
+      order('2', 'CANCELLED', 'FAILED', 2_500),
+    ];
+    expect(buildDiningSessionFinancialSummary(orders)).toMatchObject({
+      totalConsideredCents: 1_000,
+      pendingCents: 0,
+      paymentsRequiringAction: 0,
+    });
+    expect(evaluateDiningSessionClose({ orders, openRequestCount: 0 }).canClose).toBe(true);
+    expect(canAutoRolloverDiningSession({ orders, openRequestCount: 0 })).toBe(true);
+  });
+
+  it('pagamento que falhou em pedido não cancelado continua pendente', () => {
+    const orders = [order('1', 'DELIVERED', 'FAILED', 1_000)];
+    expect(evaluateDiningSessionClose({ orders, openRequestCount: 0 }).canClose).toBe(false);
+  });
+
+  it('considera esquecido só após 6 h sem pedido nem chamado aberto', () => {
+    const openedAt = new Date('2026-12-15T10:00:00.000Z');
+    const orders = [{ createdAt: new Date('2026-12-15T12:00:00.000Z') }];
+    const last = getDiningSessionLastActivity({ openedAt, orders, openRequests: [] });
+    expect(isDiningSessionStale(last, new Date('2026-12-15T17:59:59.000Z'))).toBe(false);
+    expect(isDiningSessionStale(last, new Date('2026-12-15T18:00:00.000Z'))).toBe(true);
+    const withCall = getDiningSessionLastActivity({
+      openedAt,
+      orders,
+      openRequests: [{ createdAt: new Date('2026-12-15T17:00:00.000Z') }],
+    });
+    expect(isDiningSessionStale(withCall, new Date('2026-12-15T18:00:00.000Z'))).toBe(false);
   });
 
   it('só permite rollover quando existe histórico e tudo está resolvido', () => {

@@ -25,6 +25,7 @@ import { getRateLimiter, RATE_LIMITS } from '@/server/rate-limit';
 import { createOrder } from '@/server/repositories/order.repository';
 import { isDeployedRuntime } from '@/server/runtime-environment';
 import { getEffectiveStoreAvailabilityForTenant } from '@/server/services/store-availability.service';
+import { getDiningVisit } from '@/server/services/dining-table-session.service';
 import { resolveDiningTableContext } from '@/server/services/dining-table.service';
 import { dispatchCommittedOrderEvents } from '@/server/services/order-event-dispatch.service';
 import {
@@ -325,6 +326,8 @@ export async function createDineInOrderAction(
   tableToken: string,
   rawInput: unknown,
   rawPaymentContext?: unknown,
+  /** Atendimento que o aparelho já tinha: detecta quem mudou de mesa. */
+  visitSessionToken?: unknown,
 ): Promise<ActionResult<CreateOrderData>> {
   const startedAt = performance.now();
   const correlationId = crypto.randomUUID();
@@ -374,6 +377,17 @@ export async function createDineInOrderAction(
     }
     if (!ipRateLimit.allowed || !tableRateLimit.allowed) {
       throw new RateLimitError('Muitos pedidos em sequência. Aguarde um minuto.');
+    }
+
+    if (visitSessionToken !== undefined) {
+      const visit = await getDiningVisit(visitSessionToken);
+      if (visit.state === 'OPEN' && visit.tableToken !== tableToken) {
+        throw new CheckoutError(
+          'DINING_TABLE_CHANGED',
+          `Seu atendimento foi para a ${visit.tableLabel}. Continue por lá para o pedido chegar no lugar certo.`,
+          409,
+        );
+      }
     }
 
     const order = await createOrder({ input: parsed.data, tableToken });

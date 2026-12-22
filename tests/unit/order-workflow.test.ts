@@ -79,7 +79,7 @@ describe('máquina de estados de pedidos', () => {
       });
     }
 
-    it('bloqueia despacho e conclusão da mesa enquanto o pagamento presencial está pendente', () => {
+    it('permite servir a mesa antes de receber e depois cobra o pagamento', () => {
       const dineIn = context({
         status: 'READY',
         modality: 'DINE_IN',
@@ -87,11 +87,15 @@ describe('máquina de estados de pedidos', () => {
         paymentStatus: 'PENDING',
       });
       expect(canTransitionOrder(dineIn, 'OUT_FOR_DELIVERY')).toBe(false);
-      expect(canTransitionOrder(dineIn, 'DELIVERED')).toBe(false);
-      expect(getNextOperationalAction(dineIn)).toBe('CONFIRM_PAYMENT');
-      expect(getNextOperationalAction({ ...dineIn, paymentStatus: 'PAID' })).toBe(
-        'COMPLETE_DINE_IN',
-      );
+      expect(canTransitionOrder(dineIn, 'DELIVERED')).toBe(true);
+      expect(getNextOperationalAction(dineIn)).toBe('COMPLETE_DINE_IN');
+      expect(canTransitionOrder({ ...dineIn, paymentStatus: 'FAILED' }, 'DELIVERED')).toBe(false);
+
+      const served = { ...dineIn, status: 'DELIVERED' as const };
+      expect(getNextOperationalAction(served)).toBe('CONFIRM_PAYMENT');
+      expect(getAllowedOrderTransitions(served)).toEqual(['CANCELLED']);
+      expect(getAllowedOrderTransitions({ ...served, paymentStatus: 'PAID' })).toEqual([]);
+      expect(getAllowedOrderTransitions({ ...served, modality: 'PICKUP' })).toEqual([]);
     });
 
     it('assert aceita todas as transições válidas sem efeitos colaterais', () => {
@@ -264,7 +268,7 @@ describe('máquina de estados de pedidos', () => {
         DISPATCH_FOR_DELIVERY: 'Despachar para entrega',
         CONFIRM_PAYMENT: 'Confirmar pagamento',
         COMPLETE_PICKUP: 'Concluir retirada',
-        COMPLETE_DINE_IN: 'Entregar na mesa',
+        COMPLETE_DINE_IN: 'Marcar como servido',
         COMPLETE_DELIVERY: 'Concluir entrega',
       };
 
