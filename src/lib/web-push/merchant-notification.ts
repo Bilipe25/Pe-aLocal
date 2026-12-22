@@ -208,6 +208,42 @@ export function buildMerchantDiningRequestNotification(input: {
 }
 
 /** Aviso de alerta de pagamento online; abre a tela de Pagamentos da loja. */
+export function buildMerchantPrintingStoppedNotification(input: {
+  origin: string;
+  storeId: string;
+  storeName: string;
+  stationName: string | null;
+}) {
+  const relativeUrl = '/dashboard/orders';
+  const tag = `pedidolocal-printing-${input.storeId}`;
+  return {
+    topic: `pl-print-${input.storeId.slice(0, 18)}`,
+    payload: {
+      web_push: 8030,
+      notification: {
+        title: `${input.storeName}: a impressão parou`.slice(0, 120),
+        body: input.stationName
+          ? `Há pedido aceito sem comanda. Abra o painel no computador “${input.stationName}”.`
+          : 'Há pedido aceito sem comanda. Escolha o computador que imprime em Minha loja.',
+        navigate: new URL(relativeUrl, input.origin).toString(),
+        icon: new URL('/pwa/painel-icon-v1-192.png', input.origin).toString(),
+        tag,
+        lang: 'pt-BR',
+        dir: 'ltr',
+        renotify: true,
+        requireInteraction: true,
+      },
+      pedidolocal: {
+        schemaVersion: 1,
+        audience: 'merchant',
+        type: 'printing-stopped',
+        relativeUrl,
+        tag,
+      },
+    },
+  } as const;
+}
+
 export function buildMerchantPaymentAlertNotification(input: {
   origin: string;
   storeId: string;

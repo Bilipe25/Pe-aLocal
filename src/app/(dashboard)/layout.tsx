@@ -9,6 +9,7 @@ import { QueryProvider } from '@/providers/query-provider';
 import { DashboardShell } from '@/components/dashboard/dashboard-shell';
 import { DashboardOperationsProvider } from '@/components/dashboard/dashboard-operations-context';
 import { SubscriptionNotice } from '@/features/billing/components/subscription-notice';
+import { AutoPrintAgent } from '@/features/printing/auto-print-agent';
 import { SetupStepBar } from '@/features/stores/components/setup-step-bar';
 import { getStorefrontUrl } from '@/lib/storefront/urls';
 import { getStoreAvailabilityStateForTenant } from '@/server/services/store-availability.service';
@@ -229,6 +230,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
                   storeName={activeStore.name}
                 />
               </Suspense>
+            ) : null}
+            {activeStore &&
+            isStoreFeatureAvailable(activeContext?.store.entitlement ?? {}, 'orderPrinting') &&
+            hasTenantPermission(session.tenantRole, Permission.VIEW_ORDER_DETAILS) ? (
+              <AutoPrintAgent key={activeStore.id} storeId={activeStore.id} />
             ) : null}
             <Suspense fallback={null}>
               <SetupStepBar storeId={activeStore?.id ?? null} />

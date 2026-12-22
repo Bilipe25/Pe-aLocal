@@ -89,10 +89,10 @@ export const STORE_FEATURE_DEFINITIONS = {
   },
   orderPrinting: {
     key: 'orderPrinting',
-    label: 'Impressão / comandas',
-    description: 'Impressão automática e manual de pedidos e comandas.',
+    label: 'Impressão automática',
+    description: 'A comanda sai sozinha na impressora quando a loja aceita o pedido.',
     entitlementField: 'orderPrintingEnabled',
-    implementationStatus: 'COMING_SOON',
+    implementationStatus: 'AVAILABLE',
   },
 } as const;
 

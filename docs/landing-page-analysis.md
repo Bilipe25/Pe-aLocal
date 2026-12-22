@@ -154,7 +154,7 @@ A página não fica pronta sem estas decisões do dono do produto:
 
 5. **Taxas de pagamento.** O Pix automático usa o Mercado Pago, que cobra a própria taxa. A página precisa dizer isso ("taxa do Mercado Pago, sem acréscimo nosso").
 
-6. **Impressão de pedidos.** `orderPrintingEnabled` está desligado nos três planos (`plans.ts:34`; nenhum plano liga). **Não anunciar impressão** até decidir em que plano ela entra.
+6. **Impressão de pedidos.** *(Decidido: imprimir pelo botão em todos os planos; automática no Profissional e no Completo.)* Só anunciar depois das migrations de impressão (veja `docs/operations/printing.md`) em produção e do teste em impressora térmica.
 
 7. **Programa "Lojas fundadoras"**, para gerar prova social honesta: as primeiras 20–30 lojas pagam preço travado ou têm desconto em troca de depoimento, foto e autorização para citar o nome.
 

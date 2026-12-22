@@ -39,7 +39,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { toast } from 'sonner';
 
 import { isFlavorPricing, selectedOptionIdsCharge } from '@/domain/catalog/option-pricing';
 import {
@@ -89,12 +89,14 @@ import {
 } from '../actions';
 import {
   PosPixQr,
-  PosPrintSheets,
   type PosAutoPrint,
-  type PosPaperWidth,
   type PosPrintableOrder,
+  posPrintSheets,
   type PosPrintTarget,
 } from './pos-print';
+import { runOrderQuery } from '@/features/orders/query-client';
+import { readPaperWidth, rememberPaperWidth, type PaperWidth } from '@/features/printing/paper';
+import { printThermal } from '@/features/printing/thermal-print';
 import { addCartLine, describeCartLine, replaceCartLine, type PosCartLine } from '../pos-cart';
 import {
   isInvalidPosMoney,
@@ -145,7 +147,6 @@ const POS_SHORTCUTS: Array<[string, string]> = [
   ['N', 'Na tela de pedido criado: começar outro'],
   ['?', 'Mostrar estes atalhos'],
 ];
-const PAPER_STORAGE_KEY = 'pedidolocal:pos-paper';
 const AUTO_PRINT_STORAGE_KEY = 'pedidolocal:pos-autoprint';
 
 type Workspace = Awaited<ReturnType<typeof getPosWorkspace>>;
@@ -747,8 +748,7 @@ export function PosWorkspace({
     notificationPending: boolean;
     printable: PosPrintableOrder;
   } | null>(null);
-  const [printTarget, setPrintTarget] = useState<PosPrintTarget | null>(null);
-  const [paper, setPaper] = useState<PosPaperWidth>('80');
+  const [paper, setPaper] = useState<PaperWidth>('80');
   const [autoPrint, setAutoPrint] = useState<PosAutoPrint>('none');
   const autoPrintedRef = useRef<string | null>(null);
   const submittingRef = useRef(false);
@@ -1603,24 +1603,58 @@ export function PosWorkspace({
     };
   }
 
-  function printOrder(target: PosPrintTarget) {
-    flushSync(() => setPrintTarget(target));
-    window.print();
+  function printOrder(target: PosPrintTarget, reprint = false) {
+    if (!success) return;
+    printThermal(
+      posPrintSheets(success.printable, target, reprint),
+      paper,
+      `Pedido ${success.orderNumber}`,
+    ).catch(() => toast.error('Não foi possível imprimir. Tente de novo.'));
+  }
+
+  /** Tocou em Imprimir comanda: sai sempre, marcada se já tinha saído. */
+  async function printTicketAgain(orderId: string) {
+    const result = await runOrderQuery('printPosTicket', { orderId, manual: true }).catch(
+      () => null,
+    );
+    printOrder('ticket', result?.success ? result.data.reprint : false);
+  }
+
+  async function autoPrintOrder(orderId: string, target: PosPrintTarget) {
+    let printed = target;
+    if (target !== 'receipt') {
+      // A mesma comanda pode sair pela impressão automática da loja: só um dos dois imprime.
+      const reservation = await runOrderQuery('printPosTicket', { orderId, manual: false }).catch(
+        () => null,
+      );
+      if (!reservation?.success) {
+        toast.warning('Confira se a comanda saiu na cozinha.', {
+          description: 'Não deu para confirmar pela internet. Se não saiu, toque em Imprimir.',
+        });
+      }
+      if (!reservation?.success || !reservation.data.print) {
+        if (target === 'ticket') return;
+        printed = 'receipt';
+      }
+    }
+    printOrder(printed);
   }
 
   // Impressão automática configurada no aparelho, uma vez por pedido.
   useEffect(() => {
     if (!success || autoPrint === 'none' || autoPrintedRef.current === success.orderId) return;
     autoPrintedRef.current = success.orderId;
-    const timeout = window.setTimeout(() => printOrder(autoPrint), 200);
+    const { orderId } = success;
+    const timeout = window.setTimeout(() => void autoPrintOrder(orderId, autoPrint), 200);
     return () => window.clearTimeout(timeout);
+    // Uma vez por pedido: mudar a largura do papel depois não pode reimprimir.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [success, autoPrint]);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
       try {
-        const storedPaper = window.localStorage.getItem(PAPER_STORAGE_KEY);
-        if (storedPaper === '58' || storedPaper === '80') setPaper(storedPaper);
+        setPaper(readPaperWidth());
         const storedAuto = window.localStorage.getItem(AUTO_PRINT_STORAGE_KEY);
         if (
           storedAuto === 'receipt' ||
@@ -1819,7 +1853,11 @@ export function PosWorkspace({
             <Button size="lg" variant="outline" onClick={() => printOrder('receipt')}>
               <Printer aria-hidden="true" /> Imprimir comprovante
             </Button>
-            <Button size="lg" variant="outline" onClick={() => printOrder('ticket')}>
+            <Button
+              size="lg"
+              variant="outline"
+              onClick={() => void printTicketAgain(success.orderId)}
+            >
               <ChefHat aria-hidden="true" /> Imprimir comanda
             </Button>
             {whatsappUrl ? (
@@ -1837,9 +1875,9 @@ export function PosWorkspace({
                 className="border-border bg-surface mt-1 h-11 w-full rounded-lg border px-3"
                 value={paper}
                 onChange={(event) => {
-                  const value = event.target.value as PosPaperWidth;
+                  const value = event.target.value as PaperWidth;
                   setPaper(value);
-                  rememberPrintSetting(PAPER_STORAGE_KEY, value);
+                  rememberPaperWidth(value);
                 }}
               >
                 <option value="80">Bobina 80 mm</option>
@@ -1868,7 +1906,6 @@ export function PosWorkspace({
             </p>
           </div>
         </section>
-        <PosPrintSheets order={receipt} target={printTarget} paper={paper} />
       </main>
     );
   }

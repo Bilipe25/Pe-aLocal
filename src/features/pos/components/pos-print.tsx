@@ -1,13 +1,12 @@
 'use client';
 
 import encodeQR from 'qr';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { useMemo, type ReactNode } from 'react';
 
+import { ReprintBanner } from '@/features/printing/order-ticket';
 import { formatCurrency } from '@/lib/utils';
 
 export type PosPrintTarget = 'receipt' | 'ticket' | 'both';
-export type PosPaperWidth = '80' | '58';
 export type PosAutoPrint = 'none' | PosPrintTarget;
 
 export interface PosPrintableOrder {
@@ -146,9 +145,10 @@ function Receipt({ order }: { order: PosPrintableOrder }) {
   );
 }
 
-function KitchenTicket({ order }: { order: PosPrintableOrder }) {
+function KitchenTicket({ order, reprint }: { order: PosPrintableOrder; reprint: boolean }) {
   return (
     <section className="pos-print-sheet pos-print-ticket" aria-label="Comanda">
+      {reprint ? <ReprintBanner /> : null}
       <p className="pos-print-center pos-print-big">{orderNumberLabel(order.orderNumber)}</p>
       <p className="pos-print-center pos-print-strong">
         {MODALITY_LABEL[order.modality]}
@@ -186,70 +186,18 @@ function KitchenTicket({ order }: { order: PosPrintableOrder }) {
   );
 }
 
-/**
- * Folhas para impressora de cupom, fora do layout do painel (portal no <body>).
- * Na tela não aparecem; na impressão, só elas saem, no tamanho da bobina.
- */
-export function ThermalPrintRoot({
-  paper,
-  children,
-}: {
-  paper: PosPaperWidth;
-  children: ReactNode;
-}) {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => {
-    const timeout = window.setTimeout(() => setMounted(true), 0);
-    return () => window.clearTimeout(timeout);
-  }, []);
-  if (!mounted) return null;
-  const width = paper === '58' ? '58mm' : '80mm';
-  const contentWidth = paper === '58' ? '52mm' : '72mm';
-  return createPortal(
-    <div className="pos-print-root" data-paper={paper}>
-      <style>{`
-        @media screen { .pos-print-root { display: none !important; } }
-        @media print {
-          @page { size: ${width} auto; margin: 3mm; }
-          body > *:not(.pos-print-root) { display: none !important; }
-          html, body { background: #fff !important; }
-          .pos-print-root { display: block; width: ${contentWidth}; color: #000; font: 12px/1.35 ui-monospace, 'Courier New', monospace; }
-          .pos-print-root hr { border: 0; border-top: 1px dashed #000; margin: 6px 0; }
-          .pos-print-root p { margin: 0; }
-          .pos-print-row { display: flex; justify-content: space-between; gap: 8px; }
-          .pos-print-row span:last-child { white-space: nowrap; }
-          .pos-print-center { text-align: center; }
-          .pos-print-strong { font-weight: 700; }
-          .pos-print-big { font-size: 26px; font-weight: 800; }
-          .pos-print-ticket { font-size: 14px; }
-          .pos-print-item { font-size: 15px; }
-          .pos-print-line { margin: 4px 0; }
-          .pos-print-detail { padding-left: 10px; }
-          .pos-print-sheet + .pos-print-sheet { break-before: page; page-break-before: always; }
-        }
-      `}</style>
-      {children}
-    </div>,
-    document.body,
-  );
-}
-
-export function PosPrintSheets({
-  order,
-  target,
-  paper,
-}: {
-  order: PosPrintableOrder | null;
-  target: PosPrintTarget | null;
-  paper: PosPaperWidth;
-}) {
-  if (!order || !target) return null;
-  return (
-    <ThermalPrintRoot paper={paper}>
-      {target !== 'ticket' ? <Receipt order={order} /> : null}
-      {target !== 'receipt' ? <KitchenTicket order={order} /> : null}
-    </ThermalPrintRoot>
-  );
+/** Folhas da venda, na ordem de impressão: comprovante e comanda. */
+export function posPrintSheets(
+  order: PosPrintableOrder,
+  target: PosPrintTarget,
+  reprint = false,
+): ReactNode[] {
+  return [
+    ...(target !== 'ticket' ? [<Receipt key="receipt" order={order} />] : []),
+    ...(target !== 'receipt'
+      ? [<KitchenTicket key="ticket" order={order} reprint={reprint} />]
+      : []),
+  ];
 }
 
 /** QR Code do "Pix copia e cola", grande o bastante para ler do outro lado do balcão. */

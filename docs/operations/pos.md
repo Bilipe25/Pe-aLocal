@@ -116,7 +116,7 @@ Ordem única: ofertas automáticas → cupom → desconto manual → frete. A ba
 
 Atalhos: `/` busca, `Alt+1/2/3` troca modalidade, `Alt+H` coloca em espera e `?` mostra ajuda. Eles não disparam durante edição de inputs. Modo foco recobre a navegação sem mudar domínio ou autorização.
 
-Impressão permanece `SKIPPED`: `orderPrinting` está `COMING_SOON`; não há impressão fiscal ou browser print improvisado.
+Impressão: comprovante, comanda, vias do pedido na Central e conta da mesa usam `printThermal` (`src/features/printing`), que monta a folha num iframe sem endereço e mede a altura para informar o tamanho exato da bobina ao navegador. Cada via é um trabalho separado, para a impressora cortar o papel entre elas. A largura (58 ou 80 mm) é lembrada por computador. Não há impressão fiscal. A impressão automática está em [printing.md](printing.md).
 
 ### Migration, rollout e rollback V2
 

@@ -87,7 +87,9 @@ function validDiningRoomTarget(target) {
 }
 
 function validMerchantTarget(target, type) {
-  if (type === 'test') return target.pathname === '/dashboard/orders' && !target.search;
+  if (type === 'test' || type === 'printing-stopped') {
+    return target.pathname === '/dashboard/orders' && !target.search;
+  }
   if (type === 'payment-alert') return validPaymentAlertPath(target);
   if (type === 'dining-request') return validDiningRoomTarget(target);
   if (type !== 'new-order' || target.pathname !== '/dashboard/orders/open') return false;

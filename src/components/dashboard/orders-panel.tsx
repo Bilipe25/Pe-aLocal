@@ -46,6 +46,7 @@ import type {
   OrderQueueItemDTO,
 } from '@/types/order-query';
 import { OrderCard } from './order-card';
+import { PrintAlerts } from '@/features/printing/print-alerts';
 import { OrderCardMenu } from './order-card-menu';
 import { OrderCardPrimaryAction } from './order-card-primary-action';
 import {
@@ -789,6 +790,8 @@ export function OrdersPanel({
           </p>
         )}
 
+        {!historyMode ? <PrintAlerts storeId={storeId} /> : null}
+
         {staleOnly ? (
           <div className="border-border bg-surface flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3">
             <strong>Pedidos abertos há mais de 24 h</strong>
@@ -939,7 +942,10 @@ export function OrdersPanel({
                     }
                     menu={
                       <OrderCardMenu
+                        orderId={order.id}
                         orderNumber={order.orderNumber}
+                        modality={order.modality}
+                        canCancel
                         onOpen={() => setSelectedOrderId(order.id)}
                       />
                     }
@@ -1111,12 +1117,13 @@ export function OrdersPanel({
                                 />
                               }
                               menu={
-                                order.nextActionLabel ? (
-                                  <OrderCardMenu
-                                    orderNumber={order.orderNumber}
-                                    onOpen={() => setSelectedOrderId(order.id)}
-                                  />
-                                ) : null
+                                <OrderCardMenu
+                                  orderId={order.id}
+                                  orderNumber={order.orderNumber}
+                                  modality={order.modality}
+                                  canCancel={Boolean(order.nextActionLabel)}
+                                  onOpen={() => setSelectedOrderId(order.id)}
+                                />
                               }
                             />
                           ))

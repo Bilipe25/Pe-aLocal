@@ -52,6 +52,7 @@ const PROFESSIONAL: StorePlanEntitlement = {
   operationalSlaEnabled: true,
   kdsEnabled: true,
   advancedReportsEnabled: true,
+  orderPrintingEnabled: true,
   dineInQrEnabled: true,
   combosPromotionsEnabled: true,
   posEnabled: true,
@@ -85,7 +86,7 @@ export const STORE_PLANS: Record<
     key: 'PROFESSIONAL',
     label: 'Profissional',
     description:
-      'Inclui PDV, cozinha (KDS), mesas com QR, promoções, pagamento online e relatórios.',
+      'Inclui PDV, cozinha (KDS), impressão automática, mesas com QR, promoções, pagamento online e relatórios.',
     entitlement: PROFESSIONAL,
   },
   COMPLETE: {

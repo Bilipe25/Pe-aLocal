@@ -136,6 +136,22 @@ enum OrderStatus {
   CANCELLED
 }
 
+/// Via da comanda.
+enum OrderPrintCopy {
+  KITCHEN
+  COURIER
+  /// Papel que avisa a cozinha de que um pedido já impresso foi cancelado.
+  CANCELLATION
+}
+
+/// CLAIMED = reservada pelo computador que imprime, ainda sem confirmação.
+enum OrderPrintStatus {
+  CLAIMED
+  PRINTED
+  FAILED
+  DISMISSED
+}
+
 enum PaymentStatus {
   PENDING
   CUSTOMER_REPORTED_PAID
@@ -668,9 +684,9 @@ model Tenant {
   customerReturnRecipients       CustomerReturnCampaignRecipient[]
   customerReturnOrders           CustomerReturnCampaignOrder[]
   communicationPreferences       ConsumerCommunicationPreference[]
+  customerProfiles               CustomerProfile[]
 
   @@map("tenants")
-  customerProfiles CustomerProfile[]
 }
 
 model TenantMember {
@@ -770,6 +786,7 @@ model Store {
   diningTableSessions            DiningTableSession[]
   diningTableServiceRequests     DiningTableServiceRequest[]
   posDrafts                      PosDraft[]
+  printSettings                  StorePrintSettings?
   posTerminals                   StorePosTerminal[]
   posShortcuts                   StorePosShortcut[]
   posManualDiscounts             PosManualDiscountLedger[]
@@ -2275,6 +2292,7 @@ model Order {
   statusHistory                  OrderStatusHistory[]
   review                         OrderReview?
   internalNotes                  OrderInternalNote[]
+  printJobs                      OrderPrintJob[]
   payment                        Payment?
   outboxEvents                   OrderOutboxEvent[]
   paymentHistory                 PaymentStatusHistory[]
@@ -2628,6 +2646,57 @@ model CustomerReturnCampaignOrder {
   @@index([recipientId, completedAt])
   @@index([tenantId, storeId, orderId])
   @@map("customer_return_campaign_orders")
+}
+
+/// Impressão automática de comandas da loja. Sem linha = desligada.
+model StorePrintSettings {
+  id               String    @id @default(uuid())
+  tenantId         String
+  storeId          String    @unique
+  autoPrintEnabled Boolean   @default(false)
+  kitchenCopy      Boolean   @default(true)
+  courierCopy      Boolean   @default(true)
+  /// Largura da bobina em milímetros: 58 ou 80.
+  paperWidthMm     Int       @default(80)
+  /// Pedidos aceitos antes disso nunca são impressos sozinhos.
+  autoPrintSince   DateTime?
+  /// Identificador aleatório guardado no navegador do computador que imprime.
+  stationId        String?
+  stationName      String?   @db.VarChar(60)
+  stationSeenAt    DateTime?
+  /// Último aviso no celular da equipe de que a impressão parou.
+  stationAlertedAt DateTime?
+  updatedById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  store Store @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([storeId, tenantId])
+  @@map("store_print_settings")
+}
+
+/// Uma linha por via de cada pedido: é o que impede imprimir duas vezes.
+model OrderPrintJob {
+  id         String           @id @default(uuid())
+  tenantId   String
+  storeId    String
+  orderId    String
+  copy       OrderPrintCopy
+  status     OrderPrintStatus @default(CLAIMED)
+  /// Computador que reservou; null quando saiu pelo PDV ou pelo botão Imprimir.
+  stationId  String?
+  claimedAt  DateTime         @default(now())
+  /// Última vez que saiu.
+  printedAt  DateTime?
+  /// Quantas vezes foi mandada para a impressora. 0 = dispensada sem imprimir.
+  printCount Int              @default(1)
+
+  order Order @relation(fields: [orderId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Cascade)
+
+  @@unique([orderId, copy])
+  @@index([tenantId, storeId, status, claimedAt])
+  @@map("order_print_jobs")
 }
 
 model OrderInternalNote {

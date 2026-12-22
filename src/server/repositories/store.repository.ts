@@ -277,6 +277,7 @@ export async function findStoreScopeById(id: string, tenantId: string) {
           advancedReportsEnabled: true,
           operationalSlaEnabled: true,
           operationalSlaEnabledAt: true,
+          orderPrintingEnabled: true,
           dineInQrEnabled: true,
           combosPromotionsEnabled: true,
           posEnabled: true,

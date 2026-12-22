@@ -9,6 +9,7 @@ import {
   ListChecks,
   MapPin,
   Palette,
+  Printer,
   QrCode,
   Route,
   Settings,
@@ -87,6 +88,12 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
               ? '1 mesa ativa'
               : operations.activeTables + ' mesas ativas',
           visible: capabilities.viewDiningTables,
+        },
+        {
+          title: 'Impressão de comandas',
+          href: `${basePath}/printing`,
+          icon: Printer,
+          visible: capabilities.managePrinting,
         },
       ],
     },

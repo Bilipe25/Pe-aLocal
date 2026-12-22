@@ -20,6 +20,7 @@ vi.mock('@/features/orders/query-actions', () => ({
   getOrderInternalNotesAction: vi.fn(),
   getOrderNotificationSignalsAction: vi.fn(),
   getOrderQueueAction: vi.fn(),
+  getOrderTicketAction: vi.fn(),
 }));
 
 vi.mock('@/server/runtime-environment', () => ({ isDeployedRuntime: () => true }));

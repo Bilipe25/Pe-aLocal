@@ -2,7 +2,8 @@
 
 import { Check, Loader2, Minus, Plus, Printer, ReceiptText, Utensils } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -13,6 +14,8 @@ import {
   splitDiningBill,
 } from '@/domain/dining-room';
 import { DiningBillPrint } from '@/features/dining-room/dining-bill-print';
+import { readPaperWidth } from '@/features/printing/paper';
+import { printThermal } from '@/features/printing/thermal-print';
 import { formatCurrency } from '@/lib/utils';
 import type { DiningSessionDetailDto } from '@/types/dining-room';
 
@@ -64,7 +67,7 @@ export function DiningSessionBill({
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => new Set());
   const [people, setPeople] = useState(1);
   const [withServiceFee, setWithServiceFee] = useState(false);
-  const [printedAt, setPrintedAt] = useState<string | null>(null);
+  const [printing, setPrinting] = useState(false);
 
   const receivable = detail.orders.filter((order) => order.canReceive);
   const selected = receivable.filter((order) => !excluded.has(order.id));
@@ -72,15 +75,23 @@ export function DiningSessionBill({
   const feeCents = withServiceFee ? diningServiceFeeCents(selectedCents) : 0;
   const summary = detail.financialSummary;
 
-  useEffect(() => {
-    if (!printedAt) return;
-    // A folha entra no <body> no próximo ciclo; imprimir antes sairia em branco.
-    const timer = window.setTimeout(() => {
-      window.print();
-      setPrintedAt(null);
-    }, 80);
-    return () => window.clearTimeout(timer);
-  }, [printedAt]);
+  async function printBill() {
+    setPrinting(true);
+    try {
+      const sheet = (
+        <DiningBillPrint
+          detail={detail}
+          printedAt={new Date().toISOString()}
+          withServiceFee={withServiceFee}
+        />
+      );
+      await printThermal([sheet], readPaperWidth(), `Conta ${detail.table.label}`);
+    } catch {
+      toast.error('Não foi possível imprimir a conta. Tente de novo.');
+    } finally {
+      setPrinting(false);
+    }
+  }
 
   function toggle(orderId: string) {
     setExcluded((current) => {
@@ -197,8 +208,8 @@ export function DiningSessionBill({
           <Button
             type="button"
             variant="outline"
-            disabled={summary.consideredOrderCount === 0 || printedAt !== null}
-            onClick={() => setPrintedAt(new Date().toISOString())}
+            disabled={summary.consideredOrderCount === 0 || printing}
+            onClick={() => void printBill()}
           >
             <Printer aria-hidden="true" /> Imprimir conta
           </Button>
@@ -322,9 +333,6 @@ export function DiningSessionBill({
           </Badge>
         ) : null}
       </section>
-      {printedAt ? (
-        <DiningBillPrint detail={detail} printedAt={printedAt} withServiceFee={withServiceFee} />
-      ) : null}
     </>
   );
 }

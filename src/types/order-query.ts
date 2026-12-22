@@ -2,6 +2,8 @@ import type {
   OrderChangeSource,
   OrderModality,
   OrderOrigin,
+  OrderPrintCopy,
+  OrderPrintStatus,
   OrderStatus,
   PaymentMethodType,
   PaymentStatus,
@@ -294,6 +296,13 @@ export interface OrderDetailsDTO {
   };
   recentHistory: OrderHistoryItemDTO[];
   recentPaymentHistory: PaymentHistoryItemDTO[];
+  /** Vias já mandadas para a impressora. */
+  prints?: Array<{
+    copy: OrderPrintCopy;
+    status: OrderPrintStatus;
+    printCount: number;
+    at: string;
+  }>;
   version: number;
   createdAt: string;
   statusChangedAt: string;
