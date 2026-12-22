@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { DiningSessionActions } from '@/components/storefront/dining-session-actions';
+import { DiningVisitNotice } from '@/components/storefront/dining-visit-notice';
 import { createDineInOrderAction } from '@/features/orders/actions';
 import { useCheckoutQuote } from '@/hooks/use-checkout-quote';
 import { cartItemToCheckoutLine } from '@/lib/checkout/cart-intent';
@@ -16,6 +17,7 @@ import {
 } from '@/lib/orders/checkout-idempotency';
 import { MercadoPagoDeviceScript } from '@/components/storefront/mercado-pago-device-script';
 import { readMercadoPagoDeviceSessionId } from '@/lib/mercado-pago/device-session';
+import { readDiningVisit, rememberDiningVisit } from '@/lib/storefront/dining-visit';
 import { formatCurrency } from '@/lib/utils';
 import { useCartStore } from '@/stores/cart-store';
 
@@ -60,6 +62,7 @@ export function DineInCheckout({
   const activeStoreId = useCartStore((state) => state.storeId);
   const setStore = useCartStore((state) => state.setStore);
   const clearCart = useCartStore((state) => state.clearCart);
+  const getCartSnapshot = useCartStore((state) => state.getSnapshot);
   const couponCode = useCartStore((state) => state.couponCode);
   const [customerName, setCustomerName] = useState('');
   const [notes, setNotes] = useState('');
@@ -70,6 +73,7 @@ export function DineInCheckout({
     paymentMethods[0]?.method ?? 'CASH',
   );
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [visitCheck, setVisitCheck] = useState(0);
   const [confirmed, setConfirmed] = useState<{
     orderNumber: number;
     token: string;
@@ -97,7 +101,18 @@ export function DineInCheckout({
     quoteEndpoint: `/api/storefront/q/${encodeURIComponent(tableToken)}/checkout/quote`,
     debounceMs: 100,
   });
-  const onlinePixSelected = paymentMethod === 'PIX';
+  const onlinePixSelected = paymentMethod === 'PIX' && paymentMethods.length > 0;
+  // O botão desligado sempre diz por quê, logo acima dele.
+  const blockedReason =
+    paymentMethods.length === 0
+      ? 'Esta loja ainda não configurou o pagamento na mesa. Chame a equipe para fazer o pedido.'
+      : quote.isLoading
+        ? null
+        : quote.quote?.canCheckout
+          ? null
+          : (quote.quote?.issues[0]?.message ??
+            quote.error?.message ??
+            'Não foi possível calcular o total agora.');
 
   function submit() {
     setSubmitError(null);
@@ -141,9 +156,11 @@ export function DineInCheckout({
         tableToken,
         { ...payload, idempotencyKey: idempotencyRef.current.key },
         { deviceSessionId: readMercadoPagoDeviceSessionId() },
+        readDiningVisit(cartScopeId)?.sessionToken,
       );
       if (!result.success) {
         if (result.error.code === 'QUOTE_CHANGED') await quote.refetch();
+        if (result.error.code === 'DINING_TABLE_CHANGED') setVisitCheck((value) => value + 1);
         if (result.error.code === 'PAYMENT_CREATION_FAILED') {
           idempotencyRef.current = null;
           clearCheckoutIdempotency(storage, storageKey);
@@ -153,6 +170,25 @@ export function DineInCheckout({
       }
       clearCheckoutIdempotency(storage, storageKey);
       idempotencyRef.current = null;
+      if (result.data.onlinePayment && storage) {
+        try {
+          // Se o Pix vencer, o cliente refaz o pedido sem montar a sacola de novo.
+          storage.setItem(
+            `online-order-cart:${result.data.publicToken}`,
+            JSON.stringify({ storeId: cartScopeId, snapshot: getCartSnapshot() }),
+          );
+        } catch {
+          // O backup é uma conveniência local; o pedido confirmado não depende dele.
+        }
+      }
+      if (result.data.diningSessionPublicToken) {
+        rememberDiningVisit(cartScopeId, {
+          sessionToken: result.data.diningSessionPublicToken,
+          orderToken: result.data.publicToken,
+          orderNumber: result.data.orderNumber,
+          orderTableToken: tableToken,
+        });
+      }
       clearCart();
       setConfirmed({
         orderNumber: result.data.orderNumber,
@@ -198,7 +234,13 @@ export function DineInCheckout({
       <main className="dine-in-empty">
         <ReceiptText aria-hidden="true" />
         <h1>Sua sacola está vazia</h1>
-        <Button asChild className="storefront-primary-action">
+        <DiningVisitNotice
+          cartScopeId={cartScopeId}
+          tableToken={tableToken}
+          storeSlug={storeSlug}
+          showOrder
+        />
+        <Button asChild variant="outline">
           <Link href={`/q/${tableToken}`}>Voltar ao cardápio</Link>
         </Button>
       </main>
@@ -219,6 +261,14 @@ export function DineInCheckout({
         <h1>Finalizar pedido</h1>
         <p>{storeName}</p>
       </header>
+
+      <DiningVisitNotice
+        cartScopeId={cartScopeId}
+        tableToken={tableToken}
+        storeSlug={storeSlug}
+        movedOnly
+        refreshKey={visitCheck}
+      />
 
       <section className="dine-in-checkout-summary" aria-labelledby="dine-summary-title">
         <h2 id="dine-summary-title">Seu pedido</h2>
@@ -275,31 +325,33 @@ export function DineInCheckout({
           ) : null}
         </label>
 
-        <fieldset>
-          <legend>Como prefere pagar?</legend>
-          <div className="dine-in-payment-options">
-            {paymentMethods.map((method) => {
-              const presentation = paymentPresentation[method.method];
-              const Icon = presentation.icon;
-              return (
-                <label key={method.method} data-selected={paymentMethod === method.method}>
-                  <input
-                    type="radio"
-                    name="dine-in-payment"
-                    value={method.method}
-                    checked={paymentMethod === method.method}
-                    onChange={() => setPaymentMethod(method.method)}
-                  />
-                  <Icon aria-hidden="true" />
-                  <span>
-                    <strong>{presentation.label}</strong>
-                    <small>{presentation.detail}</small>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
+        {paymentMethods.length ? (
+          <fieldset>
+            <legend>Como prefere pagar?</legend>
+            <div className="dine-in-payment-options">
+              {paymentMethods.map((method) => {
+                const presentation = paymentPresentation[method.method];
+                const Icon = presentation.icon;
+                return (
+                  <label key={method.method} data-selected={paymentMethod === method.method}>
+                    <input
+                      type="radio"
+                      name="dine-in-payment"
+                      value={method.method}
+                      checked={paymentMethod === method.method}
+                      onChange={() => setPaymentMethod(method.method)}
+                    />
+                    <Icon aria-hidden="true" />
+                    <span>
+                      <strong>{presentation.label}</strong>
+                      <small>{presentation.detail}</small>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        ) : null}
 
         {onlinePixSelected ? (
           <label>
@@ -340,12 +392,16 @@ export function DineInCheckout({
         </label>
       </section>
 
-      {submitError ? (
-        <p className="dine-in-checkout-error" role="alert">
-          {submitError}
-        </p>
-      ) : null}
       <footer className="dine-in-checkout-footer">
+        {submitError ? (
+          <p className="dine-in-checkout-error" role="alert">
+            {submitError}
+          </p>
+        ) : blockedReason ? (
+          <p className="dine-in-checkout-error" role="status">
+            {blockedReason}
+          </p>
+        ) : null}
         <span className="dine-in-footer-context">
           <Utensils aria-hidden="true" /> Total na {tableLabel}
         </span>

@@ -2,6 +2,7 @@ import { Utensils } from 'lucide-react';
 import type { Metadata } from 'next';
 
 import { CatalogView } from '@/components/storefront/catalog-view';
+import { DiningVisitNotice } from '@/components/storefront/dining-visit-notice';
 import { DineInUnavailable } from '@/components/storefront/dine-in-unavailable';
 import { NetworkStatus } from '@/components/storefront/network-status';
 import { StoreClosedBanner } from '@/components/storefront/store-closed-banner';
@@ -53,6 +54,7 @@ export default async function DineInMenuPage({
           Você está na <strong>{table.label}</strong>
         </span>
       </div>
+      <DiningVisitNotice cartScopeId={cartScopeId} tableToken={tableToken} storeSlug={store.slug} />
       {!store.availability.acceptingOrders ? (
         <StoreClosedBanner availability={store.availability} />
       ) : null}
@@ -65,7 +67,6 @@ export default async function DineInMenuPage({
             ? `Pronto em ${store.settings.estimatedTimeMinMinutes}–${store.settings.estimatedTimeMaxMinutes} min`
             : undefined
         }
-        minOrderValue={store.settings?.minOrderValue}
         deliveryEnabled={false}
         pickupEnabled={false}
         minDeliveryFee={null}
@@ -80,7 +81,7 @@ export default async function DineInMenuPage({
         fullAddress={null}
         showEstimatedTimeInHero={store.settings?.showEstimatedTimeInHero}
         showFulfillmentInHero={false}
-        showMinOrderValueInHero={store.settings?.showMinOrderValueInHero}
+        showMinOrderValueInHero={false}
         showOpeningHoursInHero={store.settings?.showOpeningHoursInHero}
         logoUrl={store.customization.assets.logo?.url ?? store.logoUrl}
         logoAssetId={store.customization.assets.logo?.id}
@@ -97,7 +98,6 @@ export default async function DineInMenuPage({
         customization={config}
         banners={store.customization.banners}
         showFeaturedProductsSection={store.settings?.showFeaturedProductsSection ?? true}
-        minOrderValue={store.settings?.minOrderValue}
         cartScopeId={cartScopeId}
         cartHref={`/q/${tableToken}/cart`}
       />

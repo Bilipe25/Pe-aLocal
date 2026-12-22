@@ -33,6 +33,15 @@ describe('máquina de estados de pagamento', () => {
     expect(getAllowedPaymentTransitions(context({ status }))).toEqual(expected);
   });
 
+  it('recebe depois de servir somente na mesa', () => {
+    const served = context({ method: 'CASH', orderStatus: 'DELIVERED' });
+    expect(canTransitionPayment({ ...served, modality: 'DINE_IN' }, 'CONFIRM_MANUALLY')).toBe(true);
+    expect(canTransitionPayment({ ...served, modality: 'DELIVERY' }, 'CONFIRM_MANUALLY')).toBe(
+      false,
+    );
+    expect(canTransitionPayment(served, 'CONFIRM_MANUALLY')).toBe(false);
+  });
+
   it('permite ao cliente informar somente PIX pendente', () => {
     expect(canTransitionPayment(context(), 'REPORT_BY_CUSTOMER')).toBe(true);
     expect(canTransitionPayment(context({ method: 'CASH' }), 'REPORT_BY_CUSTOMER')).toBe(false);

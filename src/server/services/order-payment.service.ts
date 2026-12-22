@@ -3,6 +3,7 @@ import 'server-only';
 import type {
   AuditAction,
   OrderChangeSource,
+  OrderModality,
   OrderStatus,
   PaymentMethodType,
   PaymentProvider,
@@ -43,6 +44,7 @@ interface PaymentOrderSnapshot {
   orderNumber: number;
   total: number;
   status: OrderStatus;
+  modality: OrderModality;
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethodType;
   version: number;
@@ -170,6 +172,7 @@ async function transitionPayment(
       status: order.paymentStatus,
       method: order.paymentMethod,
       orderStatus: order.status,
+      modality: order.modality,
     },
     options.operation,
   );
@@ -221,6 +224,14 @@ async function transitionPayment(
   });
   if (paymentUpdated.count !== 1) conflict();
 
+  // Pedido de mesa servido antes de pagar: o uso da oferta só é contado agora.
+  if (order.status === 'DELIVERED' && nextStatus === 'PAID') {
+    await tx.storeOfferUsage.updateMany({
+      where: { orderId: order.id, status: 'RESERVED' },
+      data: { status: 'CONSUMED', consumedAt: changedAt, expiresAt: null },
+    });
+  }
+
   const paymentAuditId = await orderAudit.writePaymentAudit(tx, options.actor, {
     orderId: order.id,
     paymentId: order.payment!.id,
@@ -271,6 +282,7 @@ async function getScopedOrder(
       orderNumber: true,
       total: true,
       status: true,
+      modality: true,
       paymentStatus: true,
       paymentMethod: true,
       version: true,
@@ -386,6 +398,7 @@ export async function reportCustomerPixPayment(reportToken: string): Promise<Ord
           orderNumber: true,
           total: true,
           status: true,
+          modality: true,
           paymentStatus: true,
           paymentMethod: true,
           version: true,

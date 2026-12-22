@@ -168,6 +168,45 @@ export function buildMerchantTestNotification(origin: string) {
   } as const;
 }
 
+/** Mesa chamou a equipe ou pediu a conta; abre o Salão da loja certa. */
+export function buildMerchantDiningRequestNotification(input: {
+  origin: string;
+  storeId: string;
+  storeName: string;
+  requestId: string;
+  requestType: 'ASSISTANCE' | 'BILL';
+  tableLabel: string;
+}) {
+  const relativeUrl = `/dashboard/dining-room/open?store=${input.storeId}`;
+  const tag = `pedidolocal-dining-request-${input.requestId}`;
+  return {
+    topic: `pl-dining-${input.requestId.slice(0, 18)}`,
+    payload: {
+      web_push: 8030,
+      notification: {
+        title: `${input.tableLabel} ${
+          input.requestType === 'BILL' ? 'pediu a conta' : 'chamou a equipe'
+        }`.slice(0, 120),
+        body: input.storeName.slice(0, 200),
+        navigate: new URL(relativeUrl, input.origin).toString(),
+        icon: new URL('/pwa/painel-icon-v1-192.png', input.origin).toString(),
+        tag,
+        lang: 'pt-BR',
+        dir: 'ltr',
+        renotify: false,
+        requireInteraction: true,
+      },
+      pedidolocal: {
+        schemaVersion: 1,
+        audience: 'merchant',
+        type: 'dining-request',
+        relativeUrl,
+        tag,
+      },
+    },
+  } as const;
+}
+
 /** Aviso de alerta de pagamento online; abre a tela de Pagamentos da loja. */
 export function buildMerchantPaymentAlertNotification(input: {
   origin: string;

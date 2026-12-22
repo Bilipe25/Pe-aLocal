@@ -281,6 +281,50 @@
   white-space: normal;
 }
 
+.dining-public-bill {
+  margin-top: 2rem;
+  border-top: 1px solid var(--color-border);
+  padding-top: 1.5rem;
+}
+
+.dining-public-bill > h2 {
+  font-size: 1.125rem;
+  font-weight: 750;
+}
+
+.dining-public-bill > ul > li {
+  border-bottom: 1px solid var(--color-border);
+  padding-block: 1rem;
+}
+
+.dining-public-bill li > p {
+  margin-top: 0.125rem;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+.dining-public-bill-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.dining-public-bill-row > :last-child {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.dining-public-bill dl {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 1rem;
+}
+
+.dining-public-bill-pending {
+  font-size: 1.125rem;
+  font-weight: 750;
+}
+
 .dining-session-message {
   margin-top: 1rem;
   border-radius: 0.75rem;
@@ -3446,6 +3490,13 @@ body {
   color: var(--store-button-text) !important;
   background: var(--store-button-background) !important;
   border-radius: var(--store-radius) !important;
+}
+
+.storefront-primary-action:disabled {
+  /* Sem isto o botão desligado fica igual ao ligado, só mais apagado. */
+  color: var(--store-text-muted) !important;
+  background: color-mix(in srgb, var(--store-text) 12%, var(--store-surface)) !important;
+  opacity: 1;
 }
 
 .storefront-selection-row,
@@ -11547,7 +11598,7 @@ button.storefront-more-row:active {
   width: min(100%, 44rem);
   min-height: 100dvh;
   margin-inline: auto;
-  padding: 1rem 1rem 9rem;
+  padding: 1rem 1rem 12rem;
   background: var(--store-background);
   color: var(--store-text);
 }
@@ -11694,7 +11745,7 @@ button.storefront-more-row:active {
 .dine-in-checkout-error {
   border-radius: 0.75rem;
   background: color-mix(in srgb, var(--store-danger) 10%, var(--store-surface));
-  color: var(--store-danger);
+  color: color-mix(in srgb, var(--store-danger) 85%, var(--store-text));
   padding: 0.8rem;
   font-size: 0.875rem;
   font-weight: 650;
@@ -11723,6 +11774,31 @@ button.storefront-more-row:active {
   width: min(100%, 42rem);
   min-height: 3rem;
   margin-inline: auto;
+}
+
+.dine-in-checkout-footer > :is(.dine-in-footer-context, .dine-in-checkout-error) {
+  min-height: 0;
+}
+
+:root:has(.dining-visit-notice) {
+  /* O aviso entra no topo depois de carregar; sem isto o navegador rola e o esconde. */
+  overflow-anchor: none;
+}
+
+.dining-visit-notice {
+  display: grid;
+  width: min(100% - 2rem, 32rem);
+  gap: 0.75rem;
+  margin: 1rem auto;
+  color: var(--store-text);
+  line-height: 1.5;
+}
+
+.dining-visit-notice:has(> p) {
+  border: 1px solid var(--store-border);
+  border-radius: 0.75rem;
+  background: var(--store-surface);
+  padding: 1rem;
 }
 
 .dine-in-footer-context {

@@ -25,6 +25,7 @@ export default async function DiningTablesPage({
         storeName={data.store.name}
         enabled={data.enabled}
         canManage={data.canManage}
+        acceptsPayment={data.acceptsPayment}
         siteOrigin={getSiteUrl().origin}
         initialTables={data.tables.map((table) => ({
           id: table.id,

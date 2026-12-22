@@ -37,7 +37,7 @@ const ACTION_LABELS: Record<OrderOperationalAction, string> = {
   DISPATCH_FOR_DELIVERY: 'Despachar para entrega',
   CONFIRM_PAYMENT: 'Confirmar pagamento',
   COMPLETE_PICKUP: 'Concluir retirada',
-  COMPLETE_DINE_IN: 'Entregar na mesa',
+  COMPLETE_DINE_IN: 'Marcar como servido',
   COMPLETE_DELIVERY: 'Concluir entrega',
 };
 
@@ -58,9 +58,21 @@ function assertOperationalStatus(status: OrderStatus): asserts status is Operati
   }
 }
 
+function isPaymentDue(context: Pick<OrderWorkflowContext, 'paymentStatus'>): boolean {
+  return context.paymentStatus === 'PENDING' || context.paymentStatus === 'CUSTOMER_REPORTED_PAID';
+}
+
+/** Pedido já servido na mesa que ainda precisa ser recebido. */
+export function isServedAwaitingPayment(
+  context: Pick<OrderWorkflowContext, 'status' | 'modality' | 'paymentStatus'>,
+): boolean {
+  return context.status === 'DELIVERED' && context.modality === 'DINE_IN' && isPaymentDue(context);
+}
+
 function canCompleteOrder(context: OrderWorkflowContext): boolean {
   if (context.modality === 'DINE_IN') {
-    return context.paymentStatus === 'PAID';
+    // Na mesa o prato é servido antes da conta: o pagamento pode vir depois.
+    return context.paymentStatus === 'PAID' || isPaymentDue(context);
   }
   if (context.paymentMethod === 'PIX') {
     return context.paymentStatus === 'PAID';
@@ -73,7 +85,8 @@ export function getAllowedOrderTransitions(context: OrderWorkflowContext): reado
   assertOperationalStatus(context.status);
 
   if (context.status === 'DELIVERED' || context.status === 'CANCELLED') {
-    return [];
+    // Mesa que saiu sem pagar: o pedido servido ainda pode ser cancelado com motivo.
+    return isServedAwaitingPayment(context) ? ['CANCELLED'] : [];
   }
 
   if (context.paymentStatus === 'REFUNDED') {
@@ -124,9 +137,7 @@ export function assertOrderTransition(
 
   if (isCompletionStep && !canCompleteOrder(context)) {
     if (context.modality === 'DINE_IN') {
-      throw new BusinessRuleError(
-        'Confirme o pagamento antes de marcar o pedido como entregue na mesa.',
-      );
+      throw new BusinessRuleError('Revise o pagamento antes de marcar o pedido como servido.');
     }
     if (context.paymentMethod === 'PIX') {
       throw new BusinessRuleError(
@@ -170,6 +181,7 @@ export function getNextOperationalAction(
     case 'OUT_FOR_DELIVERY':
       return canCompleteOrder(context) ? 'COMPLETE_DELIVERY' : 'CONFIRM_PAYMENT';
     case 'DELIVERED':
+      return isServedAwaitingPayment(context) ? 'CONFIRM_PAYMENT' : null;
     case 'CANCELLED':
       return null;
   }

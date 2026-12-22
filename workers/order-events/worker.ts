@@ -42,6 +42,7 @@ import {
 } from '../../src/server/services/web-push-delivery.service';
 import { readWebPushSenderConfig } from '../../src/server/services/web-push-sender';
 import { revokeExpiredWebPushSubscriptions } from '../../src/server/services/web-push-revocation.service';
+import { notifyStaffAboutDiningRequest } from '../../src/server/services/dining-request-push.service';
 import { notifyStoresAboutPaymentAlerts } from '../../src/server/services/payment-alert-push.service';
 import {
   reconcilePendingMercadoPagoPayments,
@@ -346,6 +347,15 @@ export default {
             if (!isOperational) {
               await processFastStoreWebPush(db, merchantWebPushConfig, message.body);
               await processFastWebPush(db, webPushConfig, message.body);
+            } else if (merchantWebPushConfig) {
+              await notifyStaffAboutDiningRequest(db, merchantWebPushConfig, message.body).catch(
+                (error: unknown) => {
+                  // O aviso no celular é complementar: o tempo real segue mesmo se ele falhar.
+                  console.error('[DINING_REQUEST_PUSH_CYCLE_FAILED]', {
+                    error: error instanceof Error ? error.message.slice(0, 500) : 'unknown',
+                  });
+                },
+              );
             }
             const result = isOperational
               ? await processOperationalOutboxMessage(

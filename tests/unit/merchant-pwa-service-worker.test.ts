@@ -129,6 +129,40 @@ describe('Merchant Push no Service Worker', () => {
     expect(workerNavigator.clearAppBadge).not.toHaveBeenCalled();
   });
 
+  it('mostra o chamado da mesa e só abre o Salão de uma loja válida', async () => {
+    const { handlers, registration } = worker();
+    const push = async (relativeUrl: string) => {
+      const waitUntil = vi.fn();
+      handlers.get('push')?.({
+        data: {
+          json: () => ({
+            notification: { title: 'Mesa 04 chamou a equipe', body: 'Pizzaria' },
+            pedidolocal: {
+              schemaVersion: 1,
+              audience: 'merchant',
+              type: 'dining-request',
+              relativeUrl,
+            },
+          }),
+        },
+        waitUntil,
+      });
+      await waitUntil.mock.calls[0][0];
+    };
+
+    const base = '/dashboard/dining-room/open?store=';
+    await push(`${base}00000000-0000-4000-8000-000000000001`);
+    expect(registration.showNotification).toHaveBeenLastCalledWith(
+      'Mesa 04 chamou a equipe',
+      expect.objectContaining({ body: 'Pizzaria' }),
+    );
+    await push(`${base}nao-e-uuid`);
+    expect(registration.showNotification).toHaveBeenLastCalledWith(
+      'PedidoLocal',
+      expect.objectContaining({ tag: 'pedidolocal-order-update' }),
+    );
+  });
+
   it('mostra o alerta de pagamento online e só aceita a tela de Pagamentos da loja', async () => {
     const { handlers, registration } = worker();
     const push = async (relativeUrl: string) => {

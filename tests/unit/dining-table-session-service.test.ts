@@ -130,7 +130,6 @@ describe('lifecycle transacional da sessão de mesa', () => {
       where: { id: 'session-old', status: 'OPEN', version: 5 },
       data: { status: 'CLOSED', closedAt: now, version: { increment: 1 } },
     });
-    expect(tx.diningTableServiceRequest.updateMany).toHaveBeenCalledOnce();
     expect(tx.auditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -190,6 +189,27 @@ describe('fechamento da mesa pela equipe', () => {
       { changed: true },
     );
     expect(tx.diningTableSession.updateMany).toHaveBeenCalledOnce();
+  });
+
+  it('pedido de conta não impede fechar e é resolvido junto; chamado de garçom impede', async () => {
+    const tx = openSession(1, { status: 'DELIVERED', paymentStatus: 'PAID' });
+    const session = await tx.diningTableSession.findFirst();
+    tx.diningTableSession.findFirst.mockResolvedValue({
+      ...session,
+      serviceRequests: [{ id: 'request-a', type: 'BILL', createdAt: new Date() }],
+    });
+    await expect(closeDiningSession('store-a', { sessionId, expectedVersion: 2 })).resolves.toEqual(
+      { changed: true },
+    );
+    expect(tx.diningTableServiceRequest.updateMany).toHaveBeenCalledOnce();
+
+    tx.diningTableSession.findFirst.mockResolvedValue({
+      ...session,
+      serviceRequests: [{ id: 'request-b', type: 'ASSISTANCE', createdAt: new Date() }],
+    });
+    await expect(
+      closeDiningSession('store-a', { sessionId, expectedVersion: 2 }),
+    ).rejects.toThrow();
   });
 
   it('recusa fechar com pendência quando a mesa teve atividade recente, mesmo com motivo', async () => {

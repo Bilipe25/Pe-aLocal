@@ -17,6 +17,13 @@ export interface DiningRoomTableDto {
   orderCount: number;
   totalConsideredCents: number;
   pendingCents: number;
+  newOrderCount: number;
+  preparingOrderCount: number;
+  readyOrderCount: number;
+  /** Desde quando a mesa espera a equipe (chamado, pedido novo ou pronto). */
+  waitingSince: string | null;
+  /** Primeiro pedido pelo QR: conferir se há alguém na mesa antes de aceitar. */
+  needsPresenceCheck: boolean;
   openRequest: {
     id: string;
     type: 'ASSISTANCE' | 'BILL';
@@ -39,13 +46,25 @@ export interface DiningRoomSnapshotDto {
   tables: DiningRoomTableDto[];
 }
 
+export interface DiningBillItemDto {
+  id: string;
+  name: string;
+  quantity: number;
+  totalCents: number;
+  details: string[];
+  notes: string | null;
+}
+
 export interface DiningSessionDetailDto {
   sessionId: string;
+  storeName: string;
   version: number;
   status: 'OPEN' | 'CLOSED';
   openedAt: string;
   closedAt: string | null;
   isStale: boolean;
+  needsPresenceCheck: boolean;
+  canLaunchOrder: boolean;
   table: { id: string; label: string; isActive: boolean };
   orders: Array<{
     id: string;
@@ -56,6 +75,13 @@ export interface DiningSessionDetailDto {
     total: number;
     originalTableLabel: string;
     createdAt: string;
+    version: number;
+    customerName: string | null;
+    items: DiningBillItemDto[];
+    /** Pix online: a confirmação vem do provedor, nunca da equipe. */
+    onlinePayment: boolean;
+    canReceive: boolean;
+    nextAction: 'ACCEPT' | 'SERVE' | null;
   }>;
   financialSummary: DiningSessionFinancialSummary;
   closeEvaluation: {
@@ -84,4 +110,18 @@ export interface PublicDiningSessionDto {
   publicOperationsEnabled?: boolean;
   assistanceRequested?: boolean;
   billRequested?: boolean;
+  bill?: PublicDiningBillDto;
+}
+
+export interface PublicDiningBillDto {
+  totalCents: number;
+  paidCents: number;
+  pendingCents: number;
+  orders: Array<{
+    id: string;
+    orderNumber: number;
+    status: string;
+    paid: boolean;
+    totalCents: number;
+  }>;
 }

@@ -635,7 +635,14 @@ function OfferDialog({
   );
 }
 
-export function PosWorkspace({ initialData }: { initialData: Workspace }) {
+export function PosWorkspace({
+  initialData,
+  initialTableId,
+}: {
+  initialData: Workspace;
+  /** Mesa escolhida no Salão, para lançar um pedido direto nela. */
+  initialTableId?: string;
+}) {
   const modalityEnabled = (value: 'PICKUP' | 'DELIVERY' | 'DINE_IN') =>
     value === 'PICKUP'
       ? Boolean(initialData.settings?.pickupEnabled)
@@ -645,7 +652,14 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
   // Abre na primeira modalidade que a loja realmente usa.
   const firstModality =
     (['PICKUP', 'DINE_IN', 'DELIVERY'] as const).find(modalityEnabled) ?? 'PICKUP';
-  const [modality, setModality] = useState<'PICKUP' | 'DELIVERY' | 'DINE_IN'>(firstModality);
+  const presetTableId =
+    initialData.capabilities.canUseDiningRoom &&
+    initialData.tables.some((table) => table.id === initialTableId)
+      ? initialTableId
+      : undefined;
+  const [modality, setModality] = useState<'PICKUP' | 'DELIVERY' | 'DINE_IN'>(
+    presetTableId ? 'DINE_IN' : firstModality,
+  );
   const [search, setSearch] = useState('');
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -674,7 +688,7 @@ export function PosWorkspace({ initialData }: { initialData: Workspace }) {
   );
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [address, setAddress] = useState(EMPTY_ADDRESS);
-  const [tableId, setTableId] = useState<string | undefined>();
+  const [tableId, setTableId] = useState<string | undefined>(presetTableId);
   // O cupom só vale (e só recalcula) quando o operador confirma: sair do campo,
   // Enter ou "Aplicar". Código pela metade não mostra erro vermelho.
   const [couponCode, setCouponCode] = useState('');

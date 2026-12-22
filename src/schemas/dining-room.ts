@@ -24,6 +24,22 @@ export const closeDiningSessionSchema = diningSessionMutationSchema.extend({
     .optional(),
 });
 
+export const receiveDiningBillSchema = z.object({
+  sessionId: z.string().uuid(),
+  orders: z
+    .array(
+      z.object({
+        orderId: z.string().uuid(),
+        expectedVersion: z.number().int().nonnegative(),
+      }),
+    )
+    .min(1, 'Escolha ao menos um pedido para receber.')
+    .max(50, 'Receba no máximo 50 pedidos por vez.')
+    .refine((orders) => new Set(orders.map((order) => order.orderId)).size === orders.length, {
+      message: 'O mesmo pedido foi enviado mais de uma vez.',
+    }),
+});
+
 export const resolveDiningServiceRequestSchema = z.object({
   requestId: z.string().uuid(),
   expectedVersion: z.number().int().nonnegative(),
@@ -35,5 +51,6 @@ export const transferDiningSessionSchema = diningSessionMutationSchema.extend({
 
 export type DiningServiceRequestInput = z.input<typeof diningServiceRequestSchema>;
 export type CloseDiningSessionInput = z.input<typeof closeDiningSessionSchema>;
+export type ReceiveDiningBillInput = z.input<typeof receiveDiningBillSchema>;
 export type ResolveDiningServiceRequestInput = z.input<typeof resolveDiningServiceRequestSchema>;
 export type TransferDiningSessionInput = z.input<typeof transferDiningSessionSchema>;

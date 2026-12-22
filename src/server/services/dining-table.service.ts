@@ -15,6 +15,10 @@ import {
   type RotateDiningTableTokenInput,
   type SetDiningTableActiveInput,
 } from '@/schemas/dining-table';
+import {
+  isMercadoPagoEnabled,
+  isMercadoPagoOrdersCredentialReady,
+} from '@/lib/mercado-pago/config';
 import { requireTenantStoreAccess } from '@/server/auth';
 import { getDb, type DatabaseClient } from '@/server/database/client';
 import {
@@ -62,19 +66,47 @@ async function requireDiningTableEntitlement(
   }
 }
 
+export function isDineInOnlinePixAvailable(store: {
+  entitlement: { onlinePaymentsEnabled: boolean } | null;
+  settings: { paymentMode: string } | null;
+  paymentProviderConnections: readonly unknown[];
+}) {
+  return Boolean(
+    isMercadoPagoEnabled() &&
+    isMercadoPagoOrdersCredentialReady() &&
+    store.entitlement?.onlinePaymentsEnabled &&
+    store.settings?.paymentMode === 'ONLINE' &&
+    store.paymentProviderConnections.length > 0,
+  );
+}
+
 export async function getDiningTablesPage(storeId: string) {
   const { session, store } = await requireTenantStoreAccess(storeId, Permission.VIEW_DINING_TABLES);
-  const [entitlement, tables] = await Promise.all([
-    getDb().storeEntitlement.findFirst({
-      where: { tenantId: session.tenantId, storeId: store.id },
-      select: { dineInQrEnabled: true },
+  const [details, tables] = await Promise.all([
+    getDb().store.findFirst({
+      where: { id: store.id, tenantId: session.tenantId },
+      select: {
+        entitlement: { select: { dineInQrEnabled: true, onlinePaymentsEnabled: true } },
+        settings: { select: { acceptsCash: true, acceptsCardInPerson: true, paymentMode: true } },
+        paymentProviderConnections: {
+          where: { provider: 'MERCADO_PAGO', status: 'ACTIVE' },
+          take: 1,
+          select: { id: true },
+        },
+      },
     }),
     listDiningTables(session.tenantId, store.id),
   ]);
 
   return {
     store,
-    enabled: entitlement?.dineInQrEnabled === true,
+    enabled: details?.entitlement?.dineInQrEnabled === true,
+    acceptsPayment: Boolean(
+      details &&
+      (details.settings?.acceptsCash ||
+        details.settings?.acceptsCardInPerson ||
+        isDineInOnlinePixAvailable(details)),
+    ),
     canManage: session.tenantRole === 'OWNER' || session.tenantRole === 'MANAGER',
     tables,
   };

@@ -465,6 +465,7 @@ export async function cancelOrder(
           status: order.paymentStatus,
           method: order.paymentMethod,
           orderStatus: order.status,
+          modality: order.modality,
         },
         'CANCEL',
       );

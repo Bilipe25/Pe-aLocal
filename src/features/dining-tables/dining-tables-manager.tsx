@@ -36,6 +36,7 @@ export function DiningTablesManager({
   canManage,
   initialTables,
   siteOrigin,
+  acceptsPayment,
 }: {
   storeId: string;
   storeName: string;
@@ -43,6 +44,8 @@ export function DiningTablesManager({
   canManage: boolean;
   initialTables: DiningTableItem[];
   siteOrigin: string;
+  /** Sem forma de pagamento na mesa o cliente não consegue enviar o pedido. */
+  acceptsPayment: boolean;
 }) {
   const [tables, setTables] = useState(initialTables);
   const [prefix, setPrefix] = useState('Mesa');
@@ -159,12 +162,39 @@ export function DiningTablesManager({
     );
   }
 
+  const temporaryAddress = new URL(siteOrigin).hostname.endsWith('.workers.dev');
+
   return (
     <div
       className="dining-tables-admin max-w-6xl"
       data-print-target={printTarget ?? undefined}
       data-print-mode={printTarget === 'ALL' ? 'A4' : printTarget ? 'A6' : undefined}
     >
+      {!acceptsPayment ? (
+        <div
+          className="bg-warning-light text-text-primary mb-4 rounded-xl p-4 text-sm print:hidden"
+          role="status"
+        >
+          <strong className="block">Os clientes não conseguem pedir pela mesa</strong>
+          Ative dinheiro, cartão na maquininha ou Pix online para liberar os pedidos pelo QR Code.{' '}
+          <Link
+            href={`/dashboard/stores/${storeId}/payments`}
+            className="text-brand-700 font-medium underline"
+          >
+            Escolher formas de pagamento
+          </Link>
+        </div>
+      ) : null}
+      {temporaryAddress ? (
+        <div
+          className="bg-warning-light text-text-primary mb-4 rounded-xl p-4 text-sm print:hidden"
+          role="status"
+        >
+          <strong className="block">Ainda não imprima os QR Codes</strong>
+          Este endereço é provisório. Quando o site mudar para o endereço definitivo, os cartões
+          impressos agora podem parar de funcionar.
+        </div>
+      ) : null}
       {canManage && (
         <div className="flex justify-end print:hidden">
           <Button

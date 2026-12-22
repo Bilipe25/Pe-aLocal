@@ -5,14 +5,26 @@ import { describe, expect, it, vi } from 'vitest';
 import { DiningRoomWorkspace } from '@/features/dining-room/dining-room-workspace';
 import type { DiningRoomSnapshotDto, DiningSessionDetailDto } from '@/types/dining-room';
 
-const mocks = vi.hoisted(() => ({ close: vi.fn(), detail: vi.fn(), snapshot: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  accept: vi.fn(),
+  close: vi.fn(),
+  complete: vi.fn(),
+  detail: vi.fn(),
+  receive: vi.fn(),
+  snapshot: vi.fn(),
+}));
 
 vi.mock('@/features/dining-room/actions', () => ({
   closeDiningSessionAction: mocks.close,
   getDiningRoomSnapshotAction: mocks.snapshot,
   getDiningSessionDetailAction: mocks.detail,
+  receiveDiningBillAction: mocks.receive,
   resolveDiningServiceRequestAction: vi.fn(),
   transferDiningSessionAction: vi.fn(),
+}));
+vi.mock('@/features/orders/admin-actions', () => ({
+  acceptOrderAction: mocks.accept,
+  completeOrderAction: mocks.complete,
 }));
 vi.mock('@/hooks/use-order-realtime', () => ({ useOrderRealtime: () => 'unavailable' }));
 
@@ -37,6 +49,11 @@ const snapshot: DiningRoomSnapshotDto = {
       orderCount: 3,
       totalConsideredCents: 9_190,
       pendingCents: 4_990,
+      newOrderCount: 0,
+      preparingOrderCount: 0,
+      readyOrderCount: 0,
+      waitingSince: null,
+      needsPresenceCheck: false,
       openRequest: null,
     },
     {
@@ -53,6 +70,11 @@ const snapshot: DiningRoomSnapshotDto = {
       orderCount: 1,
       totalConsideredCents: 2_000,
       pendingCents: 2_000,
+      newOrderCount: 0,
+      preparingOrderCount: 0,
+      readyOrderCount: 0,
+      waitingSince: null,
+      needsPresenceCheck: false,
       openRequest: {
         id: 'request-04',
         type: 'ASSISTANCE',
@@ -74,6 +96,11 @@ const snapshot: DiningRoomSnapshotDto = {
       orderCount: 0,
       totalConsideredCents: 0,
       pendingCents: 0,
+      newOrderCount: 0,
+      preparingOrderCount: 0,
+      readyOrderCount: 0,
+      waitingSince: null,
+      needsPresenceCheck: false,
       openRequest: null,
     },
   ],
@@ -116,6 +143,9 @@ describe('visão operacional do salão', () => {
       status: 'OPEN',
       openedAt: '2026-08-10T17:30:00.000Z',
       closedAt: null,
+      storeName: 'Loja teste',
+      needsPresenceCheck: false,
+      canLaunchOrder: false,
       isStale: true,
       table: { id: 'table-02', label: 'Mesa 02', isActive: true },
       orders: [],
@@ -169,6 +199,131 @@ describe('visão operacional do salão', () => {
         sessionId: 'session-02',
         expectedVersion: 2,
         staleReason: 'Esqueceram de fechar',
+      }),
+    );
+  });
+
+  it('serve o pedido, divide e recebe só os pedidos escolhidos', async () => {
+    const billing: DiningRoomSnapshotDto = {
+      ...snapshot,
+      tables: snapshot.tables.map((table) =>
+        table.tableId === 'table-04'
+          ? {
+              ...table,
+              state: 'BILL',
+              readyOrderCount: 1,
+              waitingSince: '2026-08-20T17:50:00.000Z',
+              openRequest: { ...table.openRequest!, type: 'BILL' },
+            }
+          : table,
+      ),
+    };
+    const billOrder = {
+      status: 'DELIVERED' as const,
+      paymentStatus: 'PENDING' as const,
+      paymentMethod: 'CASH' as const,
+      originalTableLabel: 'Mesa 04',
+      createdAt: '2026-08-20T17:30:00.000Z',
+      items: [],
+      onlinePayment: false,
+      canReceive: true,
+      nextAction: null,
+    };
+    const detail: DiningSessionDetailDto = {
+      sessionId: 'session-04',
+      version: 2,
+      status: 'OPEN',
+      openedAt: '2026-08-20T17:30:00.000Z',
+      closedAt: null,
+      storeName: 'Loja teste',
+      needsPresenceCheck: false,
+      canLaunchOrder: true,
+      isStale: false,
+      table: { id: 'table-04', label: 'Mesa 04', isActive: true },
+      orders: [
+        {
+          ...billOrder,
+          id: 'order-a',
+          orderNumber: 41,
+          total: 2_000,
+          version: 3,
+          customerName: 'Ana',
+          status: 'READY',
+          nextAction: 'SERVE',
+        },
+        {
+          ...billOrder,
+          id: 'order-b',
+          orderNumber: 42,
+          total: 3_500,
+          version: 5,
+          customerName: 'Bia',
+        },
+      ],
+      financialSummary: {
+        orderCount: 2,
+        consideredOrderCount: 2,
+        cancelledOrderCount: 0,
+        totalConsideredCents: 5_500,
+        paidCents: 0,
+        pendingCents: 5_500,
+        refundedCents: 0,
+        paymentsRequiringAction: 2,
+      },
+      closeEvaluation: {
+        canClose: false,
+        activeOrderCount: 1,
+        paymentsRequiringAction: 2,
+        openRequestCount: 0,
+        message: 'Esta mesa ainda possui 1 pedido em andamento.',
+      },
+      requests: [],
+      transferDestinations: [],
+    };
+    mocks.snapshot.mockResolvedValue({ success: true, data: billing });
+    mocks.detail.mockResolvedValue({ success: true, data: detail });
+    mocks.complete.mockResolvedValue({ success: true, data: {} });
+    mocks.receive.mockResolvedValue({
+      success: true,
+      data: { receivedCents: 3_500, orderCount: 1, settled: false },
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DiningRoomWorkspace
+          storeId="store-a"
+          authorizationScope="user:ATTENDANT"
+          initialSnapshot={billing}
+        />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Receber conta de Mesa 04' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Marcar como servido/ }));
+    await waitFor(() =>
+      expect(mocks.complete).toHaveBeenCalledWith({
+        orderId: 'order-a',
+        expectedVersion: 3,
+        expectedStoreId: 'store-a',
+      }),
+    );
+    expect(screen.getByRole('link', { name: /Lançar pedido/ })).toHaveAttribute(
+      'href',
+      '/dashboard/pos?mesa=table-04',
+    );
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Receber o pedido #41' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mais uma pessoa' }));
+    expect(screen.getByText(/2 × R\$\s17,50/)).toBeInTheDocument();
+
+    const receive = screen.getByRole('button', { name: /^Receber R\$/ });
+    await waitFor(() => expect(receive).toBeEnabled());
+    fireEvent.click(receive);
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirmar recebimento' }));
+    await waitFor(() =>
+      expect(mocks.receive).toHaveBeenCalledWith('store-a', {
+        sessionId: 'session-04',
+        orders: [{ orderId: 'order-b', expectedVersion: 5 }],
       }),
     );
   });

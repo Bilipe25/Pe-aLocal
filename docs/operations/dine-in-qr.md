@@ -23,10 +23,12 @@ No próximo checkout, uma sessão esquecida só é fechada automaticamente quand
 
 - todos os pedidos estão `DELIVERED` ou `CANCELLED`;
 - pedidos entregues têm pagamento `PAID` ou `REFUNDED`;
-- pedidos cancelados têm pagamento `CANCELLED` ou `REFUNDED`;
-- não existe service request `OPEN`.
+- pedidos cancelados têm pagamento `CANCELLED`, `FAILED` ou `REFUNDED`;
+- não existe chamado de atendimento (`ASSISTANCE`) aberto.
 
-Se qualquer condição for ambígua, o novo pedido permanece na sessão aberta e a equipe precisa resolver a pendência. Fechamento forçado não existe na V2.
+Solicitação de conta aberta não bloqueia o rollover: ela é resolvida junto com o fechamento.
+
+Se qualquer condição for ambígua, o novo pedido permanece na sessão aberta e a equipe precisa resolver a pendência. A exceção é a sessão sem pedido nem chamado há 6 horas: o próximo checkout abre outra conta e a equipe pode encerrar a antiga informando o motivo. As pendências continuam na Central e ficam no `AuditLog`.
 
 ## Conta consolidada
 
@@ -41,6 +43,14 @@ A conta é calculada por `buildDiningSessionFinancialSummary()` a partir dos Ord
 
 Não existe total mutável nem Payment da sessão.
 
+### Servir antes de receber
+
+Em `DINE_IN`, `DELIVERED` significa servido e não exige pagamento. A regra do banco `orders_dine_in_shape_check` foi ampliada na migration `20261226120000_dine_in_served_before_payment`; sem ela, marcar como servido um pedido não pago falha. Fidelidade, relacionamento e uso de oferta só contam quando o pedido está servido **e** pago. Um pedido servido e não pago ainda pode ser cancelado com motivo.
+
+### Receber a conta
+
+O Salão recebe de uma vez os pedidos escolhidos (`receiveDiningBill`): uma única transação confirma o Payment de cada Order com sua própria versão, ou nenhum. Pix online nunca é confirmado pela equipe. Dividir por pessoas e a taxa de serviço de 10% são apenas cálculo e impressão: não entram no valor recebido nem nos relatórios.
+
 ## Solicitações de atendimento
 
 `DiningTableServiceRequest` possui somente `ASSISTANCE` e `BILL`, com status `OPEN` ou `RESOLVED`. A criação pública:
@@ -51,7 +61,7 @@ Não existe total mutável nem Payment da sessão.
 - usa advisory lock e cooldown de 45 segundos;
 - persiste antes de publicar o evento realtime.
 
-Pedir a conta não fecha a sessão, não muda Order e não muda Payment. Resolver uma solicitação é uma ação autenticada com `OPERATE_DINING_ROOM` e gera `AuditLog`.
+Pedir a conta não fecha a sessão, não muda Order e não muda Payment. A solicitação `BILL` continua aberta até a conta ser quitada, a mesa ser fechada ou a equipe dispensar o aviso. Resolver uma solicitação é uma ação autenticada com `OPERATE_DINING_ROOM` e gera `AuditLog`.
 
 ## Fechar e transferir
 
@@ -66,10 +76,11 @@ O token de QR da mesa inicia pedidos. O token da sessão mantém a capability m�
 - nome da loja e rótulo atual da mesa;
 - sessão aberta ou encerrada;
 - se assistência/conta já foi solicitada;
+- total, valor pago e valor pendente da mesa, com número, situação e valor de cada pedido;
 - caminho server-side para fazer outro pedido;
 - ações mínimas de chamar atendimento e pedir conta.
 
-Ele nunca retorna telefone, endereço, e-mail, nomes de terceiros, observações, lista da conta, Payment, tokens internos ou histórico de outros pedidos. O tracking individual continua protegido por `Order.publicToken`.
+Ele nunca retorna telefone, endereço, e-mail, nomes de terceiros, observações, itens da conta, forma de pagamento ou tokens internos. O aparelho guarda por até 12 horas o atendimento em que pediu, para reencontrá-lo ao recarregar ou escanear de novo; se a equipe trocou a mesa, o checkout da mesa antiga é recusado e a sacola vai junto para a nova. O tracking individual continua protegido por `Order.publicToken`.
 
 ## Salão, Central e KDS
 
@@ -88,6 +99,8 @@ Toda operação autenticada combina `tenantId` e `storeId`. Toda operação púb
 ## Realtime e fallback
 
 O Salão reutiliza `private-store-{storeId}` no Pusher. `dining-room-updated` carrega somente identificadores internos da entidade, motivo, versão e timestamp; o cliente invalida TanStack Query. Eventos oficiais de Order/Payment também invalidam o Salão. Transferência invalida Salão, Central e KDS. Se realtime degradar, o polling passa para 25 segundos.
+
+Chamados tocam o som no Salão e na Central e enviam push aos aparelhos da equipe autorizados (`notifyStaffAboutDiningRequest`, no Worker de eventos).
 
 O Service Worker existente trata `/q/s/*` como navegação sensível e nunca armazena sessões, solicitações, contas ou pedidos.
 

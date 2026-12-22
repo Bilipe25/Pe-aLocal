@@ -2,14 +2,13 @@ import 'server-only';
 
 import { cache } from 'react';
 
-import { diningTableTokenFingerprint } from '@/domain/dining-tables';
-import {
-  getMercadoPagoPublicKey,
-  isMercadoPagoEnabled,
-  isMercadoPagoOrdersCredentialReady,
-} from '@/lib/mercado-pago/config';
+import { diningCartScopeId } from '@/domain/dining-tables';
+import { getMercadoPagoPublicKey } from '@/lib/mercado-pago/config';
 import { getPublicStoreBySlug } from '@/server/queries/public-store';
-import { resolveDiningTableContext } from '@/server/services/dining-table.service';
+import {
+  isDineInOnlinePixAvailable,
+  resolveDiningTableContext,
+} from '@/server/services/dining-table.service';
 
 /** Uma consulta por requisição: layout, metadados e página usam o mesmo resultado. */
 export const getDineInStorefrontContext = cache(loadDineInStorefrontContext);
@@ -27,13 +26,7 @@ async function loadDineInStorefrontContext(tableToken: string) {
   }
   if (!table.isActive) return { state: 'INACTIVE' as const, store };
 
-  const onlinePixAvailable = Boolean(
-    isMercadoPagoEnabled() &&
-    isMercadoPagoOrdersCredentialReady() &&
-    table.store.entitlement?.onlinePaymentsEnabled &&
-    table.store.settings?.paymentMode === 'ONLINE' &&
-    table.store.paymentProviderConnections.length > 0,
-  );
+  const onlinePixAvailable = isDineInOnlinePixAvailable(table.store);
   const onlinePix = onlinePixAvailable
     ? ({
         method: 'PIX',
@@ -60,7 +53,7 @@ async function loadDineInStorefrontContext(tableToken: string) {
       version: table.version,
     },
     store,
-    cartScopeId: `${store.id}:dine:${diningTableTokenFingerprint(tableToken)}`,
+    cartScopeId: diningCartScopeId(store.id, tableToken),
     paymentMethods,
   };
 }

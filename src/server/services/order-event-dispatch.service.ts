@@ -108,14 +108,16 @@ async function attemptDirectProjection(eventIds: string[]) {
     const events = await db.orderOutboxEvent.findMany({
       where: {
         id: { in: eventIds },
-        eventType: { in: ['ORDER_COMPLETED', 'ORDER_CANCELLED'] },
+        eventType: { in: ['ORDER_COMPLETED', 'ORDER_CANCELLED', 'PAYMENT_UPDATED'] },
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: { tenantId: true, storeId: true, orderId: true, eventType: true },
     });
     for (const event of events) {
       await db.$transaction(async (tx) => {
-        if (event.eventType === 'ORDER_COMPLETED') {
+        // PAYMENT_UPDATED cobre a mesa paga depois de servida; as duas projeções
+        // conferem DELIVERED + PAID e não creditam duas vezes.
+        if (event.eventType !== 'ORDER_CANCELLED') {
           await processLoyaltyForOrder(tx, event);
           await processCustomerRelationshipForOrder(tx, event);
         } else {

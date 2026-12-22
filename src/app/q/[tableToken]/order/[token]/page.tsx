@@ -50,7 +50,7 @@ export default async function DineInOrderPage({
     >
       <StorePurchaseHeader
         backHref={activeSession ? `/q/s/${activeSession.publicToken}` : `/q/${tableToken}`}
-        backLabel="Voltar ao cardápio"
+        backLabel={activeSession ? 'Ver pedidos e conta' : 'Voltar ao cardápio'}
         title={`Pedido #${order.orderNumber}`}
         storeName={store.name}
         logoImageUrl={store.customization.assets.logo?.url ?? store.logoUrl}
@@ -66,6 +66,7 @@ export default async function DineInOrderPage({
         <CustomerOrderTracking
           publicToken={order.publicToken}
           storeSlug={order.store.slug}
+          rebuildBaseHref={`/q/${tableToken}`}
           channelName={channelName}
           timeZone={order.store.timeZone}
           initialState={initialState}
@@ -77,6 +78,7 @@ export default async function DineInOrderPage({
         order.mercadoPagoPayment ? (
           <OnlinePixPayment
             storeSlug={order.store.slug}
+            rebuildBaseHref={`/q/${tableToken}`}
             publicToken={order.publicToken}
             timeZone={order.store.timeZone}
             amount={order.total}

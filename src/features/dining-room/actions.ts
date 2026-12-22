@@ -7,11 +7,13 @@ import { diningSessionTokenFingerprint } from '@/domain/dining-room';
 import { actionError, actionSuccess, RateLimitError } from '@/server/errors';
 import { getRateLimiter, RATE_LIMITS } from '@/server/rate-limit';
 import { isDeployedRuntime } from '@/server/runtime-environment';
+import { receiveDiningBill } from '@/server/services/dining-bill.service';
 import {
   closeDiningSession,
   createPublicDiningServiceRequest,
   getDiningRoomSnapshot,
   getDiningSessionDetail,
+  getDiningVisit,
   resolveDiningServiceRequest,
   transferDiningSession,
 } from '@/server/services/dining-table-session.service';
@@ -47,9 +49,27 @@ export async function getDiningSessionDetailAction(sessionId: string) {
   }
 }
 
+export async function getDiningVisitAction(sessionToken: unknown) {
+  try {
+    return actionSuccess(await getDiningVisit(sessionToken));
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
 export async function resolveDiningServiceRequestAction(storeId: string, input: unknown) {
   try {
     const result = await resolveDiningServiceRequest(storeId, input as never);
+    refreshDiningRoom();
+    return actionSuccess(result);
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function receiveDiningBillAction(storeId: string, input: unknown) {
+  try {
+    const result = await receiveDiningBill(storeId, input as never);
     refreshDiningRoom();
     return actionSuccess(result);
   } catch (error) {

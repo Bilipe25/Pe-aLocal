@@ -36,6 +36,7 @@ it('mantém os valores do lote ao informar uma mesa existente e permite corrigir
       storeName={store.name}
       enabled
       canManage
+      acceptsPayment
       siteOrigin="https://example.org"
       initialTables={[
         {
@@ -125,6 +126,7 @@ it('não sugere criar mesas para quem só pode consultar', () => {
       storeName={store.name}
       enabled
       canManage={false}
+      acceptsPayment
       siteOrigin="https://example.org"
       initialTables={[]}
     />,

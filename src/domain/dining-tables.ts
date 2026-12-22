@@ -8,6 +8,11 @@ export function formatDiningTableLabel(prefix: string, number: number, width = 2
   return `${prefix.trim()} ${String(number).padStart(width, '0')}`;
 }
 
+/** Cada mesa tem a própria sacola no aparelho do cliente. */
+export function diningCartScopeId(storeId: string, tableToken: string) {
+  return `${storeId}:dine:${diningTableTokenFingerprint(tableToken)}`;
+}
+
 export function diningTableTokenFingerprint(token: string) {
   let hash = 2166136261;
   for (let index = 0; index < token.length; index += 1) {

@@ -1,5 +1,6 @@
 import { CircleCheckBig, Utensils } from 'lucide-react';
 
+import { DiningPublicBill } from '@/components/storefront/dining-public-bill';
 import { DiningSessionActions } from '@/components/storefront/dining-session-actions';
 import { DineInUnavailable } from '@/components/storefront/dine-in-unavailable';
 import { getPublicDiningSession } from '@/server/services/dining-table-session.service';
@@ -35,6 +36,7 @@ export default async function PublicDiningSessionPage({
       <p className="dining-session-store-name">{session.storeName}</p>
       <h1>Seu atendimento continua aqui</h1>
       <p>Peça mais alguma coisa ou avise a equipe quando precisar.</p>
+      {session.bill ? <DiningPublicBill bill={session.bill} /> : null}
       <DiningSessionActions
         sessionToken={sessionToken}
         continueOrderingHref={session.continueOrderingHref!}

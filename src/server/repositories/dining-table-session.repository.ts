@@ -22,7 +22,33 @@ export const diningSessionOrderSelect = {
   paymentMethod: true,
   total: true,
   diningTableLabelSnapshot: true,
+  origin: true,
+  statusChangedAt: true,
   createdAt: true,
+} satisfies Prisma.OrderSelect;
+
+const diningBillItemsSelect = {
+  orderBy: [{ position: 'asc' }, { id: 'asc' }],
+  select: {
+    id: true,
+    productName: true,
+    quantity: true,
+    itemTotal: true,
+    notes: true,
+    options: {
+      orderBy: [{ groupPosition: 'asc' }, { position: 'asc' }, { id: 'asc' }],
+      select: { optionName: true },
+    },
+  },
+} satisfies Prisma.Order$itemsArgs;
+
+const diningSessionBillOrderSelect = {
+  ...diningSessionOrderSelect,
+  modality: true,
+  version: true,
+  customerName: true,
+  payment: { select: { provider: true } },
+  items: diningBillItemsSelect,
 } satisfies Prisma.OrderSelect;
 
 /** Há algum atendimento de mesa aberto na loja? (para manter o Salão acessível). */
@@ -46,7 +72,25 @@ export function findOpenSessionForTable(
       version: true,
       openedAt: true,
       orders: { select: diningSessionOrderSelect },
-      serviceRequests: { where: { status: 'OPEN' }, select: { id: true, createdAt: true } },
+      serviceRequests: {
+        where: { status: 'OPEN' },
+        select: { id: true, type: true, createdAt: true },
+      },
+    },
+  });
+}
+
+/** O que o cliente da mesa pode ver da conta: sem itens, nomes nem códigos de pedido. */
+export function findPublicSessionBill(sessionId: string) {
+  return getDb().order.findMany({
+    where: { diningTableSessionId: sessionId, status: { not: 'CANCELLED' } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: {
+      id: true,
+      orderNumber: true,
+      status: true,
+      paymentStatus: true,
+      total: true,
     },
   });
 }
@@ -120,7 +164,7 @@ export function findDiningSessionDetail(tenantId: string, storeId: string, sessi
       diningTable: { select: { id: true, label: true, isActive: true } },
       orders: {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        select: diningSessionOrderSelect,
+        select: diningSessionBillOrderSelect,
       },
       serviceRequests: {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
