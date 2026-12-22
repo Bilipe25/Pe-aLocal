@@ -1,6 +1,6 @@
 'use client';
 
-import type { OrderModality } from '@prisma/client';
+import type { OrderModality, OrderPrintCopy } from '@prisma/client';
 import { Bike, ChefHat, Printer, Ruler } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -8,42 +8,43 @@ import { toast } from 'sonner';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 
 import { readPaperWidth, rememberPaperWidth } from './paper';
-import { printOrder, type OrderTicketCopy } from './print-order';
-
-function print(orderId: string, copies: OrderTicketCopy[]) {
-  printOrder(orderId, copies).catch((error: unknown) => {
-    toast.error('Não foi possível imprimir o pedido.', {
-      description: error instanceof Error ? error.message : 'Tente de novo.',
-    });
-  });
-}
+import { printOrder } from './print-order';
 
 export function OrderPrintMenuItems({
   orderId,
   modality,
+  onPrinted,
 }: {
   orderId: string;
   modality: OrderModality;
+  onPrinted?: () => void;
 }) {
+  function print(copies: OrderPrintCopy[]) {
+    printOrder(orderId, copies)
+      .then(() => onPrinted?.())
+      .catch((error: unknown) => {
+        toast.error('Não foi possível imprimir o pedido.', {
+          description: error instanceof Error ? error.message : 'Tente de novo.',
+        });
+      });
+  }
+
   if (modality !== 'DELIVERY') {
     return (
-      <DropdownMenuItem onSelect={() => print(orderId, ['KITCHEN'])} className="min-h-11 gap-2">
+      <DropdownMenuItem onSelect={() => print(['KITCHEN'])} className="min-h-11 gap-2">
         <Printer className="size-4" aria-hidden="true" /> Imprimir comanda
       </DropdownMenuItem>
     );
   }
   return (
     <>
-      <DropdownMenuItem
-        onSelect={() => print(orderId, ['KITCHEN', 'COURIER'])}
-        className="min-h-11 gap-2"
-      >
+      <DropdownMenuItem onSelect={() => print(['KITCHEN', 'COURIER'])} className="min-h-11 gap-2">
         <Printer className="size-4" aria-hidden="true" /> Imprimir as duas vias
       </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => print(orderId, ['KITCHEN'])} className="min-h-11 gap-2">
+      <DropdownMenuItem onSelect={() => print(['KITCHEN'])} className="min-h-11 gap-2">
         <ChefHat className="size-4" aria-hidden="true" /> Imprimir via da cozinha
       </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => print(orderId, ['COURIER'])} className="min-h-11 gap-2">
+      <DropdownMenuItem onSelect={() => print(['COURIER'])} className="min-h-11 gap-2">
         <Bike className="size-4" aria-hidden="true" /> Imprimir via do entregador
       </DropdownMenuItem>
     </>

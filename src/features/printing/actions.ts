@@ -10,7 +10,7 @@ import {
   printSettingsSchema,
   printStationSchema,
   reservePosTicketSchema,
-  resolvePrintAlertSchema,
+  printCopiesSchema,
   type PrintSettingsInput,
   type PrintStationInput,
 } from '@/schemas/order-printing';
@@ -116,9 +116,7 @@ export async function finishPrintAction(rawInput: unknown) {
 export async function reservePosTicketAction(rawInput: unknown) {
   try {
     const input = parseInput(reservePosTicketSchema, rawInput);
-    return actionSuccess(
-      await printing.reservePosTicket(await requirePrintingContext(), input.orderId),
-    );
+    return actionSuccess(await printing.reservePosTicket(await requirePrintingContext(), input));
   } catch (error) {
     return actionError(error);
   }
@@ -132,10 +130,19 @@ export async function getPrintAlertsAction() {
   }
 }
 
-export async function resolvePrintAlertAction(rawInput: unknown) {
+export async function printManuallyAction(rawInput: unknown) {
   try {
-    const input = parseInput(resolvePrintAlertSchema, rawInput);
-    return actionSuccess(await printing.resolvePrintAlert(await requirePrintingContext(), input));
+    const input = parseInput(printCopiesSchema, rawInput);
+    return actionSuccess(await printing.printManually(await requirePrintingContext(), input));
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function dismissPrintAlertAction(rawInput: unknown) {
+  try {
+    const input = parseInput(printCopiesSchema, rawInput);
+    return actionSuccess(await printing.dismissPrintAlert(await requirePrintingContext(), input));
   } catch (error) {
     return actionError(error);
   }

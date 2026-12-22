@@ -16,4 +16,13 @@ describe('migration da impressão automática', () => {
     }
     expect(sql).not.toMatch(/DROP\s+(TABLE|COLUMN)/i);
   });
+
+  it('a segunda migration só acrescenta', () => {
+    const next = readFileSync(
+      resolve('prisma/migrations/20261228120000_order_print_reliability/migration.sql'),
+      'utf8',
+    );
+    expect(next).toContain(`ADD VALUE IF NOT EXISTS 'CANCELLATION'`);
+    expect(next).not.toMatch(/DROP|DELETE|UPDATE /i);
+  });
 });

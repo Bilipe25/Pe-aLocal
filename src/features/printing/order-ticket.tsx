@@ -80,9 +80,39 @@ function TicketHeader({ ticket, copy }: { ticket: OrderTicketDTO; copy: string }
   );
 }
 
-export function KitchenTicket({ ticket }: { ticket: OrderTicketDTO }) {
+/** Sem esta marca a segunda cópia é igual à primeira, e o prato pode ser feito duas vezes. */
+export function ReprintBanner() {
+  return (
+    <>
+      <p className="ticket-banner">REIMPRESSÃO</p>
+      <p className="ticket-center ticket-strong">Confira se já foi feito.</p>
+    </>
+  );
+}
+
+/** Papel que interrompe o preparo de um pedido já impresso. */
+export function CancellationTicket({ ticket }: { ticket: OrderTicketDTO }) {
+  return (
+    <section className="ticket" aria-label="Aviso de cancelamento">
+      <p className="ticket-banner ticket-cancelled">CANCELADO</p>
+      <p className="ticket-center ticket-large">NÃO PREPARAR</p>
+      <p className="ticket-number">#{ticket.orderNumber}</p>
+      <p className="ticket-center ticket-large">{destinationLabel(ticket)}</p>
+      <hr />
+      {ticket.items.map((item) => (
+        <p key={item.id} className="ticket-strong">
+          {item.quantity}× {item.name}
+        </p>
+      ))}
+      <hr />
+    </section>
+  );
+}
+
+export function KitchenTicket({ ticket, reprint }: { ticket: OrderTicketDTO; reprint?: boolean }) {
   return (
     <section className="ticket" aria-label="Via da cozinha">
+      {reprint ? <ReprintBanner /> : null}
       <TicketHeader ticket={ticket} copy="Cozinha" />
       {ticket.items.map((item, index) => (
         <div key={item.id} className="ticket-item">
@@ -115,9 +145,11 @@ export function KitchenTicket({ ticket }: { ticket: OrderTicketDTO }) {
 export function CourierTicket({
   ticket,
   delivery,
+  reprint,
 }: {
   ticket: OrderTicketDTO;
   delivery: Delivery;
+  reprint?: boolean;
 }) {
   const address = deliveryAddressLines(delivery);
   const change =
@@ -126,6 +158,7 @@ export function CourierTicket({
       : null;
   return (
     <section className="ticket" aria-label="Via do entregador">
+      {reprint ? <p className="ticket-banner">REIMPRESSÃO</p> : null}
       <TicketHeader ticket={ticket} copy="Entregador" />
       <p className="ticket-large">{delivery.customerName ?? 'Cliente não informado'}</p>
       <p className="ticket-large">{delivery.customerPhone ?? 'Telefone não informado'}</p>

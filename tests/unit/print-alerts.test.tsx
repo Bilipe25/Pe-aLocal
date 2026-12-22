@@ -21,18 +21,20 @@ function open(data: unknown) {
 
 beforeEach(() => vi.resetAllMocks());
 
-it('lista a comanda que não saiu, imprime e dá baixa só naquela via', async () => {
+it('lista a comanda que não saiu e deixa imprimir ou dispensar', async () => {
   open({ enabled: true, stationProblem: { name: 'Caixa' }, items: [item] });
   expect(await screen.findByText(/computador “Caixa”/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Imprimir pedido 7' }));
+  await waitFor(() => expect(mocks.printOrder).toHaveBeenCalledWith('order-1', ['KITCHEN']));
+  const dismiss = screen.getByRole('button', { name: 'Dispensar aviso do pedido 7' });
+  await waitFor(() => expect(dismiss).toBeEnabled());
+  fireEvent.click(dismiss);
   await waitFor(() =>
-    expect(mocks.query).toHaveBeenCalledWith('printResolve', {
+    expect(mocks.query).toHaveBeenCalledWith('printDismiss', {
       orderId: 'order-1',
       copies: ['KITCHEN'],
-      printed: true,
     }),
   );
-  expect(mocks.printOrder).toHaveBeenCalledWith('order-1', ['KITCHEN']);
 });
 
 it('não aparece quando está tudo certo', async () => {

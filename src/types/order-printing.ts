@@ -22,6 +22,18 @@ export type ClaimPrintResult =
       ticket: OrderTicketDTO;
     };
 
+/** Dados para imprimir pelo botão e quais dessas vias já tinham saído antes. */
+export interface ManualPrintDTO {
+  ticket: OrderTicketDTO;
+  reprints: OrderPrintCopy[];
+}
+
+/** `print` = pode imprimir a comanda; `reprint` = ela já tinha saído antes. */
+export interface PosTicketReservation {
+  print: boolean;
+  reprint: boolean;
+}
+
 export interface PrintAlertsDTO {
   enabled: boolean;
   /** Computador escolhido sem dar sinal, ou nenhum escolhido. */

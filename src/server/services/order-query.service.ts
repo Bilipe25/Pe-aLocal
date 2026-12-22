@@ -1328,6 +1328,11 @@ export async function getOrderDetails(
           },
         },
         mercadoPagoPayment: { select: { providerOrderId: true } },
+        printJobs: {
+          where: { printCount: { gt: 0 } },
+          orderBy: { copy: 'asc' },
+          select: { copy: true, status: true, printCount: true, claimedAt: true, printedAt: true },
+        },
         statusHistory: {
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 8,
@@ -1516,6 +1521,12 @@ export async function getOrderDetails(
         cancelledAt: order.cancelledAt?.toISOString() ?? null,
       },
       recentHistory: capabilities.canViewHistory ? order.statusHistory.map(historyItem) : [],
+      prints: (order.printJobs ?? []).map((job) => ({
+        copy: job.copy,
+        status: job.status,
+        printCount: job.printCount,
+        at: (job.printedAt ?? job.claimedAt).toISOString(),
+      })),
       recentPaymentHistory: paymentHistory.map((entry) => ({
         ...paymentHistoryItem(entry),
         reasonCode: capabilities.canViewPaymentDetails ? entry.reasonCode : null,

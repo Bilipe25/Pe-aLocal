@@ -44,6 +44,7 @@ import { readWebPushSenderConfig } from '../../src/server/services/web-push-send
 import { revokeExpiredWebPushSubscriptions } from '../../src/server/services/web-push-revocation.service';
 import { notifyStaffAboutDiningRequest } from '../../src/server/services/dining-request-push.service';
 import { notifyStoresAboutPaymentAlerts } from '../../src/server/services/payment-alert-push.service';
+import { notifyStoresAboutStoppedPrinting } from '../../src/server/services/printing-stopped-push.service';
 import {
   reconcilePendingMercadoPagoPayments,
   reconcileRecentMercadoPagoOrders,
@@ -556,6 +557,14 @@ export default {
             }
           } catch (error) {
             console.error('[MERCHANT_WEB_PUSH_CYCLE_FAILED]', {
+              error: error instanceof Error ? error.message.slice(0, 500) : 'unknown',
+            });
+          }
+          try {
+            const printing = await notifyStoresAboutStoppedPrinting(db, config);
+            if (printing.notified > 0) console.info('[PRINTING_STOPPED_PUSH_COMPLETED]', printing);
+          } catch (error) {
+            console.error('[PRINTING_STOPPED_PUSH_FAILED]', {
               error: error instanceof Error ? error.message.slice(0, 500) : 'unknown',
             });
           }

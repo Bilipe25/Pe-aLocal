@@ -3,6 +3,7 @@
 import encodeQR from 'qr';
 import { useMemo, type ReactNode } from 'react';
 
+import { ReprintBanner } from '@/features/printing/order-ticket';
 import { formatCurrency } from '@/lib/utils';
 
 export type PosPrintTarget = 'receipt' | 'ticket' | 'both';
@@ -144,9 +145,10 @@ function Receipt({ order }: { order: PosPrintableOrder }) {
   );
 }
 
-function KitchenTicket({ order }: { order: PosPrintableOrder }) {
+function KitchenTicket({ order, reprint }: { order: PosPrintableOrder; reprint: boolean }) {
   return (
     <section className="pos-print-sheet pos-print-ticket" aria-label="Comanda">
+      {reprint ? <ReprintBanner /> : null}
       <p className="pos-print-center pos-print-big">{orderNumberLabel(order.orderNumber)}</p>
       <p className="pos-print-center pos-print-strong">
         {MODALITY_LABEL[order.modality]}
@@ -185,10 +187,16 @@ function KitchenTicket({ order }: { order: PosPrintableOrder }) {
 }
 
 /** Folhas da venda, na ordem de impressão: comprovante e comanda. */
-export function posPrintSheets(order: PosPrintableOrder, target: PosPrintTarget): ReactNode[] {
+export function posPrintSheets(
+  order: PosPrintableOrder,
+  target: PosPrintTarget,
+  reprint = false,
+): ReactNode[] {
   return [
     ...(target !== 'ticket' ? [<Receipt key="receipt" order={order} />] : []),
-    ...(target !== 'receipt' ? [<KitchenTicket key="ticket" order={order} />] : []),
+    ...(target !== 'receipt'
+      ? [<KitchenTicket key="ticket" order={order} reprint={reprint} />]
+      : []),
   ];
 }
 

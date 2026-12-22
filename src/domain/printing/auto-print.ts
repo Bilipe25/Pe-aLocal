@@ -13,6 +13,9 @@ export const PRINT_CONFIRMATION_MINUTES = 2;
 /** Sem sinal do computador que imprime por esse tempo, ele é dado como parado. */
 export const PRINT_STATION_OFFLINE_MINUTES = 3;
 
+/** Depois disso, avisar a cozinha de um cancelamento já não muda nada. */
+export const CANCELLATION_ALERT_MINUTES = 180;
+
 /** Etapas em que a comanda ainda serve para alguém. */
 export const AUTO_PRINT_STATUSES = [
   'CONFIRMED',

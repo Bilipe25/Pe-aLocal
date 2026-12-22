@@ -1,11 +1,12 @@
 import 'server-only';
 
-import type { OrderPrintCopy, Prisma, StorePrintSettings } from '@prisma/client';
+import type { OrderPrintCopy, OrderStatus, Prisma, StorePrintSettings } from '@prisma/client';
 
 import {
   AUTO_PRINT_BACKLOG_MINUTES,
   AUTO_PRINT_STATUSES,
   autoPrintTiming,
+  CANCELLATION_ALERT_MINUTES,
   minutesBefore,
   missingPrintCopies,
   PRINT_CONFIRMATION_MINUTES,
@@ -17,7 +18,13 @@ import type { PrintSettingsInput, PrintStationInput } from '@/schemas/order-prin
 import { getDb } from '@/server/database/client';
 import { BusinessRuleError, NotFoundError } from '@/server/errors';
 import * as auditRepo from '@/server/repositories/audit-log.repository';
-import type { ClaimPrintResult, PrintAlertsDTO, PrintSettingsDTO } from '@/types/order-printing';
+import type {
+  ClaimPrintResult,
+  ManualPrintDTO,
+  PosTicketReservation,
+  PrintAlertsDTO,
+  PrintSettingsDTO,
+} from '@/types/order-printing';
 
 import { getOrderTicket, type OrderTicketContext } from './order-ticket.service';
 
@@ -30,6 +37,8 @@ const CANDIDATE_LIMIT = 50;
 const ALERT_WINDOW_MINUTES = 24 * 60;
 /** O sinal do computador não precisa ser gravado a cada consulta. */
 const STATION_HEARTBEAT_MINUTES = 1;
+/** Fora destas etapas o papel sai como consulta e não conta como comanda impressa. */
+const RECORDED_STATUSES: readonly OrderStatus[] = [...AUTO_PRINT_STATUSES, 'DELIVERED'];
 
 const DEFAULT_SETTINGS = {
   autoPrintEnabled: false,
@@ -241,12 +250,47 @@ async function findOrdersMissingCopies(
   });
 }
 
+/** Pedidos cancelados depois de impressos e cuja cozinha ainda não recebeu o papel de cancelado. */
+async function findCancellationsToPrint(
+  scope: StoreScope,
+  settings: StorePrintSettings,
+  now: Date,
+  windowMinutes: number,
+) {
+  if (!settings.autoPrintSince) return [];
+  const windowStart = minutesBefore(now, windowMinutes);
+  return getDb().order.findMany({
+    where: {
+      tenantId: scope.tenantId,
+      storeId: scope.storeId,
+      status: 'CANCELLED',
+      cancelledAt: {
+        gte: settings.autoPrintSince > windowStart ? settings.autoPrintSince : windowStart,
+      },
+      AND: [
+        {
+          printJobs: {
+            some: { copy: { in: ['KITCHEN', 'COURIER'] }, printCount: { gt: 0 } },
+          },
+        },
+        { printJobs: { none: { copy: 'CANCELLATION' } } },
+      ],
+    },
+    orderBy: [{ cancelledAt: 'asc' }, { id: 'asc' }],
+    take: CANDIDATE_LIMIT,
+    select: { id: true, orderNumber: true, cancelledAt: true },
+  });
+}
+
 /** Reserva vias. A chave única (pedido + via) garante que só um consegue cada uma. */
 async function reserveCopies(
   scope: StoreScope,
   orderId: string,
   copies: OrderPrintCopy[],
-  data: Pick<Prisma.OrderPrintJobCreateManyInput, 'status' | 'stationId' | 'printedAt'>,
+  data: Pick<
+    Prisma.OrderPrintJobCreateManyInput,
+    'status' | 'stationId' | 'printedAt' | 'printCount'
+  >,
 ) {
   const created = await getDb().orderPrintJob.createManyAndReturn({
     data: copies.map((copy) => ({
@@ -260,6 +304,46 @@ async function reserveCopies(
     select: { copy: true },
   });
   return copies.filter((copy) => created.some((job) => job.copy === copy));
+}
+
+/** Registra uma impressão feita por alguém e devolve as vias que já tinham saído antes. */
+async function recordPrint(
+  scope: StoreScope,
+  orderId: string,
+  copies: OrderPrintCopy[],
+): Promise<OrderPrintCopy[]> {
+  const printed = { status: 'PRINTED' as const, printedAt: new Date() };
+  const first = await reserveCopies(scope, orderId, copies, printed);
+  const existing = copies.filter((copy) => !first.includes(copy));
+  if (!existing.length) return [];
+  const jobs = await getDb().orderPrintJob.updateManyAndReturn({
+    where: {
+      tenantId: scope.tenantId,
+      storeId: scope.storeId,
+      orderId,
+      copy: { in: existing },
+    },
+    data: { ...printed, printCount: { increment: 1 } },
+    select: { copy: true, printCount: true },
+  });
+  return jobs.filter((job) => job.printCount > 1).map((job) => job.copy);
+}
+
+/** Botão Imprimir: sempre sai, mas a segunda cópia vai marcada como reimpressão. */
+export async function printManually(
+  context: OrderTicketContext,
+  input: { orderId: string; copies: OrderPrintCopy[] },
+): Promise<ManualPrintDTO> {
+  const ticket = await getOrderTicket(context, input.orderId);
+  const recorded = input.copies.filter((copy) => {
+    if (copy === 'CANCELLATION') return ticket.status === 'CANCELLED';
+    if (copy === 'COURIER' && !ticket.delivery) return false;
+    return RECORDED_STATUSES.includes(ticket.status);
+  });
+  return {
+    ticket,
+    reprints: recorded.length ? await recordPrint(context, ticket.id, recorded) : [],
+  };
 }
 
 /** Entrega ao computador escolhido o próximo pedido a imprimir, um por vez. */
@@ -283,9 +367,19 @@ export async function claimNextPrint(
   }
   if (!settings.autoPrintEnabled) return { state: 'PAUSED' };
 
-  const orders = await findOrdersMissingCopies(context, settings, now, AUTO_PRINT_BACKLOG_MINUTES);
-  for (const order of orders) {
-    if (order.timing !== 'NOW') continue;
+  const [cancellations, orders] = await Promise.all([
+    findCancellationsToPrint(context, settings, now, AUTO_PRINT_BACKLOG_MINUTES),
+    findOrdersMissingCopies(context, settings, now, AUTO_PRINT_BACKLOG_MINUTES),
+  ]);
+  // Cancelamento passa na frente: cada minuto é comida sendo feita à toa.
+  const queue: Array<{ id: string; copies: OrderPrintCopy[] }> = [
+    ...cancellations.map((order) => ({
+      id: order.id,
+      copies: ['CANCELLATION' as OrderPrintCopy],
+    })),
+    ...orders.filter((order) => order.timing === 'NOW'),
+  ];
+  for (const order of queue) {
     const copies = await reserveCopies(context, order.id, order.copies, {
       status: 'CLAIMED',
       stationId,
@@ -325,21 +419,26 @@ export async function finishPrint(
  */
 export async function reservePosTicket(
   scope: StoreScope & { autoPrintIncluded: boolean },
-  orderId: string,
-): Promise<{ print: boolean }> {
-  if (!scope.autoPrintIncluded) return { print: true };
-  const settings = await findSettings(scope);
-  if (!settings?.autoPrintEnabled || !settings.kitchenCopy) return { print: true };
-  const order = await getDb().order.findFirst({
-    where: { id: orderId, tenantId: scope.tenantId, storeId: scope.storeId },
-    select: { id: true },
-  });
+  input: { orderId: string; manual: boolean },
+): Promise<PosTicketReservation> {
+  const [settings, order] = await Promise.all([
+    scope.autoPrintIncluded ? findSettings(scope) : null,
+    getDb().order.findFirst({
+      where: { id: input.orderId, tenantId: scope.tenantId, storeId: scope.storeId },
+      select: { id: true },
+    }),
+  ]);
   if (!order) throw new NotFoundError('Pedido');
-  const reserved = await reserveCopies(scope, orderId, ['KITCHEN'], {
-    status: 'PRINTED',
-    printedAt: new Date(),
-  });
-  return { print: reserved.length > 0 };
+  // Só a impressão automática disputa a via; sem ela, o PDV sempre imprime.
+  if (!input.manual && settings?.autoPrintEnabled && settings.kitchenCopy) {
+    const reserved = await reserveCopies(scope, order.id, ['KITCHEN'], {
+      status: 'PRINTED',
+      printedAt: new Date(),
+    });
+    return { print: reserved.length > 0, reprint: false };
+  }
+  const reprints = await recordPrint(scope, order.id, ['KITCHEN']);
+  return { print: true, reprint: reprints.length > 0 };
 }
 
 /** Pedidos que pedem um olhar: não saíram ou ninguém confirmou que saíram. */
@@ -352,18 +451,33 @@ export async function getPrintAlerts(
   if (!settings?.autoPrintEnabled) return off;
 
   const now = new Date();
-  const [unconfirmed, missing] = await Promise.all([
+  const [unconfirmed, missing, cancellations] = await Promise.all([
     getDb().orderPrintJob.findMany({
       where: {
         tenantId: scope.tenantId,
         storeId: scope.storeId,
         claimedAt: { gte: minutesBefore(now, ALERT_WINDOW_MINUTES) },
-        order: { status: { in: [...AUTO_PRINT_STATUSES] } },
-        OR: [
-          { status: 'FAILED' },
+        AND: [
           {
-            status: 'CLAIMED',
-            claimedAt: { lt: minutesBefore(now, PRINT_CONFIRMATION_MINUTES) },
+            OR: [
+              {
+                copy: { not: 'CANCELLATION' },
+                order: { status: { in: [...AUTO_PRINT_STATUSES] } },
+              },
+              {
+                copy: 'CANCELLATION',
+                claimedAt: { gte: minutesBefore(now, CANCELLATION_ALERT_MINUTES) },
+              },
+            ],
+          },
+          {
+            OR: [
+              { status: 'FAILED' },
+              {
+                status: 'CLAIMED',
+                claimedAt: { lt: minutesBefore(now, PRINT_CONFIRMATION_MINUTES) },
+              },
+            ],
           },
         ],
       },
@@ -372,6 +486,7 @@ export async function getPrintAlerts(
       select: { copy: true, orderId: true, order: { select: { orderNumber: true } } },
     }),
     findOrdersMissingCopies(scope, settings, now, ALERT_WINDOW_MINUTES),
+    findCancellationsToPrint(scope, settings, now, CANCELLATION_ALERT_MINUTES),
   ]);
 
   const items = new Map<string, PrintAlertsDTO['items'][number]>();
@@ -400,6 +515,16 @@ export async function getPrintAlerts(
       });
     }
   }
+  const lateBefore = minutesBefore(now, AUTO_PRINT_BACKLOG_MINUTES);
+  for (const order of cancellations) {
+    if (!order.cancelledAt || order.cancelledAt >= lateBefore) continue;
+    items.set(order.id, {
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      copies: ['CANCELLATION'],
+      reason: 'NOT_PRINTED',
+    });
+  }
   return {
     enabled: true,
     stationProblem:
@@ -408,19 +533,16 @@ export async function getPrintAlerts(
   };
 }
 
-/** A equipe reimprimiu ou disse que não precisa: o aviso some e nada sai de novo. */
-export async function resolvePrintAlert(
+/** A equipe disse que não precisa: o aviso some e nada sai sozinho. */
+export async function dismissPrintAlert(
   scope: StoreScope,
-  input: { orderId: string; copies: OrderPrintCopy[]; printed: boolean },
+  input: { orderId: string; copies: OrderPrintCopy[] },
 ) {
   const order = await getDb().order.findFirst({
     where: { id: input.orderId, tenantId: scope.tenantId, storeId: scope.storeId },
     select: { id: true },
   });
   if (!order) throw new NotFoundError('Pedido');
-  const outcome = input.printed
-    ? { status: 'PRINTED' as const, printedAt: new Date() }
-    : { status: 'DISMISSED' as const };
   await getDb().orderPrintJob.updateMany({
     where: {
       tenantId: scope.tenantId,
@@ -429,8 +551,8 @@ export async function resolvePrintAlert(
       copy: { in: input.copies },
       status: { in: ['CLAIMED', 'FAILED'] },
     },
-    data: outcome,
+    data: { status: 'DISMISSED' },
   });
-  await reserveCopies(scope, order.id, input.copies, outcome);
-  return { resolved: true as const };
+  await reserveCopies(scope, order.id, input.copies, { status: 'DISMISSED', printCount: 0 });
+  return { dismissed: true as const };
 }

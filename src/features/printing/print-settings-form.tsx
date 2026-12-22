@@ -1,8 +1,8 @@
 'use client';
 
-import { Copy, Monitor, Printer } from 'lucide-react';
+import { Check, Copy, Printer } from 'lucide-react';
 import Link from 'next/link';
-import { useState, useSyncExternalStore, useTransition } from 'react';
+import { useState, useSyncExternalStore, useTransition, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -12,7 +12,13 @@ import { Switch } from '@/components/ui/switch';
 import type { PrintSettingsDTO } from '@/types/order-printing';
 
 import { savePrintSettingsAction, setPrintStationAction } from './actions';
-import { rememberPaperWidth } from './paper';
+import {
+  DEFAULT_PRINT_FIT,
+  MAX_PRINT_MARGIN,
+  readPrintFit,
+  rememberPaperWidth,
+  rememberPrintFit,
+} from './paper';
 import { readPrintStation, rememberPrintStation, subscribePrintStation } from './print-station';
 import { printThermal } from './thermal-print';
 
@@ -22,27 +28,61 @@ const COPY_OPTIONS = [
   { value: 'COURIER', label: 'Só entregador' },
 ] as const;
 const PAPER_OPTIONS = [
-  { value: '80', label: '80 mm' },
-  { value: '58', label: '58 mm' },
+  { value: '80', label: '80 mm (mais larga)' },
+  { value: '58', label: '58 mm (mais estreita)' },
 ] as const;
 
-const cardClass = 'border-border bg-surface rounded-xl border p-4 sm:p-6';
+type Preferences = Pick<PrintSettingsDTO, 'autoPrintEnabled' | 'copies' | 'paperWidth'>;
+/** Onde a pessoa está no passo do teste. */
+type TestState = 'idle' | 'asking' | 'ok' | 'problem' | 'dialog' | 'nothing';
+
+function Step({
+  number,
+  title,
+  done,
+  children,
+}: {
+  number: number;
+  title: string;
+  done?: boolean;
+  children: ReactNode;
+}) {
+  const id = `print-step-${number}`;
+  return (
+    <section aria-labelledby={id} className="border-border bg-surface rounded-xl border p-4 sm:p-6">
+      <h2 id={id} className="text-text-primary flex items-center gap-3 text-lg font-semibold">
+        <span
+          aria-hidden="true"
+          className={`grid size-7 shrink-0 place-items-center rounded-full text-sm ${
+            done ? 'bg-success text-white' : 'bg-surface-tertiary text-text-primary'
+          }`}
+        >
+          {done ? <Check className="size-4" /> : number}
+        </span>
+        {title}
+      </h2>
+      <div className="mt-3 space-y-3">{children}</div>
+    </section>
+  );
+}
 
 function RadioGroup<T extends string>({
   legend,
   name,
   options,
   value,
+  disabled,
   onChange,
 }: {
   legend: string;
   name: string;
   options: ReadonlyArray<{ value: T; label: string }>;
   value: T;
+  disabled: boolean;
   onChange: (value: T) => void;
 }) {
   return (
-    <fieldset>
+    <fieldset disabled={disabled}>
       <legend className="text-text-primary mb-1 text-sm font-semibold">{legend}</legend>
       <div className="flex flex-wrap gap-x-5">
         {options.map((option) => (
@@ -66,13 +106,48 @@ function RadioGroup<T extends string>({
 function TestSheet() {
   return (
     <section className="ticket">
-      <p className="ticket-number">TESTE</p>
+      <p className="ticket-banner">TESTE</p>
+      <p className="ticket-number">#123</p>
       <hr />
       <p className="ticket-large">2× Item de exemplo</p>
       <p className="ticket-option">+ Adicional</p>
-      <p className="ticket-note">OBS.: se você lê isto inteiro, está certo.</p>
+      <p className="ticket-note">OBS.: sem cebola</p>
       <hr />
+      <p className="ticket-center">As duas pontas da linha acima devem aparecer.</p>
     </section>
+  );
+}
+
+/** Atalho do Chrome que imprime sem perguntar. Só aparece para quem precisa dele. */
+function SilentPrintGuide({ panelUrl }: { panelUrl: string }) {
+  const shortcut = `"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --user-data-dir="%LOCALAPPDATA%\\PedidoLocalImpressao" --kiosk-printing ${panelUrl}`;
+  return (
+    <div className="space-y-2">
+      <p className="text-text-primary text-sm font-semibold">
+        Para sair direto, sem abrir a janela de impressão:
+      </p>
+      <ol className="text-text-secondary list-decimal space-y-1 pl-5 text-sm">
+        <li>No Windows, deixe a impressora de comandas como impressora padrão.</li>
+        <li>Na área de trabalho, clique com o botão direito em Novo, Atalho, e cole este texto.</li>
+        <li>Abra o painel por esse atalho, entre com a sua conta e volte a esta página por ele.</li>
+      </ol>
+      <code className="bg-surface-secondary block rounded-lg p-3 text-xs break-all">
+        {shortcut}
+      </code>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() =>
+          navigator.clipboard.writeText(shortcut).then(
+            () => toast.success('Texto do atalho copiado.'),
+            () => toast.error('Não foi possível copiar. Selecione o texto e copie.'),
+          )
+        }
+      >
+        <Copy aria-hidden="true" /> Copiar texto
+      </Button>
+    </div>
   );
 }
 
@@ -88,12 +163,9 @@ export function PrintSettingsForm({
   panelUrl: string;
 }) {
   const [settings, setSettings] = useState(initialSettings);
-  const [autoPrintEnabled, setAutoPrintEnabled] = useState(
-    autoPrintIncluded && initialSettings.autoPrintEnabled,
-  );
-  const [copies, setCopies] = useState(initialSettings.copies);
-  const [paperWidth, setPaperWidth] = useState(initialSettings.paperWidth);
   const [stationName, setStationName] = useState('');
+  const [choosingOther, setChoosingOther] = useState(false);
+  const [test, setTest] = useState<TestState>('idle');
   const [pending, startTransition] = useTransition();
   const localStationId = useSyncExternalStore(
     subscribePrintStation,
@@ -102,26 +174,58 @@ export function PrintSettingsForm({
   );
   const { station } = settings;
   const isThisComputer = station !== null && station.id === localStationId;
-  const shortcut = `"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --user-data-dir="%LOCALAPPDATA%\\PedidoLocalImpressao" --kiosk-printing ${panelUrl}`;
+  const working = settings.autoPrintEnabled && Boolean(station?.online);
 
-  function save() {
+  async function savePreferences(change: Partial<Preferences>) {
+    const { autoPrintEnabled, copies, paperWidth } = { ...settings, ...change };
+    const result = await savePrintSettingsAction(storeId, {
+      // Loja que perdeu o recurso ainda precisa conseguir trocar o papel.
+      autoPrintEnabled: autoPrintIncluded && autoPrintEnabled,
+      copies,
+      paperWidth,
+    });
+    if (!result.success) {
+      toast.error(result.error.message);
+      return false;
+    }
+    setSettings(result.data);
+    return true;
+  }
+
+  function change(preferences: Partial<Preferences>, message: string) {
     startTransition(async () => {
-      const result = await savePrintSettingsAction(storeId, {
-        autoPrintEnabled,
-        copies,
-        paperWidth,
-      });
-      if (!result.success) {
-        toast.error(result.error.message);
-        return;
+      if (!(await savePreferences(preferences))) return;
+      if (preferences.paperWidth) {
+        rememberPaperWidth(preferences.paperWidth);
+        setTest('idle');
       }
-      setSettings(result.data);
-      rememberPaperWidth(paperWidth);
-      toast.success('Impressão atualizada!');
+      toast.success(message);
     });
   }
 
-  function chooseThisComputer() {
+  function printTest() {
+    // O papel escolhido na loja passa a valer também para este computador.
+    rememberPaperWidth(settings.paperWidth);
+    printThermal([<TestSheet key="test" />], settings.paperWidth, 'Teste de impressão')
+      .then(() => setTest('asking'))
+      .catch(() => toast.error('Não foi possível imprimir o teste.'));
+  }
+
+  function fixAndRetry(problem: 'cut' | 'small') {
+    const fit = readPrintFit();
+    if (problem === 'cut' && fit.margin >= MAX_PRINT_MARGIN) {
+      toast.error('A margem já está no máximo.', {
+        description: 'Confira se a largura do papel, no passo 1, é a da sua bobina.',
+      });
+      return;
+    }
+    rememberPrintFit(
+      problem === 'cut' ? { ...fit, margin: fit.margin + 1 } : { ...fit, largeText: true },
+    );
+    printTest();
+  }
+
+  function printHere() {
     startTransition(async () => {
       const stationId = crypto.randomUUID();
       const result = await setPrintStationAction(storeId, { stationId, name: stationName });
@@ -130,160 +234,190 @@ export function PrintSettingsForm({
         return;
       }
       setSettings(result.data);
-      if (rememberPrintStation(storeId, stationId)) {
-        toast.success('Este computador agora imprime as comandas.');
-      } else {
+      setChoosingOther(false);
+      if (!rememberPrintStation(storeId, stationId)) {
         toast.error('Este navegador não guarda dados. Use uma janela normal, não anônima.');
+        return;
+      }
+      if (await savePreferences({ autoPrintEnabled: true })) {
+        toast.success('Pronto! As comandas vão sair neste computador.');
       }
     });
   }
 
-  function printTest() {
-    printThermal([<TestSheet key="test" />], paperWidth, 'Teste de impressão').catch(() =>
-      toast.error('Não foi possível imprimir o teste.'),
-    );
-  }
-
   return (
-    <div className="max-w-3xl space-y-5">
-      <section className={cardClass} aria-label="Preferências de impressão">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <Label htmlFor="auto-print" className="font-semibold">
-              Imprimir sozinho quando a loja aceitar o pedido
-            </Label>
-            <p className="text-text-secondary mt-1 text-sm">
-              Pedido agendado sai 1 hora antes do horário. O botão Imprimir de cada pedido funciona
-              sempre, mesmo com isto desligado.
-            </p>
-          </div>
-          <Switch
-            id="auto-print"
-            checked={autoPrintEnabled}
-            disabled={!autoPrintIncluded || pending}
-            onCheckedChange={setAutoPrintEnabled}
-          />
+    <div className="max-w-3xl space-y-4">
+      <Step number={1} title="Qual é o papel?">
+        <RadioGroup
+          legend="Largura da bobina"
+          name="paper"
+          options={PAPER_OPTIONS}
+          value={settings.paperWidth}
+          disabled={pending}
+          onChange={(paperWidth) => change({ paperWidth }, 'Papel atualizado.')}
+        />
+      </Step>
+
+      <Step number={2} title="Faça um teste" done={test === 'ok'}>
+        <Button type="button" variant="outline" onClick={printTest}>
+          <Printer aria-hidden="true" /> {test === 'idle' ? 'Imprimir teste' : 'Imprimir de novo'}
+        </Button>
+        <div aria-live="polite" className="space-y-3">
+          {test === 'asking' ? (
+            <div>
+              <p className="text-text-primary text-sm font-semibold">Saiu certo?</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button type="button" onClick={() => setTest('ok')}>
+                  Sim
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setTest('problem')}>
+                  Não
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          {test === 'ok' ? (
+            <p className="text-success text-sm font-semibold">Impressora pronta.</p>
+          ) : null}
+          {test === 'problem' ? (
+            <div>
+              <p className="text-text-primary text-sm font-semibold">O que aconteceu?</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button type="button" variant="outline" onClick={() => fixAndRetry('cut')}>
+                  Cortou nos lados
+                </Button>
+                <Button type="button" variant="outline" onClick={() => fixAndRetry('small')}>
+                  Letra pequena
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setTest('dialog')}>
+                  Abriu uma janela
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setTest('nothing')}>
+                  Não saiu ou saiu em branco
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          {test === 'dialog' ? <SilentPrintGuide panelUrl={panelUrl} /> : null}
+          {test === 'nothing' ? (
+            <ul className="text-text-secondary list-disc space-y-1 pl-5 text-sm">
+              <li>A impressora está ligada, com papel e sem luz de erro?</li>
+              <li>
+                A bobina está com o lado certo para cima? Papel térmico só imprime de um lado.
+              </li>
+              <li>Ela é a impressora padrão do Windows neste computador?</li>
+            </ul>
+          ) : null}
+          {test === 'problem' || test === 'asking' ? (
+            <button
+              type="button"
+              className="text-text-secondary min-h-11 text-sm underline"
+              onClick={() => {
+                rememberPrintFit(DEFAULT_PRINT_FIT);
+                toast.success('Letra e margem voltaram ao padrão.');
+              }}
+            >
+              Voltar letra e margem ao padrão
+            </button>
+          ) : null}
         </div>
+      </Step>
+
+      <Step number={3} title="Imprimir sozinho" done={working}>
         {!autoPrintIncluded ? (
-          <p className="bg-info-light text-text-primary mt-3 rounded-lg p-3 text-sm">
-            A impressão automática está nos planos Profissional e Completo.{' '}
+          <p className="text-text-secondary text-sm">
+            A comanda sai sozinha nos planos Profissional e Completo. O botão Imprimir de cada
+            pedido funciona em todos.{' '}
             <Link href="/dashboard/plan" className="text-brand-700 font-semibold underline">
               Ver planos
             </Link>
           </p>
-        ) : null}
-        <div className="mt-4 space-y-3">
-          <RadioGroup
-            legend="O que imprimir sozinho"
-            name="copies"
-            options={COPY_OPTIONS}
-            value={copies}
-            onChange={setCopies}
-          />
-          <p className="text-text-secondary text-sm">
-            A via do entregador só sai em pedidos de entrega.
-          </p>
-          <RadioGroup
-            legend="Largura do papel"
-            name="paper"
-            options={PAPER_OPTIONS}
-            value={paperWidth}
-            onChange={setPaperWidth}
-          />
-        </div>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Button type="button" onClick={save} disabled={pending}>
-            Salvar
-          </Button>
-          <Button type="button" variant="outline" onClick={printTest}>
-            <Printer aria-hidden="true" /> Imprimir teste
-          </Button>
-        </div>
-      </section>
-
-      {autoPrintIncluded ? (
-        <section className={cardClass} aria-labelledby="print-station-title">
-          <h2 id="print-station-title" className="flex items-center gap-2 text-lg font-semibold">
-            <Monitor className="size-5" aria-hidden="true" /> Computador que imprime
-          </h2>
-          <p className="text-text-secondary mt-1 text-sm">
-            Só um computador imprime sozinho, para a comanda não sair repetida. Deixe o painel
-            aberto nele.
-          </p>
-          <p className="mt-3 text-sm" role="status">
+        ) : (
+          <>
+            <p className="text-text-secondary text-sm">
+              A comanda sai quando a loja aceita o pedido; se for agendado, 1 hora antes. Só um
+              computador imprime, para nada sair repetido. Deixe o painel aberto nele.
+            </p>
             {station ? (
-              <>
-                <strong>{station.name}</strong>
-                {isThisComputer ? ' (este computador)' : ''} ·{' '}
-                {station.online ? 'funcionando' : 'sem sinal agora'}
-              </>
-            ) : (
-              'Nenhum computador escolhido. Sem isso, nada sai sozinho.'
-            )}
-          </p>
-          {!isThisComputer ? (
-            <form
-              className="mt-3 flex flex-wrap items-end gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                chooseThisComputer();
-              }}
-            >
-              <div className="min-w-56 flex-1">
-                <Label htmlFor="station-name">Nome deste computador</Label>
-                <Input
-                  id="station-name"
-                  value={stationName}
-                  onChange={(event) => setStationName(event.target.value)}
-                  placeholder="Ex.: Caixa"
-                  minLength={2}
-                  maxLength={60}
-                  required
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <Label htmlFor="auto-print" className="font-semibold">
+                    Imprimir sozinho em “{station.name}”
+                  </Label>
+                  <p className="text-text-secondary text-sm" role="status">
+                    {!settings.autoPrintEnabled
+                      ? 'Desligado.'
+                      : station.online
+                        ? `Funcionando${isThisComputer ? ', é este computador' : ''}.`
+                        : 'Sem sinal agora. Abra o painel nesse computador.'}
+                  </p>
+                </div>
+                <Switch
+                  id="auto-print"
+                  checked={settings.autoPrintEnabled}
+                  disabled={pending}
+                  onCheckedChange={(autoPrintEnabled) =>
+                    change(
+                      { autoPrintEnabled },
+                      autoPrintEnabled ? 'Impressão ligada.' : 'Impressão desligada.',
+                    )
+                  }
                 />
               </div>
-              <Button type="submit" variant="outline" disabled={pending}>
-                Usar este computador
+            ) : null}
+            {station && !isThisComputer && !choosingOther ? (
+              <Button type="button" variant="outline" onClick={() => setChoosingOther(true)}>
+                Imprimir neste computador
               </Button>
-            </form>
-          ) : null}
-        </section>
-      ) : null}
-
-      {autoPrintIncluded ? (
-        <section className={cardClass} aria-labelledby="print-silent-title">
-          <h2 id="print-silent-title" className="text-lg font-semibold">
-            Para sair direto, sem a janela de impressão
-          </h2>
-          <ol className="text-text-secondary mt-2 list-decimal space-y-2 pl-5 text-sm">
-            <li>No Windows, deixe a impressora de comandas como impressora padrão.</li>
-            <li>
-              Na área de trabalho, clique com o botão direito, escolha Novo, Atalho, e cole o texto
-              abaixo.
-            </li>
-            <li>
-              Abra o painel por esse atalho e entre com a sua conta. Depois volte a esta página, por
-              ele, e toque em “Usar este computador”.
-            </li>
-          </ol>
-          <code className="bg-surface-secondary mt-3 block rounded-lg p-3 text-xs break-all">
-            {shortcut}
-          </code>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="mt-2"
-            onClick={() =>
-              navigator.clipboard.writeText(shortcut).then(
-                () => toast.success('Texto do atalho copiado.'),
-                () => toast.error('Não foi possível copiar. Selecione o texto e copie.'),
-              )
-            }
-          >
-            <Copy aria-hidden="true" /> Copiar
-          </Button>
-        </section>
-      ) : null}
+            ) : null}
+            {!station || choosingOther ? (
+              <form
+                className="flex flex-wrap items-end gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  printHere();
+                }}
+              >
+                <div className="min-w-56 flex-1">
+                  <Label htmlFor="station-name">Nome deste computador</Label>
+                  <Input
+                    id="station-name"
+                    value={stationName}
+                    onChange={(event) => setStationName(event.target.value)}
+                    placeholder="Ex.: Caixa"
+                    minLength={2}
+                    maxLength={60}
+                    required
+                  />
+                </div>
+                <Button type="submit" disabled={pending}>
+                  Ligar neste computador
+                </Button>
+              </form>
+            ) : null}
+            <RadioGroup
+              legend="O que sai sozinho"
+              name="copies"
+              options={COPY_OPTIONS}
+              value={settings.copies}
+              disabled={pending}
+              onChange={(copies) => change({ copies }, 'Vias atualizadas.')}
+            />
+            <p className="text-text-secondary text-sm">
+              A via do entregador só sai em pedidos de entrega. Se um pedido já impresso for
+              cancelado, sai um papel avisando.
+            </p>
+            {test !== 'dialog' ? (
+              <details>
+                <summary className="text-brand-700 min-h-11 cursor-pointer content-center text-sm font-semibold">
+                  A janela de impressão abre a cada comanda?
+                </summary>
+                <SilentPrintGuide panelUrl={panelUrl} />
+              </details>
+            ) : null}
+          </>
+        )}
+      </Step>
     </div>
   );
 }

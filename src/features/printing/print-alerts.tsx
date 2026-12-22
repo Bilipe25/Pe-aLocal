@@ -13,6 +13,7 @@ import { printOrder } from './print-order';
 type AlertItem = PrintAlertsDTO['items'][number];
 
 function copiesLabel(copies: AlertItem['copies']) {
+  if (copies.includes('CANCELLATION')) return 'papel de cancelado';
   if (copies.length > 1) return 'as duas vias';
   return copies[0] === 'COURIER' ? 'via do entregador' : 'via da cozinha';
 }
@@ -34,12 +35,10 @@ export function PrintAlerts({ storeId }: { storeId: string }) {
   });
   const resolve = useMutation({
     mutationFn: async ({ item, print }: { item: AlertItem; print: boolean }) => {
-      if (print) await printOrder(item.orderId, item.copies);
-      const result = await runOrderQuery('printResolve', {
-        orderId: item.orderId,
-        copies: item.copies,
-        printed: print,
-      });
+      // Imprimir já registra a via, e o aviso some sozinho.
+      if (print) return printOrder(item.orderId, item.copies);
+      const { orderId, copies } = item;
+      const result = await runOrderQuery('printDismiss', { orderId, copies });
       if (!result.success) throw new Error(result.error.message);
     },
     onError: (error) =>

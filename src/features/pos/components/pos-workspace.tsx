@@ -1603,20 +1603,30 @@ export function PosWorkspace({
     };
   }
 
-  function printOrder(target: PosPrintTarget) {
+  function printOrder(target: PosPrintTarget, reprint = false) {
     if (!success) return;
     printThermal(
-      posPrintSheets(success.printable, target),
+      posPrintSheets(success.printable, target, reprint),
       paper,
       `Pedido ${success.orderNumber}`,
     ).catch(() => toast.error('Não foi possível imprimir. Tente de novo.'));
+  }
+
+  /** Tocou em Imprimir comanda: sai sempre, marcada se já tinha saído. */
+  async function printTicketAgain(orderId: string) {
+    const result = await runOrderQuery('printPosTicket', { orderId, manual: true }).catch(
+      () => null,
+    );
+    printOrder('ticket', result?.success ? result.data.reprint : false);
   }
 
   async function autoPrintOrder(orderId: string, target: PosPrintTarget) {
     let printed = target;
     if (target !== 'receipt') {
       // A mesma comanda pode sair pela impressão automática da loja: só um dos dois imprime.
-      const reservation = await runOrderQuery('printPosTicket', { orderId }).catch(() => null);
+      const reservation = await runOrderQuery('printPosTicket', { orderId, manual: false }).catch(
+        () => null,
+      );
       if (!reservation?.success) {
         toast.warning('Confira se a comanda saiu na cozinha.', {
           description: 'Não deu para confirmar pela internet. Se não saiu, toque em Imprimir.',
@@ -1843,7 +1853,11 @@ export function PosWorkspace({
             <Button size="lg" variant="outline" onClick={() => printOrder('receipt')}>
               <Printer aria-hidden="true" /> Imprimir comprovante
             </Button>
-            <Button size="lg" variant="outline" onClick={() => printOrder('ticket')}>
+            <Button
+              size="lg"
+              variant="outline"
+              onClick={() => void printTicketAgain(success.orderId)}
+            >
               <ChefHat aria-hidden="true" /> Imprimir comanda
             </Button>
             {whatsappUrl ? (

@@ -1,11 +1,18 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render as renderBase, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  describePrint,
   formatDeliveryAddressForOperations,
   OrderDetailModal,
 } from '@/components/dashboard/order-detail-modal';
 import type { OrderDetailsDTO } from '@/types/order-query';
+
+function render(ui: ReactElement) {
+  return renderBase(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
+}
 
 const useOrderDetailsMock = vi.fn();
 const useOrderHistoryMock = vi.fn();
@@ -266,4 +273,13 @@ describe('OrderDetailModal', () => {
     fireEvent.click(screen.getByText('Linha do tempo e métricas'));
     expect(screen.getByLabelText('Linha do tempo do pedido')).toBeInTheDocument();
   });
+});
+
+it('diz se a comanda saiu, quantas vezes e quando conferir', () => {
+  const print = { copy: 'KITCHEN' as const, status: 'PRINTED' as const, printCount: 1, at: '' };
+  expect(describePrint(print, '19:42')).toBe('Cozinha: impressa às 19:42');
+  expect(describePrint({ ...print, printCount: 2 }, '20:10')).toBe(
+    'Cozinha: 2 vezes, a última às 20:10',
+  );
+  expect(describePrint({ ...print, status: 'CLAIMED' }, '19:42')).toContain('confira se saiu');
 });

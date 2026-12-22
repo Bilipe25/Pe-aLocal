@@ -140,6 +140,8 @@ enum OrderStatus {
 enum OrderPrintCopy {
   KITCHEN
   COURIER
+  /// Papel que avisa a cozinha de que um pedido já impresso foi cancelado.
+  CANCELLATION
 }
 
 /// CLAIMED = reservada pelo computador que imprime, ainda sem confirmação.
@@ -2662,6 +2664,8 @@ model StorePrintSettings {
   stationId        String?
   stationName      String?   @db.VarChar(60)
   stationSeenAt    DateTime?
+  /// Último aviso no celular da equipe de que a impressão parou.
+  stationAlertedAt DateTime?
   updatedById      String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
@@ -2674,16 +2678,19 @@ model StorePrintSettings {
 
 /// Uma linha por via de cada pedido: é o que impede imprimir duas vezes.
 model OrderPrintJob {
-  id        String           @id @default(uuid())
-  tenantId  String
-  storeId   String
-  orderId   String
-  copy      OrderPrintCopy
-  status    OrderPrintStatus @default(CLAIMED)
-  /// Computador que reservou; null quando saiu pelo PDV ou foi resolvida à mão.
-  stationId String?
-  claimedAt DateTime         @default(now())
-  printedAt DateTime?
+  id         String           @id @default(uuid())
+  tenantId   String
+  storeId    String
+  orderId    String
+  copy       OrderPrintCopy
+  status     OrderPrintStatus @default(CLAIMED)
+  /// Computador que reservou; null quando saiu pelo PDV ou pelo botão Imprimir.
+  stationId  String?
+  claimedAt  DateTime         @default(now())
+  /// Última vez que saiu.
+  printedAt  DateTime?
+  /// Quantas vezes foi mandada para a impressora. 0 = dispensada sem imprimir.
+  printCount Int              @default(1)
 
   order Order @relation(fields: [orderId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Cascade)
 

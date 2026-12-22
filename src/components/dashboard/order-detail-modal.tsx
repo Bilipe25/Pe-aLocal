@@ -2,6 +2,7 @@
 
 import { summarizeAdjustments } from '@/lib/checkout/adjustment-summary';
 import * as Dialog from '@radix-ui/react-dialog';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
   AlertTriangle,
@@ -41,9 +42,10 @@ import {
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { useOrderDetails, useOrderHistory } from '@/hooks/use-orders';
 import { normalizePhone } from '@/lib/brazil';
+import { orderQueryKeys } from '@/lib/query/keys/orders';
 import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
 import { cn, formatCurrency } from '@/lib/utils';
-import type { OrderStatus } from '@prisma/client';
+import type { OrderPrintCopy, OrderStatus } from '@prisma/client';
 import type { OrderDetailsDTO, OrderHistoryItemDTO } from '@/types/order-query';
 import { paymentStatusMap, statusMap } from './order-card';
 import { OrderSlaIndicator } from './order-sla-indicator';
@@ -67,6 +69,14 @@ function formatDate(value: string, timeZone: string, compact = false) {
     ? { timeZone, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }
     : { timeZone, dateStyle: 'short', timeStyle: 'short' };
   return new Intl.DateTimeFormat('pt-BR', options).format(new Date(value));
+}
+
+function formatTime(value: string, timeZone: string) {
+  return new Intl.DateTimeFormat('pt-BR', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(value));
 }
 
 function HistoryList({ entries, timeZone }: { entries: OrderHistoryItemDTO[]; timeZone: string }) {
@@ -114,6 +124,21 @@ function HistoryList({ entries, timeZone }: { entries: OrderHistoryItemDTO[]; ti
       ))}
     </ol>
   );
+}
+
+const PRINT_COPY_LABEL: Record<OrderPrintCopy, string> = {
+  KITCHEN: 'Cozinha',
+  COURIER: 'Entregador',
+  CANCELLATION: 'Aviso de cancelado',
+};
+
+type OrderPrint = NonNullable<OrderDetailsDTO['prints']>[number];
+
+export function describePrint(print: OrderPrint, time: string) {
+  const label = PRINT_COPY_LABEL[print.copy];
+  if (print.status !== 'PRINTED') return `${label}: enviada às ${time}, confira se saiu`;
+  if (print.printCount > 1) return `${label}: ${print.printCount} vezes, a última às ${time}`;
+  return `${label}: impressa às ${time}`;
 }
 
 function formatItemOptions(options: OrderDetailsDTO['items'][number]['options']) {
@@ -272,6 +297,7 @@ function OrderDetails({
   onClose: () => void;
   onOrderChanged?: (orderId: string) => void;
 }) {
+  const queryClient = useQueryClient();
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const historyQuery = useOrderHistory(storeId, authorizationScope, order.id, historyExpanded);
   const fullHistory = historyQuery.data?.pages.flatMap((page) => page.items) ?? null;
@@ -366,7 +392,15 @@ function OrderDetails({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-60">
-              <OrderPrintMenuItems orderId={order.id} modality={order.modality} />
+              <OrderPrintMenuItems
+                orderId={order.id}
+                modality={order.modality}
+                onPrinted={() =>
+                  void queryClient.invalidateQueries({
+                    queryKey: orderQueryKeys.details(storeId, authorizationScope, order.id),
+                  })
+                }
+              />
               <DropdownMenuSeparator />
               <PaperWidthMenuItem />
             </DropdownMenuContent>
@@ -648,6 +682,16 @@ function OrderDetails({
                       <Clock3 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                       {promisedWindow.label}
                     </dd>
+                  </div>
+                ) : null}
+                {order.prints?.length ? (
+                  <div className="border-border col-span-2 border-t pt-2.5">
+                    <dt className="text-text-secondary text-xs">Impressão</dt>
+                    {order.prints.map((print) => (
+                      <dd key={print.copy} className="text-text-primary mt-0.5 text-sm">
+                        {describePrint(print, formatTime(print.at, timeZone))}
+                      </dd>
+                    ))}
                   </div>
                 ) : null}
                 {order.payment.providerOrderId ? (

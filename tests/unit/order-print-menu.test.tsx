@@ -27,7 +27,7 @@ describe('Imprimir no menu do pedido', () => {
     mocks.printThermal.mockResolvedValue(undefined);
     mocks.runOrderQuery.mockResolvedValue({
       success: true,
-      data: { orderNumber: 42, delivery: { total: 1000 } },
+      data: { ticket: { orderNumber: 42, delivery: { total: 1000 } }, reprints: ['KITCHEN'] },
     });
   });
 
@@ -35,8 +35,15 @@ describe('Imprimir no menu do pedido', () => {
     openMenu('DELIVERY');
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Imprimir as duas vias' }));
     await waitFor(() => expect(mocks.printThermal).toHaveBeenCalledOnce());
-    expect(mocks.runOrderQuery).toHaveBeenCalledWith('orderTicket', { orderId: 'order-1' });
-    expect(mocks.printThermal.mock.calls[0][0]).toHaveLength(2);
+    expect(mocks.runOrderQuery).toHaveBeenCalledWith('printManual', {
+      orderId: 'order-1',
+      copies: ['KITCHEN', 'COURIER'],
+    });
+    const sheets = mocks.printThermal.mock.calls[0][0];
+    expect(sheets.map((sheet: { props: unknown }) => sheet.props)).toMatchObject([
+      { reprint: true },
+      { reprint: false },
+    ]);
   });
 
   it('não oferece via do entregador na retirada nem cancelamento em pedido encerrado', async () => {
