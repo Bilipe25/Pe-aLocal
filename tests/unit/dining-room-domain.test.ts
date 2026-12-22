@@ -4,12 +4,14 @@ import {
   buildDiningSessionFinancialSummary,
   canAutoRolloverDiningSession,
   evaluateDiningSessionClose,
+  getDiningSessionLastActivity,
+  isDiningSessionStale,
 } from '@/domain/dining-room';
 
 const order = (
   id: string,
   status: 'PENDING' | 'AWAITING_PAYMENT' | 'DELIVERED' | 'CANCELLED',
-  paymentStatus: 'PENDING' | 'PAID' | 'CANCELLED' | 'REFUNDED',
+  paymentStatus: 'PENDING' | 'PAID' | 'FAILED' | 'CANCELLED' | 'REFUNDED',
   total: number,
 ) => ({ id, status, paymentStatus, total });
 
@@ -64,6 +66,39 @@ describe('domínio da sessão de mesa', () => {
       pendingCents: 0,
       paymentsRequiringAction: 1,
     });
+  });
+
+  it('Pix vencido ou recusado não prende a mesa', () => {
+    const orders = [
+      order('1', 'DELIVERED', 'PAID', 1_000),
+      order('2', 'CANCELLED', 'FAILED', 2_500),
+    ];
+    expect(buildDiningSessionFinancialSummary(orders)).toMatchObject({
+      totalConsideredCents: 1_000,
+      pendingCents: 0,
+      paymentsRequiringAction: 0,
+    });
+    expect(evaluateDiningSessionClose({ orders, openRequestCount: 0 }).canClose).toBe(true);
+    expect(canAutoRolloverDiningSession({ orders, openRequestCount: 0 })).toBe(true);
+  });
+
+  it('pagamento que falhou em pedido não cancelado continua pendente', () => {
+    const orders = [order('1', 'DELIVERED', 'FAILED', 1_000)];
+    expect(evaluateDiningSessionClose({ orders, openRequestCount: 0 }).canClose).toBe(false);
+  });
+
+  it('considera esquecido só após 6 h sem pedido nem chamado aberto', () => {
+    const openedAt = new Date('2026-12-15T10:00:00.000Z');
+    const orders = [{ createdAt: new Date('2026-12-15T12:00:00.000Z') }];
+    const last = getDiningSessionLastActivity({ openedAt, orders, openRequests: [] });
+    expect(isDiningSessionStale(last, new Date('2026-12-15T17:59:59.000Z'))).toBe(false);
+    expect(isDiningSessionStale(last, new Date('2026-12-15T18:00:00.000Z'))).toBe(true);
+    const withCall = getDiningSessionLastActivity({
+      openedAt,
+      orders,
+      openRequests: [{ createdAt: new Date('2026-12-15T17:00:00.000Z') }],
+    });
+    expect(isDiningSessionStale(withCall, new Date('2026-12-15T18:00:00.000Z'))).toBe(false);
   });
 
   it('só permite rollover quando existe histórico e tudo está resolvido', () => {

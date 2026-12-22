@@ -14,6 +14,16 @@ export const diningSessionMutationSchema = z.object({
   expectedVersion: z.number().int().nonnegative(),
 });
 
+export const closeDiningSessionSchema = diningSessionMutationSchema.extend({
+  /** Encerra um atendimento esquecido que ainda tem pendências. */
+  staleReason: z
+    .string()
+    .trim()
+    .min(3, 'Informe o motivo do encerramento.')
+    .max(200, 'O motivo deve ter no máximo 200 caracteres.')
+    .optional(),
+});
+
 export const resolveDiningServiceRequestSchema = z.object({
   requestId: z.string().uuid(),
   expectedVersion: z.number().int().nonnegative(),
@@ -24,6 +34,6 @@ export const transferDiningSessionSchema = diningSessionMutationSchema.extend({
 });
 
 export type DiningServiceRequestInput = z.input<typeof diningServiceRequestSchema>;
-export type DiningSessionMutationInput = z.input<typeof diningSessionMutationSchema>;
+export type CloseDiningSessionInput = z.input<typeof closeDiningSessionSchema>;
 export type ResolveDiningServiceRequestInput = z.input<typeof resolveDiningServiceRequestSchema>;
 export type TransferDiningSessionInput = z.input<typeof transferDiningSessionSchema>;

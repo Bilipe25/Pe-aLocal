@@ -46,7 +46,7 @@ export function findOpenSessionForTable(
       version: true,
       openedAt: true,
       orders: { select: diningSessionOrderSelect },
-      serviceRequests: { where: { status: 'OPEN' }, select: { id: true } },
+      serviceRequests: { where: { status: 'OPEN' }, select: { id: true, createdAt: true } },
     },
   });
 }

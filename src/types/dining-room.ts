@@ -12,6 +12,8 @@ export interface DiningRoomTableDto {
   sessionVersion: number | null;
   openedAt: string | null;
   lastOrderAt: string | null;
+  /** Aberta há horas sem pedido nem chamado: provavelmente esqueceram de fechar. */
+  isStale: boolean;
   orderCount: number;
   totalConsideredCents: number;
   pendingCents: number;
@@ -43,6 +45,7 @@ export interface DiningSessionDetailDto {
   status: 'OPEN' | 'CLOSED';
   openedAt: string;
   closedAt: string | null;
+  isStale: boolean;
   table: { id: string; label: string; isActive: boolean };
   orders: Array<{
     id: string;

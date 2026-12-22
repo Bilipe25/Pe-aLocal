@@ -53,7 +53,7 @@ export function buildDiningSessionFinancialSummary(
         summary.cancelledOrderCount += 1;
         if (order.paymentStatus === 'REFUNDED') {
           summary.refundedCents += order.total;
-        } else if (order.paymentStatus !== 'CANCELLED') {
+        } else if (!isDiningSessionPaymentResolved(order)) {
           summary.paymentsRequiringAction += 1;
         }
         return summary;
@@ -93,7 +93,12 @@ export function isDiningSessionOrderTerminal(order: DiningSessionFinancialOrder)
 
 export function isDiningSessionPaymentResolved(order: DiningSessionFinancialOrder) {
   if (order.status === 'CANCELLED') {
-    return order.paymentStatus === 'CANCELLED' || order.paymentStatus === 'REFUNDED';
+    // Pix vencido ou recusado cancela o pedido com pagamento FAILED: não há o que receber.
+    return (
+      order.paymentStatus === 'CANCELLED' ||
+      order.paymentStatus === 'FAILED' ||
+      order.paymentStatus === 'REFUNDED'
+    );
   }
   return order.paymentStatus === 'PAID' || order.paymentStatus === 'REFUNDED';
 }
@@ -153,4 +158,25 @@ export function canAutoRolloverDiningSession(input: {
     if (idleMs < DINING_ROLLOVER_IDLE_MINUTES * 60_000) return false;
   }
   return input.orders.length > 0 && evaluateDiningSessionClose(input).canClose;
+}
+
+/**
+ * Sem pedido nem chamado por este tempo, o atendimento foi esquecido aberto: o
+ * próximo pedido abre outra conta e a equipe pode encerrar o antigo com motivo.
+ */
+export const DINING_STALE_IDLE_HOURS = 6;
+
+export function getDiningSessionLastActivity(input: {
+  openedAt: Date;
+  orders: readonly { createdAt: Date }[];
+  openRequests: readonly { createdAt: Date }[];
+}) {
+  return [...input.orders, ...input.openRequests].reduce<Date>(
+    (latest, item) => (item.createdAt > latest ? item.createdAt : latest),
+    input.openedAt,
+  );
+}
+
+export function isDiningSessionStale(lastActivityAt: Date, now: Date) {
+  return now.getTime() - lastActivityAt.getTime() >= DINING_STALE_IDLE_HOURS * 60 * 60_000;
 }

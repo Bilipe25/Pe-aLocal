@@ -20,6 +20,7 @@ import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
 import {
   closeDiningSessionAction,
   resolveDiningServiceRequestAction,
@@ -27,10 +28,7 @@ import {
 } from '@/features/dining-room/actions';
 import { useDiningRoom, useDiningSessionDetail } from '@/hooks/use-dining-room';
 import { useOrderRealtime } from '@/hooks/use-order-realtime';
-import {
-  invalidateDiningRoomData,
-  invalidateOperationalOrderData,
-} from '@/lib/query/invalidation';
+import { invalidateDiningRoomData, invalidateOperationalOrderData } from '@/lib/query/invalidation';
 import { formatCurrency } from '@/lib/utils';
 import type { DiningRoomSnapshotDto, DiningRoomTableDto } from '@/types/dining-room';
 
@@ -51,6 +49,7 @@ function elapsedLabel(start: string | null, nowMs: number) {
   const minutes = Math.max(0, Math.floor((nowMs - new Date(start).getTime()) / 60_000));
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
+  if (hours >= 48) return `${Math.floor(hours / 24)} dias`;
   const rest = minutes % 60;
   return rest ? `${hours}h ${rest}min` : `${hours}h`;
 }
@@ -64,6 +63,9 @@ function statePresentation(table: DiningRoomTableDto) {
   }
   if (table.state === 'BILL') {
     return { label: 'Conta solicitada', variant: 'default' as const, icon: ReceiptText };
+  }
+  if (table.isStale) {
+    return { label: 'Esquecida aberta', variant: 'warning' as const, icon: Clock3 };
   }
   if (table.state === 'OPEN') {
     return { label: 'Em atendimento', variant: 'success' as const, icon: Utensils };
@@ -160,6 +162,7 @@ export function DiningRoomWorkspace({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [destinationTableId, setDestinationTableId] = useState('');
   const [confirmingTransfer, setConfirmingTransfer] = useState(false);
+  const [staleReason, setStaleReason] = useState('');
 
   const invalidateRoom = () => {
     void invalidateDiningRoomData(queryClient, storeId);
@@ -184,11 +187,14 @@ export function DiningRoomWorkspace({
   }, []);
 
   const attention = useMemo(
-    () => snapshot.tables.filter((table) => table.state === 'ASSISTANCE' || table.state === 'BILL'),
+    () =>
+      snapshot.tables.filter(
+        (table) => table.state === 'ASSISTANCE' || table.state === 'BILL' || table.isStale,
+      ),
     [snapshot.tables],
   );
   const open = useMemo(
-    () => snapshot.tables.filter((table) => table.state === 'OPEN'),
+    () => snapshot.tables.filter((table) => table.state === 'OPEN' && !table.isStale),
     [snapshot.tables],
   );
   const free = useMemo(
@@ -223,6 +229,10 @@ export function DiningRoomWorkspace({
     }
   }
 
+  const closesStale = Boolean(
+    detail.data && detail.data.isStale && !detail.data.closeEvaluation.canClose,
+  );
+
   async function closeSession() {
     if (!detail.data) return;
     setBusyId(`close:${detail.data.sessionId}`);
@@ -230,6 +240,7 @@ export function DiningRoomWorkspace({
       const result = await closeDiningSessionAction(storeId, {
         sessionId: detail.data.sessionId,
         expectedVersion: detail.data.version,
+        staleReason: closesStale ? staleReason.trim() : undefined,
       });
       if (!result.success) {
         toast.error(result.error.message);
@@ -280,6 +291,7 @@ export function DiningRoomWorkspace({
   function selectSession(sessionId: string | null) {
     setDestinationTableId('');
     setConfirmingTransfer(false);
+    setStaleReason('');
     setSelectedSessionId(sessionId);
   }
 
@@ -292,7 +304,7 @@ export function DiningRoomWorkspace({
           </h1>
           <p className="text-text-secondary mt-2 max-w-[65ch]">
             {snapshot.totals.open} de {snapshot.totals.tables} mesas em atendimento ·{' '}
-            {snapshot.totals.assistance + snapshot.totals.bill} precisam de atenção
+            {attention.length} {attention.length === 1 ? 'precisa' : 'precisam'} de atenção
           </p>
         </div>
         <div className="text-text-secondary flex items-center gap-2 text-sm">
@@ -665,11 +677,35 @@ export function DiningRoomWorkspace({
                       {detail.data.closeEvaluation.message}
                     </p>
                   ) : null}
+                  {closesStale ? (
+                    <div className="mt-4 space-y-2">
+                      <p id="stale-close-help" className="text-text-secondary text-sm">
+                        Esta mesa está há horas sem pedido nem chamado. Você pode encerrar mesmo
+                        assim: os pedidos e valores pendentes continuam na Central de pedidos.
+                      </p>
+                      <label
+                        className="text-text-primary block text-sm font-medium"
+                        htmlFor="stale-close-reason"
+                      >
+                        Motivo do encerramento
+                      </label>
+                      <Textarea
+                        id="stale-close-reason"
+                        aria-describedby="stale-close-help"
+                        value={staleReason}
+                        maxLength={200}
+                        placeholder="Ex.: esqueceram de fechar a mesa ontem"
+                        onChange={(event) => setStaleReason(event.target.value)}
+                      />
+                    </div>
+                  ) : null}
                   <Button
                     type="button"
                     className="mt-4"
                     disabled={
-                      !detail.data.closeEvaluation.canClose ||
+                      (closesStale
+                        ? staleReason.trim().length < 3
+                        : !detail.data.closeEvaluation.canClose) ||
                       busyId === `close:${detail.data.sessionId}`
                     }
                     onClick={() => void closeSession()}
@@ -679,7 +715,7 @@ export function DiningRoomWorkspace({
                     ) : (
                       <Check aria-hidden="true" />
                     )}{' '}
-                    Fechar mesa
+                    {closesStale ? 'Encerrar mesa esquecida' : 'Fechar mesa'}
                   </Button>
                 </section>
               </div>
