@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  STORE_FEATURE_DEFINITIONS,
-  isStoreFeatureAvailable,
-} from '@/domain/entitlements/store-features';
+import { isStoreFeatureAvailable } from '@/domain/entitlements/store-features';
 import {
   createPkceChallenge,
   decryptCredential,
@@ -215,6 +212,6 @@ describe('store feature definitions', () => {
     expect(isStoreFeatureAvailable(flags, 'operationalSla')).toBe(true);
     expect(isStoreFeatureAvailable(flags, 'kds')).toBe(true);
     expect(isStoreFeatureAvailable(flags, 'advancedReports')).toBe(true);
-    expect(STORE_FEATURE_DEFINITIONS.orderPrinting.implementationStatus).toBe('COMING_SOON');
+    expect(isStoreFeatureAvailable(flags, 'orderPrinting')).toBe(true);
   });
 });

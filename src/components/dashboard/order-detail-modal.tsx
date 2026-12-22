@@ -24,10 +24,20 @@ import {
 import { CustomerStaffNotes } from '@/components/shared/customer-staff-notes';
 import { Button } from '@/components/ui/button';
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
   formatElapsedMinutes,
   formatOperationalDuration,
   formatPromisedFulfillment,
 } from '@/domain/orders/order-time';
+import {
+  OrderPrintMenuItems,
+  PaperWidthMenuItem,
+} from '@/features/printing/order-print-menu-items';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { useOrderDetails, useOrderHistory } from '@/hooks/use-orders';
 import { normalizePhone } from '@/lib/brazil';
@@ -344,17 +354,23 @@ function OrderDetails({
           </Dialog.Description>
         </div>
         <div className="flex shrink-0 items-center gap-0.5" data-order-print-hide>
-          <Button
-            variant="ghost"
-            size="icon"
-            // Impressão comum do navegador (folha ou impressora do aparelho), não a
-            // impressão automática de comandas dos planos.
-            aria-label={`Imprimir pedido ${order.orderNumber} pelo navegador`}
-            title="Imprimir pelo navegador (impressora do aparelho)"
-            onClick={() => window.print()}
-          >
-            <Printer aria-hidden="true" />
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Imprimir pedido ${order.orderNumber}`}
+                title="Imprimir comanda"
+              >
+                <Printer aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-60">
+              <OrderPrintMenuItems orderId={order.id} modality={order.modality} />
+              <DropdownMenuSeparator />
+              <PaperWidthMenuItem />
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             variant="ghost"
             size="icon"

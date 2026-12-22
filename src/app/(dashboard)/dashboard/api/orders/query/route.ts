@@ -11,7 +11,15 @@ import {
   getOrderInternalNotesAction,
   getOrderNotificationSignalsAction,
   getOrderQueueAction,
+  getOrderTicketAction,
 } from '@/features/orders/query-actions';
+import {
+  claimNextPrintAction,
+  finishPrintAction,
+  getPrintAlertsAction,
+  reservePosTicketAction,
+  resolvePrintAlertAction,
+} from '@/features/printing/actions';
 import { isDeployedRuntime } from '@/server/runtime-environment';
 
 /**
@@ -38,6 +46,13 @@ const QUERIES = {
   orderInternalNotes: getOrderInternalNotesAction,
   orderNotificationSignals: getOrderNotificationSignalsAction,
   orderQueue: getOrderQueueAction,
+  orderTicket: getOrderTicketAction,
+  // Fila de impressão: grava, mas roda em segundo plano e não pode segurar as ações da tela.
+  printAlerts: () => getPrintAlertsAction(),
+  printClaim: claimNextPrintAction,
+  printFinish: finishPrintAction,
+  printPosTicket: reservePosTicketAction,
+  printResolve: resolvePrintAlertAction,
 } satisfies Record<string, (input: unknown) => Promise<unknown>>;
 
 export type OrderQueryName = keyof typeof QUERIES;

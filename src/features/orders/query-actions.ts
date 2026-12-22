@@ -15,6 +15,7 @@ import {
 import { actionError, actionSuccess, ValidationError } from '@/server/errors';
 import { Permission } from '@/server/permissions';
 import * as queryService from '@/server/services/order-query.service';
+import { getOrderTicket } from '@/server/services/order-ticket.service';
 import { getOrderInternalNotes } from '@/server/services/order-internal-note.service';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
 
@@ -94,6 +95,28 @@ export async function getOrderDetailsAction(rawInput: unknown) {
     const input = parseInput(orderDetailsInputSchema, rawInput);
     const context = await requireActiveStoreContext(Permission.VIEW_ORDER_DETAILS);
     return actionSuccess(await queryService.getOrderDetails(queryContext(context), input.orderId));
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+/** Dados da comanda para impressão no navegador. */
+export async function getOrderTicketAction(rawInput: unknown) {
+  try {
+    const input = parseInput(orderDetailsInputSchema, rawInput);
+    const context = await requireActiveStoreContext(Permission.VIEW_ORDER_DETAILS);
+    return actionSuccess(
+      await getOrderTicket(
+        {
+          tenantId: context.session.tenantId,
+          storeId: context.store.id,
+          storeName: context.store.name,
+          timeZone: context.store.timeZone,
+          tenantRole: context.session.tenantRole,
+        },
+        input.orderId,
+      ),
+    );
   } catch (error) {
     return actionError(error);
   }

@@ -14,8 +14,7 @@ describe('troca de plano pelo lojista', () => {
     expect(minimumPlanForFeature('pos')?.key).toBe('PROFESSIONAL');
     expect(minimumPlanForFeature('loyalty')?.key).toBe('COMPLETE');
     expect(minimumPlanForFeature('consumerIdentity')?.key).toBe('COMPLETE');
-    // Impressão ainda não está em plano nenhum.
-    expect(minimumPlanForFeature('orderPrinting')).toBeNull();
+    expect(minimumPlanForFeature('orderPrinting')?.key).toBe('PROFESSIONAL');
   });
 
   it('mostra plano e diferença de preço', () => {

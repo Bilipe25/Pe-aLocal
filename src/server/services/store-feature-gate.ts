@@ -32,6 +32,7 @@ export async function isActiveStoreCustomerListIncluded(): Promise<boolean> {
 
 const ALWAYS_INCLUDED = [
   'Cardápio online e pedidos para entrega e retirada',
+  'Imprimir a comanda pelo botão do pedido',
   'Cupons de desconto',
   'Área de entrega por regiões',
   'Agendamento de pedidos',

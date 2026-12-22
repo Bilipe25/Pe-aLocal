@@ -55,6 +55,7 @@ export interface StorePageCapabilities {
   viewPayments: boolean;
   editPayments: boolean;
   viewDiningTables: boolean;
+  managePrinting: boolean;
   changeStatus: boolean;
 }
 
@@ -73,6 +74,7 @@ export function getStorePageCapabilities(role: TenantRole): StorePageCapabilitie
     viewPayments: hasTenantPermission(role, Permission.VIEW_PAYMENT_SETTINGS),
     editPayments: hasTenantPermission(role, Permission.EDIT_PAYMENT_SETTINGS),
     viewDiningTables: hasTenantPermission(role, Permission.VIEW_DINING_TABLES),
+    managePrinting: hasTenantPermission(role, Permission.MANAGE_ORDER_PRINTING),
     changeStatus: hasTenantPermission(role, Permission.CHANGE_STORE_STATUS),
   };
 }
