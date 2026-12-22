@@ -16,6 +16,16 @@ const mocks = vi.hoisted(() => ({
   markReady: vi.fn(),
   undo: vi.fn(),
   playSound: vi.fn(),
+  KdsSyncError: class extends Error {
+    constructor(
+      readonly code: string,
+      message: string,
+    ) {
+      super(message);
+    }
+  },
+  soundBlocked: false,
+  syncError: null as Error | null,
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   toastWarning: vi.fn(),
@@ -35,6 +45,7 @@ vi.mock('next/image', () => ({
 }));
 
 vi.mock('@/hooks/use-kds-orders', () => ({
+  KdsSyncError: mocks.KdsSyncError,
   kdsQueryKeys: {
     snapshot: (storeId: string, authorizationScope: string) => [
       'kds-orders',
@@ -46,7 +57,9 @@ vi.mock('@/hooks/use-kds-orders', () => ({
   useKdsOrders: () => ({
     data: mocks.snapshot,
     isFetching: false,
-    isError: false,
+    isError: mocks.syncError !== null,
+    error: mocks.syncError,
+    dataUpdatedAt: new Date('2026-08-18T22:42:00.000Z').getTime(),
     refetch: vi.fn(),
   }),
 }));
@@ -61,8 +74,9 @@ vi.mock('@/hooks/use-order-realtime', () => ({
 vi.mock('@/hooks/use-order-notification-sound', () => ({
   useOrderNotificationSound: () => ({
     enabled: true,
+    blocked: mocks.soundBlocked,
     isActivating: false,
-    error: null,
+    error: mocks.soundBlocked ? 'O som está bloqueado' : null,
     toggle: vi.fn(),
     play: mocks.playSound,
   }),
@@ -92,6 +106,8 @@ function order(status: KdsOrderDTO['status'], id = `order-${status}`): KdsOrderD
     version: 7,
     stageStartedAt: '2026-08-18T12:00:00.000Z',
     stageAlertThresholdMinutes: 5,
+    scheduledFor: null,
+    scheduledUntil: null,
     notes: 'Sem cebola',
     items: [
       {
@@ -116,6 +132,7 @@ function snapshot(items: KdsOrderDTO[]): KdsSnapshotDTO {
       MAKING: { key: 'MAKING', items: making, total: making.length },
       READY: { key: 'READY', items: ready, total: ready.length },
     },
+    cancelled: [],
     total: items.length,
     truncated: false,
     estimatedTimeMaxMinutes: 30,
@@ -132,6 +149,7 @@ function renderBoard() {
       <KdsBoard
         storeId="store-a"
         storeName="Burger do Zé"
+        timeZone="America/Sao_Paulo"
         authorizationScope="user-a:OWNER"
         initialSnapshot={mocks.snapshot!}
       />
@@ -144,6 +162,17 @@ describe('Tela da cozinha', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.realtimeHandlers = null;
+    mocks.soundBlocked = false;
+    mocks.syncError = null;
+    const stored = new Map<string, string>();
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => stored.set(key, value),
+        removeItem: (key: string) => stored.delete(key),
+      },
+    });
     mocks.snapshot = snapshot([order('CONFIRMED'), order('PREPARING'), order('READY')]);
     mocks.startPreparation.mockResolvedValue({
       success: true,
@@ -198,6 +227,7 @@ describe('Tela da cozinha', () => {
       expect(mocks.startPreparation).toHaveBeenCalledWith({
         orderId: 'order-CONFIRMED',
         expectedVersion: 7,
+        expectedStoreId: 'store-a',
       }),
     );
     expect(setQueryData).toHaveBeenCalledWith(
@@ -213,6 +243,7 @@ describe('Tela da cozinha', () => {
       expect(mocks.markReady).toHaveBeenCalledWith({
         orderId: 'order-PREPARING',
         expectedVersion: 7,
+        expectedStoreId: 'store-a',
       }),
     );
   });
@@ -255,6 +286,7 @@ describe('Tela da cozinha', () => {
         <KdsBoard
           storeId="store-a"
           storeName="Burger do Zé"
+          timeZone="America/Sao_Paulo"
           authorizationScope="user-a:OWNER"
           initialSnapshot={mocks.snapshot}
         />
@@ -271,6 +303,7 @@ describe('Tela da cozinha', () => {
         <KdsBoard
           storeId="store-a"
           storeName="Burger do Zé"
+          timeZone="America/Sao_Paulo"
           authorizationScope="user-a:OWNER"
           initialSnapshot={mocks.snapshot}
         />
@@ -290,6 +323,7 @@ describe('Tela da cozinha', () => {
         <KdsBoard
           storeId="store-a"
           storeName="Burger do Zé"
+          timeZone="America/Sao_Paulo"
           authorizationScope="user-a:OWNER"
           initialSnapshot={mocks.snapshot}
         />
@@ -297,5 +331,234 @@ describe('Tela da cozinha', () => {
     );
 
     await waitFor(() => expect(mocks.playSound).toHaveBeenCalledOnce());
+  });
+
+  it('mostra para quando é o pedido agendado, no horário da loja', () => {
+    mocks.snapshot = snapshot([
+      {
+        ...order('CONFIRMED'),
+        scheduledFor: '2026-08-18T22:00:00.000Z',
+        scheduledUntil: '2026-08-18T22:30:00.000Z',
+      },
+      order('PREPARING'),
+    ]);
+    renderBoard();
+
+    expect(screen.getAllByText(/Agendado para/)).toHaveLength(1);
+    expect(screen.getByText(/Agendado para/)).toHaveTextContent('19:00–19:30');
+  });
+
+  it('não diz que o som está ativo enquanto o navegador bloqueia o áudio', () => {
+    mocks.soundBlocked = true;
+    renderBoard();
+
+    expect(screen.getByRole('button', { name: 'Liberar som da cozinha' })).toHaveTextContent(
+      'Som bloqueado',
+    );
+    expect(screen.queryByText('Som ativo')).not.toBeInTheDocument();
+  });
+
+  it('não diz que está em tempo real quando a leitura falha', () => {
+    mocks.syncError = new Error('falhou');
+    renderBoard();
+
+    expect(screen.getByRole('status', { name: 'Sem sincronizar' })).toBeInTheDocument();
+    expect(screen.queryByText('Em tempo real')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Última atualização às 19:42');
+  });
+
+  it('libera o botão e avisa quando o servidor não responde; a resposta tardia reconfere', async () => {
+    vi.useFakeTimers();
+    try {
+      let answer!: (value: unknown) => void;
+      mocks.startPreparation.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const { queryClient } = renderBoard();
+      const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+      fireEvent.click(screen.getByRole('button', { name: /^Iniciar preparo/ }));
+      expect(screen.getByRole('button', { name: /^Iniciar preparo/ })).toBeDisabled();
+
+      await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+      expect(screen.getByRole('button', { name: /^Iniciar preparo/ })).toBeEnabled();
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        expect.stringContaining('O servidor não respondeu'),
+        expect.objectContaining({ action: expect.objectContaining({ label: 'Recarregar' }) }),
+      );
+      invalidate.mockClear();
+      await act(async () => answer({ success: true, data: {} }));
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['kds', 'store-a'] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('avisa quando desfazer falha por falta de rede', async () => {
+    mocks.undo.mockRejectedValue(new TypeError('Failed to fetch'));
+    renderBoard();
+    fireEvent.click(screen.getByRole('button', { name: /^Iniciar preparo/ }));
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalled());
+
+    await act(async () => mocks.toastSuccess.mock.calls[0]?.[1].action.onClick());
+
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      'Não foi possível atualizar o pedido. Verifique a conexão e tente novamente.',
+    );
+  });
+
+  function cancelledOrder(id = 'order-CONFIRMED') {
+    const { orderNumber, modality, diningTableLabel, stageStartedAt, items } = order('CONFIRMED');
+    return {
+      id,
+      orderNumber,
+      modality,
+      diningTableLabel,
+      stageStartedAt,
+      items,
+      lane: 'TODO' as const,
+    };
+  }
+
+  function boardWith(queryClient: QueryClient) {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <KdsBoard
+          storeId="store-a"
+          storeName="Burger do Zé"
+          timeZone="America/Sao_Paulo"
+          authorizationScope="user-a:OWNER"
+          initialSnapshot={mocks.snapshot!}
+        />
+      </QueryClientProvider>
+    );
+  }
+
+  it('mantém o cancelado na tela, com som e aviso, até alguém confirmar', async () => {
+    const { rerender, queryClient, unmount } = renderBoard();
+    mocks.snapshot = { ...snapshot([order('PREPARING')]), cancelled: [cancelledOrder()] };
+    rerender(boardWith(queryClient));
+
+    expect(screen.getByText('Cancelado. Pare o preparo.')).toBeInTheDocument();
+    expect(mocks.playSound).toHaveBeenCalledOnce();
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      'Pedido #101 cancelado. Pare o preparo.',
+      expect.anything(),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /^Entendi/ }));
+    expect(screen.queryByText('Cancelado. Pare o preparo.')).not.toBeInTheDocument();
+    // Continua confirmado depois de recarregar.
+    unmount();
+    renderBoard();
+    expect(screen.queryByText('Cancelado. Pare o preparo.')).not.toBeInTheDocument();
+  });
+
+  it('ignora o segundo toque que cairia no pedido seguinte, mas não um toque em outro lugar', async () => {
+    mocks.snapshot = snapshot([order('CONFIRMED', 'order-a'), order('CONFIRMED', 'order-b')]);
+    renderBoard();
+    const [first, second] = screen.getAllByRole('button', { name: /^Iniciar preparo/ });
+    const at = (clientX: number, clientY: number) => ({ detail: 1, clientX, clientY });
+
+    fireEvent.click(first, at(100, 300));
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledOnce());
+    fireEvent.click(second, at(104, 310));
+    expect(mocks.startPreparation).toHaveBeenCalledOnce();
+
+    fireEvent.click(second, at(100, 700));
+    await waitFor(() => expect(mocks.startPreparation).toHaveBeenCalledTimes(2));
+  });
+
+  it('oferece desfazer no cartão só enquanto a mudança desta tela é a última', async () => {
+    const { rerender, queryClient } = renderBoard();
+    expect(screen.queryByRole('button', { name: /^Desfazer/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Iniciar preparo/ }));
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalled());
+
+    mocks.snapshot = snapshot([
+      { ...order('PREPARING', 'order-CONFIRMED'), version: 8 },
+      order('PREPARING'),
+    ]);
+    rerender(boardWith(queryClient));
+    fireEvent.click(screen.getByRole('button', { name: /^Desfazer/ }));
+    await waitFor(() =>
+      expect(mocks.undo).toHaveBeenCalledWith({
+        orderId: 'order-CONFIRMED',
+        expectedVersion: 8,
+        expectedStoreId: 'store-a',
+      }),
+    );
+
+    mocks.snapshot = snapshot([{ ...order('PREPARING', 'order-CONFIRMED'), version: 9 }]);
+    rerender(boardWith(queryClient));
+    expect(screen.queryByRole('button', { name: /^Desfazer/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['AUTHENTICATION_ERROR', 'Sua sessão expirou', 'Entrar de novo'],
+    ['TENANT_ACCESS_ERROR', 'A loja ativa mudou.', 'Recarregar'],
+  ])('dá a saída certa para %s', (code, text, button) => {
+    mocks.syncError = new mocks.KdsSyncError(code, 'A loja ativa mudou.');
+    renderBoard();
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
+    expect(screen.getByRole('button', { name: button })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tentar novamente' })).not.toBeInTheDocument();
+  });
+
+  it('não trata mesa servida como atraso e a deixa depois do que vai sair', () => {
+    mocks.snapshot = snapshot([
+      { ...order('READY', 'mesa'), modality: 'DINE_IN', diningTableLabel: 'Mesa 12' },
+      { ...order('READY', 'retirada'), stageStartedAt: '2026-08-18T12:03:00.000Z' },
+    ]);
+    renderBoard();
+    const ready = document.querySelectorAll('[data-order-status="READY"]');
+    expect([...ready].map((card) => card.getAttribute('data-order-id'))).toEqual([
+      'retirada',
+      'mesa',
+    ]);
+    expect(ready[1]).toHaveAttribute('data-urgency', 'NORMAL');
+    expect(screen.getByText('Mesa · Pedido #103')).toBeInTheDocument();
+  });
+
+  it('anuncia o pedido novo para leitor de tela', () => {
+    mocks.snapshot = snapshot([order('PREPARING')]);
+    const { rerender, queryClient } = renderBoard();
+    mocks.snapshot = snapshot([order('PREPARING'), order('CONFIRMED')]);
+    rerender(boardWith(queryClient));
+    expect(screen.getByText('Novo pedido #101 em A fazer.')).toHaveAttribute('role', 'status');
+  });
+
+  it('não oferece preparo em pedido sem itens', () => {
+    mocks.snapshot = snapshot([{ ...order('CONFIRMED'), items: [] }]);
+    renderBoard();
+    expect(screen.getByText('Pedido sem itens. Confira na Central')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Iniciar preparo/ })).not.toBeInTheDocument();
+  });
+
+  it('não repete o nome do grupo nem a palavra combo', () => {
+    const base = order('CONFIRMED');
+    mocks.snapshot = snapshot([
+      {
+        ...base,
+        items: [
+          {
+            ...base.items[0],
+            offerGroup: { id: 'combo', name: 'Combo Família' },
+            options: [
+              { id: 'a', name: 'Bacon', groupName: 'Complementos' },
+              { id: 'b', name: 'Ovo', groupName: 'Complementos' },
+            ],
+          },
+        ],
+      },
+    ]);
+    renderBoard();
+    expect(screen.getByText('Complementos: Bacon, Ovo')).toBeInTheDocument();
+    expect(screen.getByText('Combo Família')).toBeInTheDocument();
+  });
+
+  it('usa e guarda os cartões compactos neste aparelho', () => {
+    renderBoard();
+    fireEvent.click(screen.getByRole('button', { name: 'Usar cartões compactos' }));
+    expect(document.querySelector('.kds-workspace')).toHaveAttribute('data-density', 'compact');
+    expect(window.localStorage.getItem('pedidolocal:kds-compact')).toBe('1');
   });
 });

@@ -1,3 +1,4 @@
+import { getKdsSnapshotAction } from '@/features/kds/actions';
 import {
   getActiveOrderCountsAction,
   getDailyOrderMetricsAction,
@@ -16,7 +17,7 @@ import { isDeployedRuntime } from '@/server/runtime-environment';
 /**
  * POST /dashboard/api/orders/query
  *
- * Leituras da Central de pedidos fora da fila de Server Actions. O Next.js
+ * Leituras da Central de pedidos e da Tela da cozinha fora da fila de Server Actions. O Next.js
  * executa as Server Actions de uma aba uma de cada vez: com o polling do quadro
  * passando por elas, "Aceitar pedido" esperava na fila atrás das leituras.
  * Aqui as leituras correm em paralelo e as ações de status seguem sozinhas.
@@ -27,6 +28,7 @@ import { isDeployedRuntime } from '@/server/runtime-environment';
 const QUERIES = {
   activeOrderCounts: () => getActiveOrderCountsAction(),
   dailyOrderMetrics: getDailyOrderMetricsAction,
+  kdsSnapshot: getKdsSnapshotAction,
   newOrderBadgeCount: () => getNewOrderBadgeCountAction(),
   orderBoardLane: getOrderBoardLaneAction,
   orderBoardSnapshot: getOrderBoardSnapshotAction,

@@ -7,6 +7,7 @@ import {
   getKdsElapsedSeconds,
   getKdsLaneForStatus,
   getKdsUrgency,
+  getKdsUrgencyLabel,
   isKdsOrderStatus,
 } from '@/domain/orders/kds';
 import type { KdsSnapshotDTO } from '@/types/kds';
@@ -26,6 +27,8 @@ const snapshot: KdsSnapshotDTO = {
           version: 7,
           stageStartedAt: '2026-08-18T12:00:00.000Z',
           stageAlertThresholdMinutes: 5,
+          scheduledFor: null,
+          scheduledUntil: null,
           notes: null,
           items: [],
         },
@@ -34,6 +37,7 @@ const snapshot: KdsSnapshotDTO = {
     MAKING: { key: 'MAKING', total: 0, items: [] },
     READY: { key: 'READY', total: 0, items: [] },
   },
+  cancelled: [],
   total: 1,
   truncated: false,
   estimatedTimeMaxMinutes: 30,
@@ -95,5 +99,22 @@ describe('domínio operacional do KDS', () => {
 
     expect(updated.lanes.TODO).toMatchObject({ total: 0, items: [] });
     expect(updated.total).toBe(0);
+  });
+
+  it('troca minutos corridos por horas e dias quando o pedido espera demais', () => {
+    expect(formatKdsElapsed(59 * 60 + 59)).toBe('59:59');
+    expect(formatKdsElapsed(104 * 60 + 19)).toBe('1h44');
+    expect(formatKdsElapsed(3_216 * 60)).toBe('2d 5h');
+    expect(formatKdsElapsedAccessible(104 * 60 + 19)).toBe('1 hora e 44 minutos');
+    expect(formatKdsElapsedAccessible(3_216 * 60)).toBe('2 dias e 5 horas');
+  });
+
+  it('diz o que o pedido pronto está esperando', () => {
+    expect(getKdsUrgencyLabel({ status: 'READY', modality: 'DELIVERY' }, 'WARNING')).toBe(
+      'Aguardando saída',
+    );
+    expect(getKdsUrgencyLabel({ status: 'READY', modality: 'PICKUP' }, 'CRITICAL')).toBe(
+      'Aguardando retirada',
+    );
   });
 });

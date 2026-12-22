@@ -1,13 +1,20 @@
 'use server';
 
-import { actionError, actionSuccess, AuthorizationError } from '@/server/errors';
+import { z } from 'zod';
+
+import { actionError, actionSuccess, AuthorizationError, ValidationError } from '@/server/errors';
 import { Permission } from '@/server/permissions';
 import { getKdsSnapshot } from '@/server/services/kds-query.service';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
 
-export async function getKdsSnapshotAction() {
+const inputSchema = z.object({ storeId: z.string().min(1).max(64) });
+
+/** Lê a cozinha da loja que a tela mostra; recusa se a loja ativa mudou em outra aba. */
+export async function getKdsSnapshotAction(input: unknown) {
   try {
-    const context = await requireActiveStoreContext(Permission.VIEW_ORDERS);
+    const parsed = inputSchema.safeParse(input);
+    if (!parsed.success) throw new ValidationError('A loja informada é inválida.');
+    const context = await requireActiveStoreContext(Permission.VIEW_ORDERS, parsed.data.storeId);
     if (!context.store.entitlement?.kdsEnabled) {
       throw new AuthorizationError('A Tela da cozinha não está habilitada para esta loja.');
     }

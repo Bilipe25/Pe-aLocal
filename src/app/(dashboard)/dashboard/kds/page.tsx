@@ -47,6 +47,7 @@ export default async function KdsPage() {
       <KdsBoard
         storeId={context.store.id}
         storeName={context.store.name}
+        timeZone={context.store.timeZone}
         authorizationScope={authorizationScope}
         initialSnapshot={initialSnapshot}
       />

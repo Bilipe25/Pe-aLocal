@@ -35,7 +35,7 @@ describe('ação de leitura do KDS', () => {
   it('recusa a superfície quando o entitlement está desabilitado', async () => {
     mocks.requireContext.mockResolvedValue(context(false));
 
-    await expect(getKdsSnapshotAction()).resolves.toEqual({
+    await expect(getKdsSnapshotAction({ storeId: 'store-a' })).resolves.toEqual({
       success: false,
       error: expect.objectContaining({
         code: 'AUTHORIZATION_ERROR',
@@ -48,7 +48,7 @@ describe('ação de leitura do KDS', () => {
   it('consulta somente a loja ativa habilitada', async () => {
     mocks.requireContext.mockResolvedValue(context(true));
 
-    const result = await getKdsSnapshotAction();
+    const result = await getKdsSnapshotAction({ storeId: 'store-a' });
 
     expect(result.success).toBe(true);
     expect(mocks.getSnapshot).toHaveBeenCalledWith({
@@ -56,5 +56,15 @@ describe('ação de leitura do KDS', () => {
       storeId: 'store-a',
       estimatedTimeMaxMinutes: 35,
     });
+  });
+
+  it('confere se a loja ativa ainda é a que a tela mostra', async () => {
+    mocks.requireContext.mockResolvedValue(context(true));
+    await getKdsSnapshotAction({ storeId: 'store-a' });
+    expect(mocks.requireContext).toHaveBeenCalledWith(expect.anything(), 'store-a');
+
+    mocks.requireContext.mockClear();
+    await expect(getKdsSnapshotAction(undefined)).resolves.toMatchObject({ success: false });
+    expect(mocks.requireContext).not.toHaveBeenCalled();
   });
 });

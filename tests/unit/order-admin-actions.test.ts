@@ -225,4 +225,19 @@ describe('ações administrativas de pedidos', () => {
       expect.objectContaining({ eventIds: ['outbox-a'] }),
     );
   });
+
+  it('recusa a mudança quando a loja ativa não é mais a que a tela mostra', async () => {
+    mocks.requireActiveStoreContext.mockClear();
+    mocks.requireActiveStoreContext.mockRejectedValueOnce(new Error('A loja ativa mudou.'));
+    const result = await acceptOrderAction({
+      orderId: '11111111-1111-4111-8111-111111111111',
+      expectedVersion: 1,
+      expectedStoreId: 'store-a',
+    });
+    expect(result.success).toBe(false);
+    expect(mocks.requireActiveStoreContext).toHaveBeenCalledWith(
+      Permission.ACCEPT_ORDERS,
+      'store-a',
+    );
+  });
 });

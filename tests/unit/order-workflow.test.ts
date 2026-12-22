@@ -275,4 +275,16 @@ describe('máquina de estados de pedidos', () => {
       }
     });
   });
+
+  it('explica a recusa em português, sem nomes internos de status', () => {
+    expect(() =>
+      assertOrderTransition(
+        context({ status: 'CONFIRMED', paymentStatus: 'REFUNDED' }),
+        'PREPARING',
+      ),
+    ).toThrow('O pagamento deste pedido foi estornado. Cancele o pedido na Central.');
+    expect(() => assertOrderTransition(context({ status: 'CONFIRMED' }), 'READY')).toThrow(
+      'Não é permitido mudar o pedido de “Aceito” para “Pronto”.',
+    );
+  });
 });

@@ -29,6 +29,11 @@ const cancellationNoteSchema = z
   .refine((value) => !/<[^>]*>/.test(value), 'A observação não pode conter HTML.')
   .optional();
 
+/** `expectedStoreId`: loja que a tela mostra; recusa a ação se a loja ativa mudou em outra aba. */
+export const orderStatusInputSchema = orderVersionInputSchema.extend({
+  expectedStoreId: z.string().max(64).optional(),
+});
+
 export const cancelOrderInputSchema = orderVersionInputSchema
   .extend({
     reasonCode: z.enum(cancellationReasonCodes),

@@ -41,6 +41,17 @@ const ACTION_LABELS: Record<OrderOperationalAction, string> = {
   COMPLETE_DELIVERY: 'Concluir entrega',
 };
 
+const STATUS_LABELS: Record<OrderStatus, string> = {
+  PENDING: 'Novo',
+  AWAITING_PAYMENT: 'Aguardando pagamento',
+  CONFIRMED: 'Aceito',
+  PREPARING: 'Em preparo',
+  READY: 'Pronto',
+  OUT_FOR_DELIVERY: 'Saiu para entrega',
+  DELIVERED: 'Entregue',
+  CANCELLED: 'Cancelado',
+};
+
 function assertOperationalStatus(status: OrderStatus): asserts status is OperationalOrderStatus {
   if (status === 'AWAITING_PAYMENT') {
     throw new BusinessRuleError('Aguardando pagamento não é um estado operacional do pedido.');
@@ -127,8 +138,13 @@ export function assertOrderTransition(
   }
 
   if (!canTransitionOrder(context, nextStatus)) {
+    if (context.paymentStatus === 'REFUNDED') {
+      throw new BusinessRuleError(
+        'O pagamento deste pedido foi estornado. Cancele o pedido na Central.',
+      );
+    }
     throw new BusinessRuleError(
-      `Não é permitido alterar o pedido de ${context.status} para ${nextStatus}.`,
+      `Não é permitido mudar o pedido de “${STATUS_LABELS[context.status]}” para “${STATUS_LABELS[nextStatus]}”.`,
     );
   }
 }
