@@ -10,6 +10,7 @@ import {
   getPublicStoreShellBySlug,
 } from '@/server/queries/public-store';
 import { formatCurrency } from '@/lib/utils';
+import { PixPendingNote } from '@/components/storefront/pix-look';
 import { PixPaymentInfo } from '@/components/storefront/pix-payment-info';
 import { buildStaticPixPayload } from '@/lib/pix/br-code';
 import { qrSvg } from '@/lib/qr/qr-download';
@@ -210,6 +211,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
       storeId={order.storeId}
       placedAt={order.createdAt.toISOString()}
       paymentShownAbove={Boolean(onlinePix)}
+      total={order.total}
       initialReview={
         order.status === 'DELIVERED'
           ? await getOrderReviewByPublicToken(order.publicToken, order.store.slug)
@@ -267,6 +269,15 @@ export default async function OrderPage({ params }: OrderPageProps) {
           storeName={store.name}
         />
         <main className="storefront-tracking-main">
+          {paymentFirst && (
+            <PixPendingNote
+              title={onlinePix ? 'Falta só pagar o Pix' : 'Pedido enviado. Falta o Pix'}
+            >
+              {onlinePix
+                ? 'A loja recebe o pedido assim que o pagamento cair.'
+                : 'A loja já recebeu e confere o Pix antes de preparar.'}
+            </PixPendingNote>
+          )}
           {paymentFirst && (onlinePix ?? manualPix)}
           {tracking}
           {!paymentFirst && manualPix}

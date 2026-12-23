@@ -10,12 +10,13 @@ const REPEAT_WINDOW_MS = 30_000;
 
 /**
  * Começa a buscar a tela antes do clique: ao parar o mouse em cima do item, ao
- * encostar o dedo ou ao chegar nele pelo teclado. O `<Link>` sozinho só traz o
- * esqueleto da tela; aqui vêm também os dados, e a troca fica instantânea.
+ * encostar o dedo ou ao chegar nele pelo teclado. Sozinho, `router.prefetch` traz
+ * só o esqueleto das telas dinâmicas. Para trazer também os dados, passe
+ * `onIntent` e ligue `prefetch` no `<Link>` desse endereço.
  *
  * Uso: `<Link href={href} {...prefetchOnIntent(href)}>`.
  */
-export function useIntentPrefetch() {
+export function useIntentPrefetch(onIntent?: (href: string) => void) {
   const router = useRouter();
   const lastPrefetch = useRef(new Map<string, number>());
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -33,9 +34,10 @@ export function useIntentPrefetch() {
       const last = lastPrefetch.current.get(href);
       if (last !== undefined && now - last < REPEAT_WINDOW_MS) return;
       lastPrefetch.current.set(href, now);
-      router.prefetch(href);
+      if (onIntent) onIntent(href);
+      else router.prefetch(href);
     },
-    [router],
+    [onIntent, router],
   );
 
   return useCallback(

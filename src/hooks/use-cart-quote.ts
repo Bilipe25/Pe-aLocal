@@ -6,6 +6,7 @@ import { cartItemToCheckoutLine } from '@/lib/checkout/cart-intent';
 import type { CartItem } from '@/stores/cart-store';
 import type { CheckoutQuoteDto } from '@/types/storefront';
 import { fetchQuote } from '@/lib/checkout/fetch-quote';
+import { rememberCartQuote } from '@/lib/checkout/quote-handoff';
 
 export type CartFulfillmentModality = 'DELIVERY' | 'PICKUP' | 'DINE_IN';
 export type CartQuoteStatus = 'idle' | 'waiting' | 'loading' | 'success' | 'error';
@@ -117,6 +118,13 @@ export function useCartQuote({
         if (!response.ok) throw new Error(responseErrorMessage(payload));
         if (controller.signal.aborted) return;
         setQuote(payload as CheckoutQuoteDto);
+        if (!quoteEndpoint) {
+          rememberCartQuote(
+            storeSlug,
+            JSON.parse(requestKey) as Parameters<typeof rememberCartQuote>[1],
+            payload as CheckoutQuoteDto,
+          );
+        }
         setQuotedItems(itemsRef.current);
         setQuotedModality(modality);
         setStatus('success');

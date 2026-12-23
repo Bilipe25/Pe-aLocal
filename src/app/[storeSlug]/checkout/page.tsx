@@ -11,6 +11,7 @@ import { formatPhone } from '@/lib/brazil';
 import { CheckoutFormLoader } from '@/components/storefront/checkout-form-loader';
 import { StorePurchaseHeader } from '@/components/storefront/store-purchase-header';
 import { StoreClosedBanner } from '@/components/storefront/store-closed-banner';
+import { getPublicVapidKey } from '@/lib/web-push/config';
 import { getPublicCartFulfillment } from '@/server/queries/public-cart-fulfillment';
 import {
   getPublicDeliveryZones,
@@ -163,6 +164,7 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
               deliveryZones={deliveryZones}
               deliveryFeeMode={store.settings.deliveryFeeMode}
               fulfillmentOptions={fulfillmentOptions}
+              publicVapidKey={getPublicVapidKey()}
               expectsDeviceRecognition={isStorefrontDeviceToken(
                 (await cookies()).get(getStorefrontDeviceCookieName())?.value,
               )}

@@ -111,6 +111,8 @@ interface CheckoutOnePageProps {
   onChangeForEdited: () => void;
   submitError: string | null;
   submitting: boolean;
+  /** O pedido já saiu e a próxima tela está abrindo. */
+  sent?: boolean;
   onSubmit: () => void;
 }
 
@@ -219,6 +221,7 @@ export function CheckoutOnePage({
   onChangeForEdited,
   submitError,
   submitting,
+  sent = false,
   onSubmit,
 }: CheckoutOnePageProps) {
   const {
@@ -379,7 +382,7 @@ export function CheckoutOnePage({
           label: 'Pix',
           description: online
             ? 'Pague no app do banco. Confirma na hora.'
-            : 'A chave aparece depois do envio.',
+            : 'O código aparece depois do envio.',
           Icon: QrCode,
           sandbox: online && configured.environment === 'SANDBOX',
           online,
@@ -1031,9 +1034,13 @@ export function CheckoutOnePage({
             {submitting ? (
               <>
                 <Loader2 className="animate-spin" aria-hidden="true" />
-                {paymentOptions.some((option) => option.online && option.value === paymentMethod)
-                  ? 'Gerando Pix…'
-                  : 'Enviando…'}
+                {sent
+                  ? paymentMethod === 'PIX'
+                    ? 'Abrindo o Pix…'
+                    : 'Pedido enviado'
+                  : paymentOptions.some((option) => option.online && option.value === paymentMethod)
+                    ? 'Gerando Pix…'
+                    : 'Enviando…'}
               </>
             ) : changedQuote ? (
               'Confira o novo valor'

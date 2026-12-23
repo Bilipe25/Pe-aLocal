@@ -1,7 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ create: vi.fn(), quote: vi.fn(), visit: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  create: vi.fn(),
+  quote: vi.fn(),
+  visit: vi.fn(),
+  replace: vi.fn(),
+}));
 
 vi.mock('@/features/orders/actions', () => ({ createDineInOrderAction: mocks.create }));
 vi.mock('@/features/dining-room/actions', () => ({
@@ -12,7 +17,9 @@ vi.mock('@/hooks/use-checkout-quote', () => ({ useCheckoutQuote: mocks.quote }))
 vi.mock('@/components/storefront/mercado-pago-device-script', () => ({
   MercadoPagoDeviceScript: () => null,
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: mocks.replace }),
+}));
 
 import { DineInCheckout } from '@/components/storefront/dine-in-checkout';
 import { readDiningVisit, rememberDiningVisit } from '@/lib/storefront/dining-visit';
@@ -113,7 +120,10 @@ describe('fechamento do pedido na mesa', () => {
       target: { value: 'ana@exemplo.test' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Confirmar pedido/ }));
-    expect(await screen.findByText('Pedido #12 recebido')).toBeInTheDocument();
+    // A cozinha só recebe depois do pagamento: vai direto pagar, sem dizer "recebido".
+    expect(await screen.findByText('Abrindo o Pix…')).toBeInTheDocument();
+    expect(mocks.replace).toHaveBeenCalledWith('/q/table-token/order/order-token');
+    expect(screen.queryByText(/recebido/)).toBeNull();
     expect(readDiningVisit(scope)).toMatchObject({
       sessionToken: 'session-token',
       orderToken: 'order-token',
@@ -123,6 +133,29 @@ describe('fechamento do pedido na mesa', () => {
       storeId: scope,
       snapshot: { items: [{ productName: 'Suco', quantity: 2 }] },
     });
+  });
+
+  it('em dinheiro, confirma que a equipe recebeu e deixa pedir mais', async () => {
+    mocks.create.mockResolvedValue({
+      success: true,
+      data: {
+        publicToken: 'order-token',
+        orderNumber: 13,
+        onlinePayment: false,
+        diningSessionPublicToken: 'session-token',
+      },
+    });
+    checkout([cash]);
+    fireEvent.change(screen.getByLabelText('Como podemos chamar você?'), {
+      target: { value: 'Ana' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar pedido/ }));
+    expect(await screen.findByText('Pedido #13 recebido')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Acompanhar pedido' })).toHaveAttribute(
+      'href',
+      '/q/table-token/order/order-token',
+    );
+    expect(mocks.replace).not.toHaveBeenCalled();
   });
 
   it('não pergunta nome e pagamento de novo na segunda rodada', () => {

@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { CustomerOrderTracking } from '@/components/storefront/customer-order-tracking';
 import { DiningSessionActions } from '@/components/storefront/dining-session-actions';
 import { OnlinePixPayment } from '@/components/storefront/online-pix-payment';
+import { PixPendingNote } from '@/components/storefront/pix-look';
 import { StorePurchaseHeader } from '@/components/storefront/store-purchase-header';
 import { StorefrontThemeShell } from '@/components/storefront/storefront-theme-shell';
 import { getPublicVapidKey } from '@/lib/web-push/config';
@@ -84,6 +85,11 @@ export default async function DineInOrderPage({
       </div>
       <main className="storefront-tracking-main">
         {/* Enquanto falta pagar, o Pix vem antes do andamento. */}
+        {onlinePix && (
+          <PixPendingNote title="Falta só pagar o Pix">
+            A cozinha recebe o pedido assim que o pagamento cair.
+          </PixPendingNote>
+        )}
         {onlinePix}
         <CustomerOrderTracking
           publicToken={order.publicToken}
@@ -96,6 +102,8 @@ export default async function DineInOrderPage({
           automaticPayment={order.payment?.provider === 'MERCADO_PAGO'}
           placedAt={order.createdAt.toISOString()}
           paymentShownAbove={Boolean(onlinePix)}
+          total={order.total}
+          storeName={order.store.name}
         />
 
         {activeSession ? (

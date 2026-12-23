@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { DineInCheckout } from '@/components/storefront/dine-in-checkout';
 import { DineInUnavailable } from '@/components/storefront/dine-in-unavailable';
 import { StoreClosedBanner } from '@/components/storefront/store-closed-banner';
+import { getPublicVapidKey } from '@/lib/web-push/config';
 import { getDineInStorefrontContext } from '@/server/services/dine-in-storefront.service';
 
 export const dynamic = 'force-dynamic';
@@ -37,6 +38,7 @@ export default async function DineInCheckoutPage({
       storeName={context.store.name}
       cartScopeId={context.cartScopeId}
       paymentMethods={context.paymentMethods}
+      publicVapidKey={getPublicVapidKey()}
     />
   );
 }

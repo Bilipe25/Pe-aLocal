@@ -12,8 +12,10 @@ import {
 } from 'react';
 
 import { PixSteps, PixSummaryCard } from '@/components/storefront/pix-look';
+import { preloadOrderSentScreen } from '@/components/storefront/order-sent-host';
 import { Button } from '@/components/ui/button';
 import { reportPixPaymentAction } from '@/features/orders/actions';
+import { announceOrderChanged } from '@/features/storefront/order-sent';
 import { pixKeyKindLabel } from '@/lib/brazil';
 import { storeWhatsappUrl } from '@/lib/storefront/whatsapp';
 import {
@@ -75,7 +77,6 @@ export function PixPaymentInfo({
 }: PixPaymentInfoProps) {
   const pixKeyTypeLabel = pixKeyKindLabel(pixKeyType);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'success' | 'error'>('idle');
-  const [copyTarget, setCopyTarget] = useState<'key' | 'code'>('key');
   const [reportedStatus, setReportedStatus] = useState<PaymentStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -111,6 +112,8 @@ export function PixPaymentInfo({
     }
   }, [currentStatus, publicToken]);
 
+  useEffect(() => void preloadOrderSentScreen().catch(() => undefined), []);
+
   function handleReportPayment() {
     setError(null);
     startTransition(async () => {
@@ -123,6 +126,7 @@ export function PixPaymentInfo({
         }
         clearPaymentReportToken(publicToken);
         setReportedStatus(result.data.paymentStatus);
+        announceOrderChanged(publicToken);
         router.refresh();
       } catch {
         setError('Não foi possível informar o pagamento agora. Tente novamente.');
@@ -162,21 +166,22 @@ export function PixPaymentInfo({
     );
   }
 
-  async function handleCopy(target: 'key' | 'code' = 'key') {
+  // Sem dados para gerar o código, a chave é o único jeito de pagar.
+  const copyValue = pixPayload ?? pixKey;
+
+  async function handleCopy() {
     if (copyStatusTimerRef.current) clearTimeout(copyStatusTimerRef.current);
-    const value = target === 'code' && pixPayload ? pixPayload : pixKey!;
-    setCopyTarget(target);
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(value);
-      } else if (!copyWithSelectionFallback(value)) {
+        await navigator.clipboard.writeText(copyValue);
+      } else if (!copyWithSelectionFallback(copyValue)) {
         throw new Error('Clipboard indisponível');
       }
       setCopyStatus('success');
       copyStatusTimerRef.current = setTimeout(() => setCopyStatus('idle'), 2500);
     } catch {
       try {
-        if (!copyWithSelectionFallback(value)) throw new Error('Fallback indisponível');
+        if (!copyWithSelectionFallback(copyValue)) throw new Error('Fallback indisponível');
         setCopyStatus('success');
         copyStatusTimerRef.current = setTimeout(() => setCopyStatus('idle'), 2500);
       } catch {
@@ -195,8 +200,7 @@ export function PixPaymentInfo({
     `Olá! Segue o comprovante do pedido #${String(orderNumber).padStart(4, '0')} (${totalFormatted}) na ${storeName}.`,
   );
 
-  const mainTarget = pixPayload ? 'code' : 'key';
-  const mainCopied = copyStatus === 'success' && copyTarget === mainTarget;
+  const copied = copyStatus === 'success';
   const keyRows = [
     ['Tipo', pixKeyTypeLabel],
     ['Nome', pixRecipient],
@@ -222,14 +226,14 @@ export function PixPaymentInfo({
       <Button
         type="button"
         className="storefront-primary-action storefront-pix-copy"
-        onClick={() => void handleCopy(mainTarget)}
+        onClick={() => void handleCopy()}
       >
-        {mainCopied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
         {pixPayload
-          ? mainCopied
+          ? copied
             ? 'Código copiado'
             : 'Copiar código Pix'
-          : mainCopied
+          : copied
             ? 'Chave copiada'
             : 'Copiar chave Pix'}
       </Button>
@@ -239,13 +243,18 @@ export function PixPaymentInfo({
         aria-live="polite"
       >
         {copyStatus === 'success'
-          ? copyTarget === 'code'
+          ? pixPayload
             ? 'Código Pix copiado.'
             : 'Chave Pix copiada.'
           : copyStatus === 'error'
-            ? 'Não foi possível copiar. Selecione a chave abaixo e copie pelo seu aparelho.'
+            ? `Não foi possível copiar. Selecione ${pixPayload ? 'o código' : 'a chave'} abaixo e copie pelo seu aparelho.`
             : ''}
       </p>
+      {pixPayload && copyStatus === 'error' && (
+        <div className="storefront-pix-key-value">
+          <code>{pixPayload}</code>
+        </div>
+      )}
       <PixSteps
         steps={[
           pixPayload ? (
@@ -295,42 +304,30 @@ export function PixPaymentInfo({
           </a>
         </Button>
       )}
-      <div className="storefront-tracking-card storefront-pix-key">
-        <h3 className="storefront-tracking-card-title">
-          {pixPayload ? 'Prefere usar a chave?' : 'Chave Pix'}
-        </h3>
-        <div className="storefront-pix-key-value">
-          <code>{pixKey}</code>
-          {pixPayload && (
-            <button
-              type="button"
-              onClick={() => void handleCopy('key')}
-              aria-label={
-                copyStatus === 'success' && copyTarget === 'key'
-                  ? 'Chave Pix copiada'
-                  : 'Copiar chave Pix'
-              }
-            >
-              {copyStatus === 'success' && copyTarget === 'key' ? (
-                <Check aria-hidden="true" />
-              ) : (
-                <Copy aria-hidden="true" />
-              )}
-            </button>
+      {!pixPayload && (
+        <div className="storefront-tracking-card storefront-pix-key">
+          <h3 className="storefront-tracking-card-title">Chave Pix</h3>
+          <div className="storefront-pix-key-value">
+            <code>{pixKey}</code>
+          </div>
+          {keyRows.length > 0 && (
+            <dl>
+              {keyRows.map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
           )}
         </div>
-        {keyRows.length > 0 && (
-          <dl>
-            {keyRows.map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        {pixInstructions && <p className="storefront-pix-instructions">{pixInstructions}</p>}
-      </div>
+      )}
+      {pixInstructions && (
+        <div className="storefront-tracking-card">
+          <h3 className="storefront-tracking-card-title">Recado da loja</h3>
+          <p className="storefront-pix-instructions">{pixInstructions}</p>
+        </div>
+      )}
     </section>
   );
 }

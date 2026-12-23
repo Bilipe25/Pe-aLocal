@@ -12,6 +12,7 @@ import {
   type CartFulfillmentOptions,
 } from '@/features/storefront/cart-fulfillment';
 import { CART_WINDOW_PARAM } from '@/features/storefront/cart-window';
+import { hasSentOrder } from '@/features/storefront/order-sent';
 import type { EffectiveStoreAvailability } from '@/features/stores/availability';
 import { closeCartWindow, registerCartWindow } from '@/lib/navigation/cart-window';
 import { selectCartItemCount, useCartStore } from '@/stores/cart-store';
@@ -57,6 +58,12 @@ export function StorefrontCartWindow({
   const returnFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => registerCartWindow(), []);
+
+  // Voltou de um pedido já enviado: a sacola que ficou no histórico não tem mais nada.
+  const leftoverCart = open && arrivedOpen && !hasItems;
+  useEffect(() => {
+    if (leftoverCart && hasSentOrder()) closeCartWindow();
+  }, [leftoverCart]);
 
   // Com itens na sacola a próxima parada é ela: o código chega antes do toque.
   useEffect(() => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CheckoutQuoteInput } from '@/schemas/checkout';
 import type { CheckoutQuoteDto } from '@/types/storefront';
@@ -17,6 +17,10 @@ interface UseCheckoutQuoteOptions {
   quoteEndpoint?: string;
   enabled?: boolean;
   debounceMs?: number;
+  /** Total já confirmado para esta mesma escolha: aparece enquanto o servidor confirma. */
+  readKnownQuote?: (
+    input: NonNullable<UseCheckoutQuoteOptions['input']>,
+  ) => CheckoutQuoteDto | null;
 }
 
 export function useCheckoutQuote({
@@ -25,6 +29,7 @@ export function useCheckoutQuote({
   quoteEndpoint,
   enabled = true,
   debounceMs = 250,
+  readKnownQuote,
 }: UseCheckoutQuoteOptions) {
   const [quote, setQuote] = useState<CheckoutQuoteDto | null>(null);
   const [quotedInput, setQuotedInput] = useState<UseCheckoutQuoteOptions['input']>(null);
@@ -151,10 +156,16 @@ export function useCheckoutQuote({
     };
   }, [enabled, input, requestQuote]);
 
+  const answered = quote !== null && quotedInput === input;
+  const knownQuote = useMemo(
+    () => (enabled && input && !answered ? (readKnownQuote?.(input) ?? null) : null),
+    [answered, enabled, input, readKnownQuote],
+  );
+
   return {
-    quote: enabled && input ? quote : null,
+    quote: enabled && input ? (knownQuote ?? quote) : null,
     /** `false` enquanto `quote` ainda é da escolha anterior. */
-    isCurrent: Boolean(enabled && input && quote && quotedInput === input),
+    isCurrent: Boolean(enabled && input && (answered || knownQuote)),
     error: enabled && input ? error : null,
     isLoading: enabled && input ? isLoading : false,
     lastUpdatedAt: enabled && input ? lastUpdatedAt : null,

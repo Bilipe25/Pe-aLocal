@@ -7,6 +7,12 @@ import { StorefrontBottomNav } from '@/components/storefront/storefront-bottom-n
 import { StorefrontCartWindow } from '@/components/storefront/storefront-cart-window';
 import type { CartFulfillmentOptions } from '@/features/storefront/cart-fulfillment';
 import { storefrontCartHref } from '@/features/storefront/cart-window';
+import {
+  dismissSentOrder,
+  resetSentOrdersForTests,
+  showSentOrder,
+  type SentOrder,
+} from '@/features/storefront/order-sent';
 import type { EffectiveStoreAvailability } from '@/features/stores/availability';
 import {
   closeCartWindow,
@@ -60,6 +66,18 @@ vi.mock('@/stores/cart-store', async (importOriginal) => ({
   subscribeToCartStorage: () => () => undefined,
 }));
 
+const sentOrder: SentOrder = {
+  kind: 'SENT',
+  publicToken: 't',
+  storeSlug: 'loja',
+  orderPath: '/loja/order/t',
+  menuPath: '/loja',
+  orderNumber: 1,
+  modality: 'PICKUP',
+  when: null,
+  scheduled: false,
+  total: null,
+};
 const burger: CartItem = {
   id: 'burger',
   productId: 'burger',
@@ -326,6 +344,17 @@ describe('sacola em janela', () => {
     expect(dialog).toHaveAccessibleDescription('Loja');
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Explorar cardápio' }));
     await waitFor(() => expect(cartWindow()).toBeNull());
+  });
+
+  it('voltando de um pedido enviado, não mostra a sacola que ficou no histórico', async () => {
+    showSentOrder(sentOrder);
+    dismissSentOrder();
+    useCartStore.getState().clearCart();
+    window.history.replaceState(null, '', '/loja?sacola=1');
+    render(<Storefront />);
+    await waitFor(() => expect(cartWindow()).toBeNull());
+    expect(window.location.search).toBe('');
+    resetSentOrdersForTests();
   });
 
   it('continua avisando quando o cupom não vale', async () => {

@@ -41,6 +41,7 @@ import { toast } from 'sonner';
 import { ProductImage } from '@/components/storefront/product-image';
 import { StorePurchaseHeader } from '@/components/storefront/store-purchase-header';
 import { CartCheckoutLink } from '@/components/storefront/cart-checkout-link';
+import { loadCheckoutForm } from '@/components/storefront/checkout-form-preload';
 import { CartFulfillmentSection, feeLabel } from '@/components/storefront/cart-fulfillment-section';
 import { CartRecommendations } from '@/components/storefront/cart-recommendations';
 import { useOptionalStorefrontClientState } from '@/components/storefront/storefront-client-state-provider';
@@ -1028,6 +1029,7 @@ export function CartView({
                 amount={shownTotal === null ? null : formatCurrency(shownTotal)}
                 updating={updating}
                 onContinue={fulfillment?.handOff}
+                prepare={atTable ? undefined : loadCheckoutForm}
               />
             )}
           </div>
