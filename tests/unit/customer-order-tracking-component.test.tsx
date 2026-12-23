@@ -79,7 +79,7 @@ describe('CustomerOrderTracking', () => {
     expect(screen.queryByRole('button', { name: 'Atualizar' })).not.toBeInTheDocument();
   });
 
-  it('mostra etapas curtas e dispensa "Atualizar" com a conexão ao vivo', () => {
+  it('mostra as etapas e dispensa "Atualizar" com a conexão ao vivo', () => {
     const preparing = {
       ...initialState,
       modality: 'DELIVERY' as const,
@@ -105,9 +105,14 @@ describe('CustomerOrderTracking', () => {
     );
 
     const timeline = screen.getByRole('list', { name: 'Etapas do pedido' });
-    expect(timeline).toHaveTextContent('RecebidoAceitoPreparoProntoSaiuEntregue');
+    expect(timeline).toHaveTextContent(
+      /Recebido.*Aceito pela loja.*Em preparo.*Pronto.*Saiu para entrega.*Entregue/,
+    );
     expect(screen.queryByRole('button', { name: 'Atualizar' })).not.toBeInTheDocument();
-    expect(screen.getByText(/Última mudança:/)).toBeInTheDocument();
+    expect(timeline.querySelector('[aria-current="step"] time')).toHaveAttribute(
+      'datetime',
+      preparing.statusChangedAt,
+    );
   });
 
   it('avisa o atraso quando a previsão já passou', () => {
@@ -141,14 +146,12 @@ describe('CustomerOrderTracking', () => {
       />,
     );
 
-    expect(screen.getByTestId('tracking-late-notice')).toHaveTextContent(
-      'Está levando mais que o previsto',
-    );
+    expect(screen.getByText(/Está levando mais que o previsto/)).toBeVisible();
     expect(screen.getByRole('link', { name: /Perguntar à loja/ })).toHaveAttribute(
       'href',
       expect.stringContaining('wa.me'),
     );
-    expect(screen.queryByText(/Previsão de chegada:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Previsão de chegada/)).not.toBeInTheDocument();
   });
 
   it('restringe aria-live ao resumo conciso do status', () => {
@@ -168,7 +171,9 @@ describe('CustomerOrderTracking', () => {
     expect(section).not.toHaveAttribute('aria-live');
     expect(liveRegion).toHaveAttribute('aria-live', 'polite');
     expect(liveRegion).toHaveAttribute('aria-atomic', 'true');
-    expect(liveRegion).toHaveTextContent('Em preparo. Seu pedido está sendo preparado.');
+    expect(liveRegion).toHaveTextContent(
+      'Seu pedido está em preparo. Seu pedido está sendo preparado.',
+    );
     expect(liveRegion).not.toHaveTextContent('Atualizado às');
     expect(liveRegion).not.toHaveTextContent('Pedido #42');
   });

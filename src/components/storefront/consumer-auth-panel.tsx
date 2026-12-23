@@ -5,7 +5,6 @@ import { ArrowLeft, Loader2, Mail, MessageSquareText, Smartphone, X } from 'luci
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
 
-import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatPhoneInput } from '@/lib/brazil';
@@ -28,7 +27,6 @@ export function ConsumerAuthPanel({
   compact?: boolean;
   verificationMethod: 'email' | 'phone';
 }) {
-  const newLook = useStorefrontNewLook();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -129,9 +127,9 @@ export function ConsumerAuthPanel({
     if (purpose === 'ORDER_CLAIM' && verificationMethod === 'phone') requestCode();
   }
 
-  // No visual novo a janela precisa estar dentro do tema para herdar cores e fontes.
+  // A janela precisa estar dentro do tema para herdar cores e fontes.
   const portalContainer =
-    newLook && typeof document !== 'undefined'
+    typeof document !== 'undefined'
       ? (document.querySelector<HTMLElement>('.storefront-theme') ?? undefined)
       : undefined;
   const isEmail = verificationMethod === 'email';

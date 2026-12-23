@@ -19,7 +19,7 @@ interface RepeatOrderCardProps {
   onRepeat: () => void;
 }
 
-/** Atalho de recompra do visual novo: resumo em uma linha e um botão largo. */
+/** Atalho de recompra: resumo em uma linha e um botão largo. */
 export function RepeatOrderCard({
   orderNumber,
   items,

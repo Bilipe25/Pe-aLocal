@@ -1,23 +1,17 @@
 import type { Metadata, Viewport } from 'next';
 import { notFound } from 'next/navigation';
 
-import { StorefrontLookProvider } from '@/components/storefront/storefront-look-context';
-import { storefrontThemeClass } from '@/features/customization/theme';
+import { getStorefrontThemeStyle, storefrontThemeClass } from '@/features/customization/theme';
 import { getSiteUrl, getStorefrontCanonicalUrl } from '@/lib/storefront/urls';
 import {
   getPublicStoreShellBySlug,
   getPublicStoreSnapshotBySlug,
 } from '@/server/queries/public-store';
 import { getPublicStorePwaBySlug } from '@/server/queries/public-store-pwa';
-import {
-  getStorefrontStyle,
-  isStorefrontCartWindowEnabled,
-  isStorefrontNewLookEnabled,
-} from '@/server/storefront-new-look';
 import { storePwaIconUrl } from '@/features/assets/urls';
 
-// Só a loja carrega o visual novo; o painel não precisa baixar estes estilos.
-import '@/app/storefront-new-look.css';
+// Só a loja carrega estes estilos; o painel não precisa baixar.
+import '@/app/storefront.css';
 
 interface StoreLayoutProps {
   children: React.ReactNode;
@@ -108,7 +102,7 @@ export async function generateMetadata({ params }: StoreLayoutProps): Promise<Me
 export async function generateViewport({ params }: StoreLayoutProps): Promise<Viewport> {
   const { storeSlug } = await params;
   const store = await getPublicStoreShellBySlug(storeSlug);
-  const style = store ? getStorefrontStyle(store.slug, store.customization.config) : null;
+  const style = store ? getStorefrontThemeStyle(store.customization.config) : null;
 
   return {
     width: 'device-width',
@@ -125,22 +119,15 @@ export default async function StoreLayout({ children, params }: StoreLayoutProps
   if (!store) notFound();
 
   const config = store.customization.config;
-  const newLook = isStorefrontNewLookEnabled(store.slug);
 
   return (
     <div
       className={`storefront-theme ${storefrontThemeClass(config)} storefront-button-${config.typography.buttonStyle} storefront-cart-${config.layout.cartPresentation.toLowerCase()} min-h-screen`}
-      style={getStorefrontStyle(store.slug, config)}
-      data-store-look={newLook ? 'new' : undefined}
+      style={getStorefrontThemeStyle(config)}
       data-customization-version={store.customization.publishedVersion}
       data-customization-source={store.customization.source}
     >
-      <StorefrontLookProvider
-        newLook={newLook}
-        cartWindow={isStorefrontCartWindowEnabled(store.slug)}
-      >
-        {children}
-      </StorefrontLookProvider>
+      {children}
     </div>
   );
 }

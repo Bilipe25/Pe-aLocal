@@ -45,60 +45,36 @@ test.describe.serial('compra publica e acompanhamento', () => {
     const addButton = page.getByRole('button', { name: /Adicionar/ });
     test.skip(await addButton.isDisabled(), 'A loja E2E nao esta aceitando pedidos agora.');
     await addButton.click();
-    await expect(page.getByText('Adicionado à sacola')).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /na sacola/ })).toBeAttached();
 
     await page.goto(`/${storeSlug}/cart`);
     await expect(page.getByRole('heading', { name: 'Sua sacola' })).toBeVisible();
-    await page.getByRole('link', { name: /Fechar pedido/ }).click();
+    const pickup = page
+      .getByRole('group', { name: 'Entrega ou retirada' })
+      .getByRole('button', { name: 'Retirada' });
+    if ((await pickup.count()) > 0) await pickup.click();
+    const pickupOnly = page.getByRole('region', { name: 'Como quer receber' });
+    test.skip(
+      (await pickupOnly.getAttribute('data-modality')) !== 'PICKUP',
+      'A loja E2E não oferece retirada.',
+    );
+    await page.getByRole('link', { name: /^Continuar/ }).click();
 
-    await expect(page.getByRole('heading', { name: 'Vamos identificar você' })).toBeVisible();
-    await page.getByLabel('Celular').fill('(85) 99999-9999');
-    await page.getByLabel('Nome').fill('Cliente E2E');
-    await page.getByRole('button', { name: 'Continuar', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Finalizar pedido' })).toBeVisible();
+    await page.getByLabel('Nome', { exact: true }).fill('Cliente E2E');
+    await page.getByLabel('WhatsApp', { exact: true }).fill('(85) 99999-9999');
 
-    await expect
-      .poll(
-        async () => {
-          const fulfillmentVisible = await page
-            .getByRole('heading', { name: 'Como quer receber?' })
-            .isVisible()
-            .catch(() => false);
-          const recognitionVisible = await page
-            .getByRole('heading', { name: /Bem-vindo de volta/ })
-            .isVisible()
-            .catch(() => false);
-          return fulfillmentVisible || recognitionVisible;
-        },
-        { timeout: 15_000 },
-      )
-      .toBe(true);
-
-    const notMe = page.getByRole('button', { name: 'Não sou eu' });
-    if (await notMe.isVisible().catch(() => false)) {
-      await notMe.click();
-    }
-
-    await expect(page.getByRole('heading', { name: 'Como quer receber?' })).toBeVisible();
-    const pickup = page.getByRole('button', { name: 'Retirada', exact: true });
-    test.skip((await pickup.count()) === 0, 'A loja E2E não oferece retirada.');
-    await pickup.click();
-    await page.getByRole('button', { name: 'Continuar para pagamento' }).click();
-
-    await expect(page.getByRole('heading', { name: 'Como prefere pagar?' })).toBeVisible();
-    const cash = page.getByRole('radio', { name: /Dinheiro/ });
-    const card = page.getByRole('radio', { name: /Cartão no recebimento/ });
+    const cash = page.getByRole('radio', { name: /^Dinheiro/ });
+    const card = page.getByRole('radio', { name: /^Cartão/ });
     // Pix exige confirmação do pagamento e não faz parte da retirada em dinheiro.
     if ((await cash.count()) > 0) {
-      await cash.check();
-      await page.getByRole('radio', { name: 'Não preciso de troco' }).click();
+      await cash.check({ force: true });
+      await page.getByRole('button', { name: 'Não preciso' }).click();
     } else if ((await card.count()) > 0) {
-      await card.check();
+      await card.check({ force: true });
     } else {
       test.skip(true, 'A loja E2E não oferece pagamento na retirada.');
     }
-
-    await page.getByRole('button', { name: 'Revisar pedido' }).click();
-    await expect(page.getByRole('heading', { name: 'Revise antes de confirmar' })).toBeVisible();
 
     let submittedAction: { url: string; headers: Record<string, string>; body: Buffer } | undefined;
     page.on('request', (request) => {
@@ -117,15 +93,13 @@ test.describe.serial('compra publica e acompanhamento', () => {
       }
     });
 
-    const submit = page.getByRole('button', { name: /Enviar pedido ·/ });
-    test.skip(await submit.isDisabled(), 'Pedido E2E nao atingiu minimo ou forma de pagamento.');
+    const submit = page.getByRole('button', { name: /^Enviar pedido/ });
+    await expect(submit).toContainText('R$', { timeout: 20_000 });
     await submit.click();
 
     await expect(page).toHaveURL(new RegExp(`/${storeSlug}/order/[^/]+$`));
-    await expect(page.getByRole('heading', { name: 'Acompanhar Pedido' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Pedido recebido' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Atualizar' })).toBeVisible();
-    await expect(page.getByText('Itens do pedido')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'A loja recebeu seu pedido' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Etapas do pedido' })).toBeVisible();
 
     const token = new URL(page.url()).pathname.split('/').at(-1);
     expect(token).toBeTruthy();
@@ -178,8 +152,8 @@ test.describe.serial('compra publica e acompanhamento', () => {
     );
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/${storeSlug}`);
-    await page.getByRole('button', { name: 'Meu pedido' }).click();
+    await page.goto(`/${storeSlug}/orders`);
+    await page.locator(`a[href*="/order/${token}"]`).first().click();
     await expect(page).toHaveURL(new RegExp(`/${storeSlug}/order/${token}$`));
 
     const orderLabel = await page
@@ -222,16 +196,17 @@ test.describe.serial('compra publica e acompanhamento', () => {
       }
       await expect(details).toBeHidden({ timeout: 30_000 });
 
-      await page.getByRole('button', { name: 'Atualizar' }).click();
+      // Com a conexão ao vivo a tela muda sozinha; recarregar cobre a falta dela.
+      await page.reload();
       await expect(page.getByRole('heading', { name: customerStatus })).toBeVisible({
         timeout: 20_000,
       });
     }
 
-    await advanceOrder(/^Novos/, 'Aceitar pedido', 'Pedido confirmado');
-    await advanceOrder(/^Preparo/, 'Iniciar preparo', 'Em preparo');
-    await advanceOrder(/^Preparo/, 'Marcar como pronto', 'Pedido pronto');
-    await advanceOrder(/^Saída/, 'Concluir pedido', 'Pedido concluído', true);
+    await advanceOrder(/^Novos/, 'Aceitar pedido', 'A loja aceitou seu pedido');
+    await advanceOrder(/^Preparo/, 'Iniciar preparo', 'Seu pedido está em preparo');
+    await advanceOrder(/^Preparo/, 'Marcar como pronto', 'Pronto para retirar');
+    await advanceOrder(/^Saída/, 'Concluir pedido', 'Pedido retirado', true);
     await operatorPage.close();
   });
 });

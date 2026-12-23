@@ -6,7 +6,6 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import { ProductImage } from '@/components/storefront/product-image';
-import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import {
   REPEAT_ORDER_BUSY_LABEL,
   REPEAT_ORDER_LABEL,
@@ -119,7 +118,6 @@ export function OrderDetailsSheet({
   storeSlug,
   initialSummary,
 }: OrderDetailsSheetProps) {
-  const newLook = useStorefrontNewLook();
   const [details, setDetails] = useState<CustomerOrderDetailsDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -163,9 +161,9 @@ export function OrderDetailsSheet({
     return () => controller.abort();
   }, [open, trackingToken, storeSlug]);
 
-  // No visual novo a janela precisa estar dentro do tema para herdar cores e fontes.
+  // A janela precisa estar dentro do tema para herdar cores e fontes.
   const portalContainer =
-    newLook && typeof document !== 'undefined'
+    typeof document !== 'undefined'
       ? (document.querySelector<HTMLElement>('.storefront-theme') ?? undefined)
       : undefined;
 
@@ -339,7 +337,7 @@ export function OrderDetailsSheet({
                       </div>
                     )}
                     <div className="border-tinta/5 text-tinta flex justify-between border-t pt-2 text-sm font-bold">
-                      <span>{newLook ? 'Total' : 'Total pago'}</span>
+                      <span>Total</span>
                       <span className="font-mono">{formatCurrency(details.total)}</span>
                     </div>
                     <div className="text-text-muted flex items-center justify-between pt-2 text-sm">

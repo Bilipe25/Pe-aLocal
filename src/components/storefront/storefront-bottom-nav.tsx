@@ -7,11 +7,7 @@ import { type MouseEvent, useCallback, useEffect, useRef, useState } from 'react
 
 import { formatCurrency } from '@/lib/utils';
 import { useIntentPrefetch } from '@/lib/navigation/use-intent-prefetch';
-import {
-  useStorefrontCartHref,
-  useStorefrontCartWindow,
-  useStorefrontNewLook,
-} from '@/components/storefront/storefront-look-context';
+import { storefrontCartHref } from '@/features/storefront/cart-window';
 import { openCartWindow } from '@/lib/navigation/cart-window';
 import {
   selectCartCouponCode,
@@ -125,21 +121,20 @@ export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavP
   const activeCartStoreId = useCartStore(selectCartStoreId);
   const cartItemCount = useCartStore(selectCartItemCount);
   const cartTotal = useCartStore(selectCartTotal);
-  const newLook = useStorefrontNewLook();
-  const cartWindow = useStorefrontCartWindow();
+
   const hasCoupon = useCartStore((state) => Boolean(selectCartCouponCode(state)));
   const historyOrders = usePublicOrderHistoryStore((state) => state.orders);
   const hasOrders = historyOrders.length > 0;
 
   const catalogPath = `/${storeSlug}`;
-  const cartPath = useStorefrontCartHref(storeSlug);
+  const cartPath = storefrontCartHref(storeSlug);
   const ordersPath = `${catalogPath}/orders`;
   const morePath = `${catalogPath}/mais`;
   const activeKey = resolveStorefrontNavKey(pathname, storeSlug);
   const [confirmedKey, setConfirmedKey] = useState(activeKey);
   const [pendingKey, setPendingKey] = useState<StorefrontNavKey | null>(null);
   // O total daqui não conhece o desconto do cupom, e na própria sacola ele já está na tela.
-  const hideCartTotal = newLook && (hasCoupon || activeKey === 'cart');
+  const hideCartTotal = hasCoupon || activeKey === 'cart';
   const scopedCartItemCount = activeCartStoreId === storeId ? cartItemCount : 0;
 
   // "Cardápio" tocado no próprio cardápio volta ao topo (substitui o botão flutuante).
@@ -181,7 +176,7 @@ export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavP
           const isCartItem = item.key === 'cart';
           const active = activeKey === item.key;
           const confirmed = confirmedKey === item.key;
-          const opensWindow = isCartItem && cartWindow;
+          const opensWindow = isCartItem;
           const opensHere = opensWindow && activeKey === 'catalog';
           return (
             <Link

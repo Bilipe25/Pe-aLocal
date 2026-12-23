@@ -94,7 +94,7 @@ describe('useRepeatOrder', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Repetir' }));
 
-    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/loja-repeat/cart'));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/loja-repeat?sacola=1'));
     expect(cartLines()).toEqual(['1× X-Salada']);
     expect(toastMock.success).toHaveBeenCalledWith('1 item na sacola. 1 ficou de fora.');
     expect(toastMock.warning).not.toHaveBeenCalled();
@@ -115,7 +115,7 @@ describe('useRepeatOrder', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Juntar com a sacola' }));
 
-    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/loja-repeat/cart'));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/loja-repeat?sacola=1'));
     expect(cartLines()).toEqual(['2× Coca-Cola']);
   });
 

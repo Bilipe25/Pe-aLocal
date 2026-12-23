@@ -20,7 +20,6 @@ import {
   Plus,
   RefreshCw,
   ShoppingBag,
-  Tag,
   TicketPercent,
   Trash2,
 } from 'lucide-react';
@@ -44,7 +43,6 @@ import { StorePurchaseHeader } from '@/components/storefront/store-purchase-head
 import { CartCheckoutLink } from '@/components/storefront/cart-checkout-link';
 import { CartFulfillmentSection, feeLabel } from '@/components/storefront/cart-fulfillment-section';
 import { CartRecommendations } from '@/components/storefront/cart-recommendations';
-import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import { useOptionalStorefrontClientState } from '@/components/storefront/storefront-client-state-provider';
 import { StorefrontCartLoading } from '@/components/storefront/storefront-tab-loading';
 import {
@@ -94,8 +92,6 @@ interface CartViewProps {
   scheduling?: PublicStoreSchedulingDto | null;
   deliveryEnabled?: boolean;
   pickupEnabled?: boolean;
-  /** Faixa das taxas por região, para a sacola já mostrar quanto custa a entrega. */
-  deliveryFeeRange?: { min: number; max: number } | null;
   /** Entrega, retirada e bairro escolhidos na sacola; ausente mantém a escolha no checkout. */
   fulfillmentOptions?: CartFulfillmentOptions | null;
   baseHref?: string;
@@ -191,7 +187,6 @@ export function CartView({
   scheduling = null,
   deliveryEnabled = false,
   pickupEnabled = true,
-  deliveryFeeRange = null,
   fulfillmentOptions = null,
   baseHref = `/${storeSlug}`,
   checkoutHref: checkoutHrefOverride,
@@ -201,7 +196,6 @@ export function CartView({
   comboOffers = [],
   onClose,
 }: CartViewProps) {
-  const newLook = useStorefrontNewLook();
   const items = useCartStore((state) => state.items);
   const activeStoreId = useCartStore((state) => state.storeId);
   const setStore = useCartStore((state) => state.setStore);
@@ -230,7 +224,7 @@ export function CartView({
   const couponPanelId = useId();
   const couponErrorId = useId();
   const [zoneSheetOpen, setZoneSheetOpen] = useState(false);
-  const fulfillment = useCartFulfillment(storeId, newLook ? fulfillmentOptions : null);
+  const fulfillment = useCartFulfillment(storeId, fulfillmentOptions);
   const offersDependOnModality = useOffersDependOnModality(
     fulfillmentOptions?.offersDependOnModality,
   );
@@ -301,9 +295,9 @@ export function CartView({
     };
   }, [slotIsFull]);
   const updating = quoteState.status === 'waiting' || quoteState.status === 'loading';
-  // Visual novo: enquanto o servidor confirma, a última resposta continua na tela com
+  // Enquanto o servidor confirma, a última resposta continua na tela com
   // os valores estimados na hora. No atual, a sacola volta aos preços guardados.
-  const estimating = newLook && updating;
+  const estimating = updating;
   const quote = estimating ? quoteState.lastQuote : quoteState.quote;
   // A taxa da última resposta só serve se era para esta mesma entrega.
   const quotedThisDelivery =
@@ -350,7 +344,7 @@ export function CartView({
     couponCode && quote?.coupon?.code.toUpperCase() === couponCode.toUpperCase()
       ? quote.coupon
       : null;
-  const couponPending = Boolean(couponCode) && updating && !(newLook && appliedCoupon);
+  const couponPending = Boolean(couponCode) && updating && !appliedCoupon;
   const couponPanelOpen = couponExpanded ?? Boolean(couponCode && couponIssue);
   const subtotal = quote?.subtotal ?? localTotal;
   const automaticDiscountWithDelivery =
@@ -393,15 +387,6 @@ export function CartView({
     (estimating && quote !== null && !quoteAllowsCheckout && quote.missingForMinimum === 0);
   const checkoutHref = checkoutHrefOverride ?? buildCartCheckoutHref(storeSlug);
   const editingItem = items.find((item) => item.id === editingItemId) ?? null;
-  const hasDiscountRows = automaticDiscount > 0 || (Boolean(appliedCoupon) && couponDiscount > 0);
-  const deliveryFeeLabel =
-    deliveryEnabled && deliveryFeeRange
-      ? deliveryFeeRange.max === 0
-        ? 'Grátis'
-        : deliveryFeeRange.min === deliveryFeeRange.max
-          ? formatCurrency(deliveryFeeRange.min)
-          : `a partir de ${formatCurrency(deliveryFeeRange.min)}`
-      : null;
   const zoneUnavailable = globalIssues.some((issue) => issue.code === 'OUTSIDE_DELIVERY_AREA');
   const summaryCaption = fulfillment
     ? fulfillment.needsZone
@@ -411,11 +396,9 @@ export function CartView({
         : null
     : !deliveryEnabled
       ? 'Retirada no local, sem taxa de entrega.'
-      : deliveryFeeLabel
-        ? `A taxa exata aparece quando você escolher a região${pickupEnabled ? ', ou retire no local sem taxa' : ''}.`
-        : pickupEnabled
-          ? 'Você escolhe entre entrega e retirada no próximo passo.'
-          : 'A taxa de entrega aparece no próximo passo.';
+      : pickupEnabled
+        ? 'Você escolhe entre entrega e retirada no próximo passo.'
+        : 'A taxa de entrega aparece no próximo passo.';
 
   useEffect(() => {
     let active = true;
@@ -569,7 +552,7 @@ export function CartView({
         </p>
       )
     );
-  const atTable = newLook && quoteModality === 'DINE_IN';
+  const atTable = quoteModality === 'DINE_IN';
   const checkoutHint = atTable
     ? 'Nome e pagamento a seguir'
     : fulfillment
@@ -665,11 +648,7 @@ export function CartView({
           backLabel="Voltar ao cardápio"
           backRestoresScroll
           title="Sua sacola"
-          storeName={
-            newLook
-              ? `${itemCount} ${itemCount === 1 ? 'item' : 'itens'} · ${storeName}`
-              : storeName
-          }
+          storeName={`${itemCount} ${itemCount === 1 ? 'item' : 'itens'} · ${storeName}`}
           logoImageUrl={logoImageUrl}
           logoImageAssetId={logoImageAssetId}
         />
@@ -699,35 +678,13 @@ export function CartView({
           )}
           <section className="storefront-cart-items" aria-labelledby="cart-items-title">
             <div className="storefront-cart-section-heading">
-              <h2 id="cart-items-title">
-                {newLook ? 'Seu pedido' : 'Itens do pedido'}
-                {!newLook && (
-                  <span className="storefront-cart-items-count">
-                    {itemCount} {itemCount === 1 ? 'item' : 'itens'}
-                  </span>
-                )}
-              </h2>
+              <h2 id="cart-items-title">Seu pedido</h2>
               <div className="storefront-cart-heading-actions">
-                {quoteState.status === 'loading' && !newLook && (
-                  <span className="storefront-cart-quote-status" role="status">
-                    <Loader2 className="animate-spin" aria-hidden="true" />
-                    <span className="sr-only sm:not-sr-only">Atualizando valores…</span>
-                  </span>
-                )}
                 <ConfirmDialog
                   portalToStorefrontTheme
                   trigger={
                     <button type="button" className="storefront-cart-clear">
-                      {newLook ? (
-                        <>
-                          Esvaziar<span className="sr-only"> sacola</span>
-                        </>
-                      ) : (
-                        <>
-                          <Trash2 aria-hidden="true" />
-                          Esvaziar sacola
-                        </>
-                      )}
+                      Esvaziar<span className="sr-only"> sacola</span>
                     </button>
                   }
                   title="Esvaziar a sacola?"
@@ -798,7 +755,7 @@ export function CartView({
                     loading={index < 2 ? 'eager' : 'lazy'}
                     priceChanged={priceChanged}
                     issues={issues}
-                    newLook={newLook}
+
                     showEdit={
                       item.kind === 'COMBO' ||
                       item.selectedOptions.length > 0 ||
@@ -820,16 +777,14 @@ export function CartView({
                 Adicionar mais itens
               </button>
             ) : (
-              newLook && (
-                <Link href={baseHref} scroll={false} className="storefront-cart-add-more">
-                  <Plus aria-hidden="true" />
-                  Adicionar mais itens
-                </Link>
-              )
+              <Link href={baseHref} scroll={false} className="storefront-cart-add-more">
+                <Plus aria-hidden="true" />
+                Adicionar mais itens
+              </Link>
             )}
           </section>
 
-          {newLook && recommendations}
+          {recommendations}
           <section className="storefront-cart-coupon" aria-labelledby={`${couponPanelId}-title`}>
             {appliedCoupon ? (
               <div className="storefront-cart-coupon-applied" role="status">
@@ -861,13 +816,10 @@ export function CartView({
                   }}
                 >
                   <span className="storefront-cart-coupon-icon" aria-hidden="true">
-                    {newLook ? <TicketPercent /> : <Tag />}
+                    <TicketPercent />
                   </span>
                   <span>
-                    <strong id={`${couponPanelId}-title`}>
-                      {newLook ? 'Tenho um cupom' : 'Tem um cupom?'}
-                    </strong>
-                    {!newLook && <small>Aplique e veja o desconto agora</small>}
+                    <strong id={`${couponPanelId}-title`}>Tenho um cupom</strong>
                   </span>
                   <ChevronDown
                     className={couponPanelOpen ? 'is-expanded' : undefined}
@@ -937,7 +889,6 @@ export function CartView({
             )}
           </section>
 
-          {!newLook && recommendations}
           <OfferEligibilityNotices notices={quote?.offerNotices} storeSlug={storeSlug} />
 
           {quoteState.status === 'error' && (
@@ -989,12 +940,10 @@ export function CartView({
         >
           <h2 id="cart-summary-title">Resumo</h2>
           <dl>
-            {(hasDiscountRows || newLook) && (
-              <div>
-                <dt>{newLook ? 'Subtotal' : 'Itens'}</dt>
-                <dd>{amountLabel(shownSubtotal)}</dd>
-              </div>
-            )}
+            <div>
+              <dt>Subtotal</dt>
+              <dd>{amountLabel(shownSubtotal)}</dd>
+            </div>
             {automaticDiscount > 0 && (
               <div className="is-discount">
                 <dt>Economia automática</dt>
@@ -1007,13 +956,7 @@ export function CartView({
                 <dd>{estimate ? CALCULATING_LABEL : `− ${formatCurrency(couponDiscount)}`}</dd>
               </div>
             )}
-            {fulfillment && fulfillmentRow}
-            {!fulfillment && deliveryFeeLabel && (
-              <div>
-                <dt>Entrega</dt>
-                <dd>{deliveryFeeLabel}</dd>
-              </div>
-            )}
+            {fulfillmentRow}
             <div className="is-total">
               <dt>
                 {fulfillment
@@ -1022,119 +965,72 @@ export function CartView({
                     : fulfillment.feeDependsOnAddress || (zoneUnavailable && !estimating)
                       ? 'Total sem a entrega'
                       : 'Total'
-                  : deliveryFeeLabel && deliveryFeeRange?.max
-                    ? 'Total sem a entrega'
-                    : 'Total'}
+                  : 'Total'}
               </dt>
               <dd aria-live={fulfillment ? 'polite' : undefined}>{amountLabel(shownTotal)}</dd>
             </div>
           </dl>
 
-          {newLook ? (
-            <div className="storefront-cart-bar">
-              {availabilityMessage}
-              {quoteState.status === 'error' ? (
-                <Button
-                  type="button"
-                  className="storefront-primary-action storefront-cart-recalculate"
-                  data-cart-summary-action
-                  onClick={quoteState.retry}
-                >
-                  <RefreshCw aria-hidden="true" />
-                  Recalcular valores
-                </Button>
-              ) : zoneUnavailable && !estimating ? (
-                <Button
-                  type="button"
-                  className="storefront-primary-action"
-                  data-cart-summary-action
-                  onClick={() => setZoneSheetOpen(true)}
-                >
-                  Escolher outro bairro
-                </Button>
-              ) : checkoutBlocked ? (
-                <Button
-                  type="button"
-                  className="storefront-primary-action"
-                  data-cart-summary-action
-                  disabled
-                >
-                  {!orderingEnabled
-                    ? 'Indisponível agora'
-                    : missingForMinimum > 0
-                      ? `Faltam ${formatCurrency(missingForMinimum)}`
-                      : couponIssue
-                        ? 'Revise o cupom'
-                        : 'Revise a sacola'}
-                </Button>
-              ) : fulfillment?.needsZone ? (
-                <Button
-                  type="button"
-                  className="storefront-primary-action storefront-cart-continue"
-                  data-cart-summary-action
-                  onClick={() => setZoneSheetOpen(true)}
-                >
-                  <span className="storefront-cart-continue-copy">
-                    <strong>Escolher o bairro</strong>
-                    <span>Falta só isso para continuar</span>
-                  </span>
-                  <ChevronRight aria-hidden="true" />
-                </Button>
-              ) : (
-                <CartCheckoutLink
-                  href={checkoutHref}
-                  label={acceptingOrders ? 'Continuar' : 'Agendar pedido'}
-                  hint={checkoutHint}
-                  amount={shownTotal === null ? null : formatCurrency(shownTotal)}
-                  updating={updating}
-                  onContinue={fulfillment?.handOff}
-                />
-              )}
-            </div>
-          ) : (
-            <>
-              {availabilityMessage}
-              {quoteState.status === 'loading' ? (
-                <Button
-                  type="button"
-                  className="storefront-primary-action"
-                  data-cart-summary-action
-                  disabled
-                >
-                  <Loader2 className="animate-spin" aria-hidden="true" />
-                  Atualizando…
-                </Button>
-              ) : quoteState.status === 'error' ? (
-                <Button
-                  type="button"
-                  className="storefront-primary-action storefront-cart-summary-highlight storefront-cart-recalculate"
-                  data-cart-summary-action
-                  onClick={quoteState.retry}
-                >
-                  <RefreshCw aria-hidden="true" />
-                  Recalcular valores
-                </Button>
-              ) : canCheckout ? (
-                <Button
-                  asChild
-                  className="storefront-primary-action storefront-cart-summary-highlight storefront-cart-checkout-action"
-                >
-                  <Link href={checkoutHref} data-cart-summary-action>
-                    {acceptingOrders ? 'Fechar pedido' : 'Agendar pedido'} · {formatCurrency(total)}
-                  </Link>
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  className="storefront-primary-action"
-                  data-cart-summary-action
-                  disabled
-                >
-                  {quoteState.status === 'waiting' ? 'Atualizando valores…' : 'Revise a sacola'}
-                </Button>
-              )}
-            </>
-          )}
+          <div className="storefront-cart-bar">
+            {availabilityMessage}
+            {quoteState.status === 'error' ? (
+              <Button
+                type="button"
+                className="storefront-primary-action storefront-cart-recalculate"
+                data-cart-summary-action
+                onClick={quoteState.retry}
+              >
+                <RefreshCw aria-hidden="true" />
+                Recalcular valores
+              </Button>
+            ) : zoneUnavailable && !estimating ? (
+              <Button
+                type="button"
+                className="storefront-primary-action"
+                data-cart-summary-action
+                onClick={() => setZoneSheetOpen(true)}
+              >
+                Escolher outro bairro
+              </Button>
+            ) : checkoutBlocked ? (
+              <Button
+                type="button"
+                className="storefront-primary-action"
+                data-cart-summary-action
+                disabled
+              >
+                {!orderingEnabled
+                  ? 'Indisponível agora'
+                  : missingForMinimum > 0
+                    ? `Faltam ${formatCurrency(missingForMinimum)}`
+                    : couponIssue
+                      ? 'Revise o cupom'
+                      : 'Revise a sacola'}
+              </Button>
+            ) : fulfillment?.needsZone ? (
+              <Button
+                type="button"
+                className="storefront-primary-action storefront-cart-continue"
+                data-cart-summary-action
+                onClick={() => setZoneSheetOpen(true)}
+              >
+                <span className="storefront-cart-continue-copy">
+                  <strong>Escolher o bairro</strong>
+                  <span>Falta só isso para continuar</span>
+                </span>
+                <ChevronRight aria-hidden="true" />
+              </Button>
+            ) : (
+              <CartCheckoutLink
+                href={checkoutHref}
+                label={acceptingOrders ? 'Continuar' : 'Agendar pedido'}
+                hint={checkoutHint}
+                amount={shownTotal === null ? null : formatCurrency(shownTotal)}
+                updating={updating}
+                onContinue={fulfillment?.handOff}
+              />
+            )}
+          </div>
           {(atTable || summaryCaption) && (
             <p className="storefront-cart-summary-caption">
               {atTable ? 'A equipe leva o pedido até a sua mesa.' : summaryCaption}
@@ -1189,7 +1085,7 @@ function CartLineItem({
   loading,
   priceChanged,
   issues,
-  newLook,
+
   showEdit,
   onRemove,
   onEdit,
@@ -1209,7 +1105,7 @@ function CartLineItem({
   loading: 'eager' | 'lazy';
   priceChanged: boolean;
   issues: string[];
-  newLook: boolean;
+
   /** Mostra "Editar"; sem ele, tocar na linha continua abrindo o item. */
   showEdit: boolean;
   onRemove: () => void;
@@ -1233,7 +1129,7 @@ function CartLineItem({
       <div className="storefront-cart-line-body">
         <div
           className="storefront-cart-line-row"
-          {...(onEdit && newLook && showEdit
+          {...(onEdit && showEdit
             ? {
                 // O botão "Editar" atende teclado e leitor de tela.
                 onClick: (event: React.MouseEvent<HTMLDivElement>) => {
@@ -1278,9 +1174,7 @@ function CartLineItem({
               <span className="storefront-cart-line-unit">
                 {Number.isInteger(displayUnitPrice)
                   ? `${formatCurrency(displayUnitPrice)} cada`
-                  : newLook
-                    ? 'com desconto'
-                    : 'Desconto rateado entre as unidades'}
+                  : 'com desconto'}
               </span>
             )}
           </div>
@@ -1316,7 +1210,7 @@ function CartLineItem({
               <Plus aria-hidden="true" />
             </button>
           </div>
-          {newLook && showEdit && onEdit && (
+          {showEdit && onEdit && (
             <button
               type="button"
               className="is-edit"

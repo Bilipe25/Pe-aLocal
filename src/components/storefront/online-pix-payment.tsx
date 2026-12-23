@@ -5,10 +5,7 @@ import encodeQR from 'qr';
 import { useEffect, useMemo, useState } from 'react';
 
 import { PixSteps, PixSummaryCard } from '@/components/storefront/pix-look';
-import {
-  useStorefrontCartHref,
-  useStorefrontNewLook,
-} from '@/components/storefront/storefront-look-context';
+import { storefrontCartHref } from '@/features/storefront/cart-window';
 import { Button } from '@/components/ui/button';
 import { reportCheckoutConversionEvent } from '@/lib/checkout/telemetry';
 import { formatCurrency } from '@/lib/utils';
@@ -113,8 +110,7 @@ export function OnlinePixPayment({
   amount?: number;
   storeName?: string;
 }) {
-  const newLook = useStorefrontNewLook();
-  const storeCartHref = useStorefrontCartHref(encodeURIComponent(storeSlug));
+  const storeCartHref = storefrontCartHref(encodeURIComponent(storeSlug));
   const rebuildBaseHref = rebuildBaseHrefOverride ?? `/${encodeURIComponent(storeSlug)}`;
   // Na mesa a sacola é outra página; na loja, a chave decide entre página e janela.
   const rebuildCartHref = rebuildBaseHrefOverride ? `${rebuildBaseHref}/cart` : storeCartHref;
@@ -281,14 +277,9 @@ export function OnlinePixPayment({
                 ? 'Não foi possível gerar a cobrança. Tente fazer um novo pedido.'
                 : 'Aguarde alguns instantes. Você não precisa criar outro pedido.'}
             </p>
-            {payment.creationStatus === 'FAILED' && !newLook ? (
-              <Button type="button" variant="outline" className="mt-3" onClick={rebuildCart}>
-                Refazer este pedido
-              </Button>
-            ) : null}
           </div>
         </div>
-        {payment.creationStatus === 'FAILED' && newLook ? (
+        {payment.creationStatus === 'FAILED' ? (
           <Button
             type="button"
             className="storefront-primary-action mt-4 w-full"
@@ -304,10 +295,6 @@ export function OnlinePixPayment({
   const expired = Boolean(payment.expiresAt && new Date(payment.expiresAt).getTime() <= now);
   const expirationLabel = remainingLabel(payment.expiresAt, now);
   const absoluteExpiration = absoluteExpirationLabel(payment.expiresAt, timeZone);
-  const payee =
-    amount !== undefined
-      ? `${formatCurrency(amount)}${storeName ? ` para ${storeName}` : ''}`
-      : (storeName ?? null);
 
   if (expired) {
     return (
@@ -316,7 +303,7 @@ export function OnlinePixPayment({
           <Clock className="text-error mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
           <div>
             <h3 id="online-pix-title" className="storefront-tracking-card-title">
-              {newLook ? 'Este Pix venceu' : 'Pix expirado'}
+              Este Pix venceu
             </h3>
             <p className="text-text-secondary mt-1 text-sm">
               O prazo para pagar este Pix terminou e ele não pode mais ser usado. Se você já pagou,
@@ -326,7 +313,7 @@ export function OnlinePixPayment({
         </div>
         <Button
           type="button"
-          className={newLook ? 'storefront-primary-action mt-4 w-full' : 'mt-4 w-full'}
+          className="storefront-primary-action mt-4 w-full"
           onClick={rebuildCart}
         >
           Refazer este pedido
@@ -353,156 +340,81 @@ export function OnlinePixPayment({
     </div>
   );
 
-  if (newLook) {
-    // Se a cópia falhar, o código abre logo abaixo do aviso, para copiar à mão.
-    const codeBlock = (
-      <details className="storefront-pix-code" open={copyError || undefined}>
-        <summary>Ver o código Pix</summary>
-        <textarea
-          readOnly
-          rows={4}
-          aria-label="Pix Copia e Cola"
-          value={payment.qrCode}
-          onFocus={(event) => event.currentTarget.select()}
-        />
-        {payment.ticketUrl && (
-          <a href={payment.ticketUrl} target="_blank" rel="noreferrer">
-            <ExternalLink aria-hidden="true" /> Abrir no Mercado Pago
-          </a>
-        )}
-      </details>
-    );
-    return (
-      <section className="storefront-pix" aria-labelledby="online-pix-title">
-        <PixSummaryCard
-          titleId="online-pix-title"
-          amount={amount !== undefined ? formatCurrency(amount) : null}
-          payee={storeName}
-          status="Esperando o pagamento"
-          deadline={
-            expirationLabel || absoluteExpiration ? (
-              <>
-                {expirationLabel && <strong>{expirationLabel}</strong>}
-                {absoluteExpiration && <span>{absoluteExpiration}</span>}
-              </>
-            ) : null
-          }
-          qr={<PixQr value={payment.qrCode} />}
-        />
-        <Button
-          type="button"
-          className="storefront-primary-action storefront-pix-copy"
-          onClick={() => void copyCode()}
-        >
-          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          <span aria-live="polite">{copied ? 'Código copiado' : 'Copiar código Pix'}</span>
-        </Button>
-        {copyError && (
-          <p className="storefront-pix-message is-error" role="alert">
-            Não foi possível copiar. Selecione o código abaixo e copie pelo seu aparelho.
-          </p>
-        )}
-        {copyError && codeBlock}
-        <PixSteps
-          steps={[
-            <>
-              Toque em <strong>Copiar código Pix</strong>
-            </>,
-            <>
-              No app do banco, escolha <strong>Pix Copia e Cola</strong>
-            </>,
-            'Volte aqui: a confirmação aparece sozinha',
-          ]}
-        />
-        <Button
-          type="button"
-          variant="outline"
-          disabled={checking}
-          onClick={() => void confirmPayment()}
-        >
-          {checking && <Loader2 className="animate-spin" aria-hidden="true" />}
-          {checking ? 'Conferindo pagamento…' : 'Já paguei'}
-        </Button>
-        {checkMessage && (
-          <p className="storefront-pix-message" role="status">
-            {checkMessage}
-          </p>
-        )}
-        {!copyError && codeBlock}
-        {mercadoPagoSeal}
-      </section>
-    );
-  }
-
-  return (
-    <section className="storefront-tracking-card" aria-labelledby="online-pix-title">
-      <div className="text-center">
-        <h3 id="online-pix-title" className="storefront-tracking-card-title">
-          Pague com Pix
-        </h3>
-        {payee ? <p className="text-tinta mt-1 text-base font-semibold">{payee}</p> : null}
-        <p className="text-text-secondary mt-1 text-sm">A confirmação é automática.</p>
-      </div>
-      <div className="mt-4 flex justify-center text-black">
-        <PixQr value={payment.qrCode} />
-      </div>
-      {expirationLabel || absoluteExpiration ? (
-        <div className="text-text-secondary mt-3 text-center text-sm">
-          {expirationLabel ? <p className="font-semibold">{expirationLabel}</p> : null}
-          {absoluteExpiration ? <p className="mt-0.5 text-xs">{absoluteExpiration}</p> : null}
-        </div>
-      ) : null}
-      <ol className="text-text-secondary mt-4 list-decimal space-y-0.5 pl-5 text-sm">
-        <li>Abra o app do seu banco e entre em Pix.</li>
-        <li>Escolha “Ler QR Code” ou “Pix Copia e Cola”.</li>
-        <li>Confira o valor e confirme o pagamento.</li>
-      </ol>
-      <label htmlFor="pix-copy-code" className="text-tinta mt-4 block text-sm font-semibold">
-        Pix Copia e Cola
-      </label>
+  // Se a cópia falhar, o código abre logo abaixo do aviso, para copiar à mão.
+  const codeBlock = (
+    <details className="storefront-pix-code" open={copyError || undefined}>
+      <summary>Ver o código Pix</summary>
       <textarea
-        id="pix-copy-code"
         readOnly
-        rows={3}
+        rows={4}
+        aria-label="Pix Copia e Cola"
         value={payment.qrCode}
         onFocus={(event) => event.currentTarget.select()}
-        className="border-tinta/15 bg-papel text-tinta mt-1 w-full resize-none rounded-xl border p-3 font-mono text-xs leading-relaxed break-all focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
-        aria-describedby="pix-copy-help"
       />
-      <p id="pix-copy-help" className="text-text-secondary mt-1.5 text-xs">
-        Se a cópia automática falhar, toque no código para selecioná-lo manualmente.
-      </p>
-      <Button type="button" className="mt-4 w-full gap-2" onClick={() => void copyCode()}>
-        {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-        {copied ? 'Código copiado' : 'Copiar código Pix'}
+      {payment.ticketUrl && (
+        <a href={payment.ticketUrl} target="_blank" rel="noreferrer">
+          <ExternalLink aria-hidden="true" /> Abrir no Mercado Pago
+        </a>
+      )}
+    </details>
+  );
+  return (
+    <section className="storefront-pix" aria-labelledby="online-pix-title">
+      <PixSummaryCard
+        titleId="online-pix-title"
+        amount={amount !== undefined ? formatCurrency(amount) : null}
+        payee={storeName}
+        status="Esperando o pagamento"
+        deadline={
+          expirationLabel || absoluteExpiration ? (
+            <>
+              {expirationLabel && <strong>{expirationLabel}</strong>}
+              {absoluteExpiration && <span>{absoluteExpiration}</span>}
+            </>
+          ) : null
+        }
+        qr={<PixQr value={payment.qrCode} />}
+      />
+      <Button
+        type="button"
+        className="storefront-primary-action storefront-pix-copy"
+        onClick={() => void copyCode()}
+      >
+        {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        <span aria-live="polite">{copied ? 'Código copiado' : 'Copiar código Pix'}</span>
       </Button>
-      {copyError ? (
-        <p className="text-error mt-2 text-center text-sm" role="alert">
-          Não foi possível copiar automaticamente. Tente abrir o Pix ou copie pelo seu dispositivo.
+      {copyError && (
+        <p className="storefront-pix-message is-error" role="alert">
+          Não foi possível copiar. Selecione o código abaixo e copie pelo seu aparelho.
         </p>
-      ) : null}
-      {payment.ticketUrl ? (
-        <Button asChild type="button" variant="outline" className="mt-2 w-full gap-2">
-          <a href={payment.ticketUrl} target="_blank" rel="noreferrer">
-            <ExternalLink className="h-4 w-4" aria-hidden="true" /> Abrir Pix
-          </a>
-        </Button>
-      ) : null}
+      )}
+      {copyError && codeBlock}
+      <PixSteps
+        steps={[
+          <>
+            Toque em <strong>Copiar código Pix</strong>
+          </>,
+          <>
+            No app do banco, escolha <strong>Pix Copia e Cola</strong>
+          </>,
+          'Volte aqui: a confirmação aparece sozinha',
+        ]}
+      />
       <Button
         type="button"
         variant="outline"
-        className="mt-2 w-full gap-2"
         disabled={checking}
         onClick={() => void confirmPayment()}
       >
-        {checking ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+        {checking && <Loader2 className="animate-spin" aria-hidden="true" />}
         {checking ? 'Conferindo pagamento…' : 'Já paguei'}
       </Button>
-      {checkMessage ? (
-        <p className="text-text-secondary mt-2 text-center text-sm" role="status">
+      {checkMessage && (
+        <p className="storefront-pix-message" role="status">
           {checkMessage}
         </p>
-      ) : null}
+      )}
+      {!copyError && codeBlock}
       {mercadoPagoSeal}
     </section>
   );

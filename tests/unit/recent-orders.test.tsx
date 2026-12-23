@@ -117,14 +117,14 @@ describe('RecentOrdersSection', () => {
     render(<RecentOrdersSection storeId="store-1" storeSlug="loja-test" orders={mockOrders} />);
 
     expect(screen.getByText('Peça de novo')).toBeInTheDocument();
-    expect(screen.getByText(/X-Salada/)).toBeInTheDocument();
-    expect(screen.getByText(/Batata Grande/)).toBeInTheDocument();
-    expect(screen.getByText('+1 item')).toBeInTheDocument();
-    expect(screen.queryByText('R$ 45,00')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: '1× X-Salada · 1× Batata Grande · 1× Coca-Cola 350ml' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/R\$\s45,00/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Pedir/i })).toBeInTheDocument();
   });
 
-  it('renderiza as imagens dos produtos dentro do mosaico do pedido', () => {
+  it('renderiza as imagens dos produtos no atalho do pedido', () => {
     const ordersWithImages: PublicRecentOrderDto[] = [
       {
         ...mockOrders[0],
@@ -139,13 +139,12 @@ describe('RecentOrdersSection', () => {
       <RecentOrdersSection storeId="store-1" storeSlug="loja-test" orders={ordersWithImages} />,
     );
 
-    const media = container.querySelector('.storefront-recent-order-media');
+    const media = container.querySelector('.storefront-repeat-card-media');
     expect(media).toBeInTheDocument();
-    expect(media?.querySelectorAll('.storefront-product-image-frame')).toHaveLength(3);
-    expect(media?.querySelectorAll('img')).toHaveLength(3);
-    expect(media?.querySelector('img')).toHaveAttribute(
-      'src',
-      '/api/store-assets/asset-1?width=384',
+    expect(media?.querySelectorAll('.storefront-product-image-frame')).toHaveLength(2);
+    expect(media?.querySelectorAll('img')).toHaveLength(2);
+    expect(media?.querySelector('img')?.getAttribute('src')).toMatch(
+      /^\/api\/store-assets\/asset-1\?width=\d+$/,
     );
   });
 

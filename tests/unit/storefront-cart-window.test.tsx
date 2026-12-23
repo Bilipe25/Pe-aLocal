@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CartFab } from '@/components/storefront/cart-fab';
 import { StorefrontBottomNav } from '@/components/storefront/storefront-bottom-nav';
 import { StorefrontCartWindow } from '@/components/storefront/storefront-cart-window';
-import { StorefrontLookProvider } from '@/components/storefront/storefront-look-context';
 import type { CartFulfillmentOptions } from '@/features/storefront/cart-fulfillment';
 import { storefrontCartHref } from '@/features/storefront/cart-window';
 import type { EffectiveStoreAvailability } from '@/features/stores/availability';
@@ -138,7 +137,7 @@ function Storefront({
   cartWindow?: boolean;
 }) {
   return (
-    <StorefrontLookProvider newLook cartWindow={cartWindow}>
+    <>
       <div className="storefront-theme">
         <p>Cardápio da loja</p>
         {cartWindow && (
@@ -157,7 +156,7 @@ function Storefront({
       <div data-sonner-toaster="">
         <button type="button">Desfazer</button>
       </div>
-    </StorefrontLookProvider>
+    </>
   );
 }
 
@@ -374,11 +373,7 @@ describe('sacola em janela', () => {
 describe('caminhos até a sacola', () => {
   it('nas outras abas o link leva ao cardápio com a sacola aberta', () => {
     mocks.pathname = '/loja/orders';
-    render(
-      <StorefrontLookProvider newLook cartWindow>
-        <StorefrontBottomNav storeId="store" storeSlug="loja" />
-      </StorefrontLookProvider>,
-    );
+    render(<StorefrontBottomNav storeId="store" storeSlug="loja" />);
     expect(cartTab()).toHaveAttribute('href', '/loja?sacola=1');
     expect(cartTab()).not.toHaveAttribute('aria-haspopup');
     const url = window.location.href;
@@ -404,13 +399,11 @@ describe('caminhos até a sacola', () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
-  it('com a chave desligada tudo segue na página da sacola', () => {
+  it('sem a janela na tela, o toque segue o link para a sacola no cardápio', () => {
     render(<Storefront cartWindow={false} />);
-    expect(cartTab()).toHaveAttribute('href', '/loja/cart');
-    expect(cartTab()).not.toHaveAttribute('aria-haspopup');
+    expect(cartTab()).toHaveAttribute('href', '/loja?sacola=1');
     expect(openCartWindow()).toBe(false);
-    expect(storefrontCartHref('loja', false)).toBe('/loja/cart');
-    expect(storefrontCartHref('loja', true)).toBe('/loja?sacola=1');
+    expect(storefrontCartHref('loja')).toBe('/loja?sacola=1');
   });
 
   it('guarda o ponto do cardápio para a volta do checkout', () => {

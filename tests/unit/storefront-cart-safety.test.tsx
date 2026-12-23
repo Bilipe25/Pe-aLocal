@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => {
   };
 });
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('sonner', () => ({ toast: mocks.toast }));
 vi.mock('@/components/storefront/cart-recommendations', () => ({
   CartRecommendations: () => null,
@@ -170,7 +171,7 @@ describe('segurança e clareza do carrinho público', () => {
 
   it('exige confirmação e mantém os itens ao cancelar, usar Escape ou clicar no overlay', async () => {
     renderCart();
-    const trigger = await screen.findByRole('button', { name: 'Esvaziar sacola' });
+    const trigger = await screen.findByRole('button', { name: /^Esvaziar\s*sacola$/ });
 
     fireEvent.click(trigger);
     expect(screen.getByRole('heading', { name: 'Esvaziar a sacola?' })).toBeVisible();
@@ -207,7 +208,7 @@ describe('segurança e clareza do carrinho público', () => {
     localStorage.setItem(otherStoreKey, '{"preserved":true}');
     renderCart();
 
-    const trigger = await screen.findByRole('button', { name: 'Esvaziar sacola' });
+    const trigger = await screen.findByRole('button', { name: /^Esvaziar\s*sacola$/ });
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('button', { name: 'Esvaziar sacola' }));
 
@@ -253,8 +254,8 @@ describe('segurança e clareza do carrinho público', () => {
       id: 'line-egg',
       selectedOptions: [{ id: 'egg' }],
     });
-    expect(screen.getByRole('link', { name: /Fechar pedido · R\$\s*27,00/ })).toHaveClass(
-      'storefront-cart-checkout-action',
+    expect(screen.getByRole('link', { name: /Continuar.*R\$\s*27,00/ })).toHaveClass(
+      'storefront-cart-continue',
     );
     expect(
       screen.getByText('X-Burguer Clássico removido da sacola.', {
@@ -272,7 +273,7 @@ describe('segurança e clareza do carrinho público', () => {
   it('aplica e remove um cupom pela faixa expansível, atualizando desconto, total e CTA', async () => {
     renderCart();
 
-    const couponTrigger = await screen.findByRole('button', { name: /Tem um cupom\?/ });
+    const couponTrigger = await screen.findByRole('button', { name: 'Tenho um cupom' });
     expect(screen.getByLabelText('Código do cupom')).not.toBeVisible();
     expect(couponTrigger).toHaveAttribute('aria-expanded', 'false');
 
@@ -286,11 +287,11 @@ describe('segurança e clareza do carrinho público', () => {
     expect(await screen.findByText('Cupom BEMVINDO10 aplicado')).toBeVisible();
     expect(screen.getByText('Você economizou R$ 5,00')).toBeVisible();
     expect(screen.getByText('− R$ 5,00')).toBeVisible();
-    expect(screen.getByRole('link', { name: /Fechar pedido · R\$\s*50,00/ })).toBeVisible();
+    expect(screen.getByRole('link', { name: /Continuar.*R\$\s*50,00/ })).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: 'Remover' }));
     await waitFor(() => expect(useCartStore.getState().couponCode).toBeNull());
-    expect(screen.getByRole('button', { name: /Tem um cupom\?/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Tenho um cupom' })).toHaveAttribute(
       'aria-expanded',
       'false',
     );
@@ -298,7 +299,7 @@ describe('segurança e clareza do carrinho público', () => {
 
   it('mantém o cupom inválido aberto, associa o erro ao campo e permite corrigi-lo', async () => {
     renderCart();
-    fireEvent.click(await screen.findByRole('button', { name: /Tem um cupom\?/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tenho um cupom' }));
     const couponInput = screen.getByLabelText('Código do cupom');
     fireEvent.change(couponInput, { target: { value: 'invalido' } });
     fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
@@ -308,7 +309,7 @@ describe('segurança e clareza do carrinho público', () => {
     ).toHaveAttribute('role', 'alert');
     expect(couponInput).toHaveValue('INVALIDO');
     expect(couponInput).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByRole('button', { name: 'Revise a sacola' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Revise o cupom' })).toBeDisabled();
 
     fireEvent.change(couponInput, { target: { value: 'bemvindo10' } });
     fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
@@ -317,20 +318,20 @@ describe('segurança e clareza do carrinho público', () => {
 
   it('permite remover um cupom inválido e volta a liberar o fechamento do pedido', async () => {
     renderCart();
-    fireEvent.click(await screen.findByRole('button', { name: /Tem um cupom\?/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tenho um cupom' }));
     fireEvent.change(screen.getByLabelText('Código do cupom'), { target: { value: 'invalido' } });
     fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
     await screen.findByText('Este cupom não está disponível para este pedido.');
-    expect(screen.getByRole('button', { name: 'Revise a sacola' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Revise o cupom' })).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Remover cupom' }));
-    expect(await screen.findByRole('link', { name: /Fechar pedido|Agendar pedido/ })).toBeVisible();
+    expect(await screen.findByRole('link', { name: /Continuar/ })).toBeVisible();
     expect(screen.queryByText('Este cupom não está disponível para este pedido.')).toBeNull();
   });
 
   it('remove o cupom inválido quando o campo é apagado e enviado', async () => {
     renderCart();
-    fireEvent.click(await screen.findByRole('button', { name: /Tem um cupom\?/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tenho um cupom' }));
     const couponInput = screen.getByLabelText('Código do cupom');
     fireEvent.change(couponInput, { target: { value: 'invalido' } });
     fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
@@ -338,12 +339,12 @@ describe('segurança e clareza do carrinho público', () => {
 
     fireEvent.change(couponInput, { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
-    expect(await screen.findByRole('link', { name: /Fechar pedido|Agendar pedido/ })).toBeVisible();
+    expect(await screen.findByRole('link', { name: /Continuar/ })).toBeVisible();
   });
 
   it('deixa fechar o painel de um cupom inválido', async () => {
     renderCart();
-    const trigger = await screen.findByRole('button', { name: /Tem um cupom\?/ });
+    const trigger = await screen.findByRole('button', { name: 'Tenho um cupom' });
     fireEvent.click(trigger);
     fireEvent.change(screen.getByLabelText('Código do cupom'), { target: { value: 'invalido' } });
     fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));

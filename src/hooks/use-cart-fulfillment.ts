@@ -31,7 +31,7 @@ function readChoice(storeId: string): CartFulfillmentChoice | null {
 /**
  * Entrega ou retirada escolhida na sacola. O rascunho do checkout é o único lugar
  * em que a escolha fica guardada: as duas telas leem e escrevem o mesmo valor.
- * `options` nulo (chave desligada ou mesa) não lê nem grava nada.
+ * `options` nulo (mesa) não lê nem grava nada.
  */
 export function useCartFulfillment(storeId: string, options: CartFulfillmentOptions | null) {
   const [choice, setChoice] = useState<CartFulfillmentChoice | null>(() =>

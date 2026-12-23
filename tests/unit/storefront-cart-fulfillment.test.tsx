@@ -3,7 +3,6 @@ import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CartView } from '@/components/storefront/cart-view';
-import { StorefrontLookProvider } from '@/components/storefront/storefront-look-context';
 import type { CartFulfillmentOptions } from '@/features/storefront/cart-fulfillment';
 import { readCheckoutDraft } from '@/lib/checkout/checkout-draft';
 import { writeLastFulfillment } from '@/lib/checkout/last-fulfillment';
@@ -181,21 +180,18 @@ afterEach(() => vi.unstubAllGlobals());
 function open(
   fulfillmentOptions: CartFulfillmentOptions | null = byZone,
   props: Partial<ComponentProps<typeof CartView>> = {},
-  newLook = true,
 ) {
   return render(
-    <StorefrontLookProvider newLook={newLook}>
-      <CartView
-        storeId="store"
-        storeSlug="loja"
-        acceptingOrders
-        unavailableReason=""
-        deliveryEnabled
-        pickupEnabled
-        fulfillmentOptions={fulfillmentOptions}
-        {...props}
-      />
-    </StorefrontLookProvider>,
+    <CartView
+      storeId="store"
+      storeSlug="loja"
+      acceptingOrders
+      unavailableReason=""
+      deliveryEnabled
+      pickupEnabled
+      fulfillmentOptions={fulfillmentOptions}
+      {...props}
+    />,
   );
 }
 
@@ -392,11 +388,8 @@ describe('entrega, retirada e bairro na sacola', () => {
     expect(screen.queryByText('Seu bairro não está na lista?')).toBeNull();
   });
 
-  it.each([
-    ['chave desligada', null, true],
-    ['visual atual', byZone, false],
-  ])('%s: a sacola não pergunta nem grava nada', async (_name, options, newLook) => {
-    open(options, {}, newLook);
+  it('sem opções de entrega, a sacola não pergunta nem grava nada', async () => {
+    open(null);
     await settled(/30,00/);
     expect(document.querySelector('.storefront-cart-fulfillment')).toBeNull();
     expect(requests[0]).toMatchObject({ modality: 'PICKUP' });

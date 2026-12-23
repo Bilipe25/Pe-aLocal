@@ -19,7 +19,6 @@ import { Suspense, use, useEffect } from 'react';
 
 import { StoreInfoSheet, type StoreInfoSheetProps } from '@/components/storefront/store-info-sheet';
 import { ProductImage } from '@/components/storefront/product-image';
-import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import { useOptionalStorefrontClientState } from '@/components/storefront/storefront-client-state-provider';
 import { StorefrontMoreRowLoading } from '@/components/storefront/storefront-tab-loading';
 import { StorefrontShareButton } from '@/components/storefront/storefront-share-button';
@@ -296,7 +295,6 @@ function ConsumerAccountSection({
   const verified = useStreamedValue(hasVerifiedConsumer);
   const accountAvailable = useStreamedValue(consumerAccountAvailable);
   const accountPending = useStreamedValue(consumerAccountPending);
-  const newLook = useStorefrontNewLook();
 
   if (verified) {
     return (
@@ -306,15 +304,13 @@ function ConsumerAccountSection({
       >
         <MoreSectionHeader icon={UserRound} id="more-your-data" title="Seus dados" />
         <div className="storefront-more-list">
-          {newLook ? (
-            <Link href={`${catalogHref}/account`} className="storefront-more-row">
-              <MoreRowContent
-                icon={UserRound}
-                title="Minha conta"
-                description="E-mail, aparelhos conectados e sair"
-              />
-            </Link>
-          ) : null}
+          <Link href={`${catalogHref}/account`} className="storefront-more-row">
+            <MoreRowContent
+              icon={UserRound}
+              title="Minha conta"
+              description="E-mail, aparelhos conectados e sair"
+            />
+          </Link>
           <Link href={`${catalogHref}/account/addresses`} className="storefront-more-row">
             <MoreRowContent
               icon={MapPin}
@@ -328,7 +324,7 @@ function ConsumerAccountSection({
   }
 
   if (!accountAvailable) {
-    if (!newLook || !accountPending) return null;
+    if (!accountPending) return null;
     return (
       <section className="storefront-more-group" aria-labelledby="more-account">
         <MoreSectionHeader icon={UserRound} id="more-account" title="Sua conta" />
@@ -475,7 +471,6 @@ function LoyaltyLink({
   hasVerifiedConsumer: boolean | Promise<boolean>;
   consumerAccountAvailable: boolean | Promise<boolean>;
 }) {
-  const newLook = useStorefrontNewLook();
   const loyalty = useStreamedValue(state);
   const verified = useStreamedValue(hasVerifiedConsumer);
   const accountAvailable = useStreamedValue(consumerAccountAvailable);
@@ -493,7 +488,7 @@ function LoyaltyLink({
         description={description}
         badge={
           // Sem poder entrar, ninguém junta pontos ainda: a página explica.
-          newLook && !verified && !accountAvailable ? (
+          !verified && !accountAvailable ? (
             <span className="storefront-more-coming-soon">Em breve</span>
           ) : undefined
         }

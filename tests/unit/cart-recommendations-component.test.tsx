@@ -88,7 +88,7 @@ describe('recomendações no carrinho', () => {
 
     const { container } = render(<CartRecommendations storeSlug="burger-do-ze" storeOpen />);
 
-    expect(screen.getByRole('heading', { name: 'Que tal adicionar algo?' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Combina com seu pedido' })).toBeVisible();
     expect(container.querySelectorAll('.storefront-cart-recommendation-skeleton')).toHaveLength(3);
   });
 
@@ -99,7 +99,7 @@ describe('recomendações no carrinho', () => {
 
     await waitFor(() =>
       expect(
-        screen.queryByRole('heading', { name: 'Que tal adicionar algo?' }),
+        screen.queryByRole('heading', { name: 'Combina com seu pedido' }),
       ).not.toBeInTheDocument(),
     );
   });
@@ -112,7 +112,7 @@ describe('recomendações no carrinho', () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(
-      screen.queryByRole('heading', { name: 'Que tal adicionar algo?' }),
+      screen.queryByRole('heading', { name: 'Combina com seu pedido' }),
     ).not.toBeInTheDocument();
   });
 

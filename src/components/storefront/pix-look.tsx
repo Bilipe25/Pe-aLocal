@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-/** Topo da tela de Pix no visual novo: valor, situação e QR Code. */
+/** Topo da tela de Pix: valor, situação e QR Code. */
 export function PixSummaryCard({
   titleId,
   amount,

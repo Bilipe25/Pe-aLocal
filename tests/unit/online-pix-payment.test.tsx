@@ -88,7 +88,7 @@ describe('OnlinePixPayment', () => {
       />,
     );
 
-    expect(screen.getByRole('heading', { name: 'Pix expirado' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Este Pix venceu' })).toBeVisible();
     expect(screen.queryByRole('img', { name: 'QR Code Pix' })).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'Pix Copia e Cola' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Refazer este pedido' })).toBeVisible();
@@ -113,6 +113,7 @@ describe('OnlinePixPayment', () => {
       />,
     );
 
-    expect(screen.getByText(/R\$\s52,90 para Pizzaria X/)).toBeVisible();
+    expect(screen.getByText(/^R\$\s52,90$/)).toBeVisible();
+    expect(screen.getByText('para Pizzaria X')).toBeVisible();
   });
 });

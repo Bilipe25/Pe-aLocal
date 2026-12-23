@@ -75,7 +75,7 @@ describe('navegação inferior do storefront', () => {
     expect(screen.getByRole('link', { name: 'Cardápio' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: /^Sacola, 2 itens, R\$\s*20,00$/ })).toHaveAttribute(
       'href',
-      '/loja-a/cart',
+      '/loja-a?sacola=1',
     );
     expect(screen.getByRole('link', { name: 'Pedidos' })).toHaveAttribute('href', '/loja-a/orders');
     expect(screen.getByRole('link', { name: 'Mais' })).toHaveAttribute('href', '/loja-a/mais');
@@ -86,7 +86,8 @@ describe('navegação inferior do storefront', () => {
     navigationMocks.pathname = pathname;
     render(<StorefrontBottomNav storeId="store-a" storeSlug="loja-a" />);
 
-    expect(screen.getByRole('link', { name: /^Sacola, 2 itens, R\$\s*20,00$/ })).toHaveAttribute(
+    // O total com desconto já está na própria tela: a aba não repete outro valor.
+    expect(screen.getByRole('link', { name: 'Sacola, 2 itens' })).toHaveAttribute(
       'aria-current',
       'page',
     );
@@ -142,7 +143,7 @@ describe('navegação inferior do storefront', () => {
 
   it('mostra feedback imediato sem antecipar aria-current durante uma navegação pendente', () => {
     navigationMocks.pathname = '/loja-a/orders';
-    linkStatusMocks.pendingHref = '/loja-a/cart';
+    linkStatusMocks.pendingHref = '/loja-a?sacola=1';
 
     render(<StorefrontBottomNav storeId="store-a" storeSlug="loja-a" />);
 

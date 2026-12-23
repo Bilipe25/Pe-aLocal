@@ -56,7 +56,7 @@ function stepLabel(status: OrderStatus, modality: Modality) {
   return labels[status];
 }
 
-/** Aparência do acompanhamento no visual novo; as regras ficam em CustomerOrderTracking. */
+/** Aparência do acompanhamento; as regras ficam em CustomerOrderTracking. */
 export function OrderTrackingPanel({
   state,
   description,

@@ -6,7 +6,7 @@ import { useNavigationTransition } from '@/lib/navigation/use-navigation-transit
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
-import { useStorefrontCartHref } from '@/components/storefront/storefront-look-context';
+import { storefrontCartHref } from '@/features/storefront/cart-window';
 import { Button } from '@/components/ui/button';
 import {
   applyRepeatOrder,
@@ -37,7 +37,7 @@ interface PendingChoice {
  */
 export function useRepeatOrder({ storeId, storeSlug }: { storeId?: string; storeSlug: string }) {
   const { navigate, isNavigating } = useNavigationTransition();
-  const cartHref = useStorefrontCartHref(encodeURIComponent(storeSlug));
+  const cartHref = storefrontCartHref(encodeURIComponent(storeSlug));
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [navigatingKey, setNavigatingKey] = useState<string | null>(null);
   const [choice, setChoice] = useState<PendingChoice | null>(null);

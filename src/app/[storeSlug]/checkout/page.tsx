@@ -26,11 +26,6 @@ import {
   isStorefrontDeviceToken,
 } from '@/server/services/customer-device-recognition.service';
 import { getConsumerLoyaltyState } from '@/server/services/loyalty.service';
-import {
-  isStorefrontCartFulfillmentEnabled,
-  isStorefrontCartWindowEnabled,
-  isStorefrontOnePageCheckoutEnabled,
-} from '@/server/storefront-new-look';
 
 interface CheckoutPageProps {
   params: Promise<{ storeSlug: string }>;
@@ -107,13 +102,11 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
   const [deliveryZones, consumerScope, fulfillmentOptions] = await Promise.all([
     store.settings.deliveryEnabled ? getPublicDeliveryZones(store.id) : Promise.resolve([]),
     consumerScopePromise,
-    isStorefrontCartFulfillmentEnabled(store.slug)
-      ? getPublicCartFulfillment({
-          id: store.id,
-          slug: store.slug,
-          acceptingOrders: store.availability.acceptingOrders,
-        })
-      : null,
+    getPublicCartFulfillment({
+      id: store.id,
+      slug: store.slug,
+      acceptingOrders: store.availability.acceptingOrders,
+    }),
   ]);
   const deliveryEnabled = storefrontDeliveryOffer(store.settings, deliveryZones).deliveryEnabled;
   const consumer = consumerScope?.entitlement?.consumerIdentityEnabled
@@ -138,13 +131,11 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
       })
     : null;
 
-  const onePage = isStorefrontOnePageCheckoutEnabled(store.slug) ? fulfillmentOptions : null;
-
   return (
     <div className="storefront-checkout-page">
       <div className="storefront-checkout-shell">
         <StorePurchaseHeader
-          backHref={storefrontCartHref(store.slug, isStorefrontCartWindowEnabled(store.slug))}
+          backHref={storefrontCartHref(store.slug)}
           backLabel="Voltar para a sacola"
           title="Finalizar pedido"
           storeName={store.name}
@@ -159,7 +150,7 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
         )}
 
         <main className="storefront-checkout-main">
-          {store.availability.acceptingOrders || store.scheduling ? (
+          {fulfillmentOptions && (store.availability.acceptingOrders || store.scheduling) ? (
             <CheckoutFormLoader
               scheduling={store.scheduling}
               schedulingRequired={!store.availability.acceptingOrders}
@@ -171,19 +162,10 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
               paymentConfig={store.paymentConfig}
               deliveryZones={deliveryZones}
               deliveryFeeMode={store.settings.deliveryFeeMode}
-              cartFulfillment={
-                fulfillmentOptions && {
-                  pickupAddress: fulfillmentOptions.pickupAddress,
-                  pickupMapHref: fulfillmentOptions.pickupMapHref,
-                }
-              }
-              onePage={onePage}
-              expectsDeviceRecognition={
-                onePage !== null &&
-                isStorefrontDeviceToken(
-                  (await cookies()).get(getStorefrontDeviceCookieName())?.value,
-                )
-              }
+              fulfillmentOptions={fulfillmentOptions}
+              expectsDeviceRecognition={isStorefrontDeviceToken(
+                (await cookies()).get(getStorefrontDeviceCookieName())?.value,
+              )}
               storeName={store.name}
               storeCity={store.address?.city ?? ''}
               storeState={store.address?.state ?? ''}
@@ -198,7 +180,11 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
             />
           ) : (
             <div className="storefront-checkout-unavailable">
-              <p>{store.availability.reason}</p>
+              <p>
+                {fulfillmentOptions
+                  ? store.availability.reason
+                  : 'A loja está sem entrega e sem retirada no momento.'}
+              </p>
               <Link
                 href={`/${store.slug}`}
                 className="storefront-primary-action mt-5 inline-flex min-h-11 items-center justify-center px-4 font-semibold"

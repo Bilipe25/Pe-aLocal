@@ -6,11 +6,10 @@ import { DineInUnavailable } from '@/components/storefront/dine-in-unavailable';
 import { StorefrontThemeShell } from '@/components/storefront/storefront-theme-shell';
 import { getPublicStoreShellBySlug } from '@/server/queries/public-store';
 import { getPublicDiningSession } from '@/server/services/dining-table-session.service';
-import { isStorefrontNewLookEnabled } from '@/server/storefront-new-look';
 
 export const dynamic = 'force-dynamic';
 
-/** Esta página nunca usou o tema da loja: ele só entra junto com o visual novo. */
+/** Cores e fontes da loja, quando ela ainda existe. */
 async function SessionTheme({
   storeSlug,
   children,
@@ -18,14 +17,10 @@ async function SessionTheme({
   storeSlug?: string;
   children: React.ReactNode;
 }) {
-  const store =
-    storeSlug && isStorefrontNewLookEnabled(storeSlug)
-      ? await getPublicStoreShellBySlug(storeSlug)
-      : null;
+  const store = storeSlug ? await getPublicStoreShellBySlug(storeSlug) : null;
   if (!store) return children;
   return (
     <StorefrontThemeShell
-      storeSlug={store.slug}
       config={store.customization.config}
       className="min-h-screen"
       data-dine-in-context="true"

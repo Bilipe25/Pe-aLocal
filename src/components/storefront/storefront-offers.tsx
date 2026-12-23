@@ -9,7 +9,6 @@ import { priceGroupedSelections } from '@/domain/catalog/option-pricing';
 import { OptionGroupSelector } from '@/components/storefront/option-group-selector';
 import { ProductImage } from '@/components/storefront/product-image';
 import { revealOptionGroup } from '@/components/storefront/reveal-option-group';
-import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { formatCurrency } from '@/lib/utils';
@@ -295,7 +294,7 @@ function IndividualComboConfigurator({ offer, storeOpen, onClose, cartItem }: Co
   const updateItem = useCartStore((state) => state.updateItem);
   const removeQuantity = useCartStore((state) => state.removeQuantity);
   const [quantity, setQuantity] = useState(cartItem?.quantity ?? 1);
-  const newLook = useStorefrontNewLook();
+
   const [showMissing, setShowMissing] = useState(false);
   const optionsRef = useRef<HTMLDivElement>(null);
   const groups = useMemo(
@@ -450,7 +449,7 @@ function IndividualComboConfigurator({ offer, storeOpen, onClose, cartItem }: Co
   function saveCombo() {
     if (!storeOpen || missingProduct) return;
     if (missingRequired) {
-      if (newLook) revealFirstMissingGroup();
+      revealFirstMissingGroup();
       return;
     }
     const nextItem = {
@@ -597,11 +596,7 @@ function IndividualComboConfigurator({ offer, storeOpen, onClose, cartItem }: Co
             {storeOpen === false && (
               <p className="storefront-product-modal-message">A loja está fechada agora.</p>
             )}
-            {missingRequired && !newLook && (
-              <p className="storefront-product-modal-message">
-                Selecione os complementos obrigatórios para continuar.
-              </p>
-            )}
+
             {quantity > 1 && (
               <p className="storefront-product-modal-message">
                 As {quantity} unidades repetem esta composição. Para escolhas diferentes, adicione
@@ -641,7 +636,7 @@ function IndividualComboConfigurator({ offer, storeOpen, onClose, cartItem }: Co
               <Button
                 type="button"
                 onClick={saveCombo}
-                disabled={!storeOpen || (newLook ? missingProduct : missingRequired)}
+                disabled={!storeOpen || missingProduct}
                 className="storefront-product-modal-cta"
               >
                 {cartItem ? 'Atualizar' : 'Adicionar'} · {formatCurrency(unitPrice * quantity)}

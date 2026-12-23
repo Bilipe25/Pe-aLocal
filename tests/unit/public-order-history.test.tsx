@@ -245,6 +245,6 @@ describe('PublicOrderHistory', () => {
     });
     fireEvent.click(reorderButton);
 
-    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/loja-a/cart'));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/loja-a?sacola=1'));
   });
 });

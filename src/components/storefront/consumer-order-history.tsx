@@ -1,16 +1,14 @@
 'use client';
 
-import { ChevronRight, Clock3, PackageCheck, RotateCcw, XCircle } from 'lucide-react';
+import { Clock3, PackageCheck, XCircle } from 'lucide-react';
 import Link from 'next/link';
 
 import { OrderHistoryCard } from '@/components/storefront/order-history-card';
-import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import {
   REPEAT_ORDER_BUSY_LABEL,
   REPEAT_ORDER_LABEL,
   useRepeatOrder,
 } from '@/components/storefront/use-repeat-order';
-import { Button } from '@/components/ui/button';
 import { formatCurrency } from '@/lib/utils';
 
 type Order = {
@@ -73,10 +71,9 @@ export function ConsumerOrderHistory({
   hasMore: boolean;
   page: number;
 }) {
-  const newLook = useStorefrontNewLook();
   const { repeat, busyKey, dialog } = useRepeatOrder({ storeId, storeSlug });
 
-  const newLookList = (orders: Order[], activeList: boolean) => (
+  const orderList = (orders: Order[], activeList: boolean) => (
     <ul className="storefront-order-cards">
       {orders.map((order) => {
         const cancelled = order.status === 'CANCELLED';
@@ -124,84 +121,6 @@ export function ConsumerOrderHistory({
     </ul>
   );
 
-  const currentList = (orders: Order[], activeList: boolean) => (
-    <ul className="mt-3 grid gap-3">
-      {orders.map((order) => {
-        const badge = statusBadge(order, activeList);
-        const BadgeIcon = badge.icon;
-        const summary = (
-          <>
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="font-mono text-sm font-bold">Pedido #{order.orderNumber}</p>
-                <p className="text-text-secondary mt-0.5 text-xs">
-                  {new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' }).format(
-                    new Date(order.createdAt),
-                  )}{' '}
-                  · {modalityLabel(order.modality)}
-                </p>
-                <span
-                  className={`mt-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${badge.tone}`}
-                >
-                  <BadgeIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                  {badge.label}
-                </span>
-              </div>
-              <div className="flex items-center gap-1">
-                <strong className="font-mono text-sm">{formatCurrency(order.total)}</strong>
-                {order.trackingToken ? (
-                  <ChevronRight className="text-text-muted h-4 w-4" aria-hidden="true" />
-                ) : null}
-              </div>
-            </div>
-            <p className="text-text-secondary mt-3 line-clamp-2 text-sm">
-              {order.items.map((item) => `${item.quantity}× ${item.productName}`).join(' · ')}
-              {order._count.items > order.items.length
-                ? ` · +${order._count.items - order.items.length} itens`
-                : ''}
-            </p>
-          </>
-        );
-        return (
-          <li key={order.id} className="border-border bg-surface rounded-xl border">
-            {order.trackingToken ? (
-              <Link
-                href={`/${storeSlug}/order/${order.trackingToken}`}
-                className="hover:bg-surface-secondary focus-visible:ring-brand-500 block rounded-xl p-4 focus-visible:ring-2 focus-visible:outline-none"
-                aria-label={`Abrir pedido #${order.orderNumber}, ${badge.label}`}
-              >
-                {summary}
-              </Link>
-            ) : (
-              <div className="p-4">{summary}</div>
-            )}
-            {!activeList ? (
-              <div className="px-4 pb-4">
-                {order.status === 'CANCELLED' ? (
-                  <p className="text-text-secondary mb-2 text-xs">
-                    Este pedido foi cancelado. Você pode montar a mesma sacola de novo.
-                  </p>
-                ) : null}
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full"
-                  disabled={busyKey !== null}
-                  onClick={() => void repeat({ orderId: order.id }, order.id)}
-                >
-                  <RotateCcw aria-hidden="true" />
-                  {busyKey === order.id ? REPEAT_ORDER_BUSY_LABEL : REPEAT_ORDER_LABEL}
-                </Button>
-              </div>
-            ) : null}
-          </li>
-        );
-      })}
-    </ul>
-  );
-
-  const list = newLook ? newLookList : currentList;
-
   return (
     <section aria-labelledby="consumer-orders-title" className="storefront-consumer-orders">
       <div className="flex items-center justify-between gap-3">
@@ -230,14 +149,14 @@ export function ConsumerOrderHistory({
       {active.length ? (
         <div className="mt-6">
           <h3 className="font-bold">Em andamento</h3>
-          {list(active, true)}
+          {orderList(active, true)}
         </div>
       ) : null}
       {linked ? (
         <div className="mt-7">
           <h3 className="font-bold">Pedidos anteriores</h3>
           {previous.length ? (
-            list(previous, false)
+            orderList(previous, false)
           ) : (
             <p className="text-text-secondary mt-3 text-sm">Nenhum pedido anterior nesta loja.</p>
           )}

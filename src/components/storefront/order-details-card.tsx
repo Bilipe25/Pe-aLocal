@@ -14,7 +14,7 @@ interface OrderDetailsItem {
   options: { optionName: string }[];
 }
 
-/** Detalhes do pedido no visual novo: onde, como paga e, recolhidos, os itens. */
+/** Detalhes do pedido: onde, como paga e, recolhidos, os itens. */
 export function OrderDetailsCard({
   modality,
   place,

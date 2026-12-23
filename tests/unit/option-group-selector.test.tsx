@@ -74,8 +74,9 @@ describe('seletor de opções do storefront', () => {
       />,
     );
 
-    expect(screen.getByText('0 de 2')).toBeInTheDocument();
+    expect(screen.getByText('Obrigatório')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: /Calabresa/ }));
+    expect(screen.getByText('1 de 2')).toBeInTheDocument();
     expect(screen.getByText('½ Calabresa')).toBeInTheDocument();
     expect(screen.getByText('Falta escolher 1 sabor.')).toBeInTheDocument();
 

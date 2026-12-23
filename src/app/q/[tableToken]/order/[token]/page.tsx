@@ -12,7 +12,6 @@ import { getOrderByPublicToken } from '@/server/repositories/order.repository';
 import { getPublicStoreBySlug } from '@/server/queries/public-store';
 import { toCustomerOrderTrackingState } from '@/server/services/customer-order-tracking.service';
 import { getDineInStorefrontContext } from '@/server/services/dine-in-storefront.service';
-import { isStorefrontNewLookEnabled } from '@/server/storefront-new-look';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,7 +43,7 @@ export default async function DineInOrderPage({
   const activeSession =
     order.diningTableSession?.status === 'OPEN' ? order.diningTableSession : null;
   const effectiveTableLabel = activeSession?.diningTable.label ?? order.diningTableLabelSnapshot;
-  const newLook = isStorefrontNewLookEnabled(store.slug);
+
   const onlinePix =
     order.payment?.provider === 'MERCADO_PAGO' &&
     order.paymentStatus === 'PENDING' &&
@@ -66,11 +65,8 @@ export default async function DineInOrderPage({
     ) : null;
   return (
     <StorefrontThemeShell
-      storeSlug={store.slug}
       config={config}
-      className={['storefront-page-bottom-safe', newLook && 'storefront-order-page']
-        .filter(Boolean)
-        .join(' ')}
+      className={['storefront-page-bottom-safe', 'storefront-order-page'].filter(Boolean).join(' ')}
     >
       <StorePurchaseHeader
         backHref={activeSession ? `/q/s/${activeSession.publicToken}` : `/q/${tableToken}`}
@@ -87,8 +83,8 @@ export default async function DineInOrderPage({
         </span>
       </div>
       <main className="storefront-tracking-main">
-        {/* No visual novo, enquanto falta pagar, o Pix vem antes do andamento. */}
-        {newLook && onlinePix}
+        {/* Enquanto falta pagar, o Pix vem antes do andamento. */}
+        {onlinePix}
         <CustomerOrderTracking
           publicToken={order.publicToken}
           storeSlug={order.store.slug}
@@ -98,10 +94,10 @@ export default async function DineInOrderPage({
           initialState={initialState}
           publicVapidKey={getPublicVapidKey()}
           automaticPayment={order.payment?.provider === 'MERCADO_PAGO'}
-          placedAt={newLook ? order.createdAt.toISOString() : undefined}
-          paymentShownAbove={newLook && Boolean(onlinePix)}
+          placedAt={order.createdAt.toISOString()}
+          paymentShownAbove={Boolean(onlinePix)}
         />
-        {!newLook && onlinePix}
+
         {activeSession ? (
           <DiningSessionActions
             sessionToken={activeSession.publicToken}

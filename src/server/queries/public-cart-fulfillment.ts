@@ -42,8 +42,8 @@ function getFulfillmentStore(storeId: string, storeSlug: string) {
 }
 
 /**
- * O que a loja oferece para o cliente receber o pedido. Consulta própria, usada só
- * com a chave ligada, para não pesar nas outras telas da loja.
+ * O que a loja oferece para o cliente receber o pedido. Consulta própria,
+ * para não pesar nas outras telas da loja.
  */
 export async function getPublicCartFulfillment(store: {
   id: string;

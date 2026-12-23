@@ -17,8 +17,10 @@
     "binding": "IMAGES",
     "remote": true,
   },
+  // O banco do staging fica em ca-central-1 e cada tela faz várias consultas em sequência: rodar
+  // ao lado dele corta a espera de cada uma. Mude junto se o banco trocar de região.
   "placement": {
-    "mode": "smart",
+    "region": "aws:ca-central-1",
   },
   "observability": {
     "enabled": true,
@@ -252,6 +254,10 @@
     },
     "production": {
       "name": "pedidolocal-production",
+      // Automático até confirmar a região do banco de produção; depois, fixe como no staging.
+      "placement": {
+        "mode": "smart",
+      },
       "vars": {
         "APP_URL": "https://pedidolocal-production.gabriellion97.workers.dev",
         "APP_ENV": "production",

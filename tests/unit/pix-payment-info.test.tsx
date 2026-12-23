@@ -68,9 +68,7 @@ describe('PixPaymentInfo', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Copiar chave Pix' }));
 
-    expect(
-      await screen.findByText('Chave Pix copiada para a área de transferência.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Chave Pix copiada.')).toBeInTheDocument();
     expect(mocks.clipboardWriteText).toHaveBeenCalledWith('financeiro@loja.test');
   });
 
@@ -86,11 +84,11 @@ describe('PixPaymentInfo', () => {
     expect(
       screen.getAllByRole('img', { name: /QR Code Pix de R\$\s25,00/ }).length,
     ).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Copiar código Pix copia e cola' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar código Pix' }));
 
     expect(await screen.findByText(/Código Pix copiado/)).toBeInTheDocument();
     expect(mocks.clipboardWriteText).toHaveBeenCalledWith('00020126CODIGO6304ABCD');
-    expect(screen.getByRole('button', { name: 'Código Pix copiado' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Código copiado' })).toBeInTheDocument();
     // A chave continua disponível para quem prefere digitar.
     expect(screen.getByRole('button', { name: 'Copiar chave Pix' })).toBeInTheDocument();
   });
@@ -114,9 +112,7 @@ describe('PixPaymentInfo', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Copiar chave Pix' }));
 
-    expect(
-      await screen.findByText('Chave Pix copiada para a área de transferência.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Chave Pix copiada.')).toBeInTheDocument();
     expect(execCommand).toHaveBeenCalledWith('copy');
     expect(document.querySelector('textarea[aria-hidden="true"]')).toBeNull();
   });
@@ -128,7 +124,9 @@ describe('PixPaymentInfo', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copiar chave Pix' }));
 
     expect(
-      await screen.findByText('Não foi possível copiar. Selecione a chave manualmente.'),
+      await screen.findByText(
+        'Não foi possível copiar. Selecione a chave abaixo e copie pelo seu aparelho.',
+      ),
     ).toBeInTheDocument();
     expect(document.querySelector('textarea[aria-hidden="true"]')).toBeNull();
   });
@@ -175,7 +173,7 @@ describe('PixPaymentInfo', () => {
     (storeWhatsapp) => {
       render(<PixPaymentInfo {...props} storeWhatsapp={storeWhatsapp} />);
 
-      expect(screen.getByRole('link', { name: 'Enviar comprovante via WhatsApp' })).toHaveAttribute(
+      expect(screen.getByRole('link', { name: 'Enviar comprovante no WhatsApp' })).toHaveAttribute(
         'href',
         expect.stringMatching(/^https:\/\/wa\.me\/5585988887777\?text=/),
       );
@@ -186,7 +184,7 @@ describe('PixPaymentInfo', () => {
     render(<PixPaymentInfo {...props} storeWhatsapp="1234" />);
 
     expect(
-      screen.queryByRole('link', { name: 'Enviar comprovante via WhatsApp' }),
+      screen.queryByRole('link', { name: 'Enviar comprovante no WhatsApp' }),
     ).not.toBeInTheDocument();
   });
 });
