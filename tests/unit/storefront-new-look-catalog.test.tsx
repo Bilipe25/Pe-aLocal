@@ -100,6 +100,16 @@ function addLine(product: typeof FRIES, quantity: number, notes = '', options: s
 
 const cartItems = () => useCartStore.getState().items;
 
+function memoryStorage() {
+  const values = new Map<string, string>();
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+    removeItem: (key: string) => void values.delete(key),
+    clear: () => values.clear(),
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal(
@@ -110,6 +120,8 @@ beforeEach(() => {
       disconnect() {}
     },
   );
+  // A sacola é relida do aparelho em `setStore`: sem isto, um teste herda a do anterior.
+  vi.stubGlobal('localStorage', memoryStorage());
   useCartStore.setState({ storeId: null, storeSlug: null, items: [], couponCode: null });
   useCartStore.getState().setStore(STORE_ID, 'loja-1');
 });
