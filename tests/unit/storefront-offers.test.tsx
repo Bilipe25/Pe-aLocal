@@ -117,7 +117,10 @@ describe('ofertas do cardápio', () => {
       );
       expect(container.querySelector('.storefront-product-modal-purchase-row')).toBeNull();
       expect(within(dialog).getByRole('textbox')).toHaveAttribute('maxlength', '500');
-      expect(add).toBeDisabled();
+      // Com escolha faltando, o botão mostra onde falta em vez de ficar apagado.
+      fireEvent.click(add);
+      expect(within(dialog).getByRole('alert')).toBeVisible();
+      expect(useCartStore.getState().items).toHaveLength(0);
       fireEvent.click(within(dialog).getByRole('radio', { name: 'Bem passado' }));
       fireEvent.click(within(dialog).getByRole('checkbox', { name: /Bacon extra/ }));
       expect(add).toBeEnabled();
@@ -163,7 +166,9 @@ describe('ofertas do cardápio', () => {
       });
       expect(within(sections[1]).getByRole('radio', { name: 'Bem passado' })).not.toBeChecked();
       expect(within(sections[1]).getByRole('checkbox', { name: /Bacon extra/ })).not.toBeChecked();
-      expect(screen.getByRole('button', { name: /Adicionar/ })).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: /Adicionar/ }));
+      expect(within(sections[1]).getByRole('alert')).toBeVisible();
+      expect(useCartStore.getState().items).toHaveLength(0);
       fireEvent.click(within(sections[1]).getByRole('radio', { name: 'Ao ponto' }));
       fireEvent.click(screen.getByRole('button', { name: /Adicionar/ }));
       const item = useCartStore.getState().items[0];

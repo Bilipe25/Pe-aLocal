@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { Bell, BellOff, LoaderCircle } from 'lucide-react';
 import type { OrderStatus } from '@prisma/client';
 
-import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import { Button } from '@/components/ui/button';
 import { base64UrlToUint8Array, sha256Hex } from '@/lib/web-push/base64url';
 import { MERCHANT_PUSH_ACTIVE_STORAGE_KEY } from '@/lib/web-push/merchant-badge';
@@ -49,7 +48,6 @@ export function OrderPushSubscription({
   publicVapidKey?: string | null;
   status: OrderStatus;
 }) {
-  const newLook = useStorefrontNewLook();
   const [state, setState] = useState<PushState>('idle');
   const [message, setMessage] = useState<string | null>(null);
   const terminal = status === 'DELIVERED' || status === 'CANCELLED';
@@ -167,74 +165,30 @@ export function OrderPushSubscription({
 
   const busy = state === 'requesting' || state === 'subscribing' || state === 'disabling';
 
-  if (newLook) {
-    return (
-      <div className="storefront-order-push" aria-live="polite">
-        {state === 'enabled' ? <Bell aria-hidden="true" /> : <BellOff aria-hidden="true" />}
-        <div>
-          <p>
-            {state === 'enabled'
-              ? 'Você será avisado neste aparelho quando o pedido mudar.'
-              : state === 'denied'
-                ? 'Os avisos estão bloqueados nas configurações do navegador.'
-                : 'Avisar neste aparelho quando o pedido mudar'}
-          </p>
-          {message && <p role="status">{message}</p>}
-        </div>
-        {state !== 'denied' && (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            onClick={() => void (state === 'enabled' ? disable() : enable())}
-          >
-            {busy && <LoaderCircle className="animate-spin" aria-hidden="true" />}
-            {state === 'enabled' ? 'Desativar' : busy ? 'Aguarde…' : 'Ativar'}
-          </Button>
-        )}
-      </div>
-    );
-  }
-
   return (
-    <div className="border-tinta/10 bg-papel mt-4 rounded-xl border p-3.5" aria-live="polite">
-      <div className="flex items-start gap-3">
-        <div className="bg-brand-50 text-brand-700 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
-          {state === 'enabled' ? (
-            <Bell className="h-4.5 w-4.5" aria-hidden="true" />
-          ) : (
-            <BellOff className="h-4.5 w-4.5" aria-hidden="true" />
-          )}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="text-tinta text-sm font-bold">Atualizações deste pedido</p>
-          <p className="text-text-secondary mt-0.5 text-xs leading-relaxed">
-            {state === 'enabled'
-              ? 'Você receberá avisos de confirmação, preparo, pedido pronto, entrega, conclusão ou cancelamento.'
-              : state === 'denied'
-                ? 'As notificações estão bloqueadas nas configurações do navegador.'
-                : 'Receba avisos mesmo quando esta tela estiver fechada.'}
-          </p>
-          {message && (
-            <p className="text-error mt-1.5 text-xs" role="status">
-              {message}
-            </p>
-          )}
-        </div>
-        {state !== 'denied' && (
-          <Button
-            type="button"
-            size="sm"
-            variant={state === 'enabled' ? 'outline' : 'default'}
-            disabled={busy}
-            onClick={() => void (state === 'enabled' ? disable() : enable())}
-            className="h-8 shrink-0 px-3 text-xs"
-          >
-            {busy && <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-            {state === 'enabled' ? 'Desativar' : busy ? 'Aguarde…' : 'Ativar'}
-          </Button>
-        )}
+    <div className="storefront-order-push" aria-live="polite">
+      {state === 'enabled' ? <Bell aria-hidden="true" /> : <BellOff aria-hidden="true" />}
+      <div>
+        <p>
+          {state === 'enabled'
+            ? 'Você será avisado neste aparelho quando o pedido mudar.'
+            : state === 'denied'
+              ? 'Os avisos estão bloqueados nas configurações do navegador.'
+              : 'Avisar neste aparelho quando o pedido mudar'}
+        </p>
+        {message && <p role="status">{message}</p>}
       </div>
+      {state !== 'denied' && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={() => void (state === 'enabled' ? disable() : enable())}
+        >
+          {busy && <LoaderCircle className="animate-spin" aria-hidden="true" />}
+          {state === 'enabled' ? 'Desativar' : busy ? 'Aguarde…' : 'Ativar'}
+        </Button>
+      )}
     </div>
   );
 }

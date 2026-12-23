@@ -9,7 +9,6 @@ import { formatCurrency } from '@/lib/utils';
 import type { SelectedOption } from '@/stores/cart-store';
 import type { PublicStorefrontOptionGroupDto } from '@/types/storefront';
 
-import { useStorefrontNewLook } from './storefront-look-context';
 import { PIZZA_SLICE_OPACITIES, PizzaSplitPreview } from './pizza-split-preview';
 
 /** A partir de quantos sabores vale mostrar a busca. */
@@ -40,7 +39,7 @@ interface OptionGroupSelectorProps {
   onChange: (selected: SelectedOption[]) => void;
   /** Pizza com tamanhos e nenhum escolhido: o preço dos sabores ainda não vale. */
   pricesPending?: boolean;
-  /** Visual novo: o cliente tentou adicionar sem responder este grupo. */
+  /** O cliente tentou adicionar sem responder este grupo. */
   showMissing?: boolean;
 }
 
@@ -51,7 +50,6 @@ export function OptionGroupSelector({
   pricesPending = false,
   showMissing = false,
 }: OptionGroupSelectorProps) {
-  const newLook = useStorefrontNewLook();
   const selectedIds = new Set(selected.map((option) => option.id));
   const instanceId = useId();
   const titleId = `option-group-${instanceId}-title`;
@@ -66,7 +64,7 @@ export function OptionGroupSelector({
       : group.pricingMode === 'HIGHEST'
         ? 'O preço é o do sabor mais caro escolhido.'
         : null;
-  const hasHelp = newLook || group.isMultiple || pricingHelp !== null || hidePrices;
+  const hasHelp = true;
 
   // "Escolha 1" só repete a instrução que a loja já escreveu no grupo.
   const ruleIsRedundant = Boolean(group.description) && group.isRequired && !group.isMultiple;
@@ -90,7 +88,7 @@ export function OptionGroupSelector({
   // Grupo opcional que o cliente começou a preencher também tem um mínimo a cumprir.
   const needed = required || (selected.length > 0 ? group.minSelections : 0);
   const missingCount = Math.max(0, needed - selected.length);
-  const isMissing = newLook && showMissing && missingCount > 0;
+  const isMissing = showMissing && missingCount > 0;
   const missingNoun = flavorPricing ? ['sabor', 'sabores'] : ['opção', 'opções'];
   const missingLabel =
     missingCount === 1 && selected.length === 0
@@ -144,11 +142,11 @@ export function OptionGroupSelector({
 
   return (
     <section
-      className={newLook ? `storefront-option-group ${isMissing ? 'is-missing' : ''}` : 'py-3'}
+      className={`storefront-option-group ${isMissing ? 'is-missing' : ''}`}
       aria-labelledby={titleId}
       data-option-group={group.id}
     >
-      {newLook ? (
+      {
         <>
           <div className="storefront-option-group-header">
             <div className="storefront-option-group-copy">
@@ -184,50 +182,7 @@ export function OptionGroupSelector({
             </p>
           )}
         </>
-      ) : (
-        <div className="mb-2 flex items-center justify-between">
-          <div className="min-w-0 pr-2">
-            <h3 id={titleId} className="text-tinta text-sm font-semibold">
-              {group.title}
-            </h3>
-            {group.description && (
-              <p className="text-text-muted text-sm break-words">{group.description}</p>
-            )}
-          </div>
-          {splitsFlavors ? (
-            <span
-              aria-live="polite"
-              className="storefront-selection-badge shrink-0 rounded-full px-2 py-0.5 text-sm font-semibold"
-            >
-              {complete ? '✓ ' : ''}
-              {selected.length} de {group.maxSelections}
-            </span>
-          ) : group.isRequired ? (
-            <span className="storefront-selection-badge shrink-0 rounded-full px-2 py-0.5 text-sm font-semibold">
-              Obrigatório
-            </span>
-          ) : (
-            <span className="text-text-muted shrink-0 text-sm">Opcional</span>
-          )}
-        </div>
-      )}
-
-      {hasHelp && !newLook && (
-        <p id={helpId} className="text-text-muted mb-1.5 text-sm">
-          {group.isMultiple &&
-            (flavorPricing
-              ? `${
-                  group.minSelections === group.maxSelections
-                    ? `Escolha ${group.maxSelections}`
-                    : `Escolha até ${group.maxSelections}`
-                } ${group.maxSelections === 1 ? 'sabor' : 'sabores'}. `
-              : `Escolha até ${group.maxSelections}${
-                  group.minSelections > 0 ? ` (mín. ${group.minSelections})` : ''
-                } `)}
-          {pricingHelp}
-          {hidePrices && ' Escolha o tamanho para ver o preço de cada sabor.'}
-        </p>
-      )}
+      }
 
       {searchEnabled && (
         <input
@@ -327,7 +282,7 @@ export function OptionGroupSelector({
               </span>
               {option.price > 0 && !hidePrices && (
                 <span className="storefront-option-price text-text-muted shrink-0 pl-2 font-mono text-sm font-bold">
-                  {flavorPricing ? '' : newLook ? '+ ' : '+'}
+                  {flavorPricing ? '' : '+ '}
                   {formatCurrency(option.price)}
                 </span>
               )}

@@ -26,10 +26,13 @@ export function mutationsAllowed() {
 export async function chooseRequiredOptionsInProductDialog(page: Page) {
   const dialog = page.getByRole('dialog');
   await expect(dialog.locator('.storefront-product-modal-load-state')).toBeHidden();
-  const requiredGroups = dialog.locator('section').filter({ hasText: 'Obrigatório' });
-  for (let index = 0; index < (await requiredGroups.count()); index += 1) {
-    const group = requiredGroups.nth(index);
-    const firstOption = group.locator('[role="radio"], [role="checkbox"]').first();
-    if (await firstOption.count()) await firstOption.click();
+  // O aviso "Obrigatório" some do grupo assim que ele é respondido.
+  const pending = dialog.locator('section').filter({ hasText: 'Obrigatório' });
+  for (let guard = 0; guard < 10 && (await pending.count()) > 0; guard += 1) {
+    await pending
+      .first()
+      .locator('[role="radio"], [role="checkbox"][aria-checked="false"]')
+      .first()
+      .click();
   }
 }

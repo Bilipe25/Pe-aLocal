@@ -2,7 +2,7 @@ import { cn } from '@/lib/utils';
 
 export type OrderHistoryTone = 'active' | 'waiting' | 'done' | 'cancelled';
 
-/** Pedido na lista de "Meus pedidos" do visual novo, com ou sem conta. */
+/** Pedido na lista de "Meus pedidos", com ou sem conta. */
 export function OrderHistoryCard({
   orderNumber,
   tone,

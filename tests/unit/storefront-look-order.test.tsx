@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -52,7 +52,6 @@ vi.mock('@/hooks/use-customer-order-tracking', () => ({
 }));
 
 import OrderPage from '@/app/[storeSlug]/order/[token]/page';
-import { StorefrontLookProvider } from '@/components/storefront/storefront-look-context';
 
 const minutes = (value: number) => new Date(Date.now() + value * 60_000);
 const pixCode = '00020101021226890014br.gov.bcb.pix';
@@ -145,13 +144,12 @@ function onlinePix(payment: Record<string, unknown> = {}, overrides: Record<stri
   });
 }
 
-async function openPage(order: unknown, newLook = true) {
-  vi.stubEnv('STOREFRONT_NEW_LOOK_SLUGS', newLook ? 'burger-do-ze' : '');
+async function openPage(order: unknown) {
   mocks.order.mockResolvedValue(order);
   const page = await OrderPage({
     params: Promise.resolve({ storeSlug: 'burger-do-ze', token: 'token-a' }),
   });
-  return render(<StorefrontLookProvider newLook={newLook}>{page}</StorefrontLookProvider>);
+  return render(page);
 }
 
 function before(first: Element, second: Element) {
@@ -174,7 +172,7 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, 'clipboard');
 });
 
-describe('visual novo: acompanhar o pedido', () => {
+describe('vitrine: acompanhar o pedido', () => {
   it('destaca a previsão e mostra as etapas da entrega em lista', async () => {
     await openPage(makeOrder({ status: 'PREPARING', preparingAt: minutes(-2) }));
 
@@ -273,7 +271,7 @@ describe('visual novo: acompanhar o pedido', () => {
   });
 });
 
-describe('visual novo: pagar com Pix', () => {
+describe('vitrine: pagar com Pix', () => {
   it('mostra o Pix online primeiro, sem repetir a situação do pedido', async () => {
     await openPage(onlinePix());
 
@@ -347,15 +345,4 @@ describe('visual novo: pagar com Pix', () => {
       ),
     ).toBe(true);
   });
-});
-
-it('com a chave desligada, a página continua no visual atual', async () => {
-  await openPage(onlinePix({}, { status: 'AWAITING_PAYMENT' }), false);
-
-  await waitFor(() =>
-    expect(screen.getByRole('heading', { name: 'Itens do pedido' })).toBeVisible(),
-  );
-  expect(screen.getByRole('heading', { name: 'Aguardando pagamento' })).toBeVisible();
-  expect(screen.queryByText('Esperando o pagamento')).not.toBeInTheDocument();
-  expect(screen.queryByRole('heading', { name: 'Detalhes' })).not.toBeInTheDocument();
 });

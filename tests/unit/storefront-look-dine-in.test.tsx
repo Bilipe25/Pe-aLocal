@@ -1,5 +1,4 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -56,7 +55,6 @@ import { DineInCheckout } from '@/components/storefront/dine-in-checkout';
 import { DineInUnavailable } from '@/components/storefront/dine-in-unavailable';
 import { StorefrontThemeShell } from '@/components/storefront/storefront-theme-shell';
 import { createDefaultCustomization } from '@/features/customization/domain/defaults';
-import { getStorefrontThemeStyle, storefrontThemeClass } from '@/features/customization/theme';
 import { useCartStore } from '@/stores/cart-store';
 
 const config = createDefaultCustomization();
@@ -77,10 +75,6 @@ const bill = {
     { id: 'b', orderNumber: 42, status: 'PREPARING', paid: false, totalCents: 4_790 },
   ],
 };
-
-function useLook(on: boolean) {
-  vi.stubEnv('STOREFRONT_NEW_LOOK_SLUGS', on ? 'loja' : '');
-}
 
 const layout = (children: ReactNode = <p>conteúdo</p>) =>
   DineInLayout({ children, params: Promise.resolve({ tableToken: 'mesa' }) });
@@ -164,7 +158,7 @@ function openCheckout(blocked = false) {
     });
   }
   return render(
-    <StorefrontThemeShell storeSlug="loja" config={config}>
+    <StorefrontThemeShell config={config}>
       <DineInCheckout
         tableToken="mesa"
         tableLabel="Mesa 04"
@@ -192,7 +186,6 @@ function memoryStorage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  useLook(true);
   vi.stubGlobal('localStorage', memoryStorage());
   vi.stubGlobal('sessionStorage', memoryStorage());
   mocks.store.mockResolvedValue(store);
@@ -204,39 +197,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('visual novo na mesa', () => {
-  it('liga o tema novo pela mesma chave da loja', async () => {
+describe('mesa com o tema da loja', () => {
+  it('veste a mesa com o tema da loja', async () => {
     mocks.context.mockResolvedValue({ state: 'READY', store });
     const { container } = render(await layout());
     const theme = container.querySelector('.storefront-theme')!;
-    expect(theme).toHaveAttribute('data-store-look', 'new');
+    expect(theme.getAttribute('style')).toContain('--store-title-font');
     expect(theme).toHaveAttribute('data-dine-in-context', 'true');
   });
 
-  it('deixa a mesa das outras lojas exatamente como era', async () => {
-    useLook(false);
-    mocks.context.mockResolvedValue({ state: 'READY', store });
-    const before = renderToStaticMarkup(
-      <div
-        className={`storefront-theme ${storefrontThemeClass(config)} storefront-button-${config.typography.buttonStyle} storefront-cart-${config.layout.cartPresentation.toLowerCase()} min-h-screen`}
-        style={getStorefrontThemeStyle(config)}
-        data-dine-in-context="true"
-      >
-        <p>conteúdo</p>
-      </div>,
-    );
-    expect(renderToStaticMarkup(await layout())).toBe(before);
-  });
-
-  it('veste o aviso de mesa pausada só no visual novo', async () => {
+  it('veste o aviso de mesa pausada quando a loja é conhecida', async () => {
     const warning = <DineInUnavailable state="DISABLED" storeName="Loja Teste" />;
     mocks.context.mockResolvedValue({ state: 'DISABLED', store });
-    expect(render(await layout(warning)).container.querySelector('[data-store-look]')).toBeTruthy();
+    expect(render(await layout(warning)).container.querySelector('.storefront-theme')).toBeTruthy();
     cleanup();
-    useLook(false);
-    expect(render(await layout(warning)).container.querySelector('.storefront-theme')).toBeNull();
-    cleanup();
-    useLook(true);
     mocks.context.mockResolvedValue({ state: 'INVALID' });
     expect(render(await layout(warning)).container.querySelector('.storefront-theme')).toBeNull();
   });
@@ -253,29 +227,11 @@ describe('visual novo na mesa', () => {
     expect(screen.getByTestId('andamento')).toHaveAttribute('data-payment-above', 'true');
   });
 
-  it('mantém a ordem antiga do pedido com a chave desligada', async () => {
-    useLook(false);
-    const { container } = await openOrder(true);
-    const order = [...container.querySelectorAll('[data-testid]')].map((node) =>
-      node.getAttribute('data-testid'),
-    );
-    expect(order).toEqual(['andamento', 'pix']);
-    expect(container.querySelector('.storefront-order-page')).toBeNull();
-    expect(screen.getByTestId('andamento')).toHaveAttribute('data-payment-above', 'false');
-  });
-
   it('mostra a conta da mesa no tema da loja', async () => {
     const { container } = await openSession();
-    expect(container.querySelector('[data-store-look="new"]')).toBeTruthy();
+    expect(container.querySelector('.storefront-theme')).toBeTruthy();
     expect(screen.getByText('Falta pagar')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Pedir a conta' })).toBeEnabled();
-  });
-
-  it('não busca a loja nem veste a conta com a chave desligada', async () => {
-    useLook(false);
-    const { container } = await openSession();
-    expect(container.querySelector('.storefront-theme')).toBeNull();
-    expect(mocks.store).not.toHaveBeenCalled();
   });
 
   it('mantém o motivo do bloqueio ao finalizar na mesa', () => {

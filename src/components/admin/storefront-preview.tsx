@@ -13,6 +13,9 @@ import type { AdminStoreCategoryItem } from '@/components/admin/store-category-i
 import { getStorefrontThemeStyle, storefrontThemeClass } from '@/features/customization/theme';
 import type { StoreCustomizationConfig } from '@/schemas/customization';
 
+// A prévia mostra a vitrine como o cliente vê.
+import '@/app/storefront.css';
+
 type PreviewMode = 'mobile' | 'tablet' | 'desktop';
 
 const PREVIEW_FRAME_HEIGHT = 640;

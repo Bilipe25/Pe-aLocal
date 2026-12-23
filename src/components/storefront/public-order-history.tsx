@@ -6,7 +6,6 @@ import {
   Clock3,
   Package,
   RefreshCw,
-  RotateCcw,
   ShoppingBag,
   Trash2,
   Truck,
@@ -23,9 +22,8 @@ import {
   OrderHistoryCard,
   type OrderHistoryTone,
 } from '@/components/storefront/order-history-card';
-import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import { useOptionalStorefrontClientState } from '@/components/storefront/storefront-client-state-provider';
-import { cn, formatCurrency } from '@/lib/utils';
+import { formatCurrency } from '@/lib/utils';
 import { OrderDetailsSheet } from '@/components/storefront/order-details-sheet';
 import {
   REPEAT_ORDER_BUSY_LABEL,
@@ -59,7 +57,7 @@ const modalityLabels: Record<string, string> = {
   DINE_IN: 'Mesa',
 };
 
-function newLookTone(status: OrderStatus): OrderHistoryTone {
+function historyTone(status: OrderStatus): OrderHistoryTone {
   if (status === 'AWAITING_PAYMENT') return 'waiting';
   if (status === 'DELIVERED') return 'done';
   return status === 'CANCELLED' ? 'cancelled' : 'active';
@@ -118,7 +116,7 @@ function isSameDay(left: Date, right: Date) {
 }
 
 /** "Hoje, 14:20", "Ontem, 09:05" ou "16 de dez., 19:40". */
-export function formatOrderDate(value: string, now = new Date()) {
+function formatOrderDate(value: string, now = new Date()) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return 'Data indisponível';
   const yesterday = new Date(now);
@@ -169,7 +167,6 @@ export function PublicOrderHistory({
   storeSlug,
   excludeOrderNumbers = [],
 }: PublicOrderHistoryProps) {
-  const newLook = useStorefrontNewLook();
   const shellState = useOptionalStorefrontClientState();
   const shellManagesStore = shellState?.storeId === storeId && shellState.storeSlug === storeSlug;
   const orders = usePublicOrderHistoryStore((state) => state.orders);
@@ -362,138 +359,51 @@ export function PublicOrderHistory({
     }
 
     const presentation = statusPresentation[item.tracking.status];
-    const StatusIcon = presentation.icon;
     const isActive = isActiveItem(item);
-    const tone = isActive ? 'active' : presentation.tone;
     const estimateLabel = isActive ? formatEstimate(item.tracking.estimate) : null;
 
-    if (newLook) {
-      const { trackingToken, createdAt } = item.record;
-      const { orderNumber, status, modality, totalCents, itemsSummary } = item.tracking;
-      const repeating = repeatingToken === trackingToken;
-      return (
-        <OrderHistoryCard
-          key={orderKey}
-          orderNumber={orderNumber}
-          tone={newLookTone(status)}
-          status={presentation.label}
-          total={totalCents ? formatCurrency(totalCents) : null}
-          summary={itemsSummary ?? null}
-          estimate={estimateLabel}
-          meta={`${formatOrderDate(createdAt)} · ${modalityLabels[modality] ?? 'Retirada'}`}
-        >
-          {isActive ? (
-            <Link
-              href={`/${storeSlug}/order/${trackingToken}`}
-              className="storefront-primary-action"
-              aria-label={`${status === 'AWAITING_PAYMENT' ? 'Pagar' : 'Acompanhar'} pedido ${orderNumber}`}
-            >
-              {status === 'AWAITING_PAYMENT' ? 'Pagar pedido' : 'Acompanhar'}
-            </Link>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => handleOpenDetails(item)}
-                aria-label={`Detalhes do pedido ${orderNumber}`}
-              >
-                Detalhes
-              </button>
-              <button
-                type="button"
-                onClick={() => void repeat({ trackingToken }, trackingToken)}
-                disabled={repeatingToken !== null}
-                aria-label={`${REPEAT_ORDER_LABEL}: pedido ${orderNumber}`}
-              >
-                {repeating ? REPEAT_ORDER_BUSY_LABEL : REPEAT_ORDER_LABEL}
-              </button>
-            </>
-          )}
-        </OrderHistoryCard>
-      );
-    }
-
+    const { trackingToken, createdAt } = item.record;
+    const { orderNumber, status, modality, totalCents, itemsSummary } = item.tracking;
+    const repeating = repeatingToken === trackingToken;
     return (
-      <li
+      <OrderHistoryCard
         key={orderKey}
-        className={cn('storefront-public-order-history-item', isActive && 'is-active')}
+        orderNumber={orderNumber}
+        tone={historyTone(status)}
+        status={presentation.label}
+        total={totalCents ? formatCurrency(totalCents) : null}
+        summary={itemsSummary ?? null}
+        estimate={estimateLabel}
+        meta={`${formatOrderDate(createdAt)} · ${modalityLabels[modality] ?? 'Retirada'}`}
       >
-        <div className="storefront-public-order-history-top">
-          <span className={`storefront-public-order-history-icon is-${tone}`} aria-hidden="true">
-            <StatusIcon />
-          </span>
-          <div className="storefront-public-order-history-title">
-            <strong>Pedido #{item.tracking.orderNumber}</strong>
-            <span className={`storefront-public-order-history-badge is-${tone}`}>
-              {presentation.label}
-            </span>
-          </div>
-          {item.tracking.totalCents ? (
-            <strong className="storefront-public-order-history-total">
-              {formatCurrency(item.tracking.totalCents)}
-            </strong>
-          ) : null}
-        </div>
-
-        {item.tracking.itemsSummary && (
-          <p className="storefront-public-order-history-summary">{item.tracking.itemsSummary}</p>
+        {isActive ? (
+          <Link
+            href={`/${storeSlug}/order/${trackingToken}`}
+            className="storefront-primary-action"
+            aria-label={`${status === 'AWAITING_PAYMENT' ? 'Pagar' : 'Acompanhar'} pedido ${orderNumber}`}
+          >
+            {status === 'AWAITING_PAYMENT' ? 'Pagar pedido' : 'Acompanhar'}
+          </Link>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => handleOpenDetails(item)}
+              aria-label={`Detalhes do pedido ${orderNumber}`}
+            >
+              Detalhes
+            </button>
+            <button
+              type="button"
+              onClick={() => void repeat({ trackingToken }, trackingToken)}
+              disabled={repeatingToken !== null}
+              aria-label={`${REPEAT_ORDER_LABEL}: pedido ${orderNumber}`}
+            >
+              {repeating ? REPEAT_ORDER_BUSY_LABEL : REPEAT_ORDER_LABEL}
+            </button>
+          </>
         )}
-
-        {estimateLabel && (
-          <p className="storefront-public-order-history-estimate">
-            <Clock3 aria-hidden="true" />
-            {estimateLabel}
-          </p>
-        )}
-
-        <div className="storefront-public-order-history-footer">
-          <span>
-            {formatOrderDate(item.record.createdAt)} ·{' '}
-            {item.tracking.modality === 'DELIVERY' ? 'Entrega' : 'Retirada'}
-          </span>
-          <div className="storefront-public-order-history-actions">
-            {isActive ? (
-              <Link
-                href={`/${storeSlug}/order/${item.record.trackingToken}`}
-                className="storefront-public-order-history-link is-active"
-                aria-label={`Acompanhar pedido ${item.tracking.orderNumber}`}
-              >
-                Acompanhar
-              </Link>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="storefront-history-details"
-                  onClick={() => handleOpenDetails(item)}
-                  aria-label={`Ver detalhes do pedido ${item.tracking.orderNumber}`}
-                >
-                  Detalhes
-                </button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    void repeat(
-                      { trackingToken: item.record.trackingToken },
-                      item.record.trackingToken,
-                    )
-                  }
-                  disabled={repeatingToken !== null}
-                  className="storefront-history-repeat min-h-11 shrink-0 gap-1 px-3 text-sm font-bold"
-                  aria-label={`${REPEAT_ORDER_LABEL}: pedido ${item.tracking.orderNumber}`}
-                >
-                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  {repeatingToken === item.record.trackingToken
-                    ? REPEAT_ORDER_BUSY_LABEL
-                    : REPEAT_ORDER_LABEL}
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-      </li>
+      </OrderHistoryCard>
     );
   };
 

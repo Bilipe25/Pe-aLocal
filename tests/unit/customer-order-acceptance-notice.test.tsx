@@ -65,9 +65,7 @@ describe('aviso de pedido ainda não confirmado pela loja', () => {
     vi.setSystemTime(new Date('2026-12-07T12:11:00.000Z'));
     renderTracking('(11) 98765-4321');
 
-    expect(screen.getByTestId('acceptance-delay-notice')).toHaveTextContent(
-      'A loja ainda não confirmou seu pedido.',
-    );
+    expect(screen.getByText('A loja ainda não confirmou seu pedido.')).toBeVisible();
     const link = screen.getByRole('link', { name: /Falar com a loja no WhatsApp/ });
     expect(link).toHaveAttribute('target', '_blank');
     expect(decodeURIComponent(link.getAttribute('href') ?? '')).toBe(
@@ -79,21 +77,19 @@ describe('aviso de pedido ainda não confirmado pela loja', () => {
     vi.setSystemTime(new Date('2026-12-07T12:11:00.000Z'));
     renderTracking(null);
 
-    expect(screen.getByTestId('acceptance-delay-notice')).toHaveTextContent(
-      'Se demorar, entre em contato com a loja.',
-    );
+    expect(screen.getByText(/Se demorar, entre em contato com a loja\./)).toBeVisible();
     expect(screen.queryByRole('link', { name: /WhatsApp/ })).not.toBeInTheDocument();
   });
 
   it('não aparece antes de 10 minutos nem depois do aceite', () => {
     vi.setSystemTime(new Date('2026-12-07T12:05:00.000Z'));
     const { unmount } = renderTracking('(11) 98765-4321');
-    expect(screen.queryByTestId('acceptance-delay-notice')).not.toBeInTheDocument();
+    expect(screen.queryByText(/ainda não confirmou/)).not.toBeInTheDocument();
     unmount();
 
     vi.setSystemTime(new Date('2026-12-07T12:30:00.000Z'));
     renderTracking('(11) 98765-4321', { ...pendingState, status: 'CONFIRMED' });
-    expect(screen.queryByTestId('acceptance-delay-notice')).not.toBeInTheDocument();
+    expect(screen.queryByText(/ainda não confirmou/)).not.toBeInTheDocument();
   });
 });
 

@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CartView } from '@/components/storefront/cart-view';
 import { ComboConfigurator } from '@/components/storefront/storefront-offers';
-import { StorefrontLookProvider } from '@/components/storefront/storefront-look-context';
 import { useCartStore, type CartItem } from '@/stores/cart-store';
 
 const mocks = vi.hoisted(() => ({ push: vi.fn(), fetchQuote: vi.fn() }));
@@ -104,17 +103,15 @@ async function renderCart(
 ) {
   useCartStore.setState({ couponCode });
   render(
-    <StorefrontLookProvider newLook>
-      <CartView
-        storeId="store"
-        storeSlug="loja"
-        storeName="Burger do Zé"
-        acceptingOrders
-        unavailableReason=""
-        deliveryEnabled
-        {...props}
-      />
-    </StorefrontLookProvider>,
+    <CartView
+      storeId="store"
+      storeSlug="loja"
+      storeName="Burger do Zé"
+      acceptingOrders
+      unavailableReason=""
+      deliveryEnabled
+      {...props}
+    />,
   );
   await waitFor(() => expect(respond).toHaveLength(1));
   await answer();
@@ -124,7 +121,7 @@ const total = () => document.querySelector('.is-total dd')?.textContent;
 const increase = (name: string) =>
   fireEvent.click(screen.getByRole('button', { name: `Aumentar quantidade de ${name}` }));
 
-describe('sacola no visual novo', () => {
+describe('sacola', () => {
   it('muda o total na hora, também com toques rápidos e resposta atrasada', async () => {
     await renderCart();
     expect(total()).toMatch(/35,00/);
@@ -232,7 +229,7 @@ describe('sacola no visual novo', () => {
   });
 });
 
-describe('combo no visual novo', () => {
+describe('combo', () => {
   const product = {
     id: 'burger',
     name: 'X-Bacon',
@@ -256,35 +253,33 @@ describe('combo no visual novo', () => {
       },
     ],
   };
-  const combo = (newLook: boolean) => (
-    <StorefrontLookProvider newLook={newLook}>
-      <ComboConfigurator
-        offer={
-          {
-            kind: 'COMBO',
-            id: 'combo',
-            version: 1,
-            name: 'Combo duplo',
-            description: null,
-            regularPrice: 6000,
-            offerPrice: 5000,
-            savings: 1000,
-            imageUrl: null,
-            imageAssetId: null,
-            components: [{ comboItemId: 'item', quantity: 2, product }],
-          } as never
-        }
-        storeOpen
-        onClose={() => undefined}
-      />
-    </StorefrontLookProvider>
+  const combo = () => (
+    <ComboConfigurator
+      offer={
+        {
+          kind: 'COMBO',
+          id: 'combo',
+          version: 1,
+          name: 'Combo duplo',
+          description: null,
+          regularPrice: 6000,
+          offerPrice: 5000,
+          savings: 1000,
+          imageUrl: null,
+          imageAssetId: null,
+          components: [{ comboItemId: 'item', quantity: 2, product }],
+        } as never
+      }
+      storeOpen
+      onClose={() => undefined}
+    />
   );
 
   it('leva ao item do combo que falta, mesmo com o grupo repetido', () => {
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
     useCartStore.setState({ items: [] });
-    render(combo(true));
+    render(combo());
     fireEvent.click(screen.getAllByRole('radio', { name: 'Ao ponto' })[0]!);
     fireEvent.click(screen.getByRole('button', { name: /^Adicionar/ }));
 
@@ -295,10 +290,5 @@ describe('combo no visual novo', () => {
     fireEvent.click(screen.getAllByRole('radio', { name: 'Ao ponto' })[1]!);
     fireEvent.click(screen.getByRole('button', { name: /^Adicionar/ }));
     expect(useCartStore.getState().items).toHaveLength(1);
-  });
-
-  it('com a chave desligada o botão continua apagado', () => {
-    render(combo(false));
-    expect(screen.getByRole('button', { name: /^Adicionar/ })).toBeDisabled();
   });
 });

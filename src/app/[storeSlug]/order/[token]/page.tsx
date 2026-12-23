@@ -1,6 +1,5 @@
 import { notFound, redirect } from 'next/navigation';
 import { summarizeAdjustments } from '@/lib/checkout/adjustment-summary';
-import { MapPin, MessageCircle, Receipt } from 'lucide-react';
 import Link from 'next/link';
 import {
   getOrderByPublicToken,
@@ -31,9 +30,7 @@ import {
   toCustomerOrderTrackingState,
 } from '@/server/services/customer-order-tracking.service';
 import { getPublicVapidKey } from '@/lib/web-push/config';
-import { storeWhatsappUrl } from '@/lib/storefront/whatsapp';
 import { OrderDetailsCard } from '@/components/storefront/order-details-card';
-import { isStorefrontNewLookEnabled } from '@/server/storefront-new-look';
 import { getOrderReviewByPublicToken } from '@/server/services/order-review.service';
 
 export const dynamic = 'force-dynamic';
@@ -85,29 +82,6 @@ function formatPickupAddress(
   return `${street} — ${address.neighborhood}, ${address.city}/${address.state}`;
 }
 
-const modalityMap = {
-  DELIVERY: 'Entrega',
-  PICKUP: 'Retirada',
-  DINE_IN: 'Salão',
-};
-
-/** "Feito hoje, 13:12" / "Feito em 8 dez., 19:50", no fuso da loja. */
-function formatPlacedAt(value: Date, timeZone: string, now = new Date()) {
-  const day = (date: Date) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(date);
-  const time = new Intl.DateTimeFormat('pt-BR', {
-    timeZone,
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(value);
-  if (day(value) === day(now)) return `Feito hoje, ${time}`;
-  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-  if (day(value) === day(yesterday)) return `Feito ontem, ${time}`;
-  const date = new Intl.DateTimeFormat('pt-BR', { timeZone, day: 'numeric', month: 'short' })
-    .format(value)
-    .replace(' de ', ' ');
-  return `Feito em ${date}, ${time}`;
-}
-
 /**
  * Dinheiro e cartão se pagam depois: "Pagamento pendente" soava como problema.
  * Para esses meios, diz quando pagar; o resto segue o rótulo do pagamento.
@@ -116,7 +90,7 @@ function paymentWhenLabel(order: {
   paymentMethod: keyof typeof paymentMap;
   paymentStatus: string;
   status: string;
-  modality: keyof typeof modalityMap;
+  modality: 'DELIVERY' | 'PICKUP' | 'DINE_IN';
 }) {
   if (order.paymentStatus !== 'PENDING' || order.status === 'CANCELLED') return null;
   if (order.paymentMethod === 'PIX') return null;
@@ -183,10 +157,6 @@ export default async function OrderPage({ params }: OrderPageProps) {
           reference: `PEDIDO${String(order.orderNumber).padStart(4, '0')}`,
         })
       : null;
-  const contactUrl = storeWhatsappUrl(
-    order.store.whatsapp,
-    `Olá! Sobre o pedido #${String(order.orderNumber).padStart(4, '0')} na ${order.store.name}.`,
-  );
 
   const onlinePix =
     order.payment?.provider === 'MERCADO_PAGO' &&
@@ -263,238 +233,75 @@ export default async function OrderPage({ params }: OrderPageProps) {
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pickupAddress)}`
     : null;
 
-  if (isStorefrontNewLookEnabled(order.store.slug)) {
-    // Falta pagar: o Pix vem antes de tudo. Depois disso, o andamento é o principal.
-    const paymentFirst =
-      Boolean(onlinePix) ||
-      (Boolean(manualPix) &&
-        order.paymentStatus === 'PENDING' &&
-        (order.status === 'PENDING' || order.status === 'AWAITING_PAYMENT'));
-    // Pix em aberto: o cartão dele muda sozinho, e um texto fixo aqui o contradiria.
-    // Cancelado sem pagar: "pendente" pareceria uma cobrança.
-    const paymentDetail =
-      onlinePix || (order.status === 'CANCELLED' && order.paymentStatus === 'PENDING')
-        ? null
-        : (paymentWhenLabel(order) ??
-          getPublicPaymentStatusLabel({
-            paymentStatus: order.paymentStatus,
-            provider: order.payment?.provider ?? null,
-            cancellationReasonCode: order.cancellationReasonCode,
-          }));
-    const payment = paymentDetail?.startsWith('Pix ')
-      ? paymentDetail
-      : [paymentMap[order.paymentMethod], paymentDetail?.toLowerCase()].filter(Boolean).join(' · ');
-    const change =
-      order.paymentMethod === 'CASH' && order.changeFor
-        ? ` · troco para ${formatCurrency(order.changeFor)}`
-        : '';
-    return (
-      <CustomerOrderAccessBoundary storeSlug={order.store.slug}>
-        <div className="storefront-page-bottom-safe storefront-order-page">
-          <StorePurchaseHeader
-            backHref={`/${order.store.slug}/orders`}
-            backLabel="Voltar para meus pedidos"
-            title={`Pedido #${order.orderNumber}`}
-            storeName={store.name}
-          />
-          <main className="storefront-tracking-main">
-            {paymentFirst && (onlinePix ?? manualPix)}
-            {tracking}
-            {!paymentFirst && manualPix}
-            <OrderDetailsCard
-              modality={order.modality}
-              place={
-                order.modality === 'DELIVERY'
-                  ? `Entrega · ${order.deliveryAddress ?? 'endereço combinado com a loja'}`
-                  : order.modality === 'DINE_IN'
-                    ? (order.diningTableLabelSnapshot ?? 'No salão')
-                    : `Retirada · ${pickupAddress ?? 'na loja'}`
-              }
-              mapHref={mapHref}
-              paymentMethod={order.paymentMethod}
-              payment={`${payment}${change}`}
-              items={order.items}
-              subtotal={order.subtotal}
-              deliveryFee={order.deliveryFee}
-              discounts={
-                order.discount === 0
-                  ? []
-                  : discountRows.length > 0
-                    ? discountRows.map((row) => ({
-                        key: row.key,
-                        label: row.type === 'FREE_DELIVERY' ? 'Entrega grátis' : row.label,
-                        amount: row.amount,
-                      }))
-                    : [{ key: 'discount', label: 'Descontos', amount: order.discount }]
-              }
-              total={order.total}
-            />
-            {claimPanel}
-            <Link href={`/${order.store.slug}`} className="storefront-order-menu-link">
-              Voltar ao cardápio
-            </Link>
-          </main>
-        </div>
-      </CustomerOrderAccessBoundary>
-    );
-  }
-
+  // Falta pagar: o Pix vem antes de tudo. Depois disso, o andamento é o principal.
+  const paymentFirst =
+    Boolean(onlinePix) ||
+    (Boolean(manualPix) &&
+      order.paymentStatus === 'PENDING' &&
+      (order.status === 'PENDING' || order.status === 'AWAITING_PAYMENT'));
+  // Pix em aberto: o cartão dele muda sozinho, e um texto fixo aqui o contradiria.
+  // Cancelado sem pagar: "pendente" pareceria uma cobrança.
+  const paymentDetail =
+    onlinePix || (order.status === 'CANCELLED' && order.paymentStatus === 'PENDING')
+      ? null
+      : (paymentWhenLabel(order) ??
+        getPublicPaymentStatusLabel({
+          paymentStatus: order.paymentStatus,
+          provider: order.payment?.provider ?? null,
+          cancellationReasonCode: order.cancellationReasonCode,
+        }));
+  const payment = paymentDetail?.startsWith('Pix ')
+    ? paymentDetail
+    : [paymentMap[order.paymentMethod], paymentDetail?.toLowerCase()].filter(Boolean).join(' · ');
+  const change =
+    order.paymentMethod === 'CASH' && order.changeFor
+      ? ` · troco para ${formatCurrency(order.changeFor)}`
+      : '';
   return (
     <CustomerOrderAccessBoundary storeSlug={order.store.slug}>
-      <div className="storefront-page-bottom-safe">
+      <div className="storefront-page-bottom-safe storefront-order-page">
         <StorePurchaseHeader
           backHref={`/${order.store.slug}/orders`}
           backLabel="Voltar para meus pedidos"
           title={`Pedido #${order.orderNumber}`}
           storeName={store.name}
-          logoImageUrl={store.customization.assets.logo?.url ?? store.logoUrl}
-          logoImageAssetId={store.customization.assets.logo?.id ?? null}
         />
-
         <main className="storefront-tracking-main">
+          {paymentFirst && (onlinePix ?? manualPix)}
           {tracking}
-
-          {onlinePix}
-
-          {/* Pix Instructions */}
-          {manualPix}
-
-          {/* Resumo dos Itens */}
-          <section className="storefront-tracking-card">
-            <div className="storefront-tracking-card-heading">
-              <h3 className="storefront-tracking-card-title">Itens do pedido</h3>
-              <span className="storefront-tracking-placed-at">
-                {formatPlacedAt(order.createdAt, order.store.timeZone)}
-              </span>
-            </div>
-            <div className="storefront-tracking-items">
-              {order.items.map((item) => (
-                <div key={item.id} className="storefront-tracking-item">
-                  <div className="storefront-tracking-item-info">
-                    <span className="storefront-tracking-item-name">
-                      {item.quantity}× {item.productName}
-                    </span>
-                    {item.options.length > 0 && (
-                      <p className="storefront-tracking-item-options">
-                        {item.options.map((o) => o.optionName).join(', ')}
-                      </p>
-                    )}
-                    {item.notes && (
-                      <p className="storefront-tracking-item-notes">&quot;{item.notes}&quot;</p>
-                    )}
-                  </div>
-                  <span className="storefront-tracking-item-price">
-                    {formatCurrency(item.itemTotal)}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            <div className="storefront-tracking-totals">
-              <div className="storefront-tracking-total-row">
-                <span>Subtotal</span>
-                <span className="storefront-tracking-total-value">
-                  {formatCurrency(order.subtotal)}
-                </span>
-              </div>
-              {order.deliveryFee > 0 && (
-                <div className="storefront-tracking-total-row">
-                  <span>Taxa de entrega</span>
-                  <span className="storefront-tracking-total-value">
-                    {formatCurrency(order.deliveryFee)}
-                  </span>
-                </div>
-              )}
-              {order.discount > 0 &&
-                (discountRows.length > 0 ? (
-                  discountRows.map((row) => (
-                    <div key={row.key} className="storefront-tracking-total-row">
-                      <span>{row.type === 'FREE_DELIVERY' ? 'Entrega grátis' : row.label}</span>
-                      <span className="storefront-tracking-total-value">
-                        −{formatCurrency(row.amount)}
-                      </span>
-                    </div>
-                  ))
-                ) : (
-                  <div className="storefront-tracking-total-row">
-                    <span>Descontos</span>
-                    <span className="storefront-tracking-total-value">
-                      −{formatCurrency(order.discount)}
-                    </span>
-                  </div>
-                ))}
-              <div className="storefront-tracking-total-row is-grand-total">
-                <span>Total</span>
-                <span className="storefront-tracking-grand-total">
-                  {formatCurrency(order.total)}
-                </span>
-              </div>
-            </div>
-          </section>
-
-          {/* Informações de Entrega/Retirada e Pagamento */}
-          <div className="storefront-tracking-info-grid">
-            <div className="storefront-tracking-card">
-              <div className="storefront-tracking-info-label">
-                <MapPin aria-hidden="true" />
-                <span>{modalityMap[order.modality]}</span>
-              </div>
-              <p className="storefront-tracking-info-value">
-                {order.modality === 'DELIVERY'
-                  ? order.deliveryAddress
-                  : order.modality === 'DINE_IN'
-                    ? (order.diningTableLabelSnapshot ?? 'No salão')
-                    : pickupAddress
-                      ? `Retire em: ${pickupAddress}`
-                      : 'Na loja'}
-              </p>
-              {order.modality === 'PICKUP' && pickupAddress && (
-                <a
-                  className="storefront-link mt-1 inline-flex min-h-11 items-center text-sm font-semibold"
-                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pickupAddress)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Abrir no mapa
-                </a>
-              )}
-            </div>
-
-            <div className="storefront-tracking-card">
-              <div className="storefront-tracking-info-label">
-                <Receipt aria-hidden="true" />
-                <span>Pagamento</span>
-              </div>
-              <p className="storefront-tracking-info-value">{paymentMap[order.paymentMethod]}</p>
-              <p className="storefront-tracking-info-detail">
-                {paymentWhenLabel(order) ??
-                  getPublicPaymentStatusLabel({
-                    paymentStatus: order.paymentStatus,
-                    provider: order.payment?.provider ?? null,
-                    cancellationReasonCode: order.cancellationReasonCode,
-                  })}
-              </p>
-              {order.paymentMethod === 'CASH' && order.changeFor && (
-                <p className="storefront-tracking-info-detail">
-                  Troco para {formatCurrency(order.changeFor)}
-                </p>
-              )}
-            </div>
-          </div>
-          {contactUrl ? (
-            <a
-              className="storefront-tracking-card storefront-tracking-contact text-tinta flex min-h-11 items-center gap-2 text-sm font-semibold"
-              href={contactUrl}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <MessageCircle aria-hidden="true" className="h-4 w-4" />
-              Falar com a loja no WhatsApp
-            </a>
-          ) : null}
-          {/* Só depois da entrega, com o envio de código ligado e se a ficha
-              ainda não tem conta (o servidor recusa a ligação nos outros casos). */}
+          {!paymentFirst && manualPix}
+          <OrderDetailsCard
+            modality={order.modality}
+            place={
+              order.modality === 'DELIVERY'
+                ? `Entrega · ${order.deliveryAddress ?? 'endereço combinado com a loja'}`
+                : order.modality === 'DINE_IN'
+                  ? (order.diningTableLabelSnapshot ?? 'No salão')
+                  : `Retirada · ${pickupAddress ?? 'na loja'}`
+            }
+            mapHref={mapHref}
+            paymentMethod={order.paymentMethod}
+            payment={`${payment}${change}`}
+            items={order.items}
+            subtotal={order.subtotal}
+            deliveryFee={order.deliveryFee}
+            discounts={
+              order.discount === 0
+                ? []
+                : discountRows.length > 0
+                  ? discountRows.map((row) => ({
+                      key: row.key,
+                      label: row.type === 'FREE_DELIVERY' ? 'Entrega grátis' : row.label,
+                      amount: row.amount,
+                    }))
+                  : [{ key: 'discount', label: 'Descontos', amount: order.discount }]
+            }
+            total={order.total}
+          />
           {claimPanel}
+          <Link href={`/${order.store.slug}`} className="storefront-order-menu-link">
+            Voltar ao cardápio
+          </Link>
         </main>
       </div>
     </CustomerOrderAccessBoundary>

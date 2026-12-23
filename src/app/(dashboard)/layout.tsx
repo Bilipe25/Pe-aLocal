@@ -1,3 +1,4 @@
+import '@/app/panel.css';
 import { Suspense } from 'react';
 import type { Metadata, Viewport } from 'next';
 import { PANEL_APPS, panelAppMetadata } from '@/lib/pwa/manifest';

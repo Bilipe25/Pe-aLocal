@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildCartCheckoutHref, CartView } from '@/components/storefront/cart-view';
@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   updateQuantity: vi.fn(),
   getSnapshot: vi.fn(() => ({ items: [], couponCode: null, revision: 0 })),
 }));
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 const initialCartItems: CartItem[] = [
   {
@@ -274,30 +276,6 @@ describe('limite de quantidade no storefront', () => {
     );
   });
 
-  it('mostra a faixa da taxa de entrega na sacola antes do checkout', async () => {
-    render(
-      <CartView
-        storeId="store-1"
-        storeSlug="loja-1"
-        acceptingOrders
-        unavailableReason=""
-        deliveryEnabled
-        pickupEnabled
-        deliveryFeeRange={{ min: 500, max: 800 }}
-      />,
-    );
-
-    const summary = await screen.findByRole('complementary', { name: 'Resumo' });
-    expect(within(summary).getByText('Entrega')).toBeVisible();
-    expect(within(summary).getByText(/a partir de R\$\s*5,00/)).toBeVisible();
-    expect(within(summary).getByText('Total sem a entrega')).toBeVisible();
-    expect(
-      within(summary).getByText(
-        'A taxa exata aparece quando você escolher a região, ou retire no local sem taxa.',
-      ),
-    ).toBeVisible();
-  });
-
   it('desabilita o incremento e anuncia o limite na sacola', async () => {
     const { unmount } = render(
       <CartView storeId="store-1" storeSlug="loja-1" acceptingOrders unavailableReason="" />,
@@ -309,7 +287,7 @@ describe('limite de quantidade no storefront', () => {
     expect(screen.getByText('Limite de 99 unidades.')).toBeVisible();
     expect(screen.queryByText('Como você quer receber?')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Código do cupom')).not.toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: /Tem um cupom\?/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tenho um cupom' }));
     expect(screen.getByLabelText('Código do cupom')).toBeVisible();
     expect(screen.getByText('Retirada no local, sem taxa de entrega.')).toBeVisible();
     expect(mocks.updateQuantity).not.toHaveBeenCalled();

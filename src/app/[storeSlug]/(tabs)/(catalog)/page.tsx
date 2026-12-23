@@ -13,7 +13,6 @@ import {
 } from '@/server/queries/public-store';
 import { getPublicCartFulfillment } from '@/server/queries/public-cart-fulfillment';
 import { getPublicLoyaltyPromise } from '@/server/queries/public-loyalty';
-import { isStorefrontCartWindowEnabled } from '@/server/storefront-new-look';
 
 /**
  * Vitrine estática com revalidação incremental (ISR).
@@ -67,9 +66,7 @@ export default async function StorePage({ params }: StorePageProps) {
       getPublicStoreAvailabilityInput(store),
       getPublicLoyaltyPromise(store.id, store.tenantId),
       // Vem do mesmo cache da sacola; aberto ou fechado é decidido no navegador.
-      isStorefrontCartWindowEnabled(store.slug)
-        ? getPublicCartFulfillment({ id: store.id, slug: store.slug, acceptingOrders: true })
-        : Promise.resolve(null),
+      getPublicCartFulfillment({ id: store.id, slug: store.slug, acceptingOrders: true }),
     ]);
   const deliveryOffer = storefrontDeliveryOffer(store.settings, deliveryZones);
   const minDeliveryFee = deliveryOffer.minDeliveryFee;

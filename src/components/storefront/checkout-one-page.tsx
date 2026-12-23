@@ -18,7 +18,7 @@ import { type ComponentProps, type ReactNode, type RefObject, useRef, useState }
 import { type UseFormReturn, useWatch } from 'react-hook-form';
 
 import { CartFulfillmentSection, feeLabel } from '@/components/storefront/cart-fulfillment-section';
-import { useStorefrontCartHref } from '@/components/storefront/storefront-look-context';
+import { storefrontCartHref } from '@/features/storefront/cart-window';
 import {
   formatPostalCode,
   missingCheckoutFields,
@@ -230,7 +230,7 @@ export function CheckoutOnePage({
   } = form;
   // Todos os campos têm valor inicial: o retorno é sempre completo.
   const values = useWatch({ control }) as CheckoutFormValues;
-  const cartHref = useStorefrontCartHref(storeSlug);
+  const cartHref = storefrontCartHref(storeSlug);
   const { modality, paymentMethod } = values;
   const [changingPlace, setChangingPlace] = useState(false);
   const [zoneSheetOpen, setZoneSheetOpen] = useState(false);

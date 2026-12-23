@@ -518,7 +518,9 @@ describe('catálogo público', () => {
     });
 
     await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent('1 produto encontrado'),
+      expect(document.querySelector('.storefront-search-summary')).toHaveTextContent(
+        '1 produto encontrado',
+      ),
     );
   });
 
@@ -548,7 +550,9 @@ describe('catálogo público', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
 
     await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent(/1 produto encontrado.*1 filtro/),
+      expect(document.querySelector('.storefront-search-summary')).toHaveTextContent(
+        /1 produto encontrado.*1 filtro/,
+      ),
     );
   });
 
@@ -626,7 +630,7 @@ describe('catálogo público', () => {
     const banner = screen.getByText(/Faltam.*para o pedido mínimo/);
     expect(banner).toHaveTextContent('Faltam R$ 13,00 para o pedido mínimo de R$ 25,00.');
     expect(banner.parentElement).toHaveTextContent('Ver sacola');
-    expect(banner.parentElement?.querySelector('a')).toHaveAttribute('href', '/loja-1/cart');
+    expect(banner.parentElement?.querySelector('a')).toHaveAttribute('href', '/loja-1?sacola=1');
   });
 
   it('não mostra banner de pedido mínimo quando não há sacola ou o valor já foi atingido', () => {

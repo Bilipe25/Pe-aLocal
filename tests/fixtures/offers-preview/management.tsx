@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { CanonicalOfferForm } from '@/features/offers/components/canonical-offer-form';
 import { OffersManager } from '@/features/offers/components/offers-manager';
 import '@/app/globals.css';
+import '@/app/panel.css';
 const offer = {
   id: 'offer',
   version: 3,

@@ -31,7 +31,6 @@ import type {
 
 import { OptionGroupSelector } from './option-group-selector';
 import { revealOptionGroup } from './reveal-option-group';
-import { useStorefrontNewLook } from './storefront-look-context';
 import { useStorefrontCanSchedule } from './storefront-scheduling-context';
 
 interface ProductModalProps {
@@ -74,10 +73,10 @@ export function ProductModal({
   const [notes, setNotes] = useState(cartItem?.notes ?? '');
   const [selectedOptions, setSelectedOptions] = useState<Map<string, SelectedOption[]>>(new Map());
   const restoredCartOptionsRef = useRef(false);
-  const newLook = useStorefrontNewLook();
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
-  /** Visual novo: o título saiu da tela e a barra compacta assume o lugar dele. */
+  /** O título saiu da tela e a barra compacta assume o lugar dele. */
   const [titleHidden, setTitleHidden] = useState(false);
   /** Tentou adicionar com escolha faltando: marca os grupos até serem respondidos. */
   const [showMissing, setShowMissing] = useState(false);
@@ -129,7 +128,7 @@ export function ProductModal({
 
   useEffect(() => {
     const title = titleRef.current;
-    if (!newLook || !title || typeof IntersectionObserver === 'undefined') return;
+    if (!title || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (!entry) return;
@@ -141,7 +140,7 @@ export function ProductModal({
     );
     observer.observe(title);
     return () => observer.disconnect();
-  }, [newLook]);
+  }, []);
 
   const handleOptionChange = useCallback(
     (groupId: string, options: SelectedOption[]) => {
@@ -202,9 +201,6 @@ export function ProductModal({
     : flavorGroup
       ? `Escolha ${chosenFlavors > 0 ? 'mais ' : ''}${missingFlavors} ${missingFlavors === 1 ? 'sabor' : 'sabores'}`
       : null;
-  const incompleteRequiredGroupNames = incompleteRequiredGroups
-    .map((group) => group.title)
-    .join(', ');
   const portalContainer =
     typeof document === 'undefined'
       ? undefined
@@ -298,8 +294,8 @@ export function ProductModal({
     <div
       className={`storefront-product-modal-actions ${hasProductImage && !titleHidden ? 'is-over-media' : ''}`}
     >
-      {/* No visual novo o fechar fica à esquerda; a ordem do teclado acompanha. */}
-      {newLook && closeAction}
+      {/* O fechar fica à esquerda; a ordem do teclado acompanha. */}
+      {closeAction}
       {onFavoriteToggle && (
         <button
           type="button"
@@ -320,7 +316,6 @@ export function ProductModal({
           <span className="sr-only">{isFavorite ? 'Favorito' : 'Favoritar'}</span>
         </button>
       )}
-      {!newLook && closeAction}
     </div>
   );
 
@@ -329,7 +324,7 @@ export function ProductModal({
       <Dialog.Portal container={portalContainer}>
         <Dialog.Overlay className="storefront-product-modal-overlay" />
         <Dialog.Content className="storefront-product-modal">
-          {newLook && titleHidden && (
+          {titleHidden && (
             <div className="storefront-product-modal-bar" aria-hidden="true">
               <strong>{resolvedProduct.name}</strong>
               <span>
@@ -464,14 +459,12 @@ export function ProductModal({
                   id="product-notes"
                   value={notes}
                   onChange={(event) => setNotes(event.target.value)}
-                  placeholder={
-                    newLook ? 'Ex.: sem cebola, molho à parte' : 'Ex: Sem cebola, molho à parte...'
-                  }
+                  placeholder="Ex.: sem cebola, molho à parte"
                   rows={2}
-                  aria-describedby={newLook ? 'product-notes-help' : undefined}
+                  aria-describedby="product-notes-help"
                   className="storefront-product-modal-textarea"
                 />
-                {newLook && <p id="product-notes-help">A loja vê isso junto com o pedido.</p>}
+                <p id="product-notes-help">A loja vê isso junto com o pedido.</p>
               </div>
             )}
           </div>
@@ -504,19 +497,7 @@ export function ProductModal({
                 Este produto está esgotado no momento.
               </p>
             )}
-            {!newLook &&
-              orderingEnabled &&
-              detailsReady &&
-              !productUnavailable &&
-              missingRequired && (
-                <p
-                  id="required-options-message"
-                  role="status"
-                  className="storefront-product-modal-message"
-                >
-                  Escolha as opções obrigatórias em: {incompleteRequiredGroupNames}.
-                </p>
-              )}
+
             {quantity >= MAX_CART_ITEM_QUANTITY && (
               <p
                 id="product-quantity-limit"
@@ -554,13 +535,7 @@ export function ProductModal({
 
               <Button
                 onClick={handleAdd}
-                disabled={
-                  !orderingEnabled ||
-                  !detailsReady ||
-                  productUnavailable ||
-                  // No visual novo o botão fica ativo e mostra o que falta escolher.
-                  (missingRequired && !newLook)
-                }
+                disabled={!orderingEnabled || !detailsReady || productUnavailable}
                 aria-describedby={
                   storeOpen === false && !schedulingOrder
                     ? 'store-closed-product-message'
@@ -570,9 +545,7 @@ export function ProductModal({
                         ? 'product-details-error'
                         : productUnavailable
                           ? 'product-sold-out-message'
-                          : missingRequired && !newLook
-                            ? 'required-options-message'
-                            : undefined
+                          : undefined
                 }
                 className="storefront-primary-action storefront-product-modal-cta"
               >

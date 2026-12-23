@@ -49,8 +49,13 @@ describe('personalização pública', () => {
       config.layout.productPresentation = preset.productPresentation;
 
       const style = getStorefrontThemeStyle(config);
-      expect(style['--store-primary']).toBe(preset.palette.primary);
-      expect(style['--store-button-background']).toBe(preset.palette.buttonBackground);
+      // Só o padrão da plataforma troca de laranja; as cores escolhidas são da loja.
+      const platformColors =
+        JSON.stringify(preset.palette) === JSON.stringify(createDefaultCustomization().palette);
+      expect(style['--store-primary']).toBe(platformColors ? '#C43D0C' : preset.palette.primary);
+      expect(style['--store-button-background']).toBe(
+        platformColors ? '#C43D0C' : preset.palette.buttonBackground,
+      );
       layouts.add(storefrontLayoutClass(config));
     }
 

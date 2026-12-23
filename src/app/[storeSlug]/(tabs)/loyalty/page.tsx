@@ -16,7 +16,6 @@ import {
   requireConsumerForStore,
 } from '@/server/services/consumer-auth.service';
 import { getConsumerLoyaltyState } from '@/server/services/loyalty.service';
-import { isStorefrontNewLookEnabled } from '@/server/storefront-new-look';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
@@ -72,7 +71,6 @@ export default async function ConsumerLoyaltyPage({
   // Sem a entrada ligada, o botão "Entrar" levaria a lugar nenhum.
   const accountComingSoon =
     !identityId &&
-    isStorefrontNewLookEnabled(store.slug) &&
     !(
       isConsumerVerificationReady() &&
       (await getConsumerStoreScope(store.slug))?.entitlement?.consumerIdentityEnabled

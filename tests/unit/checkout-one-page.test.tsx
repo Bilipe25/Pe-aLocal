@@ -3,10 +3,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CheckoutForm } from '@/components/storefront/checkout-form';
 import type { CartFulfillmentOptions } from '@/features/storefront/cart-fulfillment';
-import { readCheckoutDraft, writeCheckoutCartHandoff } from '@/lib/checkout/checkout-draft';
-import { clearPaymentReportToken } from '@/lib/orders/payment-report-token-memory';
+import {
+  readCheckoutDraft,
+  writeCheckoutCartHandoff,
+  writeCheckoutDraft,
+} from '@/lib/checkout/checkout-draft';
+import { readLastFulfillment } from '@/lib/checkout/last-fulfillment';
+import {
+  clearPaymentReportToken,
+  readPaymentReportToken,
+} from '@/lib/orders/payment-report-token-memory';
 import type { CartItem } from '@/stores/cart-store';
-import { usePublicOrderHistoryStore } from '@/stores/public-order-history-store';
+import {
+  readPublicOrderHistory,
+  usePublicOrderHistoryStore,
+} from '@/stores/public-order-history-store';
 import type { CustomerRecognitionResult } from '@/types/customer-recognition';
 import type { CheckoutQuoteDto } from '@/types/storefront';
 
@@ -221,8 +232,7 @@ function renderCheckout(overrides: Partial<React.ComponentProps<typeof CheckoutF
         ],
       }}
       deliveryZones={OPTIONS.deliveryZones}
-      cartFulfillment={{ pickupAddress: OPTIONS.pickupAddress, pickupMapHref: null }}
-      onePage={OPTIONS}
+      fulfillmentOptions={OPTIONS}
       storeCity="São Paulo"
       storeState="SP"
       {...overrides}
@@ -251,7 +261,12 @@ function fillAddress() {
   type('Número', '120');
 }
 
-describe('checkout em uma página', () => {
+async function readyToSendAfterName() {
+  fillCustomer();
+  await readyToSend(/20,00/);
+}
+
+describe('finalizar pedido', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     cartState.couponCode = null;
@@ -293,7 +308,6 @@ describe('checkout em uma página', () => {
     handOff('DELIVERY', ZONE_ID);
     const url = window.location.href;
     renderCheckout();
-    expect(screen.queryByRole('navigation', { name: 'Etapas do checkout' })).toBeNull();
     fillCustomer();
     fillAddress();
     await readyToSend(/25,00/);
@@ -447,7 +461,7 @@ describe('checkout em uma página', () => {
       total: 2_700,
     });
     handOff('DELIVERY');
-    renderCheckout({ onePage: options, deliveryFeeMode: 'DISTANCE', deliveryZones: [] });
+    renderCheckout({ fulfillmentOptions: options, deliveryFeeMode: 'DISTANCE', deliveryZones: [] });
     expect(screen.getByText(/taxa calculada pelo CEP/)).toBeVisible();
     expect(sendButton()).toHaveTextContent(/^Enviar pedido$/);
     fillCustomer();
@@ -617,11 +631,342 @@ describe('checkout em uma página', () => {
     expect(mocks.setCouponCode).toHaveBeenCalledWith(null);
   });
 
-  it('com a chave desligada, continuam as quatro etapas', async () => {
+  it('usa a escolha da sacola e pergunta de novo se o bairro não existe mais', async () => {
     handOff('DELIVERY', ZONE_ID);
-    renderCheckout({ onePage: null });
-    expect(screen.getByRole('navigation', { name: 'Etapas do checkout' })).toBeVisible();
-    expect(screen.getByRole('textbox', { name: 'Celular' })).toBeVisible();
-    await waitFor(() => expect(calls('/quote', 'POST')).not.toHaveLength(0));
+    const { unmount } = renderCheckout();
+    expect(await screen.findByText(/^Centro · /)).toBeVisible();
+    expect(screen.queryByRole('group', { name: 'Entrega ou retirada' })).toBeNull();
+    unmount();
+
+    handOff('DELIVERY', 'regiao-removida');
+    renderCheckout();
+    expect(await screen.findByRole('group', { name: 'Entrega ou retirada' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /Escolha seu bairro/ })).toBeVisible();
+  });
+
+  it('a escolha da sacola vale mais que um endereço antigo do checkout', async () => {
+    handOff('PICKUP', ZONE_ID);
+    renderCheckout({
+      initialModality: 'DELIVERY',
+      fulfillmentOptions: { ...OPTIONS, pickupMapHref: 'https://maps.test/' },
+    });
+    expect(screen.getByText('Rua da loja, 100')).toBeVisible();
+    expect(screen.getByRole('link', { name: /Ver mapa/ })).toBeVisible();
+    await readyToSendAfterName();
+    expect(lastQuote().modality).toBe('PICKUP');
+    expect(lastQuote()).not.toHaveProperty('deliveryZoneId');
+  });
+
+  it('mascara o WhatsApp e registra o início uma vez, sem dados pessoais', async () => {
+    handOff('PICKUP');
+    renderCheckout();
+    type('WhatsApp', '+55 11 99999-9999');
+    expect(field('WhatsApp')).toHaveValue('(11) 99999-9999');
+    expect(mocks.reportCheckoutEvent.mock.calls).toEqual([
+      ['loja-1', { event: 'checkout_started', step: 'identification' }],
+      ['loja-1', { event: 'checkout_step_viewed', step: 'identification' }],
+    ]);
+  });
+
+  it('usa o reconhecimento já iniciado pela página, sem consultar de novo', async () => {
+    handOff('DELIVERY', ZONE_ID);
+    renderCheckout({
+      expectsDeviceRecognition: true,
+      automaticRecognitionManaged: true,
+      automaticRecognitionBootstrap: { storeSlug: 'loja-1', request: Promise.resolve(known) },
+    });
+    expect(await screen.findByText('Marina S***')).toBeVisible();
+    expect(calls('/recognition', 'GET')).toHaveLength(0);
+  });
+
+  it('cliente conhecido sem endereço salvo segue sem abrir janela vazia', async () => {
+    byPhone = { ...known, maskedAddresses: [] };
+    handOff('DELIVERY', ZONE_ID);
+    renderCheckout();
+    fillCustomer();
+    fireEvent.click(screen.getByRole('button', { name: /Usar endereço salvo/ }));
+    await waitFor(() => expect(calls('/recognition', 'PATCH')).toHaveLength(1));
+    expect(calls('/recognition', 'PATCH')[0]![1].body).toContain('USE_NEW_ADDRESS');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(field('Rua')).toBeVisible();
+  });
+
+  it('fechar a janela de endereços não confirma nada e devolve o foco', async () => {
+    byPhone = known;
+    handOff('DELIVERY', ZONE_ID);
+    renderCheckout();
+    fillCustomer();
+    const open = () => screen.getByRole('button', { name: /Usar endereço salvo/ });
+    fireEvent.click(open());
+    await screen.findByRole('dialog');
+    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(open()).toHaveFocus());
+
+    fireEvent.click(open());
+    await screen.findByRole('dialog');
+    const overlay = document.querySelector('.customer-recognition-overlay')!;
+    fireEvent.pointerDown(overlay);
+    fireEvent.click(overlay);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls('/recognition', 'PATCH')).toHaveLength(0);
+  });
+
+  it('não ressuscita um cupom removido de um rascunho antigo', async () => {
+    writeCheckoutDraft(window.sessionStorage, 'store-1', {
+      modality: 'DELIVERY',
+      paymentMethod: 'PIX',
+      deliveryZoneId: ZONE_ID,
+      couponCode: 'BEMVINDO10',
+    });
+    renderCheckout();
+    await waitFor(() => expect(mocks.setCouponCode).toHaveBeenCalledWith(''));
+    expect(mocks.setCouponCode).not.toHaveBeenCalledWith('BEMVINDO10');
+    expect(lastQuote()).toMatchObject({ deliveryZoneId: ZONE_ID });
+  });
+
+  it('erro ao calcular aparece como é, sem culpar o endereço, e dá para tentar de novo', async () => {
+    const message = 'Não foi possível validar a cotação agora. Tente novamente.';
+    let failing = true;
+    mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) =>
+      failing && url.includes('/quote')
+        ? { ok: false, json: async () => ({ code: 'RATE_LIMITED', message }) }
+        : answer(url, init),
+    );
+    handOff('DELIVERY', ZONE_ID);
+    renderCheckout();
+    fillCustomer();
+    fillAddress();
+    expect(await screen.findByText(message, undefined, { timeout: 5_000 })).toBeVisible();
+    expect(field('CEP')).not.toHaveAttribute('aria-invalid', 'true');
+    failing = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
+    await readyToSend(/25,00/);
+    expect(mocks.createOrderAction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'Complemento',
+      /Complemento/,
+      'A'.repeat(121),
+      'complement-error',
+      'Use no máximo 120 caracteres.',
+    ],
+    [
+      'Referência',
+      /Referência/,
+      'B'.repeat(201),
+      'reference-error',
+      'Use no máximo 200 caracteres.',
+    ],
+  ])(
+    '%s longo demais: marca, explica e leva até o campo',
+    async (_name, label, value, id, text) => {
+      handOff('DELIVERY', ZONE_ID);
+      renderCheckout();
+      fillCustomer();
+      fillAddress();
+      // O número não pode receber o complemento do preenchimento automático.
+      expect(field('Número')).toHaveAttribute('autocomplete', 'off');
+      type(label, value);
+      await readyToSend(/25,00/);
+      fireEvent.click(sendButton());
+      expect(await screen.findByText(text)).toHaveAttribute('id', id);
+      expect(field(label)).toHaveAttribute('aria-invalid', 'true');
+      expect(field(label)).toHaveAttribute('aria-describedby', id);
+      await waitFor(() => expect(field(label)).toHaveFocus());
+      expect(mocks.createOrderAction).not.toHaveBeenCalled();
+    },
+  );
+
+  const reward = {
+    id: 'reward-best',
+    type: 'FIXED_DISCOUNT' as const,
+    title: 'R$ 10,00 de desconto',
+    savings: 1_000,
+    eligible: true,
+    reason: null,
+    expiresAt: null,
+    freeProductId: null,
+    recommended: true,
+  };
+
+  it('oferece a fidelidade e destaca a melhor opção', async () => {
+    changeQuote = (next) => ({
+      ...next,
+      loyaltyBenefits: [
+        reward,
+        {
+          ...reward,
+          id: 'reward-other',
+          title: '10% de desconto',
+          savings: 200,
+          recommended: false,
+        },
+      ],
+      recommendedLoyaltyRewardId: 'reward-best',
+    });
+    handOff('PICKUP');
+    renderCheckout({ loyaltyAdvancedEnabled: true });
+    expect(await screen.findByRole('group', { name: 'Benefício de fidelidade' })).toBeVisible();
+    expect(screen.getByText('Melhor para este pedido')).toBeVisible();
+    expect(screen.getByText('Ver outros benefícios (1)')).toBeVisible();
+  });
+
+  it('troca o cupom pela fidelidade sem voltar à sacola', async () => {
+    changeQuote = (next, body) => ({
+      ...next,
+      ...(body.couponCode ? { coupon: { code: 'BEMVINDO10', discount: 200 } } : {}),
+      loyaltyBenefits: [
+        {
+          ...reward,
+          savings: 0,
+          eligible: false,
+          recommended: false,
+          reason: 'Remova o cupom para usar seu benefício de fidelidade.',
+        },
+      ],
+    });
+    handOff('PICKUP');
+    renderCheckout({ initialCouponCode: 'BEMVINDO10' });
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Usar fidelidade no lugar do cupom' }),
+    );
+    expect(mocks.setCouponCode).toHaveBeenCalledWith(null);
+  });
+
+  it('o cupom da sacola aparece só como desconto; salvar os dados começa desligado', async () => {
+    cartState.couponCode = 'CART10';
+    changeQuote = (next, body) =>
+      body.couponCode
+        ? {
+            ...next,
+            discount: 150,
+            total: next.total - 150,
+            coupon: { code: 'CART10', discount: 150 },
+          }
+        : next;
+    handOff('PICKUP');
+    renderCheckout();
+    expect((await screen.findAllByText('Desconto CART10')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('textbox', { name: 'Cupom' })).toBeNull();
+    // LGPD: quem decide guardar os dados é o cliente.
+    expect(screen.getByRole('switch', { name: /Lembrar meus dados/ })).not.toBeChecked();
+  });
+
+  it('retirada com Pix: guarda o pedido, limpa a sacola e abre o acompanhamento', async () => {
+    mocks.createOrderAction.mockResolvedValue({
+      success: true,
+      data: { publicToken: PUBLIC_TOKEN, orderNumber: 1, paymentReportToken: 'report-token-a' },
+    });
+    handOff('PICKUP', ZONE_ID);
+    renderCheckout();
+    await readyToSendAfterName();
+    fireEvent.click(sendButton());
+    expect(await screen.findByText(/Pedido #1 enviado/)).toBeInTheDocument();
+    expect(mocks.clearCart).toHaveBeenCalledOnce();
+    expect(mocks.reportCheckoutEvent).toHaveBeenCalledWith('loja-1', {
+      event: 'checkout_completed',
+      step: 'review',
+    });
+    expect(mocks.createOrderAction.mock.calls[0]![1].deliveryZoneId).toBeUndefined();
+    expect(readLastFulfillment('store-1')).toEqual({
+      modality: 'PICKUP',
+      deliveryZoneId: ZONE_ID,
+    });
+    expect(readPaymentReportToken(PUBLIC_TOKEN)).toBe('report-token-a');
+    expect(readPublicOrderHistory(window.localStorage, 'store-1', 'loja-1')).toHaveLength(1);
+    expect(window.sessionStorage.getItem(`payment-report:${PUBLIC_TOKEN}`)).toBeNull();
+    expect(window.localStorage.getItem(`payment-report:${PUBLIC_TOKEN}`)).toBeNull();
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(`/loja-1/order/${PUBLIC_TOKEN}`), {
+      timeout: 3_000,
+    });
+  });
+
+  const onlinePix = (environment: 'PRODUCTION' | 'SANDBOX') => ({
+    methods: [
+      {
+        method: 'PIX' as const,
+        processing: 'ONLINE' as const,
+        provider: 'MERCADO_PAGO' as const,
+        requiresEmail: true as const,
+        environment,
+        publicKey: 'chave-de-teste',
+      },
+      { method: 'CASH' as const, processing: 'MANUAL' as const },
+    ],
+  });
+
+  it.each([
+    ['PENDING', []],
+    ['READY', ['checkout_completed', 'pix_created']],
+  ] as const)('separa as métricas quando o Pix termina em %s', async (state, events) => {
+    mocks.createOrderAction.mockResolvedValue({
+      success: true,
+      data: {
+        publicToken: PUBLIC_TOKEN,
+        orderNumber: 2,
+        paymentReportToken: null,
+        onlinePayment: true,
+        onlinePaymentState: state,
+      },
+    });
+    handOff('PICKUP');
+    renderCheckout({ paymentConfig: onlinePix('PRODUCTION') });
+    type('E-mail', 'cliente@example.com');
+    await readyToSendAfterName();
+    fireEvent.click(sendButton());
+    expect(await screen.findByText(/[Pp]edido #2/)).toBeInTheDocument();
+    expect(mocks.reportCheckoutEvent).not.toHaveBeenCalledWith(
+      'loja-1',
+      expect.objectContaining({ event: 'checkout_completed' }),
+    );
+    expect(mocks.reportCheckoutConversionEvent.mock.calls).toEqual(
+      events.map((event) => ['loja-1', PUBLIC_TOKEN, event]),
+    );
+  });
+
+  it('Pix de teste: avisa o valor exigido e não cria o pedido com outro total', async () => {
+    handOff('PICKUP');
+    renderCheckout({ paymentConfig: onlinePix('SANDBOX') });
+    expect(field('E-mail do teste Pix')).toHaveValue('test_payer@example.com');
+    await readyToSendAfterName();
+    expect(screen.getByRole('note')).toHaveTextContent(/Este pedido está em R\$\s20,00/);
+    fireEvent.click(sendButton());
+    await waitFor(() =>
+      expect(document.querySelector('#paymentMethod-error')).toHaveTextContent(
+        'total exato de R$ 50,00',
+      ),
+    );
+    expect(mocks.createOrderAction).not.toHaveBeenCalled();
+  });
+
+  it('Pix recusado: explica, preserva a sacola e deixa trocar o pagamento', async () => {
+    mocks.createOrderAction.mockResolvedValue({
+      success: false,
+      error: {
+        code: 'PAYMENT_CREATION_FAILED',
+        message: 'Não foi possível gerar o Pix. Escolha outra forma de pagamento.',
+        details: [{ code: 'invalid_email_for_sandbox' }],
+      },
+    });
+    handOff('PICKUP');
+    renderCheckout({ paymentConfig: onlinePix('PRODUCTION') });
+    type('E-mail', 'cliente@example.com');
+    await readyToSendAfterName();
+    fireEvent.click(sendButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível gerar o Pix');
+    expect(mocks.clearCart).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Dinheiro na retirada' }));
+    expect(screen.getByRole('button', { name: 'Não preciso' })).toBeVisible();
+  });
+
+  it('assina a sincronização entre abas e remove ao sair', () => {
+    const { unmount } = renderCheckout();
+    expect(mocks.subscribeToCartStorage).toHaveBeenCalledWith('store-1', 'loja-1');
+    unmount();
+    expect(mocks.storageCleanup).toHaveBeenCalledOnce();
   });
 });

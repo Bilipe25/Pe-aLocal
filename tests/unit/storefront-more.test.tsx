@@ -246,7 +246,7 @@ describe('favoritos do storefront', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'Nenhum favorito ainda' })).toBeVisible();
-    expect(screen.getByText(/Use o coração no cardápio/)).toBeVisible();
+    expect(screen.getByText(/toque no coração para guardar/)).toBeVisible();
     expect(screen.getByRole('link', { name: 'Ver cardápio' })).toHaveAttribute(
       'href',
       '/sabor-da-vila',

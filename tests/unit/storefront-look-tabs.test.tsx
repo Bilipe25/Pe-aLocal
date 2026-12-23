@@ -48,7 +48,6 @@ import { ConsumerOrderHistory } from '@/components/storefront/consumer-order-his
 import { PublicOrderHistory } from '@/components/storefront/public-order-history';
 import { StorefrontBottomNav } from '@/components/storefront/storefront-bottom-nav';
 import { StorefrontFavorites } from '@/components/storefront/storefront-favorites';
-import { StorefrontLookProvider } from '@/components/storefront/storefront-look-context';
 import { StorefrontMore } from '@/components/storefront/storefront-more';
 import { createDefaultCustomization } from '@/features/customization/domain/defaults';
 import { useCartStore } from '@/stores/cart-store';
@@ -66,12 +65,8 @@ function memoryStorage() {
   };
 }
 
-function inTheme(children: ReactNode, newLook = true) {
-  return render(
-    <div className="storefront-theme" data-store-look={newLook ? 'new' : undefined}>
-      <StorefrontLookProvider newLook={newLook}>{children}</StorefrontLookProvider>
-    </div>,
-  );
+function inTheme(children: ReactNode) {
+  return render(<div className="storefront-theme">{children}</div>);
 }
 
 const token = (index: number) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(index).padStart(12, '0')}`;
@@ -94,7 +89,7 @@ function tracking(orderNumber: number, status: string, overrides: object = {}) {
 }
 
 /** Pedidos lembrados no aparelho, com a resposta do servidor simulada. */
-function openDeviceOrders(orders: (object | null)[] | 'erro' | 'carregando', newLook = true) {
+function openDeviceOrders(orders: (object | null)[] | 'erro' | 'carregando') {
   const count = Array.isArray(orders) ? orders.length : 1;
   usePublicOrderHistoryStore.setState({
     storeId: 'loja-1',
@@ -118,7 +113,7 @@ function openDeviceOrders(orders: (object | null)[] | 'erro' | 'carregando', new
           : Promise.resolve({ ok: true, json: async () => ({ orders }) }),
     ),
   );
-  return inTheme(<PublicOrderHistory storeId="loja-1" storeSlug="loja" />, newLook);
+  return inTheme(<PublicOrderHistory storeId="loja-1" storeSlug="loja" />);
 }
 
 const accountOrder = {
@@ -137,7 +132,7 @@ const accountOrder = {
   _count: { items: 3 },
 };
 
-function openAccountOrders(newLook = true, linked = true) {
+function openAccountOrders(linked = true) {
   return inTheme(
     <ConsumerOrderHistory
       storeId="loja-1"
@@ -157,7 +152,6 @@ function openAccountOrders(newLook = true, linked = true) {
       hasMore={linked}
       page={1}
     />,
-    newLook,
   );
 }
 
@@ -189,7 +183,7 @@ const storeInfo = {
   shareUrl: 'https://pedido.local/loja',
 };
 
-function openMore(props: Partial<Parameters<typeof StorefrontMore>[0]> = {}, newLook = true) {
+function openMore(props: Partial<Parameters<typeof StorefrontMore>[0]> = {}) {
   return inTheme(
     <StorefrontMore
       storeId="loja-1"
@@ -203,7 +197,6 @@ function openMore(props: Partial<Parameters<typeof StorefrontMore>[0]> = {}, new
       storeInfo={storeInfo}
       {...props}
     />,
-    newLook,
   );
 }
 
@@ -222,7 +215,7 @@ const product = (id: string, name: string) => ({
   imageAssetId: null,
 });
 
-function openFavorites(ids: string[], newLook = true) {
+function openFavorites(ids: string[]) {
   useFavoritesStore.setState({ storeId: 'loja-1', productIds: ids, setStore: vi.fn() });
   const categories = [
     { id: 'c', products: [product('p1', 'X-Bacon Artesanal'), product('p2', 'X-Salada')] },
@@ -234,7 +227,6 @@ function openFavorites(ids: string[], newLook = true) {
       categories={categories}
       customization={createDefaultCustomization()}
     />,
-    newLook,
   );
 }
 
@@ -255,7 +247,7 @@ const reward = {
   expiresAt: new Date('2027-01-20T12:00:00.000Z'),
 };
 
-async function openLoyalty(state: object, signedIn = true, newLook = true) {
+async function openLoyalty(state: object, signedIn = true) {
   if (!signedIn) mocks.consumer.mockRejectedValue(new AuthenticationError('sem conta'));
   mocks.loyalty.mockResolvedValue({
     program,
@@ -264,7 +256,7 @@ async function openLoyalty(state: object, signedIn = true, newLook = true) {
     programActive: true,
     ...state,
   });
-  return inTheme(await LoyaltyPage({ params: Promise.resolve({ storeSlug: 'loja' }) }), newLook);
+  return inTheme(await LoyaltyPage({ params: Promise.resolve({ storeSlug: 'loja' }) }));
 }
 
 async function openAccount() {
@@ -288,7 +280,6 @@ const setFavoritesStore = useFavoritesStore.getState().setStore;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv('STOREFRONT_NEW_LOOK_SLUGS', 'loja');
   vi.stubGlobal('localStorage', memoryStorage());
   vi.stubGlobal('sessionStorage', memoryStorage());
   mocks.verificationReady.mockReturnValue(true);
@@ -311,7 +302,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('visual novo: pedidos', () => {
+describe('vitrine: pedidos', () => {
   it('mostra situação, previsão e um botão claro no pedido em andamento', async () => {
     openDeviceOrders([
       tracking(12, 'PREPARING', {
@@ -375,18 +366,9 @@ describe('visual novo: pedidos', () => {
       await screen.findByRole('dialog'),
     );
   });
-
-  it('não muda a lista nem as janelas com a chave desligada', async () => {
-    const { container } = openDeviceOrders([tracking(11, 'DELIVERED')], false);
-    fireEvent.click(await screen.findByRole('button', { name: /Ver detalhes do pedido 11/ }));
-
-    expect(container.querySelector('.storefront-order-card')).toBeNull();
-    expect(container.querySelector('.storefront-public-order-history-item')).not.toBeNull();
-    expect(container).not.toContainElement(await screen.findByRole('dialog'));
-  });
 });
 
-describe('visual novo: favoritos', () => {
+describe('vitrine: favoritos', () => {
   it('troca "Opções" pelo "+" e mantém o coração para tirar da lista', () => {
     openFavorites(['p1']);
     expect(screen.queryByText('Opções')).toBeNull();
@@ -396,14 +378,9 @@ describe('visual novo: favoritos', () => {
       screen.getByRole('button', { name: 'Remover X-Bacon Artesanal dos favoritos' }),
     ).toBeVisible();
   });
-
-  it('mantém "Opções" com a chave desligada', () => {
-    openFavorites(['p1'], false);
-    expect(screen.getByText('Opções')).toBeVisible();
-  });
 });
 
-describe('visual novo: Mais, conta e fidelidade', () => {
+describe('vitrine: Mais, conta e fidelidade', () => {
   it('avisa que a entrada chega em breve sem oferecer um link que não funciona', () => {
     openMore({ consumerAccountPending: true });
     const row = screen.getByText('Entrar').closest('.storefront-more-row')!;
@@ -412,11 +389,8 @@ describe('visual novo: Mais, conta e fidelidade', () => {
     expect(row).toHaveTextContent('Seus pedidos ficam guardados neste aparelho');
   });
 
-  it('não promete conta em loja que não oferece, nem com a chave desligada', () => {
-    const { unmount } = openMore({ consumerAccountPending: false });
-    expect(screen.queryByText('Em breve')).toBeNull();
-    unmount();
-    openMore({ consumerAccountPending: true }, false);
+  it('não promete conta em loja que não oferece', () => {
+    openMore({ consumerAccountPending: false });
     expect(screen.queryByText('Em breve')).toBeNull();
   });
 
@@ -453,13 +427,8 @@ describe('visual novo: Mais, conta e fidelidade', () => {
     );
   });
 
-  it('continua oferecendo a entrada quando ela funciona ou a chave está desligada', async () => {
-    const { unmount } = await openLoyalty({ cycle: null }, false);
-    expect(screen.getByRole('link', { name: 'Entrar' })).toBeVisible();
-    unmount();
-    vi.stubEnv('STOREFRONT_NEW_LOOK_SLUGS', '');
-    mocks.verificationReady.mockReturnValue(false);
-    await openLoyalty({ cycle: null }, false, false);
+  it('continua oferecendo a entrada quando ela funciona', async () => {
+    await openLoyalty({ cycle: null }, false);
     expect(screen.getByRole('link', { name: 'Entrar' })).toBeVisible();
   });
 
@@ -477,8 +446,8 @@ describe('visual novo: Mais, conta e fidelidade', () => {
   });
 });
 
-describe('visual novo: total na barra de baixo', () => {
-  function openNav(couponCode: string | null, newLook = true) {
+describe('vitrine: total na barra de baixo', () => {
+  function openNav(couponCode: string | null) {
     useCartStore.getState().setStore('loja-1', 'loja');
     useCartStore.getState().clearCart();
     useCartStore.getState().addItem({
@@ -491,7 +460,7 @@ describe('visual novo: total na barra de baixo', () => {
       selectedOptions: [],
     });
     useCartStore.getState().setCouponCode(couponCode);
-    inTheme(<StorefrontBottomNav storeId="loja-1" storeSlug="loja" />, newLook);
+    inTheme(<StorefrontBottomNav storeId="loja-1" storeSlug="loja" />);
     return screen.getByRole('link', { name: /^Sacola/ });
   }
 
@@ -502,7 +471,5 @@ describe('visual novo: total na barra de baixo', () => {
     expect(link).toHaveTextContent('Sacola');
     expect(link).not.toHaveTextContent('29,90');
     expect(link).not.toHaveAccessibleName(/29,90/);
-    cleanup();
-    expect(openNav('ZE10', false)).toHaveTextContent('29,90');
   });
 });

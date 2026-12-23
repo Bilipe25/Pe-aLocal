@@ -1,3 +1,4 @@
+import '@/app/panel.css';
 import { LogOut, ShieldCheck } from 'lucide-react';
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';

@@ -1,4 +1,4 @@
-import { ChevronDown, ReceiptText } from 'lucide-react';
+import { ReceiptText } from 'lucide-react';
 import Link from 'next/link';
 
 import { freeDeliveryAmount, summarizeAdjustments } from '@/lib/checkout/adjustment-summary';
@@ -225,49 +225,6 @@ export function CartItemsSummary({
       </div>
       {hint ? <p className="text-text-muted">{hint}</p> : null}
     </div>
-  );
-}
-
-/** No celular, o pedido fica a um toque nas etapas antes do pagamento. */
-export function CheckoutOrderPeek({
-  items,
-  quote,
-  hint,
-  awaitingFee = false,
-}: {
-  items: CartItem[];
-  quote: CheckoutQuoteDto | null;
-  hint: string | null;
-  /** A taxa já foi escolhida e só falta o servidor confirmar: não mostra o total sem ela. */
-  awaitingFee?: boolean;
-}) {
-  const count = items.reduce((sum, item) => sum + item.quantity, 0);
-  const total =
-    quote?.total ?? items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
-  return (
-    <details className="storefront-checkout-peek group lg:hidden">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm">
-        <span className="text-tinta font-semibold">
-          Seu pedido · {count} {count === 1 ? 'item' : 'itens'}
-        </span>
-        <span className="flex items-center gap-2">
-          <span className="text-tinta font-mono font-semibold">
-            {awaitingFee ? 'Calculando…' : formatCurrency(total)}
-          </span>
-          <ChevronDown
-            className="text-text-muted h-4 w-4 transition-transform group-open:rotate-180"
-            aria-hidden="true"
-          />
-        </span>
-      </summary>
-      <div className="pt-2 pb-1">
-        {quote ? (
-          <QuoteSummary quote={quote} />
-        ) : (
-          <CartItemsSummary items={items} quote={null} hint={hint} />
-        )}
-      </div>
-    </details>
   );
 }
 

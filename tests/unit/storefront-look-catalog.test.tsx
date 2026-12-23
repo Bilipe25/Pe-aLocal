@@ -5,7 +5,6 @@ import { CatalogView } from '@/components/storefront/catalog-view';
 import { ConsumerRepurchaseSection } from '@/components/storefront/consumer-repurchase-section';
 import { RecentOrdersSection } from '@/components/storefront/recent-orders-section';
 import { getClosedNotice } from '@/components/storefront/storefront-catalog-island';
-import { StorefrontLookProvider } from '@/components/storefront/storefront-look-context';
 import { StorefrontSchedulingProvider } from '@/components/storefront/storefront-scheduling-context';
 import { createDefaultCustomization } from '@/features/customization/domain';
 import type { EffectiveStoreAvailability } from '@/features/stores/availability';
@@ -55,34 +54,31 @@ const SODA = {
 };
 
 function catalog({
-  newLook = true,
   storeOpen = true as boolean | null,
   canSchedule = false,
   closedNotice = null as string | null,
 } = {}) {
   return (
-    <StorefrontLookProvider newLook={newLook}>
-      <StorefrontSchedulingProvider canSchedule={canSchedule}>
-        <CatalogView
-          categories={[
-            {
-              id: 'category-1',
-              name: 'Lanches',
-              description: null,
-              image: null,
-              products: [FRIES, BURGER, SODA],
-            },
-          ]}
-          banners={[]}
-          storeId={STORE_ID}
-          storeSlug="loja-1"
-          storeOpen={storeOpen}
-          closedNotice={closedNotice}
-          customization={createDefaultCustomization()}
-          personalizationSlot={<div data-testid="atalhos" />}
-        />
-      </StorefrontSchedulingProvider>
-    </StorefrontLookProvider>
+    <StorefrontSchedulingProvider canSchedule={canSchedule}>
+      <CatalogView
+        categories={[
+          {
+            id: 'category-1',
+            name: 'Lanches',
+            description: null,
+            image: null,
+            products: [FRIES, BURGER, SODA],
+          },
+        ]}
+        banners={[]}
+        storeId={STORE_ID}
+        storeSlug="loja-1"
+        storeOpen={storeOpen}
+        closedNotice={closedNotice}
+        customization={createDefaultCustomization()}
+        personalizationSlot={<div data-testid="atalhos" />}
+      />
+    </StorefrontSchedulingProvider>
   );
 }
 
@@ -126,7 +122,7 @@ beforeEach(() => {
   useCartStore.getState().setStore(STORE_ID, 'loja-1');
 });
 
-describe('cardápio no visual novo', () => {
+describe('cardápio', () => {
   it('troca o "+" pelo contador, sem aviso na tela, e anuncia a quantidade', () => {
     render(catalog());
 
@@ -227,22 +223,6 @@ describe('cardápio no visual novo', () => {
 
     expect(cartItems()).toMatchObject([{ productId: 'fries', quantity: 1 }]);
   });
-
-  it('com a chave desligada nada muda: coração, "Opções" e aviso de sempre', () => {
-    const { container } = render(catalog({ newLook: false, closedNotice: 'Aviso novo' }));
-
-    expect(screen.getByRole('button', { name: 'Favoritar Batata' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Ver opções de Burger' })).toHaveTextContent(
-      'Opções',
-    );
-    expect(screen.queryByText('Aviso novo')).not.toBeInTheDocument();
-    expect(screen.getAllByTestId('atalhos')).toHaveLength(1);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Adicionar Batata à sacola' }));
-    expect(mocks.toast.success).toHaveBeenCalledOnce();
-    expect(container.querySelector('.storefront-product-cart')).toBeNull();
-    expect(screen.queryByText('1 na sacola')).not.toBeInTheDocument();
-  });
 });
 
 describe('aviso de loja sem pedidos', () => {
@@ -268,33 +248,31 @@ describe('aviso de loja sem pedidos', () => {
   });
 });
 
-describe('peça de novo no visual novo', () => {
+describe('peça de novo', () => {
   it('resume o pedido recente e repete em um toque', () => {
     render(
-      <StorefrontLookProvider newLook>
-        <RecentOrdersSection
-          storeId={STORE_ID}
-          storeSlug="loja-1"
-          orders={[
-            {
-              id: 'order-1',
-              orderNumber: 12,
-              lastPurchasedAt: '2026-12-01T12:00:00.000Z',
-              timeAgoLabel: 'há 3 dias',
-              totalItemCount: 3,
-              totalCents: 2500,
-              itemsSummary: '',
-              extraItemsCount: 0,
-              thumbnails: [],
-              extraThumbnailsCount: 0,
-              items: [
-                { productId: 'soda', productName: 'Refrigerante', quantity: 1 },
-                { productId: 'fries', productName: 'Batata', quantity: 2 },
-              ],
-            } as never,
-          ]}
-        />
-      </StorefrontLookProvider>,
+      <RecentOrdersSection
+        storeId={STORE_ID}
+        storeSlug="loja-1"
+        orders={[
+          {
+            id: 'order-1',
+            orderNumber: 12,
+            lastPurchasedAt: '2026-12-01T12:00:00.000Z',
+            timeAgoLabel: 'há 3 dias',
+            totalItemCount: 3,
+            totalCents: 2500,
+            itemsSummary: '',
+            extraItemsCount: 0,
+            thumbnails: [],
+            extraThumbnailsCount: 0,
+            items: [
+              { productId: 'soda', productName: 'Refrigerante', quantity: 1 },
+              { productId: 'fries', productName: 'Batata', quantity: 2 },
+            ],
+          } as never,
+        ]}
+      />,
     );
 
     expect(screen.getByText('1× Refrigerante · 2× Batata')).toBeInTheDocument();
@@ -305,22 +283,20 @@ describe('peça de novo no visual novo', () => {
 
   it('mostra o pedido de sempre com a quantidade de vezes', () => {
     render(
-      <StorefrontLookProvider newLook>
-        <ConsumerRepurchaseSection
-          storeId={STORE_ID}
-          storeSlug="loja-1"
-          shortcuts={{
-            usual: {
-              orderId: 'order-2',
-              orderNumber: 7,
-              occurrences: 4,
-              items: [{ productName: 'Burger', quantity: 1 }],
-              extraItemsCount: 1,
-            },
-            frequent: [],
-          }}
-        />
-      </StorefrontLookProvider>,
+      <ConsumerRepurchaseSection
+        storeId={STORE_ID}
+        storeSlug="loja-1"
+        shortcuts={{
+          usual: {
+            orderId: 'order-2',
+            orderNumber: 7,
+            occurrences: 4,
+            items: [{ productName: 'Burger', quantity: 1 }],
+            extraItemsCount: 1,
+          },
+          frequent: [],
+        }}
+      />,
     );
 
     expect(screen.getByText('1× Burger · +1 item')).toBeInTheDocument();

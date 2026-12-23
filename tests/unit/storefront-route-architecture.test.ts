@@ -109,4 +109,21 @@ describe('arquitetura de navegação do storefront', () => {
     expect(morePage).toContain('hasVerifiedConsumer={verifiedConsumerPromise}');
     expect(morePage).not.toContain('await Promise.all');
   });
+
+  it('não manda os estilos do painel para a loja pública', () => {
+    const read = (file: string) => fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+    const panelImport = "import '@/app/panel.css'";
+
+    expect(read('src/app/(dashboard)/layout.tsx')).toContain(panelImport);
+    expect(read('src/app/(admin)/admin/layout.tsx')).toContain(panelImport);
+    for (const file of [
+      'src/app/layout.tsx',
+      'src/app/[storeSlug]/layout.tsx',
+      'src/app/q/[tableToken]/layout.tsx',
+      'src/components/storefront/storefront-theme-shell.tsx',
+    ]) {
+      expect(read(file), file).not.toContain('panel.css');
+    }
+    expect(read('src/app/globals.css')).not.toMatch(/\.(kds-ticket|overview-card|dining-table)\b/);
+  });
 });

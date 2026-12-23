@@ -37,7 +37,7 @@ interface ProductCardProps {
   tags?: readonly ProductTag[];
   servesPeople?: number | null;
   /**
-   * Visual novo: "+" igual para todos, que vira contador nos produtos simples.
+   * "+" igual para todos, que vira contador nos produtos simples.
    * Ausente mantém os botões atuais.
    */
   cart?: {

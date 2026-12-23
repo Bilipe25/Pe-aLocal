@@ -2,7 +2,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProductModal } from '@/components/storefront/product-modal';
-import { StorefrontLookProvider } from '@/components/storefront/storefront-look-context';
 import { useCartStore } from '@/stores/cart-store';
 import type {
   PublicStorefrontOptionGroupDto,
@@ -52,11 +51,9 @@ const SIDES: PublicStorefrontOptionGroupDto = {
 
 function modal({
   groups = [EXTRAS, DONENESS],
-  newLook = true,
   storeOpen = true,
 }: {
   groups?: PublicStorefrontOptionGroupDto[];
-  newLook?: boolean;
   storeOpen?: boolean;
 } = {}) {
   const product: PublicStorefrontProductDetailDto = {
@@ -72,18 +69,16 @@ function modal({
     optionGroups: groups,
   };
   return (
-    <StorefrontLookProvider newLook={newLook}>
-      <ProductModal
-        product={product}
-        detail={product}
-        detailStatus="success"
-        onRetry={() => undefined}
-        onClose={() => undefined}
-        storeOpen={storeOpen}
-        showAddedToast={false}
-        onFavoriteToggle={() => undefined}
-      />
-    </StorefrontLookProvider>
+    <ProductModal
+      product={product}
+      detail={product}
+      detailStatus="success"
+      onRetry={() => undefined}
+      onClose={() => undefined}
+      storeOpen={storeOpen}
+      showAddedToast={false}
+      onFavoriteToggle={() => undefined}
+    />
   );
 }
 
@@ -95,7 +90,7 @@ beforeEach(() => {
   useCartStore.setState({ storeId: null, storeSlug: null, items: [], couponCode: null });
 });
 
-describe('produto no visual novo', () => {
+describe('produto', () => {
   it('leva ao grupo que falta em vez de apagar o botão', () => {
     render(modal());
     const add = screen.getByRole('button', { name: /^Adicionar/ });
@@ -162,16 +157,5 @@ describe('produto no visual novo', () => {
   it('com a loja fechada o botão continua desligado', () => {
     render(modal({ storeOpen: false }));
     expect(screen.getByRole('button', { name: 'Loja fechada' })).toBeDisabled();
-  });
-
-  it('com a chave desligada mantém o botão apagado e a mensagem de sempre', () => {
-    render(modal({ newLook: false }));
-
-    expect(screen.getByRole('button', { name: /^Adicionar/ })).toBeDisabled();
-    expect(
-      screen.getByText('Escolha as opções obrigatórias em: Ponto da carne.'),
-    ).toBeInTheDocument();
-    expect(document.querySelector('.storefront-option-group')).toBeNull();
-    expect(screen.getByText('Obrigatório')).toHaveClass('storefront-selection-badge');
   });
 });

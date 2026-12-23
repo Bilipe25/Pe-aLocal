@@ -144,7 +144,9 @@ describe('detalhe fullscreen do produto', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('R$ 28,00');
     expect(screen.getByText('Molho, mussarela e calabresa')).toBeInTheDocument();
     expect(screen.getByText('Até 2 sabores')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Escolha o tamanho' })).toBeDisabled();
+    // Sem tamanho, o botão mostra onde falta em vez de ficar apagado.
+    fireEvent.click(screen.getByRole('button', { name: 'Escolha o tamanho' }));
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
 
     fireEvent.click(screen.getByRole('radio', { name: /Grande/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Calabresa/ }));
