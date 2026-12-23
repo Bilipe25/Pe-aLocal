@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CartView } from '@/components/storefront/cart-view';
 import { ComboConfigurator } from '@/components/storefront/storefront-offers';
+import { resetCartQuoteForTests } from '@/lib/checkout/quote-handoff';
 import { useCartStore, type CartItem } from '@/stores/cart-store';
 
 const mocks = vi.hoisted(() => ({ push: vi.fn(), fetchQuote: vi.fn() }));
@@ -53,6 +54,7 @@ function answer() {
 }
 
 beforeEach(() => {
+  resetCartQuoteForTests();
   vi.clearAllMocks();
   respond = [];
   minOrderValue = 0;
@@ -140,27 +142,23 @@ describe('sacola', () => {
     expect(total()).toMatch(/45,00/);
   });
 
-  it('guarda o toque em Continuar e só avança depois da confirmação', async () => {
+  it('Continuar não espera a confirmação dos valores', async () => {
     await renderCart();
     increase('Refrigerante');
     fireEvent.click(screen.getByRole('link', { name: /Continuar/ }));
-
-    expect(mocks.push).not.toHaveBeenCalled();
-    expect(screen.getByText('Confirmando os valores…')).toBeInTheDocument();
+    expect(screen.queryByText('Confirmando os valores…')).toBeNull();
+    expect(screen.getByRole('link', { name: /Continuar/ })).not.toHaveAttribute('aria-busy');
     await waitFor(() => expect(respond).toHaveLength(1));
     await answer();
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/loja/checkout'));
   });
 
-  it('descarta o toque guardado quando a resposta impede o pedido', async () => {
+  it('bloqueia o Continuar quando a resposta impede o pedido', async () => {
     await renderCart();
     fireEvent.click(screen.getByRole('button', { name: 'Remover X-Bacon da sacola' }));
     minOrderValue = 2000;
-    fireEvent.click(screen.getByRole('link', { name: /Continuar/ }));
     await waitFor(() => expect(respond).toHaveLength(1));
     await answer();
 
-    expect(mocks.push).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /Faltam.*15,00/ })).toBeDisabled();
   });
 

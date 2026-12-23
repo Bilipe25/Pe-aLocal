@@ -23,9 +23,9 @@ interface CartCheckoutLinkProps {
 }
 
 /**
- * Botão de continuar da sacola. Não trava enquanto os valores são confirmados: o
- * toque fica guardado e a página avança assim que o servidor responde. Se a
- * resposta impedir o pedido, a sacola troca este botão e o toque é descartado.
+ * Botão de continuar da sacola. Vai ao finalizar na hora do toque: lá o valor termina
+ * de ser confirmado e o envio só libera com o total certo. Na mesa (sem `prepare`) o
+ * toque fica guardado e a página avança quando o servidor responde.
  */
 export function CartCheckoutLink({
   href,
@@ -45,13 +45,11 @@ export function CartCheckoutLink({
     router.push(href);
   }, [href, queued, router, updating]);
 
-  // A sacola já baixa o código ao abrir. A página com os dados só vem depois do valor
-  // confirmado, para não disputar o servidor com ele.
-  // Quem tocou antes já vai sair, então a página pode vir junto.
-  const ready = Boolean(prepare) && (!updating || queued);
+  // A página já vem com os dados enquanto o valor é confirmado: o toque não espera nenhum dos dois.
+  const ready = Boolean(prepare);
 
   useEffect(() => {
-    if (!ready || !prepare) return;
+    if (!prepare) return;
     const load = () => void prepare().catch(() => undefined);
     if (typeof window.requestIdleCallback === 'function') {
       const id = window.requestIdleCallback(load, { timeout: 1_500 });
@@ -59,7 +57,7 @@ export function CartCheckoutLink({
     }
     const timer = window.setTimeout(load, 200);
     return () => window.clearTimeout(timer);
-  }, [prepare, ready]);
+  }, [prepare]);
 
   return (
     <Button asChild className="storefront-primary-action storefront-cart-continue">
@@ -71,7 +69,7 @@ export function CartCheckoutLink({
         aria-busy={queued || undefined}
         onClick={(event) => {
           onContinue?.();
-          if (!updating) {
+          if (!updating || prepare) {
             markLeavingCart();
             return;
           }

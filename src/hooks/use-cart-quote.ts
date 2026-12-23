@@ -6,7 +6,8 @@ import { cartItemToCheckoutLine } from '@/lib/checkout/cart-intent';
 import type { CartItem } from '@/stores/cart-store';
 import type { CheckoutQuoteDto } from '@/types/storefront';
 import { fetchQuote } from '@/lib/checkout/fetch-quote';
-import { rememberCartQuote } from '@/lib/checkout/quote-handoff';
+import { readCartQuote, rememberCartQuote, trackCartQuote } from '@/lib/checkout/quote-handoff';
+import { isLeavingCart } from '@/lib/navigation/cart-to-checkout';
 
 export type CartFulfillmentModality = 'DELIVERY' | 'PICKUP' | 'DINE_IN';
 export type CartQuoteStatus = 'idle' | 'waiting' | 'loading' | 'success' | 'error';
@@ -23,6 +24,8 @@ interface UseCartQuoteInput {
   scheduledFor?: string | null;
   /** Região escolhida na sacola, para a taxa e o total já saírem certos. */
   deliveryZoneId?: string | null;
+  /** CEP já conhecido (só números): a taxa sai do endereço de verdade. */
+  deliveryPostalCode?: string | null;
 }
 
 function responseErrorMessage(payload: unknown) {
@@ -47,33 +50,43 @@ export function useCartQuote({
   quoteEndpoint,
   scheduledFor,
   deliveryZoneId,
+  deliveryPostalCode,
 }: UseCartQuoteInput) {
-  const [quote, setQuote] = useState<CheckoutQuoteDto | null>(null);
-  const [quotedItems, setQuotedItems] = useState<CartItem[]>([]);
-  const [quotedModality, setQuotedModality] = useState<CartFulfillmentModality | null>(null);
-  const itemsRef = useRef(items);
-  const [status, setStatus] = useState<CartQuoteStatus>('idle');
-  const [error, setError] = useState<string | null>(null);
-  const [resolvedRequestKey, setResolvedRequestKey] = useState<string | null>(null);
-  const [retryKey, setRetryKey] = useState(0);
-  const hasRequestedRef = useRef(false);
-  // Recarga de fundo (foco, volta para a aba, a cada minuto): mantém os valores e o
-  // botão de checkout na tela. Antes o botão sumia justamente no toque que trazia
-  // o foco de volta para a página, e o primeiro toque se perdia.
-  const backgroundRefreshRef = useRef(false);
-  const successfulRequestKeyRef = useRef<string | null>(null);
   const requestBody = useMemo(() => {
     const normalizedCouponCode = couponCode?.trim().toUpperCase();
     return {
       ...(modality === 'DINE_IN' ? {} : { modality }),
       ...(modality === 'DELIVERY' && deliveryZoneId ? { deliveryZoneId } : {}),
+      ...(modality === 'DELIVERY' && deliveryPostalCode ? { deliveryPostalCode } : {}),
       couponCode: normalizedCouponCode || undefined,
       ...(modality !== 'DINE_IN' && scheduledFor ? { scheduledFor } : {}),
       items: items.map(cartItemToCheckoutLine),
     };
-  }, [couponCode, deliveryZoneId, items, modality, scheduledFor]);
+  }, [couponCode, deliveryPostalCode, deliveryZoneId, items, modality, scheduledFor]);
   const requestKey = useMemo(() => JSON.stringify(requestBody), [requestBody]);
   const canRequest = enabled && items.length > 0;
+  // Voltou do finalizar com o mesmo pedido: o valor confirmado há pouco já aparece.
+  const [known] = useState(() =>
+    canRequest && !quoteEndpoint ? readCartQuote(storeSlug, requestBody) : null,
+  );
+  const [quote, setQuote] = useState<CheckoutQuoteDto | null>(known);
+  const [quotedItems, setQuotedItems] = useState<CartItem[]>(known ? items : []);
+  const [quotedModality, setQuotedModality] = useState<CartFulfillmentModality | null>(
+    known ? modality : null,
+  );
+  const itemsRef = useRef(items);
+  const [status, setStatus] = useState<CartQuoteStatus>(known ? 'success' : 'idle');
+  const [error, setError] = useState<string | null>(null);
+  const [resolvedRequestKey, setResolvedRequestKey] = useState<string | null>(
+    known ? requestKey : null,
+  );
+  const [retryKey, setRetryKey] = useState(0);
+  const hasRequestedRef = useRef(false);
+  // Recarga de fundo (foco, volta para a aba, a cada minuto): mantém os valores e o
+  // botão de checkout na tela. Antes o botão sumia justamente no toque que trazia
+  // o foco de volta para a página, e o primeiro toque se perdia.
+  const backgroundRefreshRef = useRef(known !== null);
+  const successfulRequestKeyRef = useRef<string | null>(known ? requestKey : null);
 
   useEffect(() => {
     itemsRef.current = items;
@@ -85,13 +98,14 @@ export function useCartQuote({
       return;
     }
 
+    let active = true;
     const controller = new AbortController();
     // A primeira cotação também completa imagens ausentes de carrinhos antigos: ela
     // precisa começar imediatamente. As alterações seguintes continuam agrupadas.
     const delay = hasRequestedRef.current && retryKey === 0 ? 250 : 0;
     const silent = backgroundRefreshRef.current && successfulRequestKeyRef.current === requestKey;
     backgroundRefreshRef.current = false;
-    const timer = window.setTimeout(async () => {
+    const load = async (): Promise<CheckoutQuoteDto | null> => {
       hasRequestedRef.current = true;
       if (!silent) {
         successfulRequestKeyRef.current = null;
@@ -116,8 +130,7 @@ export function useCartQuote({
         );
         const payload: unknown = await response.json().catch(() => null);
         if (!response.ok) throw new Error(responseErrorMessage(payload));
-        if (controller.signal.aborted) return;
-        setQuote(payload as CheckoutQuoteDto);
+        if (controller.signal.aborted) return null;
         if (!quoteEndpoint) {
           rememberCartQuote(
             storeSlug,
@@ -125,15 +138,18 @@ export function useCartQuote({
             payload as CheckoutQuoteDto,
           );
         }
+        if (!active) return payload as CheckoutQuoteDto;
+        setQuote(payload as CheckoutQuoteDto);
         setQuotedItems(itemsRef.current);
         setQuotedModality(modality);
         setStatus('success');
         setError(null);
         successfulRequestKeyRef.current = requestKey;
+        return payload as CheckoutQuoteDto;
       } catch (caught) {
-        if (controller.signal.aborted) return;
+        if (!active || controller.signal.aborted) return null;
         // Falha numa recarga de fundo não apaga valores que já estavam certos.
-        if (silent) return;
+        if (silent) return null;
         setQuote(null);
         setStatus('error');
         setError(
@@ -143,12 +159,25 @@ export function useCartQuote({
               ? caught.message
               : 'Não foi possível atualizar os valores agora.',
         );
+        return null;
+      }
+    };
+    const timer = window.setTimeout(() => {
+      const result = load();
+      if (!quoteEndpoint) {
+        trackCartQuote(
+          storeSlug,
+          JSON.parse(requestKey) as Parameters<typeof trackCartQuote>[1],
+          result,
+        );
       }
     }, delay);
 
     return () => {
+      active = false;
       window.clearTimeout(timer);
-      controller.abort();
+      // Indo para o finalizar, o cálculo em andamento segue: a próxima tela o aproveita.
+      if (!isLeavingCart()) controller.abort();
     };
   }, [canRequest, modality, quoteEndpoint, requestKey, retryKey, revision, storeSlug]);
 

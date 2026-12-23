@@ -47,6 +47,11 @@ export default async function StorePrivacyPage({
           <ul className="text-text-secondary mt-2 list-disc space-y-1 pl-5">
             <li>Nome e telefone usados nos pedidos.</li>
             <li>Endereços de entrega dos pedidos feitos com essa opção ligada.</li>
+            <li>
+              Neste celular: nome, telefone e o último endereço, por 90 dias depois do último
+              pedido. Quem usar o mesmo celular pode ver esses dados. Para apagá-los, toque em
+              “Esquecer” ao finalizar um pedido.
+            </li>
             <li>Os pedidos, porque a loja precisa deles para o caixa e as notas.</li>
             <li>Se você criar conta: o e-mail de acesso, favoritos e preferências.</li>
           </ul>

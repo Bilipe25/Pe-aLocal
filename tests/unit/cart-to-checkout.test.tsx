@@ -20,10 +20,13 @@ import { useCartQuote } from '@/hooks/use-cart-quote';
 import { useCheckoutQuote } from '@/hooks/use-checkout-quote';
 import {
   readCartQuote,
+  readPendingCartQuote,
   rememberCartQuote,
   rememberConfirmedPostalCode,
   resetCartQuoteForTests,
+  trackCartQuote,
 } from '@/lib/checkout/quote-handoff';
+import { markLeavingCart } from '@/lib/navigation/cart-to-checkout';
 import type { CheckoutQuoteInput } from '@/schemas/checkout';
 import type { CheckoutQuoteDto } from '@/types/storefront';
 
@@ -39,6 +42,7 @@ const input: CheckoutQuoteInput = { modality: 'PICKUP', items: [line] };
 const quote = (total: number, canCheckout = true) =>
   ({ total, canCheckout, issues: [], lines: [] }) as unknown as CheckoutQuoteDto;
 const known = (request: Partial<CheckoutQuoteInput>) => readCartQuote('loja', request);
+const pending = (request: Partial<CheckoutQuoteInput>) => readPendingCartQuote('loja', request);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -67,33 +71,28 @@ describe('preparar o finalizar com a sacola aberta', () => {
   );
   const flush = () => act(async () => void (await vi.advanceTimersByTimeAsync(2_000)));
 
-  it('espera o valor confirmado e então traz a página e o código', async () => {
-    const { rerender } = render(link({ updating: true }));
-    await flush();
-    expect(screen.getByRole('link')).toHaveAttribute('data-prefetch', 'null');
-    expect(prepare).not.toHaveBeenCalled();
-
-    rerender(link({}));
+  it('traz a página e o código sem esperar o valor', async () => {
+    render(link({ updating: true }));
     await flush();
     expect(screen.getByRole('link')).toHaveAttribute('data-prefetch', 'true');
     expect(prepare).toHaveBeenCalledOnce();
   });
 
-  it('quem toca antes da confirmação já adianta a página e segue sozinho', async () => {
-    const { rerender } = render(link({ updating: true }));
-    fireEvent.click(screen.getByRole('link'));
-    await flush();
-    expect(screen.getByRole('link')).toHaveAttribute('data-prefetch', 'true');
-    expect(prepare).toHaveBeenCalledOnce();
-    expect(mocks.push).not.toHaveBeenCalled();
-    rerender(link({}));
-    expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/loja/checkout');
+  it('quem toca antes da confirmação sai na hora, sem ficar preso na sacola', () => {
+    render(link({ updating: true }));
+    // `true`: ninguém impediu o link de navegar.
+    expect(fireEvent.click(screen.getByRole('link'))).toBe(true);
+    expect(screen.queryByText('Confirmando os valores…')).toBeNull();
   });
 
   it('na mesa, mantém o comportamento de antes', async () => {
-    render(link({ prepare: undefined }));
+    const { rerender } = render(link({ prepare: undefined, updating: true }));
     await flush();
     expect(screen.getByRole('link')).toHaveAttribute('data-prefetch', 'null');
+    expect(fireEvent.click(screen.getByRole('link'))).toBe(false);
+    expect(mocks.push).not.toHaveBeenCalled();
+    rerender(link({ prepare: undefined }));
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/loja/checkout');
   });
 });
 
@@ -171,9 +170,67 @@ describe('total da sacola no finalizar', () => {
     await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
     expect(readCartQuote('loja', input)).toBeNull();
     table.unmount();
-    cart();
+    const store = cart();
     await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
     expect(readCartQuote('loja', input)?.total).toBe(1000);
+
+    // De volta à sacola com o mesmo pedido, o valor já está lá.
+    store.unmount();
+    expect(cart().result.current).toMatchObject({ status: 'success', quote: { total: 1000 } });
+  });
+
+  it('o finalizar aproveita o cálculo que a sacola já esperava, sem pedir outro', async () => {
+    let answer!: (response: Response) => void;
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init: RequestInit) => {
+        signal = init.signal ?? undefined;
+        return new Promise<Response>((resolve) => (answer = resolve));
+      }),
+    );
+    document.body.innerHTML = '<div class="storefront-theme"></div>';
+    const items = [{ id: 'line', productId: 'p', productName: 'P', basePrice: 1000 }].map(
+      (item) => ({ ...item, unitPrice: 1000, quantity: 1, notes: '', selectedOptions: [] }),
+    );
+    const cart = renderHook(() =>
+      useCartQuote({ storeSlug: 'loja', items, revision: 1, modality: 'PICKUP' }),
+    );
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
+    markLeavingCart();
+    cart.unmount();
+    expect(signal?.aborted).toBe(false);
+
+    const { result } = renderHook(() =>
+      useCheckoutQuote({
+        storeSlug: 'loja',
+        input,
+        readKnownQuote: known,
+        readPendingQuote: pending,
+      }),
+    );
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)));
+    expect(result.current.isCurrent).toBe(false);
+    await act(async () => {
+      answer(Response.json(quote(1500)));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(result.current).toMatchObject({ isCurrent: true, quote: { total: 1500 } });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it('se o cálculo da sacola falhar, o finalizar pede o seu', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(quote(1500))),
+    );
+    trackCartQuote('loja', input, Promise.resolve(null));
+    const { result } = renderHook(() =>
+      useCheckoutQuote({ storeSlug: 'loja', input, readPendingQuote: pending }),
+    );
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(result.current).toMatchObject({ isCurrent: true, quote: { total: 1500 } });
   });
 });
 

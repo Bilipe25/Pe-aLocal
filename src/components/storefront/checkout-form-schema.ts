@@ -162,10 +162,7 @@ export const checkoutFormSchema = object({
 
 export type CheckoutFormValues = Infer<typeof checkoutFormSchema>;
 
-export function formatPostalCode(value: string) {
-  const digits = value.replace(/\D/g, '').slice(0, 8);
-  return digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
-}
+export { formatPostalCode } from '@/lib/checkout/postal-code';
 
 /** O que ainda falta para enviar, com as mesmas regras da validação e na ordem da tela. */
 export function missingCheckoutFields(values: CheckoutFormValues): string[] {

@@ -12,6 +12,12 @@ import {
   writeCheckoutDraft,
 } from '@/lib/checkout/checkout-draft';
 import { readLastFulfillment } from '@/lib/checkout/last-fulfillment';
+import { resetCartQuoteForTests } from '@/lib/checkout/quote-handoff';
+import {
+  readSavedCustomer,
+  SAVED_CUSTOMER_TTL_MS,
+  writeSavedCustomer,
+} from '@/lib/checkout/saved-customer';
 import {
   clearPaymentReportToken,
   readPaymentReportToken,
@@ -275,6 +281,7 @@ async function readyToSendAfterName() {
 describe('finalizar pedido', () => {
   beforeEach(() => {
     clearVisitorMemory();
+    resetCartQuoteForTests();
     vi.clearAllMocks();
     cartState.couponCode = null;
     Object.defineProperty(window, 'sessionStorage', {
@@ -452,6 +459,130 @@ describe('finalizar pedido', () => {
     fireEvent.click(sendButton());
     await waitFor(() => expect(mocks.createOrderAction).toHaveBeenCalledOnce());
     expect(mocks.createOrderAction.mock.calls[0]![1]).toMatchObject({ saveCustomerData: false });
+    expect(readSavedCustomer('store-1')).toBeNull();
+  });
+
+  describe('dados guardados no celular', () => {
+    const saved = {
+      name: 'Ana Lima',
+      phone: '(11) 99999-9951',
+      address: {
+        zoneId: ZONE_ID,
+        postalCode: '80000000',
+        street: 'Rua das Flores',
+        number: '120',
+        neighborhood: '',
+        complement: 'Apto 3',
+        reference: '',
+      },
+    };
+
+    it('ficam depois do envio, só nesta loja e por 90 dias', async () => {
+      handOff('DELIVERY', ZONE_ID);
+      renderCheckout();
+      fillCustomer();
+      fillAddress();
+      await readyToSend(/25,00/);
+      expect(readSavedCustomer('store-1')).toBeNull();
+      fireEvent.click(sendButton());
+      await screen.findByText('Abrindo o Pix…');
+      expect(readSavedCustomer('store-1')).toEqual({
+        name: 'Cliente Teste',
+        phone: '(11) 99999-9951',
+        address: { ...saved.address, complement: '' },
+      });
+      expect(readSavedCustomer('outra')).toBeNull();
+      expect(readSavedCustomer('store-1', Date.now() + SAVED_CUSTOMER_TTL_MS + 1)).toBeNull();
+    });
+
+    it('no pedido seguinte é só conferir e enviar, sem consultar o reconhecimento', async () => {
+      writeSavedCustomer('store-1', saved);
+      handOff('DELIVERY', ZONE_ID);
+      renderCheckout({ expectsDeviceRecognition: true });
+      await readyToSend(/25,00/);
+      expect(screen.getByText('Ana Lima')).toBeVisible();
+      expect(screen.getByRole('heading', { name: 'Rua das Flores, 120' })).toBeVisible();
+      expect(screen.queryByRole('textbox', { name: 'CEP' })).toBeNull();
+      expect(screen.queryByRole('switch')).toBeNull();
+      expect(calls('/recognition', 'GET')).toHaveLength(0);
+
+      fireEvent.click(sendButton());
+      await waitFor(() => expect(mocks.createOrderAction).toHaveBeenCalledOnce());
+      expect(mocks.createOrderAction.mock.calls[0]![1]).toMatchObject({
+        identityMode: 'VISITOR',
+        customerName: 'Ana Lima',
+        customerPhone: '(11) 99999-9951',
+        deliveryAddress: { postalCode: '80000000', street: 'Rua das Flores', complement: 'Apto 3' },
+      });
+    });
+
+    it('dá para alterar o nome e o endereço, já preenchidos', async () => {
+      writeSavedCustomer('store-1', saved);
+      handOff('DELIVERY', ZONE_ID);
+      renderCheckout();
+      fireEvent.click(await screen.findByRole('button', { name: /^Alterar/ }));
+      expect(field('Nome')).toHaveValue('Ana Lima');
+      fireEvent.click(screen.getByRole('button', { name: /^Trocar/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Alterar o endereço' }));
+      expect(field('CEP')).toHaveValue('80000-000');
+      expect(field('Rua')).toHaveValue('Rua das Flores');
+      type('Número', '99');
+      expect(screen.getByRole('switch', { name: /Salvar este endereço/ })).toBeChecked();
+    });
+
+    it('com outro bairro na sacola, pede o endereço e mantém o nome', async () => {
+      writeSavedCustomer('store-1', saved);
+      handOff('DELIVERY', OTHER_ID);
+      renderCheckout();
+      expect(await screen.findByText('Ana Lima')).toBeVisible();
+      expect(field('CEP')).toHaveValue('');
+      expect(field('Rua')).toHaveValue('');
+    });
+
+    it('CEP que a loja deixou de atender abre o campo para corrigir', async () => {
+      changeQuote = (next) => ({
+        ...next,
+        canCheckout: false,
+        issues: [{ code: 'OUTSIDE_DELIVERY_AREA', message: 'Fora da área.' }],
+      });
+      writeSavedCustomer('store-1', saved);
+      handOff('DELIVERY', ZONE_ID);
+      renderCheckout();
+      expect(await screen.findByText('Fora da área.')).toBeVisible();
+      expect(field('CEP')).toHaveValue('80000-000');
+    });
+
+    it('retirada não apaga o endereço guardado', async () => {
+      writeSavedCustomer('store-1', saved);
+      handOff('PICKUP');
+      renderCheckout();
+      await readyToSend(/20,00/);
+      fireEvent.click(sendButton());
+      await screen.findByText('Abrindo o Pix…');
+      expect(readSavedCustomer('store-1')).toEqual(saved);
+    });
+
+    it('"Esquecer" apaga do celular e da tela', async () => {
+      writeSavedCustomer('store-1', saved);
+      handOff('DELIVERY', ZONE_ID);
+      renderCheckout();
+      fireEvent.click(await screen.findByRole('button', { name: /^Esquecer/ }));
+      await waitFor(() => expect(field('Nome')).toHaveValue(''));
+      expect(field('Rua')).toHaveValue('');
+      expect(field('CEP')).toHaveValue('');
+      expect(readSavedCustomer('store-1')).toBeNull();
+      expect(screen.getByRole('switch', { name: /Lembrar meus dados/ })).not.toBeChecked();
+    });
+
+    it('quem entra com a conta usa os dados dela, e os do celular saem', async () => {
+      writeSavedCustomer('store-1', saved);
+      handOff('PICKUP');
+      renderCheckout({
+        initialAuthenticatedCustomer: { name: 'Bia Souza', phone: '(11) 98888-7777' } as never,
+      });
+      expect(await screen.findByText('Bia Souza')).toBeVisible();
+      expect(readSavedCustomer('store-1')).toBeNull();
+    });
   });
 
   it('apagar o complemento não fecha o campo em uso', async () => {
@@ -784,7 +915,7 @@ describe('finalizar pedido', () => {
     renderCheckout();
     await waitFor(() => expect(mocks.setCouponCode).toHaveBeenCalledWith(''));
     expect(mocks.setCouponCode).not.toHaveBeenCalledWith('BEMVINDO10');
-    expect(lastQuote()).toMatchObject({ deliveryZoneId: ZONE_ID });
+    await waitFor(() => expect(lastQuote()).toMatchObject({ deliveryZoneId: ZONE_ID }));
   });
 
   it('erro ao calcular aparece como é, sem culpar o endereço, e dá para tentar de novo', async () => {

@@ -11,6 +11,7 @@ import {
   getLoadedCheckoutForm,
   loadCheckoutForm,
 } from '@/components/storefront/checkout-form-preload';
+import { readSavedCustomer } from '@/lib/checkout/saved-customer';
 import { StorefrontCheckoutFormLoading } from '@/components/storefront/storefront-tab-loading';
 
 type CheckoutFormLoaderProps = Omit<
@@ -51,7 +52,10 @@ export function CheckoutFormLoader(props: CheckoutFormLoaderProps) {
 
   useEffect(() => {
     let active = true;
-    const request = startAutomaticRecognition(props.storeSlug);
+    // Com os dados no próprio celular não há o que perguntar ao servidor.
+    const request = readSavedCustomer(props.storeId)
+      ? Promise.resolve(null)
+      : startAutomaticRecognition(props.storeSlug);
     queueMicrotask(() => {
       if (active) {
         setAutomaticRecognitionBootstrap({ storeSlug: props.storeSlug, request });
@@ -61,7 +65,7 @@ export function CheckoutFormLoader(props: CheckoutFormLoaderProps) {
     return () => {
       active = false;
     };
-  }, [props.storeSlug]);
+  }, [props.storeId, props.storeSlug]);
 
   return (
     <Form

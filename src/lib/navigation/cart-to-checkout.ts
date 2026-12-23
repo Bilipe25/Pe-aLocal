@@ -3,6 +3,11 @@ const MARK_MAX_AGE_MS = 8_000;
 
 let forget: (() => void) | undefined;
 
+/** O cliente tocou em continuar e a página está trocando. */
+export function isLeavingCart() {
+  return forget !== undefined;
+}
+
 /**
  * Marca que o finalizar vem da sacola: só nesse caminho o conteúdo entra deslizando
  * (`data-from-cart` em storefront.css). Recarregar, abrir por link ou voltar do pedido

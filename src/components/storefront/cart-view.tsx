@@ -9,6 +9,8 @@ import { cartItemToCheckoutLine } from '@/lib/checkout/cart-intent';
 import { readVisitorMemory, rememberVisitor } from '@/lib/checkout/visitor-memory';
 import { fetchQuote } from '@/lib/checkout/fetch-quote';
 import { rememberConfirmedPostalCode } from '@/lib/checkout/quote-handoff';
+import { formatPostalCode } from '@/lib/checkout/postal-code';
+import { postalCodeDigits } from '@/lib/checkout/saved-customer';
 import { estimateCart } from '@/features/storefront/cart-estimate';
 import { presentCartCombo } from '@/features/storefront/cart-offer-presentation';
 import { RepeatOrderNotice } from '@/components/storefront/repeat-order-notice';
@@ -231,7 +233,7 @@ export function CartView({
   const couponPanelId = useId();
   const couponErrorId = useId();
   const [zoneSheetOpen, setZoneSheetOpen] = useState(false);
-  const fulfillment = useCartFulfillment(storeId, fulfillmentOptions);
+  const chosenFulfillment = useCartFulfillment(storeId, fulfillmentOptions);
   const offersDependOnModality = useOffersDependOnModality(
     fulfillmentOptions?.offersDependOnModality,
   );
@@ -255,7 +257,7 @@ export function CartView({
 
   const quoteModality: CartFulfillmentModality =
     quoteModalityOverride ??
-    fulfillment?.modality ??
+    chosenFulfillment?.modality ??
     (pickupEnabled ? 'PICKUP' : deliveryEnabled ? 'DELIVERY' : 'PICKUP');
   const [skippedSlots, setSkippedSlots] = useState(0);
   const previewSlot =
@@ -269,7 +271,8 @@ export function CartView({
     enabled: cartHydrated,
     quoteEndpoint,
     scheduledFor: previewSlot?.startsAt ?? null,
-    deliveryZoneId: fulfillment?.quoteZoneId ?? null,
+    deliveryZoneId: chosenFulfillment?.quoteZoneId ?? null,
+    deliveryPostalCode: chosenFulfillment?.address?.postalCode ?? null,
   });
   useEffect(() => {
     if (quoteState.status !== 'success' || !quoteState.quote) return;
@@ -306,6 +309,22 @@ export function CartView({
   // os valores estimados na hora. No atual, a sacola volta aos preços guardados.
   const estimating = updating;
   const quote = estimating ? quoteState.lastQuote : quoteState.quote;
+  const feeByDistance =
+    chosenFulfillment?.modality === 'DELIVERY' &&
+    chosenFulfillment.options.deliveryFeeMode === 'DISTANCE' &&
+    chosenFulfillment.address !== null;
+  // O CEP guardado não serviu para a distância: o cliente informa outro no finalizar.
+  const addressRefused =
+    feeByDistance &&
+    Boolean(
+      quote?.issues.some(
+        ({ code }) => code === 'OUTSIDE_DELIVERY_AREA' || code === 'DELIVERY_ZONE_REQUIRED',
+      ),
+    );
+  const fulfillment =
+    chosenFulfillment && addressRefused
+      ? { ...chosenFulfillment, feeDependsOnAddress: true }
+      : chosenFulfillment;
   // A taxa da última resposta só serve se era para esta mesma entrega.
   const quotedThisDelivery =
     quote !== null &&
@@ -319,8 +338,11 @@ export function CartView({
         couponCode,
         // Ofertas não dependem do bairro: trocar de região só troca a taxa.
         deliveryFee: fulfillment && !quotedThisDelivery ? fulfillment.knownFee : undefined,
+        // A taxa por distância só o servidor sabe: sem ela, o total espera.
         sameModality:
-          quoteState.lastQuoteMatchesModality || (fulfillment !== null && !offersDependOnModality),
+          !(feeByDistance && !quotedThisDelivery) &&
+          (quoteState.lastQuoteMatchesModality ||
+            (fulfillment !== null && !offersDependOnModality)),
       })
     : null;
   const quoteLines = useMemo(
@@ -581,7 +603,7 @@ export function CartView({
     : fulfillment
       ? fulfillment.modality === 'PICKUP'
         ? 'Retirada na loja'
-        : fulfillment.zone
+        : fulfillment.zone && !fulfillment.address?.street
           ? 'Entrega no seu bairro'
           : fulfillment.feeDependsOnAddress
             ? 'Entrega · a taxa sai pelo CEP'
@@ -720,10 +742,16 @@ export function CartView({
                   );
                 if (!signal.aborted) {
                   rememberConfirmedPostalCode(storeSlug, zone.id, postalCode);
+                  const typed = readVisitorMemory(storeId);
                   rememberVisitor(storeId, {
-                    ...readVisitorMemory(storeId),
+                    ...typed,
+                    // Outro CEP é outro endereço: a rua digitada antes não vale para ele.
+                    address:
+                      postalCodeDigits(typed?.deliveryPostalCode) === postalCode
+                        ? typed?.address
+                        : undefined,
                     deliveryZoneId: zone.id,
-                    deliveryPostalCode: postalCode.slice(0, 5) + '-' + postalCode.slice(5),
+                    deliveryPostalCode: formatPostalCode(postalCode),
                   });
                 }
                 return zone;
