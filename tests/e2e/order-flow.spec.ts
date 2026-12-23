@@ -82,7 +82,7 @@ test.describe.serial('compra publica e acompanhamento', () => {
       if (
         !submittedAction &&
         request.method() === 'POST' &&
-        request.headers()['next-action'] &&
+        new URL(request.url()).pathname.endsWith('/checkout/order') &&
         body
       ) {
         submittedAction = {

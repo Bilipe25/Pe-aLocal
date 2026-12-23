@@ -30,6 +30,7 @@ import { canOfferOrderClaim } from '@/server/services/consumer-auth.service';
 import { privateCustomerOrderChannel } from '@/lib/pusher/customer-channel';
 import {
   getPublicPaymentStatusLabel,
+  secondsUntil,
   toCustomerOrderTrackingState,
 } from '@/server/services/customer-order-tracking.service';
 import { getPublicVapidKey } from '@/lib/web-push/config';
@@ -204,6 +205,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
           qrCode: order.mercadoPagoPayment.qrCode,
           ticketUrl: order.mercadoPagoPayment.ticketUrl,
           expiresAt: order.mercadoPagoPayment.expiresAt?.toISOString() ?? null,
+          remainingSeconds: secondsUntil(order.mercadoPagoPayment.expiresAt),
         }}
       />
     ) : null;

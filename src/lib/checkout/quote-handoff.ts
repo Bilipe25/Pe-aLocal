@@ -10,7 +10,19 @@ const HANDOFF_MAX_AGE_MS = 60_000;
 
 type QuoteRequest = Partial<CheckoutQuoteInput>;
 
-let latest: { storeSlug: string; key: string; quote: CheckoutQuoteDto; at: number } | null = null;
+let latest: {
+  storeSlug: string;
+  request: QuoteRequest;
+  quote: CheckoutQuoteDto;
+  at: number;
+} | null = null;
+
+/** Cálculo que a sacola ainda esperava quando o cliente tocou em continuar. */
+let pending: {
+  storeSlug: string;
+  request: QuoteRequest;
+  result: Promise<CheckoutQuoteDto | null>;
+} | null = null;
 
 /** Último CEP que o servidor confirmou neste bairro: com ele, a taxa é a do bairro. */
 let confirmed: { storeSlug: string; zoneId: string; postalCode: string } | null = null;
@@ -19,7 +31,7 @@ export function rememberConfirmedPostalCode(storeSlug: string, zoneId: string, p
   confirmed = { storeSlug, zoneId, postalCode };
 }
 
-/** A sacola calcula pelo bairro; o checkout manda também o CEP. */
+/** Quando a sacola só sabe o bairro, o checkout manda também o CEP. */
 function withoutConfirmedPostalCode(storeSlug: string, request: QuoteRequest): QuoteRequest {
   return confirmed?.storeSlug === storeSlug &&
     confirmed.zoneId === request.deliveryZoneId &&
@@ -42,22 +54,51 @@ function quoteKey(request: QuoteRequest) {
   ]);
 }
 
+function sameRequest(storeSlug: string, first: QuoteRequest, second: QuoteRequest) {
+  return (
+    quoteKey(withoutConfirmedPostalCode(storeSlug, first)) ===
+    quoteKey(withoutConfirmedPostalCode(storeSlug, second))
+  );
+}
+
 export function rememberCartQuote(
   storeSlug: string,
   request: QuoteRequest,
   quote: CheckoutQuoteDto,
 ) {
-  latest = { storeSlug, key: quoteKey(request), quote, at: Date.now() };
+  latest = { storeSlug, request, quote, at: Date.now() };
 }
 
 export function readCartQuote(storeSlug: string, request: QuoteRequest): CheckoutQuoteDto | null {
   if (!latest || latest.storeSlug !== storeSlug) return null;
   if (Date.now() - latest.at > HANDOFF_MAX_AGE_MS) return null;
-  const key = quoteKey(withoutConfirmedPostalCode(storeSlug, request));
-  return latest.quote.canCheckout && latest.key === key ? latest.quote : null;
+  return latest.quote.canCheckout && sameRequest(storeSlug, latest.request, request)
+    ? latest.quote
+    : null;
+}
+
+/** `result` nunca falha: devolve `null` quando o cálculo não veio. */
+export function trackCartQuote(
+  storeSlug: string,
+  request: QuoteRequest,
+  result: Promise<CheckoutQuoteDto | null>,
+) {
+  const tracked = { storeSlug, request, result };
+  pending = tracked;
+  void result.then(() => {
+    if (pending === tracked) pending = null;
+  });
+}
+
+/** O checkout espera o cálculo já em andamento em vez de pedir outro igual. */
+export function readPendingCartQuote(storeSlug: string, request: QuoteRequest) {
+  return pending?.storeSlug === storeSlug && sameRequest(storeSlug, pending.request, request)
+    ? pending.result
+    : null;
 }
 
 export function resetCartQuoteForTests() {
   latest = null;
+  pending = null;
   confirmed = null;
 }

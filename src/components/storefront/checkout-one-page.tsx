@@ -38,6 +38,7 @@ import {
   resolveCartFulfillment,
   type CartFulfillmentOptions,
 } from '@/features/storefront/cart-fulfillment';
+import { postalCodeDigits, type SavedCustomer } from '@/lib/checkout/saved-customer';
 import { formatPhoneInput, validateBrazilianPhone } from '@/lib/brazil';
 import { MERCADO_PAGO_SANDBOX_PIX_AMOUNT_CENTS } from '@/lib/mercado-pago/sandbox';
 import {
@@ -83,6 +84,8 @@ interface CheckoutOnePageProps {
   onRetryQuote: () => void;
   authenticatedCustomer: { name: string; phone: string } | null;
   onOrderForSomeoneElse: () => void;
+  /** Dados guardados neste celular no último pedido. */
+  savedCustomer?: SavedCustomer | null;
   recognizedCustomer: RecognizedCustomer | null;
   /** Os dados vieram deste aparelho, e não de nome e telefone digitados. */
   recognizedByDevice: boolean;
@@ -195,6 +198,7 @@ export function CheckoutOnePage({
   onRetryQuote,
   authenticatedCustomer,
   onOrderForSomeoneElse,
+  savedCustomer = null,
   recognizedCustomer,
   recognizedByDevice,
   recognitionSettled,
@@ -255,14 +259,39 @@ export function CheckoutOnePage({
     deliveryZoneId: values.deliveryZoneId || null,
   });
   const needsZone = resolved.needsZone && !zoneFromAddress;
+
+  const deliveryIssue =
+    (delivery && currentQuote?.issues.find((issue) => DELIVERY_ISSUES.has(issue.code))) || null;
+  // Iguais aos guardados, os dados viram uma linha para conferir em vez de campos.
+  const [editingPerson, setEditingPerson] = useState(false);
+  const [editingAddress, setEditingAddress] = useState(false);
+  const personReady =
+    savedCustomer !== null &&
+    !editingPerson &&
+    values.identityMode === 'VISITOR' &&
+    values.customerName === savedCustomer.name &&
+    values.customerPhone === savedCustomer.phone &&
+    !errors.customerName &&
+    !errors.customerPhone;
+  const addressReady =
+    delivery &&
+    !usingSavedAddress &&
+    !editingAddress &&
+    Boolean(savedCustomer?.address) &&
+    values.address.street === savedCustomer?.address?.street &&
+    values.address.number === savedCustomer?.address?.number &&
+    postalCodeDigits(values.deliveryPostalCode) === savedCustomer?.address?.postalCode &&
+    (byZone || values.address.neighborhood.trim().length > 1) &&
+    !deliveryIssue &&
+    !errors.deliveryPostalCode &&
+    !errors.address;
   const canChangePlace =
+    addressReady ||
     (options.deliveryEnabled && options.pickupEnabled) ||
     (byZone && options.deliveryZones.length > 1) ||
     usingSavedAddress;
   const showPlaceOptions = changingPlace || needsZone;
 
-  const deliveryIssue =
-    (delivery && currentQuote?.issues.find((issue) => DELIVERY_ISSUES.has(issue.code))) || null;
   const otherIssues = currentQuote?.issues.filter((issue) => !PLACED_ISSUES.has(issue.code)) ?? [];
   const estimate =
     !scheduled && options.estimatedTime
@@ -294,6 +323,7 @@ export function CheckoutOnePage({
       : values.identityMode === 'RECOGNIZED' && recognizedCustomer
         ? { name: recognizedCustomer.maskedName, phone: recognizedCustomer.maskedPhone }
         : null;
+  const savedHere = savedCustomer !== null || (recognizedByDevice && knownCustomer !== null);
   const phoneEnding = knownCustomer?.phone.match(/\d{2}$/)?.[0];
   const canFindSavedAddress =
     delivery &&
@@ -449,6 +479,19 @@ export function CheckoutOnePage({
               </button>
             </div>
           </section>
+        ) : personReady ? (
+          <section className="storefront-finish-card" aria-label="Seus dados">
+            <div className="storefront-finish-person">
+              <i aria-hidden="true">{values.customerName.trim().charAt(0).toUpperCase()}</i>
+              <div>
+                <strong>{values.customerName}</strong>
+                <span>{values.customerPhone}</span>
+              </div>
+              <button type="button" onClick={() => setEditingPerson(true)}>
+                Alterar<span className="sr-only"> nome ou WhatsApp</span>
+              </button>
+            </div>
+          </section>
         ) : (
           <section className="storefront-finish-card" aria-labelledby="finish-person-title">
             <h2 id="finish-person-title">Seus dados</h2>
@@ -496,7 +539,9 @@ export function CheckoutOnePage({
                     ? savedAddress.label === 'Outro endereço'
                       ? 'Entrega no endereço salvo'
                       : `Entrega em ${savedAddress.label}`
-                    : 'Endereço da entrega'}
+                    : addressReady
+                      ? `${values.address.street}, ${values.address.number}`
+                      : 'Endereço da entrega'}
               </h2>
               {!delivery ? (
                 <>
@@ -515,6 +560,7 @@ export function CheckoutOnePage({
               ) : (
                 <>
                   {usingSavedAddress && <p>{savedAddress.maskedAddress}</p>}
+                  {addressReady && values.address.complement && <p>{values.address.complement}</p>}
                   {deliveryDetails && !needsZone && <p>{deliveryDetails}</p>}
                 </>
               )}
@@ -543,6 +589,7 @@ export function CheckoutOnePage({
                     setValue('deliveryZoneId', deliveryZoneId, { shouldDirty: true });
                     chooseModality('DELIVERY');
                   },
+                  address: null,
                   handOff: () => undefined,
                 }}
                 confirmedFee={usingSavedAddress ? null : confirmedDeliveryFee}
@@ -553,6 +600,19 @@ export function CheckoutOnePage({
                 onSheetOpenChange={setZoneSheetOpen}
                 onAnnounce={setAnnouncement}
               />
+              {addressReady && (
+                <div className="storefront-finish-links">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChangingPlace(false);
+                      setEditingAddress(true);
+                    }}
+                  >
+                    Alterar o endereço
+                  </button>
+                </div>
+              )}
               {usingSavedAddress && (
                 <div className="storefront-finish-links">
                   {(recognizedCustomer?.maskedAddresses.length ?? 0) > 1 && (
@@ -612,7 +672,7 @@ export function CheckoutOnePage({
             </Notice>
           )}
 
-          {delivery && !savedAddress && recognitionSettled && (
+          {delivery && !savedAddress && !addressReady && recognitionSettled && (
             <div className="storefront-finish-address">
               {canFindSavedAddress ? (
                 <button
@@ -987,7 +1047,7 @@ export function CheckoutOnePage({
         </section>
 
         <section className="storefront-finish-card storefront-finish-remember">
-          {recognizedByDevice && knownCustomer ? (
+          {savedHere ? (
             <div className="storefront-finish-person">
               <div>
                 <strong>Seus dados estão salvos neste celular</strong>
@@ -999,11 +1059,11 @@ export function CheckoutOnePage({
               </button>
             </div>
           ) : null}
-          {!(recognizedByDevice && knownCustomer) || (delivery && !savedAddress) ? (
+          {!savedHere || (delivery && !savedAddress && !addressReady) ? (
             <label className="storefront-finish-switch">
               <span>
                 <strong>
-                  {knownCustomer && delivery
+                  {(knownCustomer || savedCustomer) && delivery
                     ? 'Salvar este endereço'
                     : 'Lembrar meus dados neste celular'}
                 </strong>
@@ -1025,7 +1085,7 @@ export function CheckoutOnePage({
               />
             </label>
           ) : null}
-          {values.saveCustomerData && delivery && !savedAddress && (
+          {values.saveCustomerData && delivery && !savedAddress && !addressReady && (
             <div className="storefront-finish-row">
               <div className="storefront-finish-field">
                 <label htmlFor="addressLabel">Salvar como</label>

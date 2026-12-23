@@ -27,6 +27,7 @@ describe('OnlinePixPayment', () => {
           qrCode: '00020101021226890014br.gov.bcb.pix',
           ticketUrl: null,
           expiresAt: '2099-08-13T03:00:00.000Z',
+          remainingSeconds: 1_800,
         },
       }),
     });
@@ -42,6 +43,7 @@ describe('OnlinePixPayment', () => {
           qrCode: '00020101021226890014br.gov.bcb.pix',
           ticketUrl: null,
           expiresAt: '2099-08-13T03:00:00.000Z',
+          remainingSeconds: 1_800,
         }}
       />,
     );
@@ -84,6 +86,7 @@ describe('OnlinePixPayment', () => {
           qrCode: '00020101021226890014br.gov.bcb.pix',
           ticketUrl: null,
           expiresAt: '2020-01-01T00:00:00.000Z',
+          remainingSeconds: 0,
         }}
       />,
     );
@@ -109,6 +112,7 @@ describe('OnlinePixPayment', () => {
           qrCode: '00020101021226890014br.gov.bcb.pix',
           ticketUrl: null,
           expiresAt: '2099-08-13T03:00:00.000Z',
+          remainingSeconds: 1_800,
         }}
       />,
     );

@@ -11,7 +11,10 @@ import { getPublicVapidKey } from '@/lib/web-push/config';
 import { privateCustomerOrderChannel } from '@/lib/pusher/customer-channel';
 import { getOrderByPublicToken } from '@/server/repositories/order.repository';
 import { getPublicStoreBySlug } from '@/server/queries/public-store';
-import { toCustomerOrderTrackingState } from '@/server/services/customer-order-tracking.service';
+import {
+  secondsUntil,
+  toCustomerOrderTrackingState,
+} from '@/server/services/customer-order-tracking.service';
 import { getDineInStorefrontContext } from '@/server/services/dine-in-storefront.service';
 
 export const dynamic = 'force-dynamic';
@@ -61,6 +64,7 @@ export default async function DineInOrderPage({
           qrCode: order.mercadoPagoPayment.qrCode,
           ticketUrl: order.mercadoPagoPayment.ticketUrl,
           expiresAt: order.mercadoPagoPayment.expiresAt?.toISOString() ?? null,
+          remainingSeconds: secondsUntil(order.mercadoPagoPayment.expiresAt),
         }}
       />
     ) : null;

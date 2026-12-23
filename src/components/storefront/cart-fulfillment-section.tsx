@@ -6,6 +6,7 @@ import { useRef, useState, useEffect } from 'react';
 
 import type { CartFulfillment } from '@/hooks/use-cart-fulfillment';
 import { formatCurrency } from '@/lib/utils';
+import { formatPostalCode } from '@/lib/checkout/postal-code';
 import type { PublicDeliveryZoneDto } from '@/types/storefront';
 
 function joinDetails(...parts: Array<string | false | null | undefined>) {
@@ -45,7 +46,8 @@ export function CartFulfillmentSection({
   onAnnounce,
 }: CartFulfillmentSectionProps) {
   const sectionRef = useRef<HTMLElement>(null);
-  const { modality, needsZone, feeDependsOnAddress, options, zone } = fulfillment;
+  const { address, modality, needsZone, feeDependsOnAddress, options, zone } = fulfillment;
+  const street = address?.street ? `${address.street}, ${address.number}` : null;
   const canChooseModality = options.deliveryEnabled && options.pickupEnabled;
   const byZone = options.deliveryFeeMode === 'ZONES';
   const zoneFee = (fee: number) => feeLabel(freeDelivery ? 0 : fee);
@@ -115,12 +117,13 @@ export function CartFulfillmentSection({
         >
           <MapPin aria-hidden="true" />
           <span>
-            <strong>{zone ? zone.name : 'Escolha seu bairro'}</strong>
+            <strong>{zone ? (street ?? zone.name) : 'Escolha seu bairro'}</strong>
             <span>
               {zone && zoneUnavailable
                 ? 'Sem entrega neste bairro agora'
                 : zone
                   ? joinDetails(
+                      street ? zone.name : address && `CEP ${formatPostalCode(address.postalCode)}`,
                       options.estimatedTime && (zone.estimatedTime ?? options.estimatedTime),
                       confirmedFee === null ? zoneFee(zone.fee) : feeLabel(confirmedFee),
                     )
@@ -140,13 +143,15 @@ export function CartFulfillmentSection({
         <div className="storefront-cart-place">
           <MapPin aria-hidden="true" />
           <span>
-            <strong>Entrega no seu endereço</strong>
+            <strong>{street ?? 'Entrega no seu endereço'}</strong>
             <span>
               {joinDetails(
                 options.estimatedTime,
                 feeDependsOnAddress
                   ? 'taxa calculada pelo CEP'
-                  : feeLabel(confirmedFee ?? options.minDeliveryFee),
+                  : options.deliveryFeeMode === 'DISTANCE' && confirmedFee === null
+                    ? 'calculando a taxa'
+                    : feeLabel(confirmedFee ?? options.minDeliveryFee),
               )}
             </span>
           </span>
@@ -186,7 +191,11 @@ export function CartFulfillmentSection({
               </header>
               <div className="storefront-zone-scroll">
                 {lookupPostalCode && sheetOpen && (
-                  <PostalLookup lookup={lookupPostalCode} onChoose={chooseZone} />
+                  <PostalLookup
+                    lookup={lookupPostalCode}
+                    knownCode={address?.postalCode ?? ''}
+                    onChoose={chooseZone}
+                  />
                 )}
                 <ul>
                   {options.deliveryZones.map((candidate) => {
@@ -240,12 +249,15 @@ export function CartFulfillmentSection({
 
 function PostalLookup({
   lookup,
+  knownCode,
   onChoose,
 }: {
   lookup: NonNullable<CartFulfillmentSectionProps['lookupPostalCode']>;
+  /** CEP em uso: aparece preenchido para conferir ou trocar. */
+  knownCode: string;
   onChoose: (zone: PublicDeliveryZoneDto) => void;
 }) {
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(knownCode);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const active = useRef<AbortController | null>(null);
@@ -282,7 +294,7 @@ function PostalLookup({
           enterKeyHint="search"
           placeholder="00000-000"
           maxLength={9}
-          value={code.replace(/^(\d{5})(\d+)/, '$1-$2')}
+          value={formatPostalCode(code)}
           onChange={(e) => {
             active.current?.abort();
             setBusy(false);

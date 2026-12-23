@@ -138,5 +138,8 @@ export function isPendingFulfillmentIssue(
       code === 'MIN_ORDER_NOT_REACHED'
     );
   }
-  return fulfillment.feeDependsOnAddress && code === 'DELIVERY_ZONE_REQUIRED';
+  return (
+    fulfillment.feeDependsOnAddress &&
+    (code === 'DELIVERY_ZONE_REQUIRED' || code === 'OUTSIDE_DELIVERY_AREA')
+  );
 }

@@ -186,7 +186,19 @@ describe('checkout público v2', () => {
   });
 
   it('delega a criação autoritativa, publica somente o outbox confirmado e não vaza tokens', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
     const result = await createOrderAction('loja-a', checkout);
+
+    // O registro traz o tempo de cada etapa e nada do cliente.
+    expect(info).toHaveBeenCalledWith(
+      '[CHECKOUT_ORDER_CREATED]',
+      expect.objectContaining({
+        firstInInstance: expect.any(Boolean),
+        steps: { rateLimit: expect.any(Number), notify: expect.any(Number) },
+      }),
+    );
+    expect(JSON.stringify(info.mock.calls)).not.toMatch(/99999|Cliente Teste|public-token/);
+    info.mockRestore();
 
     expect(result).toEqual({
       success: true,
@@ -207,6 +219,7 @@ describe('checkout público v2', () => {
       recognitionBrowserToken: null,
       consumerSessionTokenHash: null,
       deviceTokenHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      timer: expect.any(Object),
     });
     expect(mocks.dispatchCommittedOrderEvents).toHaveBeenCalledWith({
       eventIds: ['outbox-a'],

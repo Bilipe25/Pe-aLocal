@@ -6,7 +6,7 @@ import {
   StorefrontCartLoading,
   StorefrontFavoritesLoading,
   StorefrontMoreLoading,
-  StorefrontOrdersLoading,
+  StorefrontOrdersContentLoading,
 } from '@/components/storefront/storefront-tab-loading';
 
 afterEach(cleanup);
@@ -32,10 +32,9 @@ describe('previews semânticos de loading do storefront', () => {
   });
 
   it('representa pedidos em andamento e anteriores', () => {
-    render(<StorefrontOrdersLoading />);
+    render(<StorefrontOrdersContentLoading standalone />);
 
-    const status = expectAccessiblePreview('Atualizando seus pedidos…');
-    expect(status).toHaveTextContent('Meus pedidos');
+    const status = expectAccessiblePreview('Carregando seus pedidos…');
     expect(status).toHaveTextContent('Em andamento');
     expect(status).toHaveTextContent('Pedidos anteriores');
     expect(status.querySelectorAll('[data-loading-item="order"]')).toHaveLength(3);

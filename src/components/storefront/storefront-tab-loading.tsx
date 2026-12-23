@@ -197,71 +197,102 @@ export function StorefrontCartLoading() {
   );
 }
 
-function OrderCardLoading({ compact = false }: { compact?: boolean }) {
+/** Mesmo formato do pedido em destaque, com as linhas do tamanho do texto real. */
+export function StorefrontFeaturedOrderLoading() {
   return (
-    <article
-      className={`storefront-loading-order-card${compact ? 'is-compact' : ''}`}
-      data-loading-item="order"
-    >
-      <div className="storefront-loading-order-topline">
-        <StorefrontSkeletonBlock className="storefront-loading-order-icon" />
-        <div className="storefront-loading-order-heading">
-          <span>
-            Pedido #<StorefrontSkeletonLine width="3.75rem" />
+    <div className="storefront-order-card is-featured" data-loading-item="order" aria-hidden="true">
+      <div className="storefront-order-card-top">
+        <StorefrontSkeletonLine width="6rem" />
+        <StorefrontSkeletonLine width="4.5rem" />
+      </div>
+      <p className="storefront-order-card-status">
+        <StorefrontSkeletonLine width="9.5rem" />
+      </p>
+      <p className="storefront-order-card-forecast">
+        <StorefrontSkeletonLine width="13rem" />
+      </p>
+      <div className="storefront-order-progress">
+        <span className="storefront-order-progress-bar">
+          {Array.from({ length: 6 }, (_, index) => (
+            <i key={index} />
+          ))}
+        </span>
+        <span className="storefront-order-progress-ends">
+          <StorefrontSkeletonLine width="3.5rem" />
+          <StorefrontSkeletonLine width="3.5rem" />
+        </span>
+      </div>
+      <div className="storefront-order-card-items">
+        <StorefrontSkeletonBlock className="storefront-order-thumb" />
+        <span>
+          <span className="storefront-order-card-summary">
+            <StorefrontSkeletonLine width="85%" />
           </span>
-          <StorefrontSkeletonLine width="7.5rem" />
-          {!compact ? <StorefrontSkeletonLine width="5.5rem" /> : null}
-        </div>
-        <StorefrontSkeletonLine width="4.75rem" />
+          <span className="storefront-order-card-meta">
+            <StorefrontSkeletonLine width="60%" />
+          </span>
+        </span>
       </div>
-      <div className="storefront-loading-order-products">
-        <StorefrontSkeletonLine width="88%" />
-        <StorefrontSkeletonLine width="68%" />
-      </div>
-      {compact ? <StorefrontSkeletonBlock className="storefront-loading-order-action" /> : null}
-    </article>
+    </div>
   );
 }
 
-export function StorefrontOrdersContentLoading({ standalone = false }: { standalone?: boolean }) {
+function CompactOrderLoading() {
+  return (
+    <div className="storefront-order-card is-compact" data-loading-item="order">
+      <StorefrontSkeletonBlock className="storefront-order-thumb" />
+      <div className="storefront-order-card-copy">
+        <span className="storefront-order-card-summary">
+          <StorefrontSkeletonLine width="90%" />
+        </span>
+        <span className="storefront-order-card-meta">
+          <StorefrontSkeletonLine width="70%" />
+        </span>
+      </div>
+      <StorefrontSkeletonBlock className="storefront-order-pill" width="6.5rem" />
+    </div>
+  );
+}
+
+/** O único esqueleto da aba Pedidos. A quantidade vem dos pedidos lembrados no aparelho. */
+export function StorefrontOrdersContentLoading({
+  standalone = false,
+  featured = true,
+  compact = 2,
+}: {
+  standalone?: boolean;
+  featured?: boolean;
+  compact?: number;
+}) {
   const content = (
-    <div className="storefront-loading-orders-content" data-loading-layout="orders">
-      <section>
-        <h2>Em andamento</h2>
-        <OrderCardLoading />
-      </section>
-      <section>
-        <h2>Pedidos anteriores</h2>
-        <div className="storefront-loading-order-list">
-          <OrderCardLoading compact />
-          <OrderCardLoading compact />
+    <div className="storefront-public-order-history" data-loading-layout="orders">
+      {featured && (
+        <div className="storefront-public-order-history-group">
+          <h2>Em andamento</h2>
+          <div className="storefront-public-order-history-list">
+            <StorefrontFeaturedOrderLoading />
+          </div>
         </div>
-      </section>
+      )}
+      {compact > 0 && (
+        <div className="storefront-public-order-history-group">
+          <h2>Pedidos anteriores</h2>
+          <div className="storefront-public-order-history-list">
+            {Array.from({ length: compact }, (_, index) => (
+              <CompactOrderLoading key={index} />
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 
   if (!standalone) return content;
   return (
     <div role="status">
-      <span className="sr-only">Atualizando seus pedidos…</span>
+      <span className="sr-only">Carregando seus pedidos…</span>
       <div aria-hidden="true">{content}</div>
     </div>
-  );
-}
-
-export function StorefrontOrdersLoading() {
-  return (
-    <LoadingStatus
-      label="Atualizando seus pedidos…"
-      className="storefront-page-bottom-safe storefront-route-loading"
-    >
-      <div className="storefront-loading-page-shell">
-        <StorefrontSkeletonHeader title="Meus pedidos" />
-        <main className="storefront-orders-main">
-          <StorefrontOrdersContentLoading />
-        </main>
-      </div>
-    </LoadingStatus>
   );
 }
 

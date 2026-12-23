@@ -6,6 +6,7 @@ import { cookies, headers } from 'next/headers';
 
 import type { EffectiveStoreAvailabilityState } from '@/features/stores/availability';
 import { normalizePhone } from '@/lib/brazil';
+import { createStepTimer } from '@/lib/step-timer';
 import { diningTableTokenFingerprint } from '@/domain/dining-tables';
 import { MERCADO_PAGO_SANDBOX_PIX_EMAIL_MESSAGE } from '@/lib/mercado-pago/sandbox';
 import { triggerNewOrder, triggerPaymentUpdated } from '@/lib/pusher/server';
@@ -49,7 +50,7 @@ import {
 
 import { reportPixPaymentInputSchema } from './schemas';
 
-interface CreateOrderData {
+export interface CreateOrderData {
   publicToken: string;
   orderNumber: number;
   paymentReportToken: string | null;
@@ -169,6 +170,9 @@ function deviceSessionIdFrom(rawPaymentContext: unknown) {
     : undefined;
 }
 
+/** O primeiro pedido de um servidor recém-iniciado paga a partida dele. */
+let firstOrderInInstance = true;
+
 export async function createOrderAction(
   storeSlug: string,
   rawInput: unknown,
@@ -176,6 +180,9 @@ export async function createOrderAction(
 ): Promise<ActionResult<CreateOrderData>> {
   const startedAt = performance.now();
   const correlationId = crypto.randomUUID();
+  const timer = createStepTimer();
+  const firstInInstance = firstOrderInInstance;
+  firstOrderInInstance = false;
 
   try {
     const parsed = checkoutSchema.safeParse(rawInput);
@@ -227,6 +234,7 @@ export async function createOrderAction(
     if (!ipRateLimit.allowed || !phoneRateLimit.allowed) {
       throw new RateLimitError('Muitos pedidos em sequência. Aguarde um minuto.');
     }
+    timer.mark('rateLimit');
 
     const currentDeviceToken = cookieStore.get(getStorefrontDeviceCookieName())?.value;
     const deviceToken = isStorefrontDeviceToken(currentDeviceToken)
@@ -240,6 +248,7 @@ export async function createOrderAction(
         ? await hashConsumerSecret(consumerSessionToken)
         : null,
       deviceTokenHash: await hashStorefrontDeviceToken(deviceToken),
+      timer,
     });
 
     if (order.rememberDeviceExpiresAt) {
@@ -294,6 +303,8 @@ export async function createOrderAction(
       });
     }
 
+    timer.mark(order.onlinePayment ? 'onlinePix' : 'notify');
+
     console.info('[CHECKOUT_ORDER_CREATED]', {
       correlationId,
       storeId: order.storeId,
@@ -301,6 +312,8 @@ export async function createOrderAction(
       created: order.created,
       customerNameConflict: Boolean(order.customerNameConflict),
       durationMs: Math.round(performance.now() - startedAt),
+      firstInInstance,
+      steps: timer.steps,
     });
 
     return actionSuccess({
@@ -313,10 +326,13 @@ export async function createOrderAction(
       diningSessionPublicToken: order.diningSessionPublicToken,
     });
   } catch (error) {
+    timer.mark('failed');
     console.warn('[CHECKOUT_ORDER_REJECTED]', {
       correlationId,
       code: error instanceof DomainError ? error.code : 'INTERNAL_ERROR',
       durationMs: Math.round(performance.now() - startedAt),
+      firstInInstance,
+      steps: timer.steps,
     });
     return actionError(error);
   }

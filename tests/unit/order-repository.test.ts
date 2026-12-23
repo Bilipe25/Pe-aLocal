@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 
+import { createStepTimer } from '@/lib/step-timer';
 import { createOrder } from '@/server/repositories/order.repository';
 import { createOrderFingerprint } from '@/server/services/order-idempotency.service';
 
@@ -1234,9 +1235,27 @@ describe('OrderRepository checkout v2', () => {
       }),
     );
 
-    const result = await createOrder(params);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const timer = createStepTimer();
+    const result = await createOrder({ ...params, timer });
 
     expect(result).toMatchObject({ id: 'order-a', created: true });
+    // A nova tentativa e cada etapa aparecem nos registros.
+    expect(warn).toHaveBeenCalledExactlyOnceWith('[ORDER_TRANSACTION_RETRY]', {
+      attempt: 1,
+      durationMs: expect.any(Number),
+    });
+    warn.mockRestore();
+    expect(Object.keys(timer.steps)).toEqual([
+      'prepare',
+      'retried',
+      'connect',
+      'identity',
+      'quote',
+      'order',
+      'customer',
+      'commit',
+    ]);
     expect(mocks.transaction).toHaveBeenCalledTimes(2);
     expect(mocks.tx.order.create).toHaveBeenCalledOnce();
   });

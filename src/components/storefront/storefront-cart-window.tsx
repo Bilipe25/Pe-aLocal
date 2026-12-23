@@ -4,7 +4,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
 
 import { StorefrontCartLoading } from '@/components/storefront/storefront-tab-loading';
 import {
@@ -18,11 +18,29 @@ import { closeCartWindow, registerCartWindow } from '@/lib/navigation/cart-windo
 import { selectCartItemCount, useCartStore } from '@/stores/cart-store';
 import type { PublicStorefrontOfferDto, PublicStoreSchedulingDto } from '@/types/storefront';
 
-const loadCartView = () =>
-  import('@/components/storefront/cart-view').then((module) => module.CartView);
+type CartViewComponent = (typeof import('@/components/storefront/cart-view'))['CartView'];
+
+let loadedCartView: CartViewComponent | null = null;
+
+async function loadCartView() {
+  const { CartView } = await import('@/components/storefront/cart-view');
+  if (typeof window !== 'undefined') loadedCartView = CartView;
+  return CartView;
+}
 
 // Fora do pacote do cardápio: quem só olha os produtos não baixa a sacola.
-const CartView = dynamic(loadCartView, { ssr: false, loading: () => <StorefrontCartLoading /> });
+const LazyCartView = dynamic(loadCartView, {
+  ssr: false,
+  loading: () => <StorefrontCartLoading />,
+});
+
+/** Já baixada, a sacola aparece direto, sem o esqueleto piscar antes. */
+function CartView(props: ComponentProps<CartViewComponent>) {
+  const [View] = useState<typeof LazyCartView | CartViewComponent>(
+    () => loadedCartView ?? LazyCartView,
+  );
+  return <View {...props} />;
+}
 
 interface StorefrontCartWindowProps {
   storeId: string;

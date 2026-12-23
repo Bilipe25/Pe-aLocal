@@ -13,6 +13,7 @@ import {
   type CheckoutDraftModality,
 } from '@/lib/checkout/checkout-draft';
 import { readLastFulfillment } from '@/lib/checkout/last-fulfillment';
+import { readKnownAddress } from '@/lib/checkout/saved-customer';
 
 function getSessionStorage() {
   try {
@@ -41,6 +42,13 @@ export function useCartFulfillment(storeId: string, options: CartFulfillmentOpti
     () => (options ? resolveCartFulfillment(options, choice) : null),
     [choice, options],
   );
+  // `choice` entra na conta: buscar um CEP grava o endereço e refaz a escolha.
+  const address = useMemo(() => {
+    if (!options || !resolved || (options.deliveryFeeMode === 'ZONES' && !resolved.zone)) {
+      return null;
+    }
+    return readKnownAddress(storeId, resolved.zone?.id ?? null);
+  }, [options, resolved, storeId]);
   if (!options || !resolved) return null;
 
   function save(next: CartFulfillmentChoice) {
@@ -57,6 +65,9 @@ export function useCartFulfillment(storeId: string, options: CartFulfillmentOpti
 
   return {
     ...resolved,
+    // Com o CEP conhecido, a sacola já calcula a taxa por distância.
+    feeDependsOnAddress: resolved.feeDependsOnAddress && !address,
+    address,
     options,
     setModality: (modality: CheckoutDraftModality) => update({ ...current, modality }),
     setZone: (deliveryZoneId: string) => update({ modality: 'DELIVERY', deliveryZoneId }),

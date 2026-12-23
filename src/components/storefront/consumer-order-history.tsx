@@ -1,69 +1,38 @@
 'use client';
 
-import { Clock3, PackageCheck, XCircle } from 'lucide-react';
 import Link from 'next/link';
 
-import { OrderHistoryCard } from '@/components/storefront/order-history-card';
+import { CompactOrderCard } from '@/components/storefront/order-history-card';
+import { OrdersAccountEmpty } from '@/components/storefront/orders-account-status';
 import {
   REPEAT_ORDER_BUSY_LABEL,
   REPEAT_ORDER_LABEL,
   useRepeatOrder,
 } from '@/components/storefront/use-repeat-order';
-import { formatCurrency } from '@/lib/utils';
+import { usePublicOrderHistoryStore } from '@/stores/public-order-history-store';
+import type { CustomerOrderSummaryDTO } from '@/types/order-tracking';
 
-type Order = {
+type Order = CustomerOrderSummaryDTO & {
   id: string;
-  orderNumber: number;
-  status: string;
-  paymentStatus: string;
-  modality: string;
-  total: number;
-  createdAt: string;
+  createdAt?: string;
   trackingToken: string | null;
-  items: Array<{ productName: string; quantity: number }>;
-  _count: { items: number };
 };
 
-const activeStatusLabel: Record<string, string> = {
-  PENDING: 'Aguardando confirmação',
-  CONFIRMED: 'Confirmado',
-  PREPARING: 'Em preparo',
-  READY: 'Pronto',
-  OUT_FOR_DELIVERY: 'Saiu para entrega',
-};
-
-function statusBadge(order: Order, active: boolean) {
-  if (active) {
-    return {
-      label: activeStatusLabel[order.status] ?? 'Em andamento',
-      icon: Clock3,
-      tone: 'bg-info-light text-info',
-    };
-  }
-  if (order.status === 'CANCELLED') {
-    return { label: 'Cancelado', icon: XCircle, tone: 'bg-error-light text-error' };
-  }
-  return { label: 'Entregue', icon: PackageCheck, tone: 'bg-success-light text-success' };
-}
-
-function modalityLabel(modality: string) {
-  if (modality === 'DELIVERY') return 'Entrega';
-  if (modality === 'DINE_IN') return 'Mesa';
-  return 'Retirada';
-}
-
+/** Pedidos da conta que ainda não estão na lista do aparelho, mostrada acima. */
 export function ConsumerOrderHistory({
   storeId,
   storeSlug,
+  timeZone,
   linked,
   customerName,
-  active,
-  previous,
+  active: accountActive,
+  previous: accountPrevious,
   hasMore,
   page,
 }: {
   storeId: string;
   storeSlug: string;
+  timeZone: string;
   linked: boolean;
   customerName: string | null;
   active: Order[];
@@ -72,50 +41,48 @@ export function ConsumerOrderHistory({
   page: number;
 }) {
   const { repeat, busyKey, dialog } = useRepeatOrder({ storeId, storeSlug });
+  const deviceOrders = usePublicOrderHistoryStore((state) => state.orders);
+  const notOnDevice = (order: Order) =>
+    !deviceOrders.some((record) => record.trackingToken === order.trackingToken);
+  const active = accountActive.filter(notOnDevice);
+  const previous = accountPrevious.filter(notOnDevice);
 
   const orderList = (orders: Order[], activeList: boolean) => (
     <ul className="storefront-order-cards">
       {orders.map((order) => {
-        const cancelled = order.status === 'CANCELLED';
-        const hiddenItems = order._count.items - order.items.length;
-        const date = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' }).format(
-          new Date(order.createdAt),
-        );
+        const href = order.trackingToken ? `/${storeSlug}/order/${order.trackingToken}` : null;
         return (
-          <OrderHistoryCard
+          <CompactOrderCard
             key={order.id}
-            orderNumber={order.orderNumber}
-            tone={activeList ? 'active' : cancelled ? 'cancelled' : 'done'}
-            status={statusBadge(order, activeList).label}
-            total={formatCurrency(order.total)}
-            summary={[
-              ...order.items.map((item) => `${item.quantity}× ${item.productName}`),
-              ...(hiddenItems > 0
-                ? [`mais ${hiddenItems} ${hiddenItems === 1 ? 'item' : 'itens'}`]
-                : []),
-            ].join(', ')}
-            meta={`${date} · ${modalityLabel(order.modality)}`}
-          >
-            {order.trackingToken ? (
-              <Link
-                href={`/${storeSlug}/order/${order.trackingToken}`}
-                className={activeList ? 'storefront-primary-action' : undefined}
-                aria-label={`${activeList ? 'Acompanhar' : 'Detalhes do'} pedido ${order.orderNumber}`}
-              >
-                {activeList ? 'Acompanhar' : 'Detalhes'}
-              </Link>
-            ) : null}
-            {!activeList ? (
-              <button
-                type="button"
-                disabled={busyKey !== null}
-                onClick={() => void repeat({ orderId: order.id }, order.id)}
-                aria-label={`${REPEAT_ORDER_LABEL}: pedido ${order.orderNumber}`}
-              >
-                {busyKey === order.id ? REPEAT_ORDER_BUSY_LABEL : REPEAT_ORDER_LABEL}
-              </button>
-            ) : null}
-          </OrderHistoryCard>
+            order={order}
+            createdAt={order.createdAt ?? order.updatedAt}
+            timeZone={timeZone}
+            showStatus={activeList}
+            open={href ? { href } : null}
+            action={
+              activeList ? (
+                href && (
+                  <Link
+                    href={href}
+                    className="storefront-order-pill"
+                    aria-label={`Acompanhar pedido ${order.orderNumber}`}
+                  >
+                    {order.status === 'AWAITING_PAYMENT' ? 'Pagar' : 'Acompanhar'}
+                  </Link>
+                )
+              ) : (
+                <button
+                  type="button"
+                  className="storefront-order-pill"
+                  disabled={busyKey !== null}
+                  onClick={() => void repeat({ orderId: order.id }, order.id)}
+                  aria-label={`${REPEAT_ORDER_LABEL}: pedido ${order.orderNumber}`}
+                >
+                  {busyKey === order.id ? REPEAT_ORDER_BUSY_LABEL : REPEAT_ORDER_LABEL}
+                </button>
+              )
+            }
+          />
         );
       })}
     </ul>
@@ -128,7 +95,9 @@ export function ConsumerOrderHistory({
           <h2 id="consumer-orders-title" className="text-xl font-bold">
             Olá{customerName ? `, ${customerName.split(' ')[0]}` : ''}
           </h2>
-          <p className="text-text-secondary text-sm">Seus pedidos nesta loja.</p>
+          {active.length + previous.length > 0 ? (
+            <p className="text-text-secondary text-sm">Pedidos guardados na sua conta.</p>
+          ) : null}
         </div>
         <Link
           href={`/${storeSlug}/account`}
@@ -142,7 +111,8 @@ export function ConsumerOrderHistory({
           <h3 className="font-bold">Você ainda não tem pedidos nesta conta</h3>
           <p className="text-text-secondary mt-1 text-sm">
             Os próximos pedidos que você fizer com a conta aberta ficam guardados aqui. Para guardar
-            um pedido feito antes, abra o pedido entregue abaixo e toque em “Guardar meus pedidos”.
+            um pedido feito antes, abra o pedido entregue na lista e toque em “Guardar meus
+            pedidos”.
           </p>
         </div>
       ) : null}
@@ -152,15 +122,14 @@ export function ConsumerOrderHistory({
           {orderList(active, true)}
         </div>
       ) : null}
-      {linked ? (
+      {previous.length ? (
         <div className="mt-7">
           <h3 className="font-bold">Pedidos anteriores</h3>
-          {previous.length ? (
-            orderList(previous, false)
-          ) : (
-            <p className="text-text-secondary mt-3 text-sm">Nenhum pedido anterior nesta loja.</p>
-          )}
+          {orderList(previous, false)}
         </div>
+      ) : null}
+      {linked && active.length + previous.length === 0 ? (
+        <OrdersAccountEmpty storeSlug={storeSlug} />
       ) : null}
       <div className="mt-4 flex justify-between">
         {page > 1 ? (

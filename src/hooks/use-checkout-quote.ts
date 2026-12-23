@@ -21,6 +21,15 @@ interface UseCheckoutQuoteOptions {
   readKnownQuote?: (
     input: NonNullable<UseCheckoutQuoteOptions['input']>,
   ) => CheckoutQuoteDto | null;
+  /** Cálculo da sacola ainda em andamento para esta mesma escolha. */
+  readPendingQuote?: (
+    input: NonNullable<UseCheckoutQuoteOptions['input']>,
+  ) => Promise<CheckoutQuoteDto | null> | null;
+  /** Resposta nova do servidor, para a sacola aproveitar na volta. */
+  onAnswer?: (
+    input: NonNullable<UseCheckoutQuoteOptions['input']>,
+    quote: CheckoutQuoteDto,
+  ) => void;
 }
 
 export function useCheckoutQuote({
@@ -30,6 +39,8 @@ export function useCheckoutQuote({
   enabled = true,
   debounceMs = 250,
   readKnownQuote,
+  readPendingQuote,
+  onAnswer,
 }: UseCheckoutQuoteOptions) {
   const [quote, setQuote] = useState<CheckoutQuoteDto | null>(null);
   const [quotedInput, setQuotedInput] = useState<UseCheckoutQuoteOptions['input']>(null);
@@ -86,6 +97,7 @@ export function useCheckoutQuote({
           setQuotedInput(input);
           setLastUpdatedAt(Date.now());
           setError(null);
+          onAnswer?.(input, body as CheckoutQuoteDto);
         }
         return body as CheckoutQuoteDto;
       } catch (requestError) {
@@ -115,21 +127,34 @@ export function useCheckoutQuote({
         if (sequence === requestSequence.current) setIsLoading(false);
       }
     },
-    [enabled, input, quoteEndpoint, storeSlug],
+    [enabled, input, onAnswer, quoteEndpoint, storeSlug],
   );
 
   useEffect(() => {
     if (!enabled || !input) return;
     const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void requestQuote(controller.signal);
-    }, debounceMs);
+    let timer: number | undefined;
+    const pending = readPendingQuote?.(input) ?? null;
+    if (pending) {
+      void pending.then((answer) => {
+        if (controller.signal.aborted) return;
+        if (!answer) {
+          void requestQuote(controller.signal);
+          return;
+        }
+        setQuote(answer);
+        setQuotedInput(input);
+        setLastUpdatedAt(Date.now());
+      });
+    } else {
+      timer = window.setTimeout(() => void requestQuote(controller.signal), debounceMs);
+    }
 
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [debounceMs, enabled, input, requestQuote]);
+  }, [debounceMs, enabled, input, readPendingQuote, requestQuote]);
 
   useEffect(() => {
     if (!enabled || !input) return;

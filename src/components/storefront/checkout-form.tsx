@@ -36,14 +36,25 @@ import {
   chargedDeliveryFee,
   type CartFulfillmentOptions,
 } from '@/features/storefront/cart-fulfillment';
-import { createOrderAction } from '@/features/orders/actions';
 import { useCheckoutQuote } from '@/hooks/use-checkout-quote';
 import {
   clearVisitorMemory,
   readVisitorMemory,
   rememberVisitor,
 } from '@/lib/checkout/visitor-memory';
-import { readCartQuote, rememberConfirmedPostalCode } from '@/lib/checkout/quote-handoff';
+import {
+  readCartQuote,
+  readPendingCartQuote,
+  rememberCartQuote,
+  rememberConfirmedPostalCode,
+} from '@/lib/checkout/quote-handoff';
+import { sendOrder } from '@/lib/checkout/send-order';
+import {
+  clearSavedCustomer,
+  postalCodeDigits,
+  readSavedCustomer,
+  writeSavedCustomer,
+} from '@/lib/checkout/saved-customer';
 import {
   clearCheckoutDraft,
   readCheckoutDraft,
@@ -306,8 +317,12 @@ export function CheckoutForm({
     useState<MaskedCustomerAddressDto | null>(null);
   // Os dados salvos neste aparelho entram sem abrir a janela.
   const [recognizedByDevice, setRecognizedByDevice] = useState(false);
+  // Guardados no próprio celular no último pedido: valem na hora, sem consultar o servidor.
+  const [savedCustomer, setSavedCustomer] = useState(() =>
+    initialAuthenticatedCustomer ? null : readSavedCustomer(storeId),
+  );
   const [recognitionSettled, setRecognitionSettled] = useState(
-    !expectsDeviceRecognition || Boolean(initialAuthenticatedCustomer),
+    !expectsDeviceRecognition || Boolean(initialAuthenticatedCustomer) || savedCustomer !== null,
   );
   // Bairro da sacola, guardado quando um endereço salvo passa a definir a região.
   const [bagZoneId, setBagZoneId] = useState<string | null>(null);
@@ -447,11 +462,26 @@ export function CheckoutForm({
     storeId,
   ]);
   const hasAccount = Boolean(initialAuthenticatedCustomer);
+  // Com conta, a sacola já contou as ofertas dela; pedindo para outra pessoa, não valem.
+  const sharesCartQuote = useCallback(
+    (input: Partial<CheckoutQuoteInput>) => !(hasAccount && input.useVerifiedOffers === false),
+    [hasAccount],
+  );
   const readKnownQuote = useCallback(
     (input: Partial<CheckoutQuoteInput>) =>
-      // Com conta, a sacola já contou as ofertas dela; pedindo para outra pessoa, não valem.
-      hasAccount && input.useVerifiedOffers === false ? null : readCartQuote(storeSlug, input),
-    [hasAccount, storeSlug],
+      sharesCartQuote(input) ? readCartQuote(storeSlug, input) : null,
+    [sharesCartQuote, storeSlug],
+  );
+  const readPendingQuote = useCallback(
+    (input: Partial<CheckoutQuoteInput>) =>
+      sharesCartQuote(input) ? readPendingCartQuote(storeSlug, input) : null,
+    [sharesCartQuote, storeSlug],
+  );
+  const shareAnswer = useCallback(
+    (input: Partial<CheckoutQuoteInput>, answer: CheckoutQuoteDto) => {
+      if (sharesCartQuote(input)) rememberCartQuote(storeSlug, input, answer);
+    },
+    [sharesCartQuote, storeSlug],
   );
   const {
     quote,
@@ -459,7 +489,13 @@ export function CheckoutForm({
     error: quoteError,
     isLoading: quoteLoading,
     refetch: refetchQuote,
-  } = useCheckoutQuote({ storeSlug, input: quoteInput, readKnownQuote });
+  } = useCheckoutQuote({
+    storeSlug,
+    input: quoteInput,
+    readKnownQuote,
+    readPendingQuote,
+    onAnswer: shareAnswer,
+  });
   useEffect(() => {
     if (!quoteIsCurrent || !quote?.canCheckout || !quotePostalCode) return;
     if (quote.deliveryZoneId && quote.deliveryZoneId === deliveryZoneId) {
@@ -531,6 +567,7 @@ export function CheckoutForm({
   }, [recognitionSettled]);
 
   useEffect(() => {
+    if (savedCustomer) return;
     const bootstrappedRequest =
       automaticRecognitionBootstrap?.storeSlug === storeSlug
         ? automaticRecognitionBootstrap.request
@@ -588,6 +625,7 @@ export function CheckoutForm({
     automaticRecognitionManaged,
     hasAuthenticatedCustomer,
     recognitionEndpoint,
+    savedCustomer,
     storeId,
     storeSlug,
   ]);
@@ -636,21 +674,56 @@ export function CheckoutForm({
     restoredRef.current = true;
     const draft = readCheckoutDraft(getSessionStorage(), storeId);
     const visitor = initialAuthenticatedCustomer ? undefined : readVisitorMemory(storeId);
-    if (initialAuthenticatedCustomer) clearVisitorMemory();
-    if (!draft && !visitor) {
+    if (initialAuthenticatedCustomer) {
+      // A conta traz os próprios dados: os do celular não podem competir com ela.
+      clearVisitorMemory();
+      clearSavedCustomer(storeId);
+    }
+    if (!draft && !visitor && !savedCustomer) {
       if (!initialCouponCode && cartCouponCode) {
         setValue('couponCode', cartCouponCode);
       }
       return;
     }
+    const byZone = deliveryFeeMode === 'ZONES';
+    const knownZone = (id: string | null | undefined) =>
+      id && deliveryZones.some((zone) => zone.id === id) ? id : '';
+    const chosenZoneId = knownZone(draft?.deliveryZoneId);
+    const typedPostalCode =
+      visitor && visitor.deliveryZoneId === draft?.deliveryZoneId
+        ? (visitor.deliveryPostalCode ?? '')
+        : '';
+    // O endereço guardado só entra se for do bairro e do CEP escolhidos na sacola.
+    const savedAddress =
+      savedCustomer?.address &&
+      !visitor?.address &&
+      (!byZone || !chosenZoneId || savedCustomer.address.zoneId === chosenZoneId) &&
+      (!typedPostalCode || postalCodeDigits(typedPostalCode) === savedCustomer.address.postalCode)
+        ? savedCustomer.address
+        : null;
     reset((current) => ({
       ...current,
       ...visitor,
-      deliveryPostalCode: visitor
-        ? visitor.deliveryZoneId === draft?.deliveryZoneId
-          ? (visitor.deliveryPostalCode ?? '')
-          : ''
-        : current.deliveryPostalCode,
+      customerName: visitor?.customerName ?? savedCustomer?.name ?? current.customerName,
+      customerPhone: visitor?.customerPhone ?? savedCustomer?.phone ?? current.customerPhone,
+      address:
+        visitor?.address ??
+        (savedAddress
+          ? {
+              street: savedAddress.street,
+              number: savedAddress.number,
+              neighborhood: savedAddress.neighborhood,
+              complement: savedAddress.complement,
+              reference: savedAddress.reference,
+            }
+          : current.address),
+      deliveryPostalCode:
+        typedPostalCode ||
+        (savedAddress
+          ? formatPostalCode(savedAddress.postalCode)
+          : visitor
+            ? ''
+            : current.deliveryPostalCode),
       // Com a escolha na sacola, ela vale mais que um endereço antigo do checkout.
       modality:
         draft?.modality === 'DELIVERY' && canDeliver
@@ -662,10 +735,7 @@ export function CheckoutForm({
         draft && availablePaymentMethods.includes(draft.paymentMethod)
           ? draft.paymentMethod
           : defaultPayment,
-      deliveryZoneId:
-        draft?.deliveryZoneId && deliveryZones.some((zone) => zone.id === draft.deliveryZoneId)
-          ? draft.deliveryZoneId
-          : '',
+      deliveryZoneId: chosenZoneId || (byZone ? knownZone(savedAddress?.zoneId) : ''),
       couponCode: initialCouponCode || cartCouponCode || '',
     }));
   }, [
@@ -676,11 +746,13 @@ export function CheckoutForm({
     cartCouponCode,
     defaultModality,
     defaultPayment,
+    deliveryFeeMode,
     deliveryZones,
     initialCouponCode,
     onlinePayment,
     pickupEnabled,
     reset,
+    savedCustomer,
     setValue,
     storeId,
   ]);
@@ -973,6 +1045,11 @@ export function CheckoutForm({
   }
 
   async function forgetRecognizedCustomer() {
+    if (savedCustomer) {
+      clearSavedCustomer(storeId);
+      setSavedCustomer(null);
+      clearCustomerFields();
+    }
     await rejectRecognizedCustomer('forget');
   }
 
@@ -1082,7 +1159,7 @@ export function CheckoutForm({
           storageKey,
           idempotencyRef.current,
         );
-        const result = await createOrderAction(
+        const result = await sendOrder(
           storeSlug,
           { ...payload, idempotencyKey: idempotencyRef.current.key },
           { deviceSessionId: readMercadoPagoDeviceSessionId() },
@@ -1138,6 +1215,27 @@ export function CheckoutForm({
 
         completedRef.current = true;
         clearVisitorMemory();
+        if (
+          validValues.saveCustomerData &&
+          validValues.identityMode === 'VISITOR' &&
+          !initialAuthenticatedCustomer
+        ) {
+          writeSavedCustomer(storeId, {
+            name: validValues.customerName,
+            phone: validValues.customerPhone,
+            address:
+              validValues.modality === 'DELIVERY'
+                ? {
+                    ...validValues.address,
+                    zoneId: validValues.deliveryZoneId || null,
+                    postalCode: normalizedPostalCode,
+                  }
+                : // Retirada não muda o endereço de quem já tinha um.
+                  savedCustomer?.phone === validValues.customerPhone
+                  ? savedCustomer.address
+                  : null,
+          });
+        }
         recognitionSessionActiveRef.current = false;
         if (!result.data.onlinePayment) {
           reportCheckoutEvent(storeSlug, { event: 'checkout_completed', step: 'review' });
@@ -1271,7 +1369,7 @@ export function CheckoutForm({
     setSubmitError((current) => (current && /troco/iu.test(current) ? null : current));
   }
 
-  function orderForSomeoneElse() {
+  function clearCustomerFields() {
     for (const field of [
       'customerName',
       'customerPhone',
@@ -1284,6 +1382,10 @@ export function CheckoutForm({
     ] as const) {
       setValue(field, '', { shouldDirty: true });
     }
+  }
+
+  function orderForSomeoneElse() {
+    clearCustomerFields();
     setValue('identityMode', 'VISITOR', { shouldDirty: true });
     clearVisitorMemory();
   }
@@ -1410,6 +1512,7 @@ export function CheckoutForm({
           identityMode === 'AUTHENTICATED' ? (initialAuthenticatedCustomer ?? null) : null
         }
         onOrderForSomeoneElse={orderForSomeoneElse}
+        savedCustomer={savedCustomer}
         recognizedCustomer={recognizedCustomer}
         recognizedByDevice={recognizedByDevice}
         recognitionSettled={recognitionSettled}

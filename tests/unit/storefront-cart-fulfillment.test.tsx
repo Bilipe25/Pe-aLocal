@@ -7,6 +7,8 @@ import { CartView } from '@/components/storefront/cart-view';
 import type { CartFulfillmentOptions } from '@/features/storefront/cart-fulfillment';
 import { readCheckoutDraft } from '@/lib/checkout/checkout-draft';
 import { writeLastFulfillment } from '@/lib/checkout/last-fulfillment';
+import { resetCartQuoteForTests } from '@/lib/checkout/quote-handoff';
+import { writeSavedCustomer } from '@/lib/checkout/saved-customer';
 import { useCartStore, type CartItem } from '@/stores/cart-store';
 
 const mocks = vi.hoisted(() => ({ push: vi.fn(), fetchQuote: vi.fn() }));
@@ -92,6 +94,7 @@ const byZone: CartFulfillmentOptions = {
 interface QuoteBody {
   modality: string;
   deliveryZoneId?: string;
+  deliveryPostalCode?: string;
   couponCode?: string;
 }
 let requests: QuoteBody[] = [];
@@ -112,6 +115,9 @@ function respondQuote(body: QuoteBody) {
   if (body.modality === 'DELIVERY') {
     const zone = [centro, longe].find((candidate) => candidate.id === body.deliveryZoneId);
     if (mode === 'FIXED') deliveryFee = 600;
+    else if (mode === 'DISTANCE' && body.deliveryPostalCode === '01001000') deliveryFee = 700;
+    else if (mode === 'DISTANCE' && body.deliveryPostalCode)
+      issues.push({ code: 'OUTSIDE_DELIVERY_AREA', message: 'Longe demais.' });
     else if (mode === 'DISTANCE' || !zone)
       issues.push({ code: 'DELIVERY_ZONE_REQUIRED', message: 'Informe o CEP.' });
     else if (removedZones.includes(zone.id))
@@ -162,6 +168,7 @@ function respondQuote(body: QuoteBody) {
 
 beforeEach(() => {
   clearVisitorMemory();
+  resetCartQuoteForTests();
   vi.clearAllMocks();
   vi.stubGlobal('sessionStorage', memoryStorage());
   vi.stubGlobal('localStorage', memoryStorage());
@@ -338,6 +345,79 @@ describe('entrega, retirada e bairro na sacola', () => {
     expect(screen.getByText('Entrega · falta o CEP')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('link', { name: /Continuar.*taxa sai pelo CEP/ })).toBeInTheDocument();
+  });
+
+  describe('com os dados guardados no celular', () => {
+    const save = (zoneId: string | null, postalCode = '01001000') =>
+      writeSavedCustomer('store', {
+        name: 'Ana Lima',
+        phone: '(11) 99999-0000',
+        address: {
+          zoneId,
+          postalCode,
+          street: 'Rua das Flores',
+          number: '120',
+          neighborhood: 'Centro',
+          complement: '',
+          reference: '',
+        },
+      });
+    const byDistance: CartFulfillmentOptions = {
+      ...byZone,
+      deliveryFeeMode: 'DISTANCE',
+      deliveryZones: [],
+      minDeliveryFee: 300,
+    };
+
+    it('mostra o endereço, já calcula com ele e deixa o CEP preenchido', async () => {
+      save('centro');
+      writeLastFulfillment('store', { modality: 'DELIVERY', deliveryZoneId: 'centro' });
+      open();
+      await settled(/^TotalR\$ 35,00/);
+      expect(screen.getByRole('button', { name: /Rua das Flores, 120.*Trocar/ })).toBeVisible();
+      expect(requests).toEqual([
+        expect.objectContaining({ deliveryZoneId: 'centro', deliveryPostalCode: '01001000' }),
+      ]);
+      press(/Trocar/);
+      expect(await screen.findByLabelText('CEP da entrega')).toHaveValue('01001-000');
+    });
+
+    it('outro bairro não leva o endereço antigo junto', async () => {
+      save('centro');
+      writeLastFulfillment('store', { modality: 'DELIVERY', deliveryZoneId: 'centro' });
+      open();
+      await settled(/^TotalR\$ 35,00/);
+      await chooseZone(/Outros bairros/);
+      await waitFor(() => expect(requests.at(-1)?.deliveryZoneId).toBe('longe'));
+      expect(requests.at(-1)).not.toHaveProperty('deliveryPostalCode');
+      expect(screen.queryByText('Rua das Flores, 120')).toBeNull();
+    });
+
+    it('por distância, a taxa certa já sai na sacola', async () => {
+      mode = 'DISTANCE';
+      save(null);
+      const answer = mocks.fetchQuote.getMockImplementation()!;
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      mocks.fetchQuote.mockImplementation(async (...args: unknown[]) => {
+        await held;
+        return answer(...args);
+      });
+      open(byDistance);
+      // Sem a taxa, não promete um total.
+      await settled(/Calculando/);
+      release();
+      await settled(/^TotalR\$ 37,00/);
+      expect(screen.getByText('Rua das Flores, 120')).toBeVisible();
+    });
+
+    it('por distância, um CEP recusado não prende o cliente na sacola', async () => {
+      mode = 'DISTANCE';
+      save(null, '99999999');
+      open(byDistance);
+      await settled(/Total sem a entrega.*30,00/);
+      expect(screen.getByRole('link', { name: /Continuar/ })).toBeInTheDocument();
+    });
   });
 
   it('cobra o pedido mínimo do bairro só depois de escolhido', async () => {

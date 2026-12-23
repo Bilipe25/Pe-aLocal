@@ -5,25 +5,16 @@ import { Prisma } from '@prisma/client';
 import { getDb } from '@/server/database/client';
 import { NotFoundError } from '@/server/errors';
 import { requireConsumerForStore } from '@/server/services/consumer-auth.service';
+import {
+  customerOrderSummarySelect,
+  toCustomerOrderSummaries,
+} from '@/server/services/customer-order-tracking.service';
 
 const TERMINAL_STATUSES = ['DELIVERED', 'CANCELLED'] as const;
 const orderSelect = {
+  ...customerOrderSummarySelect,
   id: true,
-  orderNumber: true,
-  status: true,
-  paymentStatus: true,
-  modality: true,
-  total: true,
-  createdAt: true,
-  deliveredAt: true,
-  publicToken: true,
   publicTokenExpiresAt: true,
-  items: {
-    orderBy: [{ position: 'asc' }, { id: 'asc' }],
-    take: 3,
-    select: { productName: true, quantity: true },
-  },
-  _count: { select: { items: true } },
 } satisfies Prisma.OrderSelect;
 
 export async function listConsumerOrders(input: {
@@ -57,17 +48,23 @@ export async function listConsumerOrders(input: {
   ]);
   const now = new Date();
   // O link de acompanhamento vale 30 dias; depois disso o cartão não abre.
-  const withTracking = <T extends { publicToken: string; publicTokenExpiresAt: Date }>(
-    order: T,
-  ) => {
-    const { publicToken, publicTokenExpiresAt, ...rest } = order;
-    return { ...rest, trackingToken: publicTokenExpiresAt > now ? publicToken : null };
+  const summarize = async (orders: typeof active) => {
+    const summaries = await toCustomerOrderSummaries(orders, now);
+    return orders.map((order, index) => ({
+      ...summaries[index]!,
+      id: order.id,
+      trackingToken: order.publicTokenExpiresAt > now ? order.publicToken : null,
+    }));
   };
+  const [activeOrders, previousOrders] = await Promise.all([
+    summarize(active),
+    summarize(previous.slice(0, 20)),
+  ]);
   return {
     linked: true,
     customerName: consumer.customer.name,
-    active: active.map(withTracking),
-    previous: previous.slice(0, 20).map(withTracking),
+    active: activeOrders,
+    previous: previousOrders,
     hasMore: previous.length > 20,
   };
 }
