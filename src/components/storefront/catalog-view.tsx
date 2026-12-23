@@ -1,6 +1,6 @@
 'use client';
 
-import { SearchX } from 'lucide-react';
+import { Clock, SearchX } from 'lucide-react';
 import {
   Fragment,
   type ReactNode,
@@ -25,6 +25,12 @@ import {
 import Link from 'next/link';
 import { ProductCard } from '@/components/storefront/product-card';
 import { ProductModal } from '@/components/storefront/product-modal';
+import {
+  useStorefrontCartHref,
+  useStorefrontCartWindow,
+  useStorefrontNewLook,
+} from '@/components/storefront/storefront-look-context';
+import { openCartWindow, readCartWindowScroll } from '@/lib/navigation/cart-window';
 import { useStorefrontCanSchedule } from '@/components/storefront/storefront-scheduling-context';
 import { ScrollToTop } from '@/components/storefront/scroll-to-top';
 import { StoreBanners } from '@/components/storefront/store-banners';
@@ -49,7 +55,12 @@ import {
 import { reportStorefrontEvent } from '@/lib/checkout/telemetry';
 import { formatCurrency } from '@/lib/utils';
 import type { StoreCustomizationConfig, StoreSection } from '@/schemas/customization';
-import { selectCartStoreId, selectCartTotal, useCartStore } from '@/stores/cart-store';
+import {
+  type CartItem,
+  selectCartStoreId,
+  selectCartTotal,
+  useCartStore,
+} from '@/stores/cart-store';
 import type {
   PublicLoyaltyPromiseDto,
   PublicStorefrontBannerDto,
@@ -76,6 +87,8 @@ interface CatalogViewProps {
   /** Fidelidade ativa, anunciada na faixa de benefícios; ausente no consumo no local. */
   loyalty?: PublicLoyaltyPromiseDto | null;
   personalizationSlot?: ReactNode;
+  /** Visual novo: aviso abaixo das categorias quando a loja não recebe pedidos. */
+  closedNotice?: string | null;
   cartScopeId?: string;
   cartHref?: string;
 }
@@ -152,6 +165,8 @@ function getProductDetailErrorMessage(payload: unknown, status: number) {
 }
 
 const MIN_FEATURED_SECTION_PRODUCTS = 2;
+const NO_CART_ITEMS: CartItem[] = [];
+
 export function CatalogView({
   categories,
   offers: initialOffers,
@@ -164,8 +179,9 @@ export function CatalogView({
   showFeaturedProductsSection = true,
   minOrderValue,
   personalizationSlot,
+  closedNotice = null,
   cartScopeId = storeId,
-  cartHref = `/${storeSlug}/cart`,
+  cartHref: cartHrefOverride,
   loyalty = null,
 }: CatalogViewProps) {
   const shellState = useOptionalStorefrontClientState();
@@ -182,6 +198,29 @@ export function CatalogView({
   const cartTotal = useCartStore(selectCartTotal);
   const addCartItem = useCartStore((state) => state.addItem);
   const removeCartQuantity = useCartStore((state) => state.removeQuantity);
+  const newLook = useStorefrontNewLook();
+  const storeCartHref = useStorefrontCartHref(storeSlug);
+  const cartHref = cartHrefOverride ?? storeCartHref;
+  const cartWindow = useStorefrontCartWindow() && !cartHrefOverride;
+  const openCart = cartWindow
+    ? (event: React.MouseEvent<HTMLAnchorElement>) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+        if (openCartWindow()) event.preventDefault();
+      }
+    : undefined;
+  const cartItems = useCartStore((state) =>
+    newLook && state.storeId === cartScopeId ? state.items : NO_CART_ITEMS,
+  );
+  const cartQuantities = useMemo(() => {
+    const quantities = new Map<string, number>();
+    for (const item of cartItems) {
+      if (item.kind === 'COMBO') continue;
+      quantities.set(item.productId, (quantities.get(item.productId) ?? 0) + item.quantity);
+    }
+    return quantities;
+  }, [cartItems]);
+  /** Sem o aviso na tela, quem usa leitor de tela ouve a mudança por aqui. */
+  const [cartAnnouncement, setCartAnnouncement] = useState('');
   const canSchedule = useStorefrontCanSchedule();
   const quickAddEnabled = storeOpen === true || (storeOpen === false && canSchedule);
   const setFavoriteStore = useFavoritesStore((state) => state.setStore);
@@ -240,7 +279,8 @@ export function CatalogView({
   useEffect(() => {
     if (!shellManagesStore) return;
 
-    const rememberedScrollY = getCatalogMemory?.().scrollY ?? 0;
+    // Na volta do checkout a memória das abas já se foi; vale o ponto guardado ao abrir a sacola.
+    const rememberedScrollY = getCatalogMemory?.().scrollY || readCartWindowScroll();
     let secondFrame = 0;
     const firstFrame = requestAnimationFrame(() => {
       secondFrame = requestAnimationFrame(() => {
@@ -514,6 +554,30 @@ export function CatalogView({
     void loadProductDetail(product);
   }
 
+  function productCartLines(productId: string) {
+    return useCartStore
+      .getState()
+      .items.filter((item) => item.kind !== 'COMBO' && item.productId === productId);
+  }
+
+  function announceCartQuantity(product: Pick<PublicStorefrontProductSummaryDto, 'id' | 'name'>) {
+    const quantity = productCartLines(product.id).reduce((sum, item) => sum + item.quantity, 0);
+    setCartAnnouncement(
+      quantity === 0
+        ? `${product.name} saiu da sacola.`
+        : `${quantity} ${quantity === 1 ? 'unidade' : 'unidades'} de ${product.name} na sacola.`,
+    );
+  }
+
+  /** Tira primeiro da linha sem observação; a que tem recado do cliente fica por último. */
+  function quickRemoveProduct(product: PublicStorefrontProductSummaryDto) {
+    const lines = productCartLines(product.id);
+    const line = lines.find((item) => !item.notes) ?? lines.at(-1);
+    if (!line) return;
+    removeCartQuantity(line.id, 1);
+    announceCartQuantity(product);
+  }
+
   /** Produto sem opções: um toque no "+" já põe na sacola, como o cliente espera. */
   function quickAddProduct(product: PublicStorefrontProductSummaryDto) {
     const promotionalPrice = promotionalPrices.get(product.id);
@@ -533,6 +597,10 @@ export function CatalogView({
       toast.error('Limite de 99 unidades atingido', {
         description: 'Reduza a quantidade na sacola antes de adicionar mais deste item.',
       });
+      return;
+    }
+    if (newLook) {
+      announceCartQuantity(product);
       return;
     }
     toast.success('Adicionado à sacola', {
@@ -695,7 +763,20 @@ export function CatalogView({
       showBadges={customization.layout.showProductBadges}
       variant={variant}
       isFavorite={favoriteProductIdSet.has(product.id)}
-      onFavoriteToggle={() => toggleFavorite(product.id)}
+      // No visual novo o coração fica só dentro do produto.
+      onFavoriteToggle={newLook ? undefined : () => toggleFavorite(product.id)}
+      cart={
+        newLook
+          ? {
+              quantity: cartQuantities.get(product.id) ?? 0,
+              closed: storeOpen === false && !canSchedule,
+              onRemove:
+                product.requiresConfiguration === false
+                  ? () => quickRemoveProduct(product)
+                  : undefined,
+            }
+          : undefined
+      }
     />
   );
 
@@ -903,7 +984,7 @@ export function CatalogView({
         />
       )}
 
-      {personalizationSlot}
+      {!newLook && personalizationSlot}
 
       {showSearchSummary && (
         <div
@@ -935,6 +1016,16 @@ export function CatalogView({
 
       {stickyCategoryNavigation && categoryNavigation}
 
+      {newLook && closedNotice && (
+        <p className="storefront-closed-notice" role="status">
+          <Clock aria-hidden="true" />
+          <span>{closedNotice}</span>
+        </p>
+      )}
+
+      {/* Escondido, não desmontado, na busca: voltar não refaz o pedido ao servidor. */}
+      {newLook && <div hidden={Boolean(showSearchSummary)}>{personalizationSlot}</div>}
+
       {missingForMinimum > 0 && (
         <div className="storefront-minimum-banner" role="status" aria-live="polite">
           <span>
@@ -943,6 +1034,9 @@ export function CatalogView({
           </span>
           <Link
             href={cartHref}
+            onClick={openCart}
+            aria-haspopup={openCart ? 'dialog' : undefined}
+            data-no-progress={openCart ? true : undefined}
             className="storefront-minimum-banner-action"
             aria-label="Ver sacola para continuar"
           >
@@ -975,6 +1069,8 @@ export function CatalogView({
           isFavorite={favoriteProductIdSet.has(selectedProduct.id)}
           onFavoriteToggle={() => toggleFavorite(selectedProduct.id)}
           promotionalPrice={selectedPromotionalPrice}
+          showAddedToast={!newLook}
+          onAdded={newLook ? () => announceCartQuantity(selectedProduct) : undefined}
         />
       )}
 
@@ -989,8 +1085,14 @@ export function CatalogView({
         }}
       />
 
+      {newLook && (
+        <p className="sr-only" role="status" aria-live="polite">
+          {cartAnnouncement}
+        </p>
+      )}
+
       <ScrollToTop />
-      <CartFab storeId={cartScopeId} href={cartHref} />
+      <CartFab storeId={cartScopeId} href={cartHref} onOpen={openCart} />
     </>
   );
 }

@@ -27,6 +27,7 @@ export function useCheckoutQuote({
   debounceMs = 250,
 }: UseCheckoutQuoteOptions) {
   const [quote, setQuote] = useState<CheckoutQuoteDto | null>(null);
+  const [quotedInput, setQuotedInput] = useState<UseCheckoutQuoteOptions['input']>(null);
   const [error, setError] = useState<QuoteError | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
@@ -77,6 +78,7 @@ export function useCheckoutQuote({
 
         if (sequence === requestSequence.current && !signal?.aborted) {
           setQuote(body as CheckoutQuoteDto);
+          setQuotedInput(input);
           setLastUpdatedAt(Date.now());
           setError(null);
         }
@@ -151,6 +153,8 @@ export function useCheckoutQuote({
 
   return {
     quote: enabled && input ? quote : null,
+    /** `false` enquanto `quote` ainda é da escolha anterior. */
+    isCurrent: Boolean(enabled && input && quote && quotedInput === input),
     error: enabled && input ? error : null,
     isLoading: enabled && input ? isLoading : false,
     lastUpdatedAt: enabled && input ? lastUpdatedAt : null,

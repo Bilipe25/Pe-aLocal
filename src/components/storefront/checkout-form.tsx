@@ -1,13 +1,11 @@
 'use client';
 
-import { freeDeliveryAmount, summarizeAdjustments } from '@/lib/checkout/adjustment-summary';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   AlertTriangle,
   Banknote,
   Bike,
   Check,
-  ChevronDown,
   CreditCard,
   Loader2,
   MapPin,
@@ -18,7 +16,15 @@ import {
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
-import { type FormEvent, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import {
+  type FormEvent,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from 'react';
 import {
   type FieldPath,
   type SubmitErrorHandler,
@@ -26,29 +32,39 @@ import {
   useForm,
   useWatch,
 } from 'react-hook-form';
-import {
-  boolean,
-  enum as enumSchema,
-  maxLength,
-  object,
-  string,
-  superRefine,
-  trim,
-  type infer as Infer,
-} from 'zod/v4-mini';
 
 import { Button } from '@/components/ui/button';
 import { OfferEligibilityNotices } from '@/components/storefront/offer-eligibility-notices';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  checkoutFormSchema,
+  formatPostalCode,
+  type CheckoutFormValues,
+} from '@/components/storefront/checkout-form-schema';
+import {
+  CartItemsSummary,
+  CheckoutOrderPeek,
+  FieldError,
+  LoyaltyBenefitsChooser,
+  QuoteChanges,
+  QuoteSummary,
+} from '@/components/storefront/checkout-parts';
+import { CheckoutFulfillmentSummary } from '@/components/storefront/checkout-fulfillment-summary';
+import { CheckoutOnePage } from '@/components/storefront/checkout-one-page';
+import {
+  chargedDeliveryFee,
+  type CartFulfillmentOptions,
+} from '@/features/storefront/cart-fulfillment';
 import { createOrderAction } from '@/features/orders/actions';
 import { useCheckoutQuote } from '@/hooks/use-checkout-quote';
-import { formatPhoneInput, validateBrazilianPhone } from '@/lib/brazil';
+import { formatPhoneInput } from '@/lib/brazil';
 import {
   clearCheckoutDraft,
   readCheckoutDraft,
   writeCheckoutDraft,
 } from '@/lib/checkout/checkout-draft';
+import { writeLastFulfillment } from '@/lib/checkout/last-fulfillment';
 import {
   reportCheckoutAbandonment,
   reportCheckoutConversionEvent,
@@ -57,7 +73,6 @@ import {
 import {
   MERCADO_PAGO_SANDBOX_PIX_AMOUNT_CENTS,
   MERCADO_PAGO_SANDBOX_PIX_AMOUNT_MESSAGE,
-  MERCADO_PAGO_SANDBOX_PIX_EMAIL_MESSAGE,
   MERCADO_PAGO_SANDBOX_PIX_PAYER_EMAIL,
 } from '@/lib/mercado-pago/sandbox';
 import {
@@ -65,6 +80,7 @@ import {
   resolveCheckoutIdempotency,
   type CheckoutIdempotencyRecord,
 } from '@/lib/orders/checkout-idempotency';
+import { useStorefrontCartHref } from '@/components/storefront/storefront-look-context';
 import { cartItemToCheckoutLine } from '@/lib/checkout/cart-intent';
 import { storePaymentReportToken } from '@/lib/orders/payment-report-token-memory';
 import { cn, formatCurrency } from '@/lib/utils';
@@ -75,12 +91,7 @@ import {
   parseChangeForCents,
 } from '@/lib/storefront/checkout-change';
 import type { CheckoutQuoteInput } from '@/schemas/checkout';
-import {
-  type CartItem,
-  selectCartCouponCode,
-  subscribeToCartStorage,
-  useCartStore,
-} from '@/stores/cart-store';
+import { selectCartCouponCode, subscribeToCartStorage, useCartStore } from '@/stores/cart-store';
 import { usePublicOrderHistoryStore } from '@/stores/public-order-history-store';
 import type {
   CustomerRecognitionConfirmationResult,
@@ -99,6 +110,8 @@ import { ScheduledSlotPicker } from '@/components/storefront/scheduled-slot-pick
 import { readMercadoPagoDeviceSessionId } from '@/lib/mercado-pago/device-session';
 import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
 
+export { describeQuoteChanges } from '@/components/storefront/checkout-parts';
+
 export function preloadCustomerRecognitionDialog() {
   return import('@/components/storefront/customer-recognition-dialog');
 }
@@ -113,154 +126,9 @@ export interface AutomaticRecognitionBootstrap {
   request: Promise<unknown>;
 }
 
-const checkoutFormSchema = object({
-  identityMode: enumSchema(['VISITOR', 'RECOGNIZED', 'AUTHENTICATED']),
-  customerName: string().check(trim(), maxLength(100)),
-  customerPhone: string().check(trim(), maxLength(20)),
-  modality: enumSchema(['DELIVERY', 'PICKUP']),
-  /** Fixo por loja: decide se a região é exigida (ZONES) ou não (FIXED/DISTANCE). */
-  deliveryFeeMode: enumSchema(['ZONES', 'FIXED', 'DISTANCE']),
-  deliveryZoneId: string().check(maxLength(100)),
-  deliveryPostalCode: string().check(maxLength(9)),
-  savedAddressReference: string().check(maxLength(128)),
-  address: object({
-    street: string().check(trim(), maxLength(160)),
-    number: string().check(trim(), maxLength(30)),
-    neighborhood: string().check(trim(), maxLength(80, 'Use no máximo 80 caracteres.')),
-    complement: string().check(trim(), maxLength(120, 'Use no máximo 120 caracteres.')),
-    reference: string().check(trim(), maxLength(200, 'Use no máximo 200 caracteres.')),
-  }),
-  saveCustomerData: boolean(),
-  addressLabel: enumSchema(['HOME', 'WORK', 'OTHER']),
-  setAddressAsDefault: boolean(),
-  paymentMethod: enumSchema(['PIX', 'CASH', 'CARD_ON_DELIVERY']),
-  onlinePayment: boolean(),
-  onlineSandbox: boolean(),
-  payerEmail: string().check(trim(), maxLength(254)),
-  cashWithoutChange: boolean(),
-  changeFor: string().check(maxLength(20)),
-  couponCode: string().check(trim(), maxLength(32)),
-  notes: string().check(trim(), maxLength(500, 'Use no máximo 500 caracteres.')),
-}).check(
-  superRefine((data, ctx) => {
-    if (data.identityMode === 'VISITOR') {
-      if (data.customerName.length < 2) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['customerName'],
-          message: 'Informe seu nome.',
-          input: data.customerName,
-        });
-      }
-      if (!validateBrazilianPhone(data.customerPhone)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['customerPhone'],
-          message: 'Informe um telefone brasileiro válido.',
-          input: data.customerPhone,
-        });
-      }
-    }
-    if (data.modality === 'DELIVERY') {
-      // Sem CEP, o cliente poderia escolher a região de taxa mais barata: o CEP
-      // confirma que o endereço pertence à região escolhida.
-      if (
-        (data.deliveryPostalCode || !data.savedAddressReference) &&
-        !/^\d{5}-?\d{3}$/.test(data.deliveryPostalCode ?? '')
-      ) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['deliveryPostalCode'],
-          message: data.deliveryPostalCode
-            ? 'Use os 8 números do CEP.'
-            : 'Informe o CEP do endereço de entrega.',
-          input: data.deliveryPostalCode,
-        });
-      }
-      if (data.deliveryFeeMode === 'ZONES' && !data.deliveryZoneId && !data.savedAddressReference) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['deliveryZoneId'],
-          message: 'Escolha uma região atendida.',
-          input: data.deliveryZoneId,
-        });
-      }
-      if (!data.savedAddressReference) {
-        const requiredAddressFields = [
-          ['street', 'Informe a rua.'],
-          ['number', 'Informe o número.'],
-          // Sem região, o bairro não vem do nome dela: o cliente informa.
-          ...(data.deliveryFeeMode === 'ZONES'
-            ? []
-            : ([['neighborhood', 'Informe o bairro.']] as const)),
-        ] as const;
-        for (const [field, message] of requiredAddressFields) {
-          if (data.address[field].trim().length < 2 && field !== 'number') {
-            ctx.addIssue({
-              code: 'custom',
-              path: ['address', field],
-              message,
-              input: data.address[field],
-            });
-          } else if (field === 'number' && !data.address.number.trim()) {
-            ctx.addIssue({
-              code: 'custom',
-              path: ['address', field],
-              message,
-              input: data.address.number,
-            });
-          }
-        }
-      }
-    }
-    if (!data.saveCustomerData && data.setAddressAsDefault) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['setAddressAsDefault'],
-        message: 'Ative o salvamento dos dados para definir um endereço principal.',
-        input: data.setAddressAsDefault,
-      });
-    }
-    if (
-      data.paymentMethod === 'CASH' &&
-      !data.cashWithoutChange &&
-      (parseChangeForCents(data.changeFor) ?? 0) <= 0
-    ) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['changeFor'],
-        message: 'Informe o valor em dinheiro ou escolha “Sem troco”.',
-        input: data.changeFor,
-      });
-    }
-    const onlinePixSelected = data.onlinePayment && data.paymentMethod === 'PIX';
-    if (onlinePixSelected && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(data.payerEmail.trim())) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['payerEmail'],
-        message: 'Informe um e-mail válido para gerar o Pix.',
-        input: data.payerEmail,
-      });
-    }
-    if (
-      onlinePixSelected &&
-      data.onlineSandbox &&
-      data.payerEmail.trim().toLowerCase() !== MERCADO_PAGO_SANDBOX_PIX_PAYER_EMAIL
-    ) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['payerEmail'],
-        message: MERCADO_PAGO_SANDBOX_PIX_EMAIL_MESSAGE,
-        input: data.payerEmail,
-      });
-    }
-  }),
-);
-
-type CheckoutFormValues = Infer<typeof checkoutFormSchema>;
 type CheckoutStep = 'identification' | 'fulfillment' | 'payment' | 'review';
-type RecognizedCustomer = Extract<CustomerRecognitionResult, { recognized: true }>;
-type RecognitionAction = 'confirm' | 'new-address' | 'not-me' | 'forget';
+export type RecognizedCustomer = Extract<CustomerRecognitionResult, { recognized: true }>;
+export type RecognitionAction = 'confirm' | 'new-address' | 'not-me' | 'forget';
 
 export interface CheckoutFormProps {
   storeId: string;
@@ -275,6 +143,12 @@ export interface CheckoutFormProps {
   deliveryZones?: PublicDeliveryZoneDto[];
   /** Como a loja cobra a entrega. Ausente = por região. */
   deliveryFeeMode?: PublicDeliveryFeeMode;
+  /** Entrega, retirada e bairro já vêm da sacola: aqui só aparece o resumo da escolha. */
+  cartFulfillment?: { pickupAddress: string | null; pickupMapHref: string | null } | null;
+  /** Tudo em uma página, em vez de quatro etapas. Usa também `cartFulfillment`. */
+  onePage?: CartFulfillmentOptions | null;
+  /** Este aparelho tem dados salvos: espera o reconhecimento antes de mostrar os campos. */
+  expectsDeviceRecognition?: boolean;
   storeName?: string;
   storeCity?: string;
   storeState?: string;
@@ -332,9 +206,9 @@ function quoteResolvesDelivery(quote: CheckoutQuoteDto | null | undefined): bool
   return !quote.issues.some((issue) => DELIVERY_BLOCKING_ISSUES.has(issue.code));
 }
 
-function formatPostalCode(value: string) {
-  const digits = value.replace(/\D/g, '').slice(0, 8);
-  return digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
+function formatDeliveryFee(quote: CheckoutQuoteDto) {
+  const { fee } = chargedDeliveryFee(quote);
+  return fee === 0 ? 'Entrega grátis' : `Taxa de ${formatCurrency(fee)}`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -396,573 +270,8 @@ function quoteFromErrorDetails(
   return candidate as CheckoutQuoteDto;
 }
 
-function FieldError({ id, message }: { id: string; message?: string }) {
-  if (!message) return null;
-  return (
-    <p id={id} className="text-error mt-1 text-sm" role="alert">
-      {message}
-    </p>
-  );
-}
-
-type LoyaltyBenefit = NonNullable<CheckoutQuoteDto['loyaltyBenefits']>[number];
-
-function LoyaltyBenefitOption({
-  benefit,
-  selected,
-  couponActive,
-  storeSlug,
-  onSelect,
-}: {
-  benefit: LoyaltyBenefit;
-  selected: boolean;
-  couponActive: boolean;
-  storeSlug: string;
-  onSelect: (rewardId: string) => void;
-}) {
-  const disabled = !benefit.eligible || couponActive;
-  const reasonId = `loyalty-benefit-${benefit.id}-reason`;
-  const describedBy = [couponActive ? 'loyalty-coupon-conflict' : null, reasonId]
-    .filter(Boolean)
-    .join(' ');
-  return (
-    <div
-      className={cn('border-tinta/10 bg-papel rounded-xl border', disabled ? 'opacity-75' : null)}
-    >
-      <label
-        className={cn(
-          'flex min-h-14 items-start gap-3 p-3',
-          disabled ? 'cursor-not-allowed' : 'cursor-pointer',
-        )}
-      >
-        <input
-          type="radio"
-          name="loyalty-benefit"
-          value={benefit.id}
-          className="accent-pimenta mt-1 h-5 w-5 shrink-0"
-          checked={selected}
-          disabled={disabled}
-          aria-describedby={describedBy || undefined}
-          onChange={() => onSelect(benefit.id)}
-        />
-        <span className="min-w-0 flex-1">
-          <span className="text-tinta flex flex-wrap items-center gap-2 font-semibold">
-            {benefit.title}
-            {benefit.recommended ? (
-              <span className="bg-success-light text-success rounded-full px-2 py-0.5 text-xs">
-                Melhor para este pedido
-              </span>
-            ) : null}
-          </span>
-          <span id={reasonId} className="text-text-muted mt-0.5 block text-sm">
-            {benefit.eligible
-              ? `Você economiza ${formatCurrency(benefit.savings)}.`
-              : benefit.reason}
-          </span>
-        </span>
-      </label>
-      {!benefit.eligible &&
-      benefit.type === 'FREE_PRODUCT' &&
-      benefit.reason?.startsWith('Adicione') ? (
-        <Link
-          href={`/${storeSlug}#product-${benefit.freeProductId}`}
-          className="storefront-link mx-3 mb-2 inline-flex min-h-11 items-center font-semibold"
-        >
-          Adicionar ao pedido
-        </Link>
-      ) : null}
-    </div>
-  );
-}
-
-function LoyaltyBenefitsChooser({
-  benefits,
-  advancedEnabled,
-  selectedRewardId,
-  couponActive,
-  quoteLoading,
-  storeSlug,
-  onSelect,
-  onClear,
-  onReplaceCoupon,
-}: {
-  benefits: LoyaltyBenefit[];
-  advancedEnabled: boolean;
-  selectedRewardId: string | null;
-  couponActive: boolean;
-  quoteLoading: boolean;
-  storeSlug: string;
-  onSelect: (rewardId: string) => void;
-  onClear: () => void;
-  onReplaceCoupon: (rewardId: string) => void;
-}) {
-  if (benefits.length === 0) return null;
-  const available = advancedEnabled ? benefits : benefits.slice(0, 1);
-  const featured =
-    available.find((benefit) => benefit.id === selectedRewardId) ??
-    available.find((benefit) => benefit.recommended) ??
-    available[0]!;
-  const alternatives = available.filter((benefit) => benefit.id !== featured.id);
-  const couponBlocked = couponActive && featured.reason?.toLowerCase().includes('cupom');
-  return (
-    <fieldset className="border-tinta/10 bg-kraft rounded-2xl border p-4">
-      <legend className="text-tinta px-1 font-bold">Benefício de fidelidade</legend>
-      <p className="text-text-muted mt-1 text-sm">
-        Escolha agora, com o pedido completo. Você pode usar um benefício por pedido.
-      </p>
-      {couponActive ? (
-        <div
-          id="loyalty-coupon-conflict"
-          className="bg-warning-light text-tinta mt-3 rounded-xl p-3"
-        >
-          <p className="text-sm font-semibold">Cupom e fidelidade não acumulam.</p>
-          <p className="text-text-muted mt-1 text-sm">
-            Você pode manter o cupom ou trocá-lo pelo benefício abaixo.
-          </p>
-          {featured.eligible || couponBlocked ? (
-            <button
-              type="button"
-              className="storefront-link mt-2 min-h-11 text-sm font-semibold"
-              onClick={() => onReplaceCoupon(featured.id)}
-            >
-              Usar fidelidade no lugar do cupom
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      <div className="mt-3 grid gap-2">
-        <LoyaltyBenefitOption
-          benefit={featured}
-          selected={selectedRewardId === featured.id}
-          couponActive={couponActive}
-          storeSlug={storeSlug}
-          onSelect={onSelect}
-        />
-        {alternatives.length > 0 ? (
-          <details className="group">
-            <summary className="storefront-link flex min-h-11 cursor-pointer list-none items-center font-semibold">
-              Ver outros benefícios ({alternatives.length})
-            </summary>
-            <div className="mt-2 grid gap-2">
-              {alternatives.map((benefit) => (
-                <LoyaltyBenefitOption
-                  key={benefit.id}
-                  benefit={benefit}
-                  selected={selectedRewardId === benefit.id}
-                  couponActive={couponActive}
-                  storeSlug={storeSlug}
-                  onSelect={onSelect}
-                />
-              ))}
-            </div>
-          </details>
-        ) : null}
-        {selectedRewardId ? (
-          <button
-            type="button"
-            className="storefront-link min-h-11 justify-self-start font-semibold"
-            onClick={onClear}
-          >
-            Não usar benefício
-          </button>
-        ) : null}
-        {quoteLoading ? (
-          <p className="text-text-muted text-sm" role="status">
-            Atualizando o total do pedido…
-          </p>
-        ) : null}
-      </div>
-    </fieldset>
-  );
-}
-
-/** Itens da sacola enquanto a cotação com entrega ainda não existe. */
-function CartItemsSummary({
-  items,
-  quote,
-  hint,
-}: {
-  items: CartItem[];
-  quote: CheckoutQuoteDto | null;
-  hint: string | null;
-}) {
-  const subtotal =
-    quote?.subtotal ?? items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
-  return (
-    <div className="space-y-3 text-sm">
-      <ul className="space-y-2">
-        {items.map((item) => (
-          <li key={item.id} className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-tinta font-medium">
-                {item.quantity}× {item.productName}
-              </p>
-              {item.selectedOptions.length > 0 && (
-                <p className="text-text-muted break-words">
-                  {item.selectedOptions.map((option) => option.name).join(', ')}
-                </p>
-              )}
-            </div>
-            <span className="text-tinta shrink-0 font-mono font-semibold">
-              {formatCurrency(item.unitPrice * item.quantity)}
-            </span>
-          </li>
-        ))}
-      </ul>
-      <div className="border-tinta/10 flex items-center justify-between border-t pt-3">
-        <span className="text-text-muted">Itens</span>
-        <span className="text-tinta font-mono font-semibold">{formatCurrency(subtotal)}</span>
-      </div>
-      {hint ? <p className="text-text-muted">{hint}</p> : null}
-    </div>
-  );
-}
-
-/** No celular, o pedido fica a um toque nas etapas antes do pagamento. */
-function CheckoutOrderPeek({
-  items,
-  quote,
-  hint,
-}: {
-  items: CartItem[];
-  quote: CheckoutQuoteDto | null;
-  hint: string | null;
-}) {
-  const count = items.reduce((sum, item) => sum + item.quantity, 0);
-  const total =
-    quote?.total ?? items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
-  return (
-    <details className="storefront-checkout-peek group lg:hidden">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm">
-        <span className="text-tinta font-semibold">
-          Seu pedido · {count} {count === 1 ? 'item' : 'itens'}
-        </span>
-        <span className="flex items-center gap-2">
-          <span className="text-tinta font-mono font-semibold">{formatCurrency(total)}</span>
-          <ChevronDown
-            className="text-text-muted h-4 w-4 transition-transform group-open:rotate-180"
-            aria-hidden="true"
-          />
-        </span>
-      </summary>
-      <div className="pt-2 pb-1">
-        {quote ? (
-          <QuoteSummary quote={quote} />
-        ) : (
-          <CartItemsSummary items={items} quote={null} hint={hint} />
-        )}
-      </div>
-    </details>
-  );
-}
-
-function QuoteSummary({ quote }: { quote: CheckoutQuoteDto }) {
-  // Cada oferta aparece pelo nome; a entrega grátis vira "Grátis" na linha da entrega.
-  const offerRows = summarizeAdjustments(quote.adjustments, {
-    exclude: ['COUPON', 'LOYALTY', 'MANUAL_DISCOUNT', 'FREE_DELIVERY'],
-  });
-  const freeDelivery = freeDeliveryAmount(quote.adjustments);
-  const unlabeledAutomaticDiscount = Math.max(
-    0,
-    (quote.automaticDiscount ?? 0) -
-      freeDelivery -
-      offerRows.reduce((total, row) => total + row.amount, 0),
-  );
-  return (
-    <div className="storefront-checkout-summary rounded-2xl p-4">
-      <div className="flex items-center gap-2">
-        <ReceiptText className="storefront-action-text h-5 w-5" aria-hidden="true" />
-        <h2 className="font-display text-tinta text-base font-bold">Resumo do pedido</h2>
-      </div>
-      <div className="mt-4 space-y-3">
-        {quote.lines.map((line) => {
-          const loyaltyAdjustment = quote.adjustments?.find(
-            (adjustment) => adjustment.type === 'LOYALTY' && adjustment.lineId === line.lineId,
-          );
-          return (
-            <div key={line.lineId} className="flex items-start justify-between gap-3 text-sm">
-              <div className="min-w-0">
-                {line.offerGroupLineId ? (
-                  <span className="text-brand-700 block text-xs font-semibold">
-                    Combo:{' '}
-                    {
-                      quote.offerGroups?.find((group) => group.lineId === line.offerGroupLineId)
-                        ?.name
-                    }
-                  </span>
-                ) : null}
-                <p className="text-tinta font-medium">
-                  {line.quantity}× {line.productName}
-                </p>
-                {loyaltyAdjustment ? (
-                  <span className="text-success mt-0.5 block text-xs font-semibold">
-                    Benefício de fidelidade · produto base grátis
-                  </span>
-                ) : null}
-                {line.options.length > 0 && (
-                  <p className="text-text-muted mt-1 break-words">
-                    {line.options.map((option) => option.name).join(', ')}
-                  </p>
-                )}
-              </div>
-              <span className="text-tinta shrink-0 font-mono font-bold">
-                {loyaltyAdjustment && loyaltyAdjustment.amount === line.itemTotal
-                  ? 'Grátis'
-                  : formatCurrency(line.itemTotal)}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-      <dl className="border-tinta/10 mt-4 space-y-2 border-t pt-4 text-sm">
-        <div className="flex justify-between gap-3">
-          <dt className="text-text-muted">Subtotal</dt>
-          <dd className="text-tinta font-mono">{formatCurrency(quote.subtotal)}</dd>
-        </div>
-        {offerRows.map((row) => (
-          <div key={row.key} className="flex justify-between gap-3">
-            <dt className="text-success">{row.label}</dt>
-            <dd className="text-success font-mono">− {formatCurrency(row.amount)}</dd>
-          </div>
-        ))}
-        {unlabeledAutomaticDiscount > 0 && (
-          <div className="flex justify-between gap-3">
-            <dt className="text-success">Economia automática</dt>
-            <dd className="text-success font-mono">
-              − {formatCurrency(unlabeledAutomaticDiscount)}
-            </dd>
-          </div>
-        )}
-        {(quote.couponDiscount ?? quote.coupon?.discount ?? 0) > 0 && (
-          <div className="flex justify-between gap-3">
-            <dt className="text-success">Desconto {quote.coupon?.code}</dt>
-            <dd className="text-success font-mono">
-              − {formatCurrency(quote.couponDiscount ?? quote.coupon?.discount ?? 0)}
-            </dd>
-          </div>
-        )}
-        {(quote.loyaltyDiscount ?? 0) > 0 && (
-          <div className="flex justify-between gap-3">
-            <dt className="text-success">Benefício de fidelidade</dt>
-            <dd className="text-success font-mono">
-              − {formatCurrency(quote.loyaltyDiscount ?? 0)}
-            </dd>
-          </div>
-        )}
-        {quote.deliveryFee > 0 &&
-          (freeDelivery >= quote.deliveryFee ? (
-            <div className="flex justify-between gap-3">
-              <dt className="text-text-muted">Entrega</dt>
-              <dd className="text-success font-mono">
-                <span className="text-text-muted mr-2 line-through">
-                  {formatCurrency(quote.deliveryFee)}
-                </span>
-                Grátis
-              </dd>
-            </div>
-          ) : (
-            <div className="flex justify-between gap-3">
-              <dt className="text-text-muted">Entrega</dt>
-              <dd className="text-tinta font-mono">{formatCurrency(quote.deliveryFee)}</dd>
-            </div>
-          ))}
-        <div className="border-tinta/10 flex justify-between gap-3 border-t pt-3 text-base">
-          <dt className="text-tinta font-bold">Total</dt>
-          <dd className="storefront-action-text font-mono font-bold">
-            {formatCurrency(quote.total)}
-          </dd>
-        </div>
-      </dl>
-    </div>
-  );
-}
-
-function QuoteChanges({
-  previous,
-  next,
-}: {
-  previous: CheckoutQuoteDto | null;
-  next: CheckoutQuoteDto;
-}) {
-  const changes = describeQuoteChanges(previous, next);
-
-  return (
-    <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm" aria-label="Alterações no pedido">
-      {changes.map((change, index) => (
-        <li key={`${index}:${change}`}>{change}</li>
-      ))}
-    </ul>
-  );
-}
-
-function quoteOptionsLabel(options: CheckoutQuoteDto['lines'][number]['options']) {
-  if (options.length === 0) return 'sem adicionais';
-  return options.map((option) => `${option.name} (${formatCurrency(option.price)})`).join(', ');
-}
-
-function sameQuoteOptions(
-  previous: CheckoutQuoteDto['lines'][number]['options'],
-  next: CheckoutQuoteDto['lines'][number]['options'],
-) {
-  if (previous.length !== next.length) return false;
-  return previous.every((option, index) => {
-    const candidate = next[index];
-    return (
-      candidate?.id === option.id &&
-      candidate.name === option.name &&
-      candidate.price === option.price
-    );
-  });
-}
-
-function quoteIssueKey(issue: CheckoutQuoteDto['issues'][number]) {
-  return `${issue.lineId ?? 'quote'}:${issue.code}:${issue.message}`;
-}
-
-export function describeQuoteChanges(previous: CheckoutQuoteDto | null, next: CheckoutQuoteDto) {
-  if (!previous) {
-    return [
-      'Os valores do pedido foram atualizados. Confira os itens, condições e valores abaixo.',
-    ];
-  }
-
-  const changes: string[] = [];
-  const previousLines = new Map(previous.lines.map((line) => [line.lineId, line]));
-  const nextLines = new Map(next.lines.map((line) => [line.lineId, line]));
-
-  for (const line of previous.lines) {
-    if (!nextLines.has(line.lineId)) {
-      changes.push(`Item removido: ${line.quantity}× ${line.productName}.`);
-    }
-  }
-
-  for (const line of next.lines) {
-    const prior = previousLines.get(line.lineId);
-    if (!prior) {
-      changes.push(
-        `Item adicionado: ${line.quantity}× ${line.productName} por ${formatCurrency(line.itemTotal)}.`,
-      );
-      continue;
-    }
-
-    if (prior.productId !== line.productId) {
-      changes.push(`A referência do item ${line.productName} foi atualizada.`);
-    }
-    if (prior.productName !== line.productName) {
-      changes.push(`Nome do item: “${prior.productName}” agora é “${line.productName}”.`);
-    }
-    if (prior.quantity !== line.quantity) {
-      changes.push(`Quantidade de ${line.productName}: ${prior.quantity} → ${line.quantity}.`);
-    }
-    if (!sameQuoteOptions(prior.options, line.options)) {
-      changes.push(
-        `Adicionais de ${line.productName}: ${quoteOptionsLabel(prior.options)} → ${quoteOptionsLabel(line.options)}.`,
-      );
-    }
-    if (prior.unitPrice !== line.unitPrice) {
-      changes.push(
-        `Preço unitário de ${line.productName}: ${formatCurrency(prior.unitPrice)} → ${formatCurrency(line.unitPrice)}.`,
-      );
-    }
-    if (prior.itemTotal !== line.itemTotal) {
-      changes.push(
-        `Total de ${line.productName}: ${formatCurrency(prior.itemTotal)} → ${formatCurrency(line.itemTotal)}.`,
-      );
-    }
-    if (prior.notes !== line.notes) {
-      changes.push(`A observação de ${line.productName} foi atualizada.`);
-    }
-  }
-
-  if (
-    previous.deliveryZoneId !== next.deliveryZoneId ||
-    previous.deliveryZoneName !== next.deliveryZoneName
-  ) {
-    if (next.deliveryZoneName) {
-      changes.push(`Região de entrega atualizada para ${next.deliveryZoneName}.`);
-    } else {
-      changes.push('A região de entrega anterior não está mais disponível.');
-    }
-  }
-
-  if (
-    previous.estimatedMinMinutes !== next.estimatedMinMinutes ||
-    previous.estimatedMaxMinutes !== next.estimatedMaxMinutes
-  ) {
-    if (
-      typeof next.estimatedMinMinutes === 'number' &&
-      typeof next.estimatedMaxMinutes === 'number'
-    ) {
-      const range =
-        next.estimatedMinMinutes === next.estimatedMaxMinutes
-          ? `${next.estimatedMinMinutes} min`
-          : `${next.estimatedMinMinutes}–${next.estimatedMaxMinutes} min`;
-      changes.push(`Prazo estimado atualizado para ${range}.`);
-    } else {
-      changes.push('O prazo estimado foi atualizado.');
-    }
-  }
-
-  const previousCoupon = previous.coupon?.code ?? null;
-  const nextCoupon = next.coupon?.code ?? null;
-  if (previousCoupon !== nextCoupon) {
-    if (!previousCoupon && nextCoupon) {
-      changes.push(`Cupom ${nextCoupon} aplicado.`);
-    } else if (previousCoupon && !nextCoupon) {
-      changes.push(`Cupom ${previousCoupon} removido.`);
-    } else {
-      changes.push(`Cupom alterado de ${previousCoupon} para ${nextCoupon}.`);
-    }
-  }
-
-  if (previous.subtotal !== next.subtotal) {
-    changes.push(
-      `Subtotal: ${formatCurrency(previous.subtotal)} → ${formatCurrency(next.subtotal)}.`,
-    );
-  }
-  if (previous.discount !== next.discount) {
-    changes.push(
-      `Desconto: ${formatCurrency(previous.discount)} → ${formatCurrency(next.discount)}.`,
-    );
-  }
-  if (previous.deliveryFee !== next.deliveryFee) {
-    changes.push(
-      `Taxa de entrega: ${formatCurrency(previous.deliveryFee)} → ${formatCurrency(next.deliveryFee)}.`,
-    );
-  }
-  if (previous.total !== next.total) {
-    changes.push(`Total: ${formatCurrency(previous.total)} → ${formatCurrency(next.total)}.`);
-  }
-
-  const previousIssues = new Set(previous.issues.map(quoteIssueKey));
-  const nextIssues = new Set(next.issues.map(quoteIssueKey));
-  for (const issue of previous.issues) {
-    if (!nextIssues.has(quoteIssueKey(issue))) {
-      changes.push(`Resolvido: ${issue.message}`);
-    }
-  }
-  for (const issue of next.issues) {
-    if (!previousIssues.has(quoteIssueKey(issue))) {
-      changes.push(`Atenção: ${issue.message}`);
-    }
-  }
-
-  if (previous.canCheckout !== next.canCheckout) {
-    changes.push(
-      next.canCheckout
-        ? 'O pedido está liberado para confirmação.'
-        : 'O pedido precisa de ajustes antes da confirmação.',
-    );
-  }
-
-  if (changes.length === 0) {
-    changes.push(
-      'Os valores do pedido foram atualizados. Confira os itens, condições e valores abaixo.',
-    );
-  }
-  return changes;
-}
-
+/** Teto da espera pelos dados salvos; depois disso os campos aparecem. */
+const RECOGNITION_WAIT_MS = 6_000;
 const RECOGNITION_FALLBACK_NOTICE =
   'Não conseguimos buscar seus endereços salvos agora. É só preencher os dados abaixo.';
 
@@ -974,6 +283,9 @@ export function CheckoutForm({
   paymentConfig,
   deliveryZones = [],
   deliveryFeeMode = 'ZONES',
+  cartFulfillment = null,
+  onePage = null,
+  expectsDeviceRecognition = false,
   storeName = '',
   storeCity = '',
   storeState = '',
@@ -988,6 +300,7 @@ export function CheckoutForm({
   schedulingRequired = false,
 }: CheckoutFormProps) {
   const { navigate } = useNavigationTransition();
+  const cartHref = useStorefrontCartHref(storeSlug);
   const schedulingAvailable = Boolean(scheduling?.available && scheduling.slots.length > 0);
   const [scheduledFor, setScheduledFor] = useState<string | null>(() =>
     schedulingRequired && schedulingAvailable ? (scheduling?.slots[0]?.startsAt ?? null) : null,
@@ -1001,6 +314,8 @@ export function CheckoutForm({
   const setCartCouponCode = useCartStore((state) => state.setCouponCode);
   const rememberOrder = usePublicOrderHistoryStore((state) => state.rememberOrder);
   const [step, setStepState] = useState<CheckoutStep>(initialStep);
+  // O cliente tocou em "Trocar" (ou veio sem bairro): mostra de novo as opções.
+  const [changingFulfillment, setChangingFulfillment] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [orderConfirmed, setOrderConfirmed] = useState<{
@@ -1023,6 +338,16 @@ export function CheckoutForm({
   const [selectedAddressReference, setSelectedAddressReference] = useState<string | null>(null);
   const [confirmedSavedAddress, setConfirmedSavedAddress] =
     useState<MaskedCustomerAddressDto | null>(null);
+  // Só na página única: os dados salvos neste aparelho entram sem abrir a janela.
+  const [recognizedByDevice, setRecognizedByDevice] = useState(false);
+  const [recognitionSettled, setRecognitionSettled] = useState(
+    !onePage || !expectsDeviceRecognition || Boolean(initialAuthenticatedCustomer),
+  );
+  // Bairro da sacola, guardado quando um endereço salvo passa a definir a região.
+  const [bagZoneId, setBagZoneId] = useState<string | null>(null);
+  const [savedAddressAccepted, setSavedAddressAccepted] = useState(false);
+  const reopeningSavedAddressesRef = useRef(false);
+  const submitLockRef = useRef(false);
   const idempotencyRef = useRef<CheckoutIdempotencyRecord | null>(null);
   const recognitionTriggerRef = useRef<HTMLButtonElement>(null);
   const recognitionSessionActiveRef = useRef(false);
@@ -1065,19 +390,7 @@ export function CheckoutForm({
   );
   const defaultPayment = availablePaymentMethods[0] ?? 'PIX';
 
-  const {
-    control,
-    register,
-    handleSubmit,
-    setValue,
-    setError,
-    setFocus,
-    clearErrors,
-    trigger,
-    getValues,
-    formState: { errors },
-    reset,
-  } = useForm<CheckoutFormValues>({
+  const form = useForm<CheckoutFormValues>({
     resolver: zodResolver(checkoutFormSchema),
     mode: 'onBlur',
     defaultValues: {
@@ -1110,6 +423,19 @@ export function CheckoutForm({
       notes: '',
     },
   });
+  const {
+    control,
+    register,
+    handleSubmit,
+    setValue,
+    setError,
+    setFocus,
+    clearErrors,
+    trigger,
+    getValues,
+    formState: { errors },
+    reset,
+  } = form;
 
   const [
     identityMode,
@@ -1138,6 +464,10 @@ export function CheckoutForm({
     ],
   });
   const normalizedPostalCode = deliveryPostalCode.replace(/\D/g, '');
+  const quotePostalCode = normalizedPostalCode.length === 8 ? normalizedPostalCode : '';
+  // Na página única o total não some enquanto o cliente digita o CEP.
+  const postalCodeBlocksQuote =
+    !onePage && normalizedPostalCode.length > 0 && normalizedPostalCode.length !== 8;
   // Sem seletor de região (taxa fixa ou por km), o erro de cobertura vai para o CEP.
   const deliveryErrorField = deliveryFeeMode === 'ZONES' ? 'deliveryZoneId' : 'deliveryPostalCode';
   const onlinePixSelected = onlinePayment && paymentMethod === 'PIX';
@@ -1146,20 +476,13 @@ export function CheckoutForm({
     if (modality === 'DELIVERY' && !savedAddressReference) {
       if (deliveryFeeMode === 'ZONES' && !deliveryZoneId) return null;
       // Por km, sem CEP completo não há distância para calcular.
-      if (deliveryFeeMode === 'DISTANCE' && normalizedPostalCode.length !== 8) return null;
+      if (deliveryFeeMode === 'DISTANCE' && !quotePostalCode) return null;
     }
-    if (
-      modality === 'DELIVERY' &&
-      normalizedPostalCode.length > 0 &&
-      normalizedPostalCode.length !== 8
-    ) {
-      return null;
-    }
+    if (modality === 'DELIVERY' && postalCodeBlocksQuote) return null;
     return {
       modality,
       deliveryZoneId: modality === 'DELIVERY' && deliveryZoneId ? deliveryZoneId : undefined,
-      deliveryPostalCode:
-        modality === 'DELIVERY' && normalizedPostalCode ? normalizedPostalCode : undefined,
+      deliveryPostalCode: modality === 'DELIVERY' && quotePostalCode ? quotePostalCode : undefined,
       savedAddressReference:
         modality === 'DELIVERY' && savedAddressReference ? savedAddressReference : undefined,
       couponCode: couponCode.trim() || undefined,
@@ -1178,12 +501,14 @@ export function CheckoutForm({
     deliveryFeeMode,
     items,
     modality,
-    normalizedPostalCode,
+    postalCodeBlocksQuote,
+    quotePostalCode,
     savedAddressReference,
     storeId,
   ]);
   const {
     quote,
+    isCurrent: quoteIsCurrent,
     error: quoteError,
     isLoading: quoteLoading,
     lastUpdatedAt,
@@ -1194,6 +519,31 @@ export function CheckoutForm({
     effectiveQuote?.issues.find((issue) => issue.code === 'COUPON_INVALID') ?? null;
   const couponCorrectionMessage = couponReviewError ?? couponQuoteIssue?.message ?? null;
   const selectedDeliveryZone = deliveryZones.find((zone) => zone.id === deliveryZoneId);
+  const showFulfillmentSummary =
+    cartFulfillment !== null &&
+    !changingFulfillment &&
+    (modality === 'PICKUP' ||
+      deliveryFeeMode !== 'ZONES' ||
+      Boolean(selectedDeliveryZone) ||
+      Boolean(confirmedSavedAddress && !confirmedSavedAddress.requiresDeliveryZoneSelection));
+  const isOnePage = onePage !== null;
+  const hasAuthenticatedCustomer = Boolean(initialAuthenticatedCustomer);
+  const bagZone = deliveryZones.find((zone) => zone.id === bagZoneId) ?? null;
+  // O bairro escolhido na sacola não é o do endereço salvo: o cliente decide antes de enviar.
+  const savedAddressConflict = Boolean(
+    onePage &&
+    modality === 'DELIVERY' &&
+    confirmedSavedAddress &&
+    !savedAddressAccepted &&
+    bagZone &&
+    quote?.deliveryZoneId &&
+    quote.deliveryZoneId !== bagZone.id,
+  );
+  const draftZoneId =
+    deliveryZoneId ||
+    (onePage && confirmedSavedAddress
+      ? (!savedAddressConflict && quote?.deliveryZoneId) || bagZoneId
+      : null);
   const reviewValues = step === 'review' ? getValues() : null;
   const reviewCashChange = describeCashChange(
     changeForText,
@@ -1212,9 +562,46 @@ export function CheckoutForm({
 
   useEffect(() => {
     if (!focusRequest) return;
-    const frame = requestAnimationFrame(() => setFocus(focusRequest.field));
+    const frame = requestAnimationFrame(() => {
+      // Na página única, bairro e troco são botões, não campos do formulário.
+      const target = isOnePage
+        ? document.querySelector<HTMLElement>(
+            focusRequest.field === 'deliveryZoneId'
+              ? '[data-cart-place], #deliveryPostalCode'
+              : focusRequest.field === 'changeFor'
+                ? '#changeFor, [data-change-options] button'
+                : `[name="${focusRequest.field}"]`,
+          )
+        : null;
+      if (target) target.focus();
+      else setFocus(focusRequest.field);
+    });
     return () => cancelAnimationFrame(frame);
-  }, [focusRequest, setFocus, step]);
+  }, [focusRequest, isOnePage, setFocus, step]);
+
+  // O aviso de preço novo fica acima do botão fixo: leva o cliente até ele.
+  useEffect(() => {
+    if (!isOnePage || !changedQuote) return;
+    document.querySelector<HTMLElement>('[data-quote-changed]')?.focus();
+  }, [changedQuote, isOnePage]);
+
+  const applyDeviceRecognition = useEffectEvent(async (customer: RecognizedCustomer) => {
+    const touched = getValues(['customerName', 'customerPhone', 'address.street']).some(Boolean);
+    const preferred =
+      customer.maskedAddresses.find((address) => address.isDefault) ?? customer.maskedAddresses[0];
+    // Quem já começou a preencher não perde o que digitou: só recebe a oferta.
+    if (!touched) {
+      if (preferred) await confirmSavedAddress(customer, preferred.opaqueReference, false);
+      else await continueWithNewAddress(false);
+    }
+    setRecognitionSettled(true);
+  });
+
+  useEffect(() => {
+    if (recognitionSettled) return;
+    const timer = window.setTimeout(() => setRecognitionSettled(true), RECOGNITION_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [recognitionSettled]);
 
   useEffect(() => {
     if (step !== 'identification') return;
@@ -1250,7 +637,11 @@ export function CheckoutForm({
 
     let active = true;
     void request.then((body) => {
-      if (!active || !body?.recognized) return;
+      if (!active) return;
+      if (!body?.recognized || (isOnePage && hasAuthenticatedCustomer)) {
+        setRecognitionSettled(true);
+        return;
+      }
 
       recognitionSessionActiveRef.current = true;
       setRecognizedCustomer(body);
@@ -1259,6 +650,11 @@ export function CheckoutForm({
       const preferredAddress =
         body.maskedAddresses.find((address) => address.isDefault) ?? body.maskedAddresses[0];
       setSelectedAddressReference(preferredAddress?.opaqueReference ?? null);
+      if (isOnePage) {
+        setRecognizedByDevice(true);
+        void applyDeviceRecognition(body);
+        return;
+      }
       setRecognitionDialogOpen(true);
     });
 
@@ -1268,6 +664,8 @@ export function CheckoutForm({
   }, [
     automaticRecognitionBootstrap,
     automaticRecognitionManaged,
+    hasAuthenticatedCustomer,
+    isOnePage,
     recognitionEndpoint,
     step,
     storeId,
@@ -1336,13 +734,15 @@ export function CheckoutForm({
     }
     reset((current) => ({
       ...current,
-      modality: initialModality
-        ? defaultModality
-        : draft.modality === 'DELIVERY' && canDeliver
-          ? 'DELIVERY'
-          : draft.modality === 'PICKUP' && pickupEnabled
-            ? 'PICKUP'
-            : defaultModality,
+      // Com a escolha na sacola, ela vale mais que um endereço antigo do checkout.
+      modality:
+        initialModality && !cartFulfillment
+          ? defaultModality
+          : draft.modality === 'DELIVERY' && canDeliver
+            ? 'DELIVERY'
+            : draft.modality === 'PICKUP' && pickupEnabled
+              ? 'PICKUP'
+              : defaultModality,
       paymentMethod: availablePaymentMethods.includes(draft.paymentMethod)
         ? draft.paymentMethod
         : defaultPayment,
@@ -1357,6 +757,7 @@ export function CheckoutForm({
     availablePaymentMethods,
     canDeliver,
     cartCouponCode,
+    cartFulfillment,
     defaultModality,
     defaultPayment,
     deliveryZones,
@@ -1375,12 +776,12 @@ export function CheckoutForm({
       writeCheckoutDraft(getSessionStorage(), storeId, {
         step,
         modality,
-        deliveryZoneId: deliveryZoneId || undefined,
+        deliveryZoneId: draftZoneId || undefined,
         paymentMethod,
       });
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [deliveryZoneId, modality, paymentMethod, step, storeId]);
+  }, [draftZoneId, modality, paymentMethod, step, storeId]);
 
   useEffect(() => {
     if (activeStoreId !== storeId || !restoredRef.current) return;
@@ -1407,7 +808,10 @@ export function CheckoutForm({
   }, [quoteInputKey]);
 
   function setStep(nextStep: CheckoutStep) {
+    // Na página única não há etapas: o foco leva até o campo.
+    if (onePage) return;
     setStepState(nextStep);
+    setChangingFulfillment(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     const query = new URLSearchParams({ step: nextStep, modality });
     const normalizedCoupon = couponCode.trim().toUpperCase();
@@ -1450,12 +854,19 @@ export function CheckoutForm({
       if (!body.recognized) {
         // Cliente novo não tem nada a recuperar: seguir em frente sem aviso.
         // Antes aparecia "Não foi possível recuperar…", que parecia um erro.
-        setRecognitionNotice(body.recognitionUnavailable ? RECOGNITION_FALLBACK_NOTICE : null);
+        setRecognitionNotice(
+          body.recognitionUnavailable
+            ? RECOGNITION_FALLBACK_NOTICE
+            : onePage
+              ? 'Não encontramos um endereço salvo com esse nome e WhatsApp. É só preencher abaixo.'
+              : null,
+        );
         setStep('fulfillment');
         return;
       }
 
       setRecognizedCustomer(body);
+      setRecognizedByDevice(false);
       if (body.maskedAddresses.length === 0) {
         await continueWithNewAddress(false);
         return;
@@ -1488,29 +899,41 @@ export function CheckoutForm({
     return result;
   }
 
-  async function confirmSavedAddress() {
-    if (!selectedAddressReference || !recognizedCustomer) return;
+  async function confirmSavedAddress(
+    customer = recognizedCustomer,
+    reference = selectedAddressReference,
+    chosenByCustomer = true,
+  ) {
+    if (!reference || !customer) return;
     setRecognitionAction('confirm');
     setRecognitionError(null);
     try {
       const confirmation = await patchRecognition({
         action: 'CONFIRM_ADDRESS',
-        opaqueReference: selectedAddressReference,
+        opaqueReference: reference,
       });
       if (confirmation.mode !== 'SAVED_ADDRESS') {
         throw new Error('A confirmação do endereço é inválida.');
       }
-      const address = recognizedCustomer.maskedAddresses.find(
-        (candidate) => candidate.opaqueReference === selectedAddressReference,
+      const address = customer.maskedAddresses.find(
+        (candidate) => candidate.opaqueReference === reference,
       );
       if (!address) throw new Error('O endereço escolhido não está mais disponível.');
 
+      reopeningSavedAddressesRef.current = false;
+      // Lê antes: logo abaixo o campo é limpo, e a região passa a vir do endereço.
+      const chosenZoneId = getValues('deliveryZoneId');
+      if (chosenZoneId) setBagZoneId(chosenZoneId);
+      setSavedAddressAccepted(chosenByCustomer);
       setConfirmedSavedAddress(address);
       setValue('identityMode', 'RECOGNIZED', { shouldDirty: false });
       setValue('savedAddressReference', confirmation.opaqueReference, { shouldDirty: true });
       if (!address.requiresDeliveryZoneSelection) {
         setValue('deliveryZoneId', '', { shouldDirty: true });
+      } else if (onePage && !getValues('deliveryZoneId') && bagZoneId) {
+        setValue('deliveryZoneId', bagZoneId, { shouldDirty: true });
       }
+      clearErrors();
       setRecognitionDialogOpen(false);
       setStep('fulfillment');
     } catch (error) {
@@ -1519,6 +942,37 @@ export function CheckoutForm({
           ? error.message
           : 'Este endereço não está mais disponível. Informe um novo endereço.',
       );
+    } finally {
+      setRecognitionAction(null);
+    }
+  }
+
+  /** Sem o endereço salvo, volta a valer o bairro escolhido na sacola. */
+  function restoreBagZone() {
+    if (onePage && bagZoneId && !getValues('deliveryZoneId')) {
+      setValue('deliveryZoneId', bagZoneId, { shouldDirty: true });
+    }
+  }
+
+  /** "Outro endereço" encerra as referências salvas no servidor: voltar a elas pede uma nova leitura. */
+  async function reopenSavedAddresses() {
+    setRecognitionAction('confirm');
+    setRecognitionError(null);
+    try {
+      const response = await fetch(recognitionEndpoint, { method: 'GET', cache: 'no-store' });
+      const body = (await response.json()) as unknown;
+      if (!response.ok || !isRecognitionResult(body) || !body.recognized) {
+        throw new Error('Endereços salvos indisponíveis.');
+      }
+      reopeningSavedAddressesRef.current = true;
+      recognitionSessionActiveRef.current = true;
+      setRecognizedCustomer(body);
+      const preferred =
+        body.maskedAddresses.find((address) => address.isDefault) ?? body.maskedAddresses[0];
+      setSelectedAddressReference(preferred?.opaqueReference ?? null);
+      setRecognitionDialogOpen(true);
+    } catch {
+      setRecognitionNotice('Não conseguimos abrir seus endereços salvos agora. Preencha abaixo.');
     } finally {
       setRecognitionAction(null);
     }
@@ -1536,6 +990,8 @@ export function CheckoutForm({
         setRecognitionNotice(RECOGNITION_FALLBACK_NOTICE);
       }
     } finally {
+      reopeningSavedAddressesRef.current = false;
+      restoreBagZone();
       setConfirmedSavedAddress(null);
       setSelectedAddressReference(null);
       setValue('savedAddressReference', '', { shouldDirty: true });
@@ -1560,6 +1016,8 @@ export function CheckoutForm({
       // O checkout visitante continua seguro; a sessão expira no servidor.
     } finally {
       recognitionSessionActiveRef.current = false;
+      restoreBagZone();
+      setRecognizedByDevice(false);
       setRecognizedCustomer(null);
       setConfirmedSavedAddress(null);
       setSelectedAddressReference(null);
@@ -1584,6 +1042,8 @@ export function CheckoutForm({
 
   function handleRecognitionDialogOpenChange(open: boolean) {
     setRecognitionDialogOpen(open);
+    // Fechou sem escolher: mantém o endereço novo, agora com a leitura refeita.
+    if (!open && reopeningSavedAddressesRef.current) void continueWithNewAddress(false);
   }
 
   async function goForward() {
@@ -1702,7 +1162,23 @@ export function CheckoutForm({
   const handleValidSubmit: SubmitHandler<CheckoutFormValues> = (validValues) => {
     setSubmitError(null);
     setChangedQuote(null);
-    if (!effectiveQuote || !effectiveQuote.canCheckout) {
+    if (savedAddressConflict) {
+      document.querySelector<HTMLElement>('[data-address-conflict] button')?.focus();
+      return;
+    }
+    const coverageIssue = onePage
+      ? effectiveQuote?.issues.find((issue) => DELIVERY_BLOCKING_ISSUES.has(issue.code))
+      : undefined;
+    if (coverageIssue && !validValues.savedAddressReference) {
+      setError('deliveryPostalCode', { message: coverageIssue.message });
+      setFocusRequest({ field: 'deliveryPostalCode' });
+      return;
+    }
+    if (
+      !effectiveQuote ||
+      !effectiveQuote.canCheckout ||
+      (onePage && !acceptedChangedQuote && !quoteIsCurrent)
+    ) {
       setSubmitError(
         effectiveQuote?.issues[0]?.message ??
           quoteError?.message ??
@@ -1806,7 +1282,10 @@ export function CheckoutForm({
             }
           }
           if (result.error.code === 'OUTSIDE_DELIVERY_AREA') {
-            setError('deliveryZoneId', { message: result.error.message });
+            const field = onePage ? 'deliveryPostalCode' : 'deliveryZoneId';
+            if (onePage && validValues.savedAddressReference) setSubmitError(result.error.message);
+            else setError(field, { message: result.error.message });
+            if (onePage) setFocusRequest({ field });
             setStep('fulfillment');
             return;
           }
@@ -1850,6 +1329,12 @@ export function CheckoutForm({
         idempotencyRef.current = null;
         clearCheckoutIdempotency(storage, storageKey);
         clearCheckoutDraft(storage, storeId);
+        if (cartFulfillment) {
+          writeLastFulfillment(storeId, {
+            modality: validValues.modality,
+            deliveryZoneId: validValues.deliveryZoneId || draftZoneId || null,
+          });
+        }
         if (result.data.paymentReportToken) {
           storePaymentReportToken(result.data.publicToken, result.data.paymentReportToken);
         }
@@ -1947,19 +1432,58 @@ export function CheckoutForm({
     setSubmitError((current) => (current && /troco/iu.test(current) ? null : current));
   }
 
+  function orderForSomeoneElse() {
+    for (const field of [
+      'customerName',
+      'customerPhone',
+      'deliveryPostalCode',
+      'address.street',
+      'address.number',
+      'address.neighborhood',
+      'address.complement',
+      'address.reference',
+    ] as const) {
+      setValue(field, '', { shouldDirty: true });
+    }
+    setValue('identityMode', 'VISITOR', { shouldDirty: true });
+  }
+
+  function removeCoupon() {
+    setValue('couponCode', '', { shouldDirty: true });
+    setCartCouponCode(null);
+    setCouponReviewError(null);
+  }
+
+  function acceptChangedQuote() {
+    setAcceptedChangedQuote(changedQuote);
+    setChangedQuote(null);
+    idempotencyRef.current = null;
+  }
+
+  function chooseLoyaltyReward(rewardId: string | null) {
+    setSelectedLoyaltyRewardId(rewardId);
+    setAcceptedChangedQuote(null);
+    setChangedQuote(null);
+    idempotencyRef.current = null;
+  }
+
   function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     // A confirmação do pedido exige um gesto explícito no CTA da revisão.
     // Em etapas anteriores, Enter continua avançando e validando normalmente.
-    if (step !== 'review') {
+    if (!onePage && step !== 'review') {
       void goForward();
     }
   }
 
   function confirmOrder() {
-    if (step !== 'review' || isPending) return;
-    void handleSubmit(handleValidSubmit, handleInvalidSubmit)();
+    if ((!onePage && step !== 'review') || isPending || submitLockRef.current) return;
+    // Dois toques seguidos não podem virar dois envios.
+    submitLockRef.current = true;
+    void handleSubmit(handleValidSubmit, handleInvalidSubmit)().finally(() => {
+      submitLockRef.current = false;
+    });
   }
 
   if (activeStoreId !== storeId) {
@@ -1986,8 +1510,15 @@ export function CheckoutForm({
   }
 
   const currentStepIndex = STEPS.findIndex((candidate) => candidate.id === step);
-  const deliveryHint =
-    modality === 'DELIVERY'
+  const awaitingFee =
+    cartFulfillment !== null &&
+    modality === 'DELIVERY' &&
+    quoteInput !== null &&
+    !effectiveQuote &&
+    !quoteError;
+  const deliveryHint = awaitingFee
+    ? 'Confirmando a taxa de entrega…'
+    : modality === 'DELIVERY'
       ? deliveryFeeMode === 'ZONES'
         ? 'A entrega entra no total quando você escolher a região.'
         : 'A entrega entra no total quando você informar o CEP.'
@@ -1999,6 +1530,156 @@ export function CheckoutForm({
       : step === 'fulfillment'
         ? `Continuar para pagamento${totalSuffix}`
         : `Revisar pedido${totalSuffix}`;
+
+  const overlays = (
+    <>
+      {recognizedCustomer ? (
+        <CustomerRecognitionDialog
+          open={recognitionDialogOpen}
+          customer={recognizedCustomer}
+          selectedReference={selectedAddressReference}
+          pendingAction={recognitionAction}
+          error={recognitionError}
+          returnFocusRef={recognitionTriggerRef}
+          onOpenChange={handleRecognitionDialogOpenChange}
+          onSelectAddress={setSelectedAddressReference}
+          onConfirm={() => void confirmSavedAddress()}
+          onUseNewAddress={() => void continueWithNewAddress()}
+          onNotMe={() => void rejectRecognizedCustomer()}
+          onForget={() => void forgetRecognizedCustomer()}
+        />
+      ) : null}
+
+      {orderConfirmed && (
+        <div
+          className="checkout-success-overlay"
+          role="status"
+          aria-live="assertive"
+          aria-atomic="true"
+        >
+          <svg className="checkout-success-check" viewBox="0 0 36 36" aria-hidden="true">
+            <circle className="check-circle" cx="18" cy="18" r="16" />
+            <polyline className="check-mark" points="11,18 16,23 25,13" />
+          </svg>
+          <p className="checkout-success-title">
+            {orderConfirmed.onlinePaymentState === 'READY'
+              ? `Pix do pedido #${orderConfirmed.orderNumber} gerado!`
+              : orderConfirmed.onlinePaymentState === 'PENDING'
+                ? `Pedido #${orderConfirmed.orderNumber} criado. Gerando o Pix…`
+                : orderConfirmed.firstName
+                  ? `Valeu, ${orderConfirmed.firstName}! Pedido #${orderConfirmed.orderNumber} enviado.`
+                  : `Pedido #${orderConfirmed.orderNumber} enviado!`}
+          </p>
+          {orderConfirmed.onlinePaymentState === null && (
+            <p className="checkout-success-subtitle">
+              {storeName ? `${storeName} já recebeu seu pedido.` : 'A loja já recebeu seu pedido.'}
+            </p>
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  const loyaltyChooser = (
+    <LoyaltyBenefitsChooser
+      benefits={quote?.loyaltyBenefits ?? []}
+      advancedEnabled={loyaltyAdvancedEnabled}
+      selectedRewardId={selectedLoyaltyRewardId}
+      couponActive={Boolean(couponCode.trim())}
+      quoteLoading={quoteLoading}
+      storeSlug={storeSlug}
+      onSelect={chooseLoyaltyReward}
+      onClear={() => chooseLoyaltyReward(null)}
+      onReplaceCoupon={(rewardId) => {
+        removeCoupon();
+        chooseLoyaltyReward(rewardId);
+      }}
+    />
+  );
+
+  if (onePage) {
+    const quoteReady = Boolean(acceptedChangedQuote) || quoteIsCurrent;
+    return (
+      <form className="storefront-checkout-form" onSubmit={handleFormSubmit} noValidate>
+        {onlinePixMethod ? <MercadoPagoDeviceScript publicKey={onlinePixMethod.publicKey} /> : null}
+        <CheckoutOnePage
+          form={form}
+          storeSlug={storeSlug}
+          storeCity={storeCity}
+          storeState={storeState}
+          items={items}
+          options={onePage}
+          paymentConfig={paymentConfig}
+          quote={effectiveQuote}
+          quoteReady={quoteReady}
+          confirmedDeliveryFee={
+            modality === 'DELIVERY' &&
+            quoteReady &&
+            effectiveQuote &&
+            quoteResolvesDelivery(effectiveQuote)
+              ? chargedDeliveryFee(effectiveQuote).fee
+              : null
+          }
+          quoteError={quoteError?.message ?? null}
+          onRetryQuote={() => void refetchQuote()}
+          authenticatedCustomer={
+            identityMode === 'AUTHENTICATED' ? (initialAuthenticatedCustomer ?? null) : null
+          }
+          onOrderForSomeoneElse={orderForSomeoneElse}
+          recognizedCustomer={recognizedCustomer}
+          recognizedByDevice={recognizedByDevice}
+          recognitionSettled={recognitionSettled}
+          recognitionPending={recognitionPending}
+          recognitionBusy={recognitionAction !== null}
+          recognitionNotice={recognitionNotice}
+          recognitionTriggerRef={recognitionTriggerRef}
+          savedAddress={confirmedSavedAddress}
+          conflictingBagZone={savedAddressConflict ? (bagZone?.name ?? null) : null}
+          onFindSavedAddress={() => {
+            if (recognizedCustomer) setRecognitionDialogOpen(true);
+            else void requestRecognition();
+          }}
+          onChooseSavedAddress={() => {
+            // Com um endereço salvo em uso, a lista ainda vale; depois de "novo", relê.
+            if (confirmedSavedAddress) setRecognitionDialogOpen(true);
+            else if (recognizedByDevice) void reopenSavedAddresses();
+            else void requestRecognition();
+          }}
+          onAcceptSavedAddress={() => setSavedAddressAccepted(true)}
+          onUseNewAddress={() => void continueWithNewAddress()}
+          onForgetCustomer={() => void forgetRecognizedCustomer()}
+          schedulePicker={
+            schedulingAvailable && scheduling ? (
+              <ScheduledSlotPicker
+                scheduling={scheduling}
+                required={schedulingRequired}
+                value={scheduledFor}
+                onChange={setScheduledFor}
+              />
+            ) : null
+          }
+          scheduleIssue={
+            effectiveQuote?.issues.find((issue) => issue.code === 'SCHEDULE_UNAVAILABLE')
+              ?.message ?? null
+          }
+          scheduled={scheduledFor !== null}
+          loyalty={loyaltyChooser}
+          notices={
+            <OfferEligibilityNotices notices={effectiveQuote?.offerNotices} storeSlug={storeSlug} />
+          }
+          couponIssue={couponCorrectionMessage}
+          onRemoveCoupon={removeCoupon}
+          changedQuote={changedQuote}
+          onAcceptChangedQuote={acceptChangedQuote}
+          onChangeForEdited={clearChangeForErrors}
+          submitError={submitError}
+          submitting={isPending}
+          onSubmit={confirmOrder}
+        />
+        {overlays}
+      </form>
+    );
+  }
 
   return (
     <form className="storefront-checkout-form" onSubmit={handleFormSubmit} noValidate>
@@ -2049,7 +1730,12 @@ export function CheckoutForm({
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-8">
         <div className="min-w-0">
           {(step === 'identification' || step === 'fulfillment') && (
-            <CheckoutOrderPeek items={items} quote={effectiveQuote} hint={deliveryHint} />
+            <CheckoutOrderPeek
+              items={items}
+              quote={effectiveQuote}
+              hint={deliveryHint}
+              awaitingFee={awaitingFee}
+            />
           )}
           <OfferEligibilityNotices notices={effectiveQuote?.offerNotices} storeSlug={storeSlug} />
           {step === 'identification' && (
@@ -2080,17 +1766,7 @@ export function CheckoutForm({
                     type="button"
                     variant="ghost"
                     className="mt-3"
-                    onClick={() => {
-                      setValue('identityMode', 'VISITOR', { shouldDirty: true });
-                      setValue('customerName', '', { shouldDirty: true });
-                      setValue('customerPhone', '', { shouldDirty: true });
-                      setValue('deliveryPostalCode', '', { shouldDirty: true });
-                      setValue('address.street', '', { shouldDirty: true });
-                      setValue('address.number', '', { shouldDirty: true });
-                      setValue('address.neighborhood', '', { shouldDirty: true });
-                      setValue('address.complement', '', { shouldDirty: true });
-                      setValue('address.reference', '', { shouldDirty: true });
-                    }}
+                    onClick={orderForSomeoneElse}
                   >
                     Pedir para outra pessoa
                   </Button>
@@ -2183,61 +1859,105 @@ export function CheckoutForm({
               <header className="flex items-start gap-3">
                 <div>
                   <h1 id="fulfillment-title" className="font-display text-tinta text-xl font-bold">
-                    Como quer receber?
+                    {!showFulfillmentSummary
+                      ? 'Como quer receber?'
+                      : modality === 'PICKUP'
+                        ? 'Retirada na loja'
+                        : 'Entrega'}
                   </h1>
                   <p className="text-text-muted mt-1 text-sm">
-                    {deliveryFeeMode === 'ZONES'
-                      ? 'Para entrega, escolha uma das regiões atendidas pela loja.'
-                      : 'Para entrega, informe o endereço com o CEP.'}
+                    {showFulfillmentSummary
+                      ? modality === 'PICKUP'
+                        ? 'Você busca na loja. Este pedido não será entregue.'
+                        : confirmedSavedAddress
+                          ? 'Confira para onde vai o pedido.'
+                          : 'Falta só o endereço completo, com o CEP.'
+                      : deliveryFeeMode === 'ZONES'
+                        ? 'Para entrega, escolha uma das regiões atendidas pela loja.'
+                        : 'Para entrega, informe o endereço com o CEP.'}
                   </p>
                 </div>
               </header>
 
-              <div
-                className="grid grid-cols-2 gap-3"
-                role="group"
-                aria-label="Modalidade de recebimento"
-                aria-describedby={errors.modality ? 'modality-error' : undefined}
-              >
-                {canDeliver && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setValue('modality', 'DELIVERY', { shouldDirty: true });
-                      clearErrors('modality');
-                    }}
-                    aria-pressed={modality === 'DELIVERY'}
-                    className={cn(
-                      'focus-visible:ring-pimenta flex min-h-14 items-center gap-3 rounded-xl border px-4 text-left text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none',
-                      modality === 'DELIVERY'
-                        ? 'storefront-selection-control storefront-selection-row text-tinta'
-                        : 'border-tinta/15 text-text-muted',
-                    )}
-                  >
-                    <Bike className="h-5 w-5" aria-hidden="true" />
-                    Entrega
-                  </button>
-                )}
-                {pickupEnabled && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setValue('modality', 'PICKUP', { shouldDirty: true });
-                      clearErrors('modality');
-                    }}
-                    aria-pressed={modality === 'PICKUP'}
-                    className={cn(
-                      'focus-visible:ring-pimenta flex min-h-14 items-center gap-3 rounded-xl border px-4 text-left text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none',
-                      modality === 'PICKUP'
-                        ? 'storefront-selection-control storefront-selection-row text-tinta'
-                        : 'border-tinta/15 text-text-muted',
-                    )}
-                  >
-                    <Store className="h-5 w-5" aria-hidden="true" />
-                    Retirada
-                  </button>
-                )}
-              </div>
+              {showFulfillmentSummary && cartFulfillment ? (
+                <CheckoutFulfillmentSummary
+                  title={
+                    modality === 'PICKUP'
+                      ? (cartFulfillment.pickupAddress ?? 'Retirada na loja')
+                      : deliveryFeeMode !== 'ZONES'
+                        ? 'No seu endereço'
+                        : (!savedAddressReference && selectedDeliveryZone?.name) ||
+                          quote?.deliveryZoneName ||
+                          'No seu endereço'
+                  }
+                  details={
+                    modality === 'PICKUP'
+                      ? 'Sem taxa'
+                      : quote && quoteResolvesDelivery(quote)
+                        ? formatDeliveryFee(quote)
+                        : deliveryFeeMode === 'DISTANCE'
+                          ? 'A taxa sai pelo CEP'
+                          : awaitingFee
+                            ? 'Confirmando a taxa…'
+                            : null
+                  }
+                  mapHref={modality === 'PICKUP' ? cartFulfillment.pickupMapHref : null}
+                  onChange={
+                    (canDeliver && pickupEnabled) ||
+                    (deliveryFeeMode === 'ZONES' && deliveryZones.length > 1)
+                      ? () => setChangingFulfillment(true)
+                      : null
+                  }
+                />
+              ) : (
+                <div
+                  className="grid grid-cols-2 gap-3"
+                  role="group"
+                  aria-label="Modalidade de recebimento"
+                  aria-describedby={errors.modality ? 'modality-error' : undefined}
+                >
+                  {canDeliver && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChangingFulfillment(true);
+                        setValue('modality', 'DELIVERY', { shouldDirty: true });
+                        clearErrors('modality');
+                      }}
+                      aria-pressed={modality === 'DELIVERY'}
+                      className={cn(
+                        'focus-visible:ring-pimenta flex min-h-14 items-center gap-3 rounded-xl border px-4 text-left text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none',
+                        modality === 'DELIVERY'
+                          ? 'storefront-selection-control storefront-selection-row text-tinta'
+                          : 'border-tinta/15 text-text-muted',
+                      )}
+                    >
+                      <Bike className="h-5 w-5" aria-hidden="true" />
+                      Entrega
+                    </button>
+                  )}
+                  {pickupEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChangingFulfillment(true);
+                        setValue('modality', 'PICKUP', { shouldDirty: true });
+                        clearErrors('modality');
+                      }}
+                      aria-pressed={modality === 'PICKUP'}
+                      className={cn(
+                        'focus-visible:ring-pimenta flex min-h-14 items-center gap-3 rounded-xl border px-4 text-left text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none',
+                        modality === 'PICKUP'
+                          ? 'storefront-selection-control storefront-selection-row text-tinta'
+                          : 'border-tinta/15 text-text-muted',
+                      )}
+                    >
+                      <Store className="h-5 w-5" aria-hidden="true" />
+                      Retirada
+                    </button>
+                  )}
+                </div>
+              )}
               <FieldError id="modality-error" message={errors.modality?.message} />
 
               {schedulingAvailable && scheduling && (
@@ -2289,7 +2009,15 @@ export function CheckoutForm({
                     </div>
                   ) : null}
 
-                  {deliveryFeeMode === 'ZONES' &&
+                  {showFulfillmentSummary && deliveryFeeMode === 'ZONES' ? (
+                    <FieldError
+                      id="deliveryZoneId-error"
+                      message={errors.deliveryZoneId?.message}
+                    />
+                  ) : null}
+
+                  {!showFulfillmentSummary &&
+                    deliveryFeeMode === 'ZONES' &&
                     (!confirmedSavedAddress ||
                       confirmedSavedAddress.requiresDeliveryZoneSelection) && (
                       <div>
@@ -2309,7 +2037,10 @@ export function CheckoutForm({
                               : 'deliveryZoneId-help'
                           }
                           {...register('deliveryZoneId', {
-                            onChange: () => clearErrors('deliveryZoneId'),
+                            onChange: () => {
+                              setChangingFulfillment(true);
+                              clearErrors('deliveryZoneId');
+                            },
                           })}
                         >
                           <option value="">Selecione uma região</option>
@@ -2329,7 +2060,9 @@ export function CheckoutForm({
                       </div>
                     )}
 
-                  {quoteLoading && quoteInput ? (
+                  {quoteLoading &&
+                  quoteInput &&
+                  (!showFulfillmentSummary || deliveryFeeMode === 'DISTANCE') ? (
                     <p className="text-text-muted flex items-center gap-2 text-sm" role="status">
                       <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                       {deliveryFeeMode === 'DISTANCE'
@@ -2349,7 +2082,9 @@ export function CheckoutForm({
                       }
                     </div>
                   ) : null}
-                  {quote && quoteResolvesDelivery(quote) ? (
+                  {quote &&
+                  quoteResolvesDelivery(quote) &&
+                  (!showFulfillmentSummary || deliveryFeeMode === 'DISTANCE') ? (
                     <div className="border-success/25 bg-success-light text-tinta rounded-xl border p-3 text-sm">
                       <p className="font-semibold">
                         Entrega disponível
@@ -2754,35 +2489,7 @@ export function CheckoutForm({
                 </div>
               </header>
 
-              <LoyaltyBenefitsChooser
-                benefits={quote?.loyaltyBenefits ?? []}
-                advancedEnabled={loyaltyAdvancedEnabled}
-                selectedRewardId={selectedLoyaltyRewardId}
-                couponActive={Boolean(couponCode.trim())}
-                quoteLoading={quoteLoading}
-                storeSlug={storeSlug}
-                onSelect={(rewardId) => {
-                  setSelectedLoyaltyRewardId(rewardId);
-                  setAcceptedChangedQuote(null);
-                  setChangedQuote(null);
-                  idempotencyRef.current = null;
-                }}
-                onClear={() => {
-                  setSelectedLoyaltyRewardId(null);
-                  setAcceptedChangedQuote(null);
-                  setChangedQuote(null);
-                  idempotencyRef.current = null;
-                }}
-                onReplaceCoupon={(rewardId) => {
-                  setValue('couponCode', '', { shouldDirty: true });
-                  setCartCouponCode(null);
-                  setCouponReviewError(null);
-                  setSelectedLoyaltyRewardId(rewardId);
-                  setAcceptedChangedQuote(null);
-                  setChangedQuote(null);
-                  idempotencyRef.current = null;
-                }}
-              />
+              {loyaltyChooser}
 
               {changedQuote && (
                 <div
@@ -2802,11 +2509,7 @@ export function CheckoutForm({
                   <Button
                     type="button"
                     className="storefront-primary-action mt-4 w-full"
-                    onClick={() => {
-                      setAcceptedChangedQuote(changedQuote);
-                      setChangedQuote(null);
-                      idempotencyRef.current = null;
-                    }}
+                    onClick={acceptChangedQuote}
                     disabled={!changedQuote.canCheckout}
                   >
                     Aceitar os novos valores e revisar
@@ -2826,16 +2529,12 @@ export function CheckoutForm({
                       type="button"
                       variant="outline"
                       className="min-h-11"
-                      onClick={() => {
-                        setValue('couponCode', '', { shouldDirty: true });
-                        setCartCouponCode(null);
-                        setCouponReviewError(null);
-                      }}
+                      onClick={removeCoupon}
                     >
                       Continuar sem o cupom
                     </Button>
                     <Button asChild variant="ghost" className="min-h-11">
-                      <Link href={`/${storeSlug}/cart`}>Trocar na sacola</Link>
+                      <Link href={cartHref}>Trocar na sacola</Link>
                     </Button>
                   </div>
                 </div>
@@ -3094,50 +2793,7 @@ export function CheckoutForm({
         </div>
       </div>
 
-      {recognizedCustomer ? (
-        <CustomerRecognitionDialog
-          open={recognitionDialogOpen}
-          customer={recognizedCustomer}
-          selectedReference={selectedAddressReference}
-          pendingAction={recognitionAction}
-          error={recognitionError}
-          returnFocusRef={recognitionTriggerRef}
-          onOpenChange={handleRecognitionDialogOpenChange}
-          onSelectAddress={setSelectedAddressReference}
-          onConfirm={() => void confirmSavedAddress()}
-          onUseNewAddress={() => void continueWithNewAddress()}
-          onNotMe={() => void rejectRecognizedCustomer()}
-          onForget={() => void forgetRecognizedCustomer()}
-        />
-      ) : null}
-
-      {orderConfirmed && (
-        <div
-          className="checkout-success-overlay"
-          role="status"
-          aria-live="assertive"
-          aria-atomic="true"
-        >
-          <svg className="checkout-success-check" viewBox="0 0 36 36" aria-hidden="true">
-            <circle className="check-circle" cx="18" cy="18" r="16" />
-            <polyline className="check-mark" points="11,18 16,23 25,13" />
-          </svg>
-          <p className="checkout-success-title">
-            {orderConfirmed.onlinePaymentState === 'READY'
-              ? `Pix do pedido #${orderConfirmed.orderNumber} gerado!`
-              : orderConfirmed.onlinePaymentState === 'PENDING'
-                ? `Pedido #${orderConfirmed.orderNumber} criado. Gerando o Pix…`
-                : orderConfirmed.firstName
-                  ? `Valeu, ${orderConfirmed.firstName}! Pedido #${orderConfirmed.orderNumber} enviado.`
-                  : `Pedido #${orderConfirmed.orderNumber} enviado!`}
-          </p>
-          {orderConfirmed.onlinePaymentState === null && (
-            <p className="checkout-success-subtitle">
-              {storeName ? `${storeName} já recebeu seu pedido.` : 'A loja já recebeu seu pedido.'}
-            </p>
-          )}
-        </div>
-      )}
+      {overlays}
     </form>
   );
 }

@@ -1,5 +1,6 @@
 import { Flame, Heart, Plus, Sparkles, Star } from 'lucide-react';
 
+import { ProductCardCartControl } from '@/components/storefront/product-card-cart-control';
 import { ProductImage } from '@/components/storefront/product-image';
 import { ProductTags } from '@/components/storefront/product-tags';
 import type { ProductTag } from '@/domain/catalog/product-tags';
@@ -35,6 +36,16 @@ interface ProductCardProps {
   onFavoriteToggle?: () => void;
   tags?: readonly ProductTag[];
   servesPeople?: number | null;
+  /**
+   * Visual novo: "+" igual para todos, que vira contador nos produtos simples.
+   * Ausente mantém os botões atuais.
+   */
+  cart?: {
+    quantity: number;
+    /** Loja sem receber pedidos: o cartão fica só para consulta. */
+    closed: boolean;
+    onRemove?: () => void;
+  };
 }
 
 export function ProductCard({
@@ -62,6 +73,7 @@ export function ProductCard({
   onFavoriteToggle,
   tags,
   servesPeople,
+  cart,
 }: ProductCardProps) {
   const isDisabled = disabled || isSoldOut;
   const hasPromotion = promotionalPrice !== undefined && promotionalPrice < basePrice;
@@ -81,6 +93,10 @@ export function ProductCard({
   const showHighlight = showBadges && !isSoldOut;
   // Na vitrine "Destaques" o título da seção já diz que é destaque.
   const showFeaturedBadge = isFeatured && resolvedVariant !== 'featured';
+  const quantityInCart = cart?.quantity ?? 0;
+  const isCounting = Boolean(cart?.onRemove) && !cart?.closed && !isSoldOut && quantityInCart > 0;
+  // Com contador, o número já aparece nele; nos demais, vira texto ao lado do preço.
+  const inCartLabel = quantityInCart > 0 && !isCounting ? `${quantityInCart} na sacola` : null;
 
   return (
     <article
@@ -88,16 +104,24 @@ export function ProductCard({
       data-product-prefetch-id={prefetchId}
       onPointerEnter={onPrefetchIntent}
       onFocusCapture={onPrefetchIntent}
-      className={`storefront-product-card storefront-product-variant-${resolvedVariant} ${
-        isDisabled ? 'is-disabled' : ''
-      }`}
+      className={[
+        'storefront-product-card',
+        `storefront-product-variant-${resolvedVariant}`,
+        isDisabled && 'is-disabled',
+        isCounting && 'has-counter',
+        cart?.closed && 'is-closed',
+      ]
+        .filter(Boolean)
+        .join(' ')}
     >
       <button
         type="button"
         onClick={onClick}
         disabled={isDisabled}
         className="storefront-product-main"
-        aria-label={`${isSoldOut ? 'Produto esgotado' : 'Ver produto'}: ${name}`}
+        aria-label={`${isSoldOut ? 'Produto esgotado' : 'Ver produto'}: ${name}${
+          inCartLabel ? `, ${inCartLabel}` : ''
+        }`}
       >
         {showImage && (
           <ProductImage
@@ -146,6 +170,7 @@ export function ProductCard({
                 hasPromotion ? promotionalPrice : showsStartingPrice ? startingPrice : basePrice,
               )}
             </span>
+            {inCartLabel && <span className="storefront-product-in-cart">{inCartLabel}</span>}
           </span>
         </span>
       </button>
@@ -168,7 +193,14 @@ export function ProductCard({
       )}
 
       {/* "+" só quando adiciona direto; se abre as opções, o botão diz "Opções". */}
-      {isSoldOut ? null : onQuickAdd ? (
+      {isSoldOut || cart?.closed ? null : cart ? (
+        <ProductCardCartControl
+          name={name}
+          quantity={quantityInCart}
+          onAdd={onQuickAdd ?? onClick}
+          onRemove={cart.onRemove}
+        />
+      ) : onQuickAdd ? (
         <button
           type="button"
           onClick={onQuickAdd}

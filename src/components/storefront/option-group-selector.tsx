@@ -1,6 +1,6 @@
 'use client';
 
-import { Check } from 'lucide-react';
+import { Check, TriangleAlert } from 'lucide-react';
 import { useId, useState, type KeyboardEvent } from 'react';
 
 import { isFlavorPricing, optionGroupCharge } from '@/domain/catalog/option-pricing';
@@ -9,6 +9,7 @@ import { formatCurrency } from '@/lib/utils';
 import type { SelectedOption } from '@/stores/cart-store';
 import type { PublicStorefrontOptionGroupDto } from '@/types/storefront';
 
+import { useStorefrontNewLook } from './storefront-look-context';
 import { PIZZA_SLICE_OPACITIES, PizzaSplitPreview } from './pizza-split-preview';
 
 /** A partir de quantos sabores vale mostrar a busca. */
@@ -23,12 +24,24 @@ function searchable(text: string) {
     .toLocaleLowerCase('pt-BR');
 }
 
+/** Regra do grupo em poucas palavras: "Escolha 1", "Opcional · até 4". */
+function groupRuleLabel(group: PublicStorefrontOptionGroupDto, flavorPricing: boolean) {
+  const max = group.maxSelections;
+  const noun = flavorPricing ? (max === 1 ? ' sabor' : ' sabores') : '';
+  if (!group.isRequired) return group.isMultiple ? `Opcional · até ${max}${noun}` : 'Opcional';
+  if (!group.isMultiple) return `Escolha 1${noun}`;
+  const min = Math.max(1, group.minSelections);
+  return min === max ? `Escolha ${max}${noun}` : `Escolha de ${min} a ${max}${noun}`;
+}
+
 interface OptionGroupSelectorProps {
   group: PublicStorefrontOptionGroupDto;
   selected: SelectedOption[];
   onChange: (selected: SelectedOption[]) => void;
   /** Pizza com tamanhos e nenhum escolhido: o preço dos sabores ainda não vale. */
   pricesPending?: boolean;
+  /** Visual novo: o cliente tentou adicionar sem responder este grupo. */
+  showMissing?: boolean;
 }
 
 export function OptionGroupSelector({
@@ -36,11 +49,14 @@ export function OptionGroupSelector({
   selected,
   onChange,
   pricesPending = false,
+  showMissing = false,
 }: OptionGroupSelectorProps) {
+  const newLook = useStorefrontNewLook();
   const selectedIds = new Set(selected.map((option) => option.id));
   const instanceId = useId();
   const titleId = `option-group-${instanceId}-title`;
   const helpId = `option-group-${instanceId}-help`;
+  const missingId = `option-group-${instanceId}-missing`;
   const flavorPricing = isFlavorPricing(group.pricingMode);
   const sizeGroup = isSizeGroup(group);
   const hidePrices = flavorPricing && pricesPending;
@@ -50,7 +66,18 @@ export function OptionGroupSelector({
       : group.pricingMode === 'HIGHEST'
         ? 'O preço é o do sabor mais caro escolhido.'
         : null;
-  const hasHelp = group.isMultiple || pricingHelp !== null || hidePrices;
+  const hasHelp = newLook || group.isMultiple || pricingHelp !== null || hidePrices;
+
+  // "Escolha 1" só repete a instrução que a loja já escreveu no grupo.
+  const ruleIsRedundant = Boolean(group.description) && group.isRequired && !group.isMultiple;
+  const ruleText = [
+    ruleIsRedundant ? null : groupRuleLabel(group, flavorPricing),
+    pricingHelp,
+    hidePrices ? 'Escolha o tamanho para ver o preço de cada sabor.' : null,
+  ]
+    .filter((text): text is string => text !== null)
+    .map((text) => text.replace(/\.$/, ''))
+    .join('. ');
 
   // Grupo de sabores com mais de um sabor: mostra o progresso e como a pizza fica.
   const splitsFlavors = flavorPricing && group.isMultiple && group.maxSelections > 1;
@@ -60,6 +87,15 @@ export function OptionGroupSelector({
   const fraction = FRACTIONS[parts] ?? (parts > 1 ? `1/${parts}` : null);
   const complete = selected.length > 0 && selected.length >= required;
   const full = selected.length >= group.maxSelections;
+  // Grupo opcional que o cliente começou a preencher também tem um mínimo a cumprir.
+  const needed = required || (selected.length > 0 ? group.minSelections : 0);
+  const missingCount = Math.max(0, needed - selected.length);
+  const isMissing = newLook && showMissing && missingCount > 0;
+  const missingNoun = flavorPricing ? ['sabor', 'sabores'] : ['opção', 'opções'];
+  const missingLabel =
+    missingCount === 1 && selected.length === 0
+      ? `Escolha ${flavorPricing ? 'um sabor' : 'uma opção'} para continuar`
+      : `Escolha mais ${missingCount} ${missingNoun[missingCount === 1 ? 0 : 1]} para continuar`;
 
   const [search, setSearch] = useState('');
   const searchEnabled = flavorPricing && group.options.length >= FLAVOR_SEARCH_THRESHOLD;
@@ -107,34 +143,76 @@ export function OptionGroupSelector({
   }
 
   return (
-    <section className="py-3" aria-labelledby={titleId}>
-      <div className="mb-2 flex items-center justify-between">
-        <div className="min-w-0 pr-2">
-          <h3 id={titleId} className="text-tinta text-sm font-semibold">
-            {group.title}
-          </h3>
-          {group.description && (
-            <p className="text-text-muted text-sm break-words">{group.description}</p>
+    <section
+      className={newLook ? `storefront-option-group ${isMissing ? 'is-missing' : ''}` : 'py-3'}
+      aria-labelledby={titleId}
+      data-option-group={group.id}
+    >
+      {newLook ? (
+        <>
+          <div className="storefront-option-group-header">
+            <div className="storefront-option-group-copy">
+              <h3 id={titleId}>{group.title}</h3>
+              <div id={helpId}>
+                {group.description && <p>{group.description}</p>}
+                {ruleText && <p>{ruleText}</p>}
+              </div>
+            </div>
+            {complete && !group.isMultiple ? (
+              <span className="storefront-option-group-badge is-done">
+                <Check aria-hidden="true" />
+                <span>{selected[0]?.name}</span>
+              </span>
+            ) : group.isRequired && selected.length === 0 ? (
+              <span className="storefront-option-group-badge is-required">Obrigatório</span>
+            ) : group.isMultiple ? (
+              <span
+                aria-live="polite"
+                className={`storefront-option-group-badge ${complete && group.isRequired ? 'is-done' : ''}`}
+              >
+                {complete && group.isRequired && <Check aria-hidden="true" />}
+                <span>
+                  {selected.length} de {group.maxSelections}
+                </span>
+              </span>
+            ) : null}
+          </div>
+          {isMissing && (
+            <p id={missingId} role="alert" className="storefront-option-group-missing">
+              <TriangleAlert aria-hidden="true" />
+              {missingLabel}
+            </p>
+          )}
+        </>
+      ) : (
+        <div className="mb-2 flex items-center justify-between">
+          <div className="min-w-0 pr-2">
+            <h3 id={titleId} className="text-tinta text-sm font-semibold">
+              {group.title}
+            </h3>
+            {group.description && (
+              <p className="text-text-muted text-sm break-words">{group.description}</p>
+            )}
+          </div>
+          {splitsFlavors ? (
+            <span
+              aria-live="polite"
+              className="storefront-selection-badge shrink-0 rounded-full px-2 py-0.5 text-sm font-semibold"
+            >
+              {complete ? '✓ ' : ''}
+              {selected.length} de {group.maxSelections}
+            </span>
+          ) : group.isRequired ? (
+            <span className="storefront-selection-badge shrink-0 rounded-full px-2 py-0.5 text-sm font-semibold">
+              Obrigatório
+            </span>
+          ) : (
+            <span className="text-text-muted shrink-0 text-sm">Opcional</span>
           )}
         </div>
-        {splitsFlavors ? (
-          <span
-            aria-live="polite"
-            className="storefront-selection-badge shrink-0 rounded-full px-2 py-0.5 text-sm font-semibold"
-          >
-            {complete ? '✓ ' : ''}
-            {selected.length} de {group.maxSelections}
-          </span>
-        ) : group.isRequired ? (
-          <span className="storefront-selection-badge shrink-0 rounded-full px-2 py-0.5 text-sm font-semibold">
-            Obrigatório
-          </span>
-        ) : (
-          <span className="text-text-muted shrink-0 text-sm">Opcional</span>
-        )}
-      </div>
+      )}
 
-      {hasHelp && (
+      {hasHelp && !newLook && (
         <p id={helpId} className="text-text-muted mb-1.5 text-sm">
           {group.isMultiple &&
             (flavorPricing
@@ -158,20 +236,23 @@ export function OptionGroupSelector({
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Buscar sabor"
           aria-label={`Buscar em ${group.title}`}
-          className="border-tinta/15 bg-papel text-tinta focus-visible:ring-pimenta mb-2 min-h-11 w-full rounded-lg border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
+          className="storefront-option-search border-tinta/15 bg-papel text-tinta focus-visible:ring-pimenta mb-2 min-h-11 w-full rounded-lg border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
         />
       )}
       {term && visibleOptions.length === 0 && (
-        <p className="text-text-muted py-2 text-sm" role="status">
+        <p className="storefront-option-empty text-text-muted py-2 text-sm" role="status">
           Nenhum sabor com “{search.trim()}”.
         </p>
       )}
 
       <div
-        className="space-y-1"
+        className="storefront-option-list space-y-1"
         role={group.isMultiple ? 'group' : 'radiogroup'}
         aria-labelledby={titleId}
-        aria-describedby={hasHelp ? helpId : undefined}
+        aria-describedby={
+          [isMissing && missingId, hasHelp && helpId].filter(Boolean).join(' ') || undefined
+        }
+        aria-invalid={isMissing || undefined}
         aria-required={!group.isMultiple && group.isRequired ? 'true' : undefined}
       >
         {visibleOptions.map((option, optionIndex) => {
@@ -197,7 +278,7 @@ export function OptionGroupSelector({
               onKeyDown={(event) => {
                 if (!group.isMultiple) handleSingleChoiceKeyDown(event, optionIndex);
               }}
-              className={`flex min-h-11 w-full items-center justify-between rounded-lg px-3 py-2 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+              className={`storefront-option-row flex min-h-11 w-full items-center justify-between rounded-lg px-3 py-2 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                 isSelected ? 'storefront-selection-row text-tinta' : 'text-tinta hover:bg-tinta/5'
               }`}
             >
@@ -206,7 +287,7 @@ export function OptionGroupSelector({
                   aria-hidden="true"
                   // Caixa quadrada para múltipla escolha e círculo para escolha única.
                   // O raio é fixo porque o tema da loja arredonda os raios nomeados.
-                  className={`flex shrink-0 items-center justify-center border-[1.5px] ${
+                  className={`storefront-option-mark flex shrink-0 items-center justify-center border-[1.5px] ${
                     splitsFlavors ? 'h-6 w-6 text-sm font-bold' : 'h-5 w-5'
                   } ${group.isMultiple && !splitsFlavors ? 'rounded-[0.3rem]' : 'rounded-full'} ${
                     isSelected ? 'storefront-selection-indicator' : 'border-tinta/30'
@@ -245,8 +326,8 @@ export function OptionGroupSelector({
                 </span>
               </span>
               {option.price > 0 && !hidePrices && (
-                <span className="text-text-muted shrink-0 pl-2 font-mono text-sm font-bold">
-                  {flavorPricing ? '' : '+'}
+                <span className="storefront-option-price text-text-muted shrink-0 pl-2 font-mono text-sm font-bold">
+                  {flavorPricing ? '' : newLook ? '+ ' : '+'}
                   {formatCurrency(option.price)}
                 </span>
               )}
@@ -257,7 +338,7 @@ export function OptionGroupSelector({
 
       {splitsFlavors && selected.length > 0 && (
         <div
-          className="border-tinta/10 text-tinta mt-2 flex items-center gap-3 rounded-lg border border-dashed p-3"
+          className="storefront-option-split border-tinta/10 text-tinta mt-2 flex items-center gap-3 rounded-lg border border-dashed p-3"
           role="status"
         >
           <PizzaSplitPreview parts={parts} filled={selected.length} />

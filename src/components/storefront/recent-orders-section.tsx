@@ -3,11 +3,14 @@
 import { ShoppingBag } from 'lucide-react';
 
 import { ProductImage } from '@/components/storefront/product-image';
+import { RepeatOrderCard } from '@/components/storefront/repeat-order-card';
+import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import {
   REPEAT_ORDER_BUSY_LABEL,
   REPEAT_ORDER_LABEL,
   useRepeatOrder,
 } from '@/components/storefront/use-repeat-order';
+import { formatCurrency } from '@/lib/utils';
 import type { PublicRecentOrderDto } from '@/types/storefront';
 
 interface RecentOrdersSectionProps {
@@ -18,9 +21,33 @@ interface RecentOrdersSectionProps {
 
 export function RecentOrdersSection({ storeId, storeSlug, orders }: RecentOrdersSectionProps) {
   const { repeat, busyKey, dialog } = useRepeatOrder({ storeId, storeSlug });
+  const newLook = useStorefrontNewLook();
 
   if (!orders || orders.length === 0) {
     return null;
+  }
+
+  if (newLook) {
+    return (
+      <section className="storefront-repeat-section" aria-labelledby="recent-orders-title">
+        <h2 id="recent-orders-title">Peça de novo</h2>
+        <div className="storefront-repeat-track">
+          {orders.map((order) => (
+            <RepeatOrderCard
+              key={order.id}
+              orderNumber={order.orderNumber}
+              items={order.items}
+              detail={formatCurrency(order.totalCents)}
+              thumbnails={order.thumbnails}
+              busy={busyKey === order.id}
+              disabled={busyKey !== null}
+              onRepeat={() => void repeat({ orderId: order.id }, order.id)}
+            />
+          ))}
+        </div>
+        {dialog}
+      </section>
+    );
   }
 
   return (

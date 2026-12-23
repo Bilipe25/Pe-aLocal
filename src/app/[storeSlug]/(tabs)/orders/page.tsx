@@ -76,7 +76,7 @@ async function OrdersContent({
         hasMore={verifiedOrders.hasMore}
         page={page}
       />
-      <div className="border-border mt-8 border-t pt-7">
+      <div className="storefront-orders-device border-border mt-8 border-t pt-7">
         <h2 className="font-bold">Pedidos feitos neste celular</h2>
         <p className="text-text-secondary mt-1 text-sm">
           Ainda não estão na sua conta. Abra um pedido entregue para guardá-lo.

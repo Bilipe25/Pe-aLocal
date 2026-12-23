@@ -62,6 +62,7 @@ describe('capability pública da sessão', () => {
       state: 'OPEN',
       tableLabel: 'Mesa 12',
       storeName: 'Hamburgueria do João',
+      storeSlug: 'hamburgueria-do-joao',
       continueOrderingHref: `/q/s/${'S'.repeat(43)}/menu`,
       publicOperationsEnabled: true,
       assistanceRequested: true,

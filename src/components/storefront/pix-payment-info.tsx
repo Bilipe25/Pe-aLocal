@@ -11,6 +11,8 @@ import {
   useTransition,
 } from 'react';
 
+import { PixSteps, PixSummaryCard } from '@/components/storefront/pix-look';
+import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import { Button } from '@/components/ui/button';
 import { reportPixPaymentAction } from '@/features/orders/actions';
 import { pixKeyKindLabel } from '@/lib/brazil';
@@ -72,6 +74,7 @@ export function PixPaymentInfo({
   pixPayload = null,
   pixQrSvg = null,
 }: PixPaymentInfoProps) {
+  const newLook = useStorefrontNewLook();
   const pixKeyTypeLabel = pixKeyKindLabel(pixKeyType);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [copyTarget, setCopyTarget] = useState<'key' | 'code'>('key');
@@ -193,6 +196,147 @@ export function PixPaymentInfo({
     storeWhatsapp,
     `Olá! Segue o comprovante do pedido #${String(orderNumber).padStart(4, '0')} (${totalFormatted}) na ${storeName}.`,
   );
+
+  if (newLook) {
+    const mainTarget = pixPayload ? 'code' : 'key';
+    const mainCopied = copyStatus === 'success' && copyTarget === mainTarget;
+    const keyRows = [
+      ['Tipo', pixKeyTypeLabel],
+      ['Nome', pixRecipient],
+      ['Banco', pixBank],
+    ].filter((row): row is [string, string] => Boolean(row[1]));
+    return (
+      <section className="storefront-pix" aria-labelledby="manual-pix-title">
+        <PixSummaryCard
+          titleId="manual-pix-title"
+          amount={totalFormatted}
+          payee={storeName}
+          qr={
+            pixPayload && pixQrSvg ? (
+              <div
+                role="img"
+                aria-label={`QR Code Pix de ${totalFormatted}`}
+                // SVG gerado no servidor a partir do código Pix (só números e letras).
+                dangerouslySetInnerHTML={{ __html: pixQrSvg }}
+              />
+            ) : null
+          }
+        />
+        <Button
+          type="button"
+          className="storefront-primary-action storefront-pix-copy"
+          onClick={() => void handleCopy(mainTarget)}
+        >
+          {mainCopied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          {pixPayload
+            ? mainCopied
+              ? 'Código copiado'
+              : 'Copiar código Pix'
+            : mainCopied
+              ? 'Chave copiada'
+              : 'Copiar chave Pix'}
+        </Button>
+        <p
+          className={copyStatus === 'error' ? 'storefront-pix-message is-error' : 'sr-only'}
+          role="status"
+          aria-live="polite"
+        >
+          {copyStatus === 'success'
+            ? copyTarget === 'code'
+              ? 'Código Pix copiado.'
+              : 'Chave Pix copiada.'
+            : copyStatus === 'error'
+              ? 'Não foi possível copiar. Selecione a chave abaixo e copie pelo seu aparelho.'
+              : ''}
+        </p>
+        <PixSteps
+          steps={[
+            pixPayload ? (
+              <>
+                No app do banco, escolha <strong>Pix Copia e Cola</strong>
+              </>
+            ) : (
+              <>
+                No app do banco, faça um Pix de <strong>{totalFormatted}</strong> para a chave
+              </>
+            ),
+            'Confira o valor e pague',
+            reportToken ? (
+              <>
+                Volte aqui e toque em <strong>Já paguei</strong>
+              </>
+            ) : (
+              'Volte aqui para acompanhar o pedido'
+            ),
+          ]}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isPending || !reportToken}
+          aria-busy={isPending}
+          onClick={handleReportPayment}
+        >
+          {isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+          {isPending ? 'Informando pagamento…' : 'Já paguei'}
+        </Button>
+        <p className="storefront-pix-message">
+          {reportToken
+            ? 'A loja confere o recebimento antes de preparar.'
+            : 'Para informar o pagamento por aqui, use a mesma aba em que fez o pedido.'}
+        </p>
+        {error && (
+          <p className="storefront-pix-message is-error" role="alert">
+            {error}
+          </p>
+        )}
+        {whatsappUrl && (
+          <Button asChild variant="outline">
+            <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
+              <MessageCircle aria-hidden="true" />
+              Enviar comprovante no WhatsApp
+            </a>
+          </Button>
+        )}
+        <div className="storefront-tracking-card storefront-pix-key">
+          <h3 className="storefront-tracking-card-title">
+            {pixPayload ? 'Prefere usar a chave?' : 'Chave Pix'}
+          </h3>
+          <div className="storefront-pix-key-value">
+            <code>{pixKey}</code>
+            {pixPayload && (
+              <button
+                type="button"
+                onClick={() => void handleCopy('key')}
+                aria-label={
+                  copyStatus === 'success' && copyTarget === 'key'
+                    ? 'Chave Pix copiada'
+                    : 'Copiar chave Pix'
+                }
+              >
+                {copyStatus === 'success' && copyTarget === 'key' ? (
+                  <Check aria-hidden="true" />
+                ) : (
+                  <Copy aria-hidden="true" />
+                )}
+              </button>
+            )}
+          </div>
+          {keyRows.length > 0 && (
+            <dl>
+              {keyRows.map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {pixInstructions && <p className="storefront-pix-instructions">{pixInstructions}</p>}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <div className="border-tinta/10 bg-papel rounded-xl border p-4 shadow-sm">

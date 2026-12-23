@@ -23,7 +23,10 @@ export default async function ConsumerAddressesPage({
   const token = (await cookies()).get(CONSUMER_SESSION_COOKIE)?.value;
   let hasCustomer;
   try {
-    const authorized = await requireConsumerForStore({ storeSlug: store.slug, sessionToken: token });
+    const authorized = await requireConsumerForStore({
+      storeSlug: store.slug,
+      sessionToken: token,
+    });
     hasCustomer = Boolean(authorized.consumer.customer);
   } catch {
     redirect(`/${store.slug}/orders`);
@@ -43,7 +46,7 @@ export default async function ConsumerAddressesPage({
         logoImageUrl={store.customization.assets.logo?.url ?? store.logoUrl}
         logoImageAssetId={store.customization.assets.logo?.id ?? null}
       />
-      <main className="storefront-orders-main">
+      <main className="storefront-orders-main storefront-consumer-addresses">
         <p className="text-text-secondary mb-5 text-sm">
           O frete e a área de entrega serão recalculados no checkout.
         </p>

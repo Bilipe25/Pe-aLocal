@@ -53,7 +53,16 @@ function isDismissGesture(event: ReactPointerEvent<HTMLElement>) {
   );
 }
 
-export function CartFab({ storeId, href }: { storeId: string; href?: string }) {
+export function CartFab({
+  storeId,
+  href,
+  onOpen,
+}: {
+  storeId: string;
+  href?: string;
+  /** Abre a sacola em janela; ausente, o link leva à página. */
+  onOpen?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
+}) {
   const activeStoreId = useCartStore(selectCartStoreId);
   const storeSlug = useCartStore(selectCartStoreSlug);
   const count = useCartStore(selectCartItemCount);
@@ -194,7 +203,10 @@ export function CartFab({ storeId, href }: { storeId: string; href?: string }) {
   };
 
   const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
-    if (!swipeRef.current.suppressClick) return;
+    if (!swipeRef.current.suppressClick) {
+      onOpen?.(event);
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     swipeRef.current.suppressClick = false;
@@ -230,6 +242,8 @@ export function CartFab({ storeId, href }: { storeId: string; href?: string }) {
         href={href ?? `/${storeSlug}/cart`}
         className="storefront-cart-fab-link"
         aria-label={`Ver sacola com ${count} ${count === 1 ? 'item' : 'itens'}, total ${formatCurrency(total)}`}
+        aria-haspopup={onOpen ? 'dialog' : undefined}
+        data-no-progress={onOpen ? true : undefined}
         onClick={handleClick}
       >
         <span className="storefront-cart-fab-leading">

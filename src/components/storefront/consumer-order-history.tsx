@@ -3,6 +3,8 @@
 import { ChevronRight, Clock3, PackageCheck, RotateCcw, XCircle } from 'lucide-react';
 import Link from 'next/link';
 
+import { OrderHistoryCard } from '@/components/storefront/order-history-card';
+import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import {
   REPEAT_ORDER_BUSY_LABEL,
   REPEAT_ORDER_LABEL,
@@ -71,9 +73,58 @@ export function ConsumerOrderHistory({
   hasMore: boolean;
   page: number;
 }) {
+  const newLook = useStorefrontNewLook();
   const { repeat, busyKey, dialog } = useRepeatOrder({ storeId, storeSlug });
 
-  const list = (orders: Order[], activeList: boolean) => (
+  const newLookList = (orders: Order[], activeList: boolean) => (
+    <ul className="storefront-order-cards">
+      {orders.map((order) => {
+        const cancelled = order.status === 'CANCELLED';
+        const hiddenItems = order._count.items - order.items.length;
+        const date = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' }).format(
+          new Date(order.createdAt),
+        );
+        return (
+          <OrderHistoryCard
+            key={order.id}
+            orderNumber={order.orderNumber}
+            tone={activeList ? 'active' : cancelled ? 'cancelled' : 'done'}
+            status={statusBadge(order, activeList).label}
+            total={formatCurrency(order.total)}
+            summary={[
+              ...order.items.map((item) => `${item.quantity}× ${item.productName}`),
+              ...(hiddenItems > 0
+                ? [`mais ${hiddenItems} ${hiddenItems === 1 ? 'item' : 'itens'}`]
+                : []),
+            ].join(', ')}
+            meta={`${date} · ${modalityLabel(order.modality)}`}
+          >
+            {order.trackingToken ? (
+              <Link
+                href={`/${storeSlug}/order/${order.trackingToken}`}
+                className={activeList ? 'storefront-primary-action' : undefined}
+                aria-label={`${activeList ? 'Acompanhar' : 'Detalhes do'} pedido ${order.orderNumber}`}
+              >
+                {activeList ? 'Acompanhar' : 'Detalhes'}
+              </Link>
+            ) : null}
+            {!activeList ? (
+              <button
+                type="button"
+                disabled={busyKey !== null}
+                onClick={() => void repeat({ orderId: order.id }, order.id)}
+                aria-label={`${REPEAT_ORDER_LABEL}: pedido ${order.orderNumber}`}
+              >
+                {busyKey === order.id ? REPEAT_ORDER_BUSY_LABEL : REPEAT_ORDER_LABEL}
+              </button>
+            ) : null}
+          </OrderHistoryCard>
+        );
+      })}
+    </ul>
+  );
+
+  const currentList = (orders: Order[], activeList: boolean) => (
     <ul className="mt-3 grid gap-3">
       {orders.map((order) => {
         const badge = statusBadge(order, activeList);
@@ -149,8 +200,10 @@ export function ConsumerOrderHistory({
     </ul>
   );
 
+  const list = newLook ? newLookList : currentList;
+
   return (
-    <section aria-labelledby="consumer-orders-title">
+    <section aria-labelledby="consumer-orders-title" className="storefront-consumer-orders">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h2 id="consumer-orders-title" className="text-xl font-bold">

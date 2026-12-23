@@ -407,6 +407,7 @@ export async function getPublicDiningSession(
       state: 'CLOSED',
       tableLabel: session.diningTable.label,
       storeName: session.store.name,
+      storeSlug: session.store.slug,
     };
   }
   const orders = await sessionRepo.findPublicSessionBill(session.id);
@@ -427,6 +428,7 @@ export async function getPublicDiningSession(
     },
     tableLabel: session.diningTable.label,
     storeName: session.store.name,
+    storeSlug: session.store.slug,
     continueOrderingHref: `/q/s/${session.publicToken}/menu`,
     publicOperationsEnabled: session.store.entitlement?.dineInQrEnabled === true,
     assistanceRequested: session.serviceRequests.some((request) => request.type === 'ASSISTANCE'),

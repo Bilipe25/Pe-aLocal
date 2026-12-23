@@ -48,7 +48,7 @@ export default async function ConsumerAccountPage({
         logoImageUrl={store.customization.assets.logo?.url ?? store.logoUrl}
         logoImageAssetId={store.customization.assets.logo?.id ?? null}
       />
-      <main className="storefront-orders-main storefront-content-arrival">
+      <main className="storefront-orders-main storefront-consumer-account storefront-content-arrival">
         <h1 className="text-2xl font-bold">
           Olá
           {authorized.consumer.customer
@@ -80,19 +80,19 @@ export default async function ConsumerAccountPage({
             {authorized.consumer.emailNormalized &&
               isConsumerVerificationReady() &&
               getConsumerVerificationMethod() === 'email' && (
-                <div className="border-border mt-8 border-t pt-6">
+                <div className="storefront-consumer-section border-border mt-8 border-t pt-6">
                   <ConsumerEmailChange
                     storeSlug={store.slug}
                     currentEmail={authorized.consumer.emailNormalized}
                   />
                 </div>
               )}
-            <div className="border-border mt-8 border-t pt-6">
+            <div className="storefront-consumer-section border-border mt-8 border-t pt-6">
               <ConsumerSessions storeSlug={store.slug} />
             </div>
           </>
         )}
-        <div className="mt-8 grid gap-3">
+        <div className="storefront-consumer-exit mt-8 grid gap-3">
           <ConsumerLogoutButton storeSlug={store.slug} />
           <ConsumerDeleteAccount storeSlug={store.slug} />
           <Link

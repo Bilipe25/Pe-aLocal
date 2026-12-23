@@ -4589,6 +4589,41 @@ body {
   }
 }
 
+/* Sacola em janela: sobe no celular e entra pela direita nas telas largas. */
+@keyframes storefront-cart-window-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes storefront-cart-window-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes storefront-cart-window-side-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes storefront-cart-window-side-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* Uma janela aberta desliga o toque no resto da página; o "Desfazer" continua valendo. */
+body:has(.storefront-cart-window) [data-sonner-toast] {
+  pointer-events: auto;
+}
+
+/* O aviso fica abaixo do cabeçalho da sacola, sem cobrir o X. */
+body:has(.storefront-cart-window) [data-sonner-toaster][data-y-position='top'] {
+  top: calc(4.875rem + env(safe-area-inset-top));
+}
+
 @keyframes storefront-order-details-overlay-in {
   from {
     opacity: 0;

@@ -4,6 +4,11 @@ import { Check, CheckCircle2, Clock, Copy, ExternalLink, Loader2, QrCode } from 
 import encodeQR from 'qr';
 import { useEffect, useMemo, useState } from 'react';
 
+import { PixSteps, PixSummaryCard } from '@/components/storefront/pix-look';
+import {
+  useStorefrontCartHref,
+  useStorefrontNewLook,
+} from '@/components/storefront/storefront-look-context';
 import { Button } from '@/components/ui/button';
 import { reportCheckoutConversionEvent } from '@/lib/checkout/telemetry';
 import { formatCurrency } from '@/lib/utils';
@@ -92,7 +97,7 @@ async function requestPix(
 export function OnlinePixPayment({
   storeSlug,
   publicToken,
-  rebuildBaseHref = `/${encodeURIComponent(storeSlug)}`,
+  rebuildBaseHref: rebuildBaseHrefOverride,
   timeZone,
   initialPayment,
   amount,
@@ -108,6 +113,11 @@ export function OnlinePixPayment({
   amount?: number;
   storeName?: string;
 }) {
+  const newLook = useStorefrontNewLook();
+  const storeCartHref = useStorefrontCartHref(encodeURIComponent(storeSlug));
+  const rebuildBaseHref = rebuildBaseHrefOverride ?? `/${encodeURIComponent(storeSlug)}`;
+  // Na mesa a sacola é outra página; na loja, a chave decide entre página e janela.
+  const rebuildCartHref = rebuildBaseHrefOverride ? `${rebuildBaseHref}/cart` : storeCartHref;
   const [payment, setPayment] = useState(initialPayment);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
@@ -127,7 +137,7 @@ export function OnlinePixPayment({
       const cart = useCartStore.getState();
       cart.setStore(backup.storeId, storeSlug);
       cart.restoreSnapshot(backup.snapshot, useCartStore.getState().revision);
-      navigate(`${rebuildBaseHref}/cart`);
+      navigate(rebuildCartHref);
     } catch {
       navigate(rebuildBaseHref);
     }
@@ -271,13 +281,22 @@ export function OnlinePixPayment({
                 ? 'Não foi possível gerar a cobrança. Tente fazer um novo pedido.'
                 : 'Aguarde alguns instantes. Você não precisa criar outro pedido.'}
             </p>
-            {payment.creationStatus === 'FAILED' ? (
+            {payment.creationStatus === 'FAILED' && !newLook ? (
               <Button type="button" variant="outline" className="mt-3" onClick={rebuildCart}>
                 Refazer este pedido
               </Button>
             ) : null}
           </div>
         </div>
+        {payment.creationStatus === 'FAILED' && newLook ? (
+          <Button
+            type="button"
+            className="storefront-primary-action mt-4 w-full"
+            onClick={rebuildCart}
+          >
+            Refazer este pedido
+          </Button>
+        ) : null}
       </section>
     );
   }
@@ -297,7 +316,7 @@ export function OnlinePixPayment({
           <Clock className="text-error mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
           <div>
             <h3 id="online-pix-title" className="storefront-tracking-card-title">
-              Pix expirado
+              {newLook ? 'Este Pix venceu' : 'Pix expirado'}
             </h3>
             <p className="text-text-secondary mt-1 text-sm">
               O prazo para pagar este Pix terminou e ele não pode mais ser usado. Se você já pagou,
@@ -305,9 +324,112 @@ export function OnlinePixPayment({
             </p>
           </div>
         </div>
-        <Button type="button" className="mt-4 w-full" onClick={rebuildCart}>
+        <Button
+          type="button"
+          className={newLook ? 'storefront-primary-action mt-4 w-full' : 'mt-4 w-full'}
+          onClick={rebuildCart}
+        >
           Refazer este pedido
         </Button>
+      </section>
+    );
+  }
+
+  const mercadoPagoSeal = (
+    <div className="storefront-pix-seal text-text-muted mt-4 flex items-center justify-center gap-2 text-xs">
+      {/* Logo oficial (checklist de qualidade do Mercado Pago). Enquanto o
+            arquivo da marca não estiver em public/brands, fica só o texto. */}
+      {/* eslint-disable-next-line @next/next/no-img-element -- SVG pequeno e estático */}
+      <img
+        src="/brands/mercado-pago.svg"
+        alt=""
+        aria-hidden="true"
+        className="h-5 w-auto"
+        onError={(event) => {
+          event.currentTarget.hidden = true;
+        }}
+      />
+      <span>Pagamento processado com segurança pelo Mercado Pago.</span>
+    </div>
+  );
+
+  if (newLook) {
+    // Se a cópia falhar, o código abre logo abaixo do aviso, para copiar à mão.
+    const codeBlock = (
+      <details className="storefront-pix-code" open={copyError || undefined}>
+        <summary>Ver o código Pix</summary>
+        <textarea
+          readOnly
+          rows={4}
+          aria-label="Pix Copia e Cola"
+          value={payment.qrCode}
+          onFocus={(event) => event.currentTarget.select()}
+        />
+        {payment.ticketUrl && (
+          <a href={payment.ticketUrl} target="_blank" rel="noreferrer">
+            <ExternalLink aria-hidden="true" /> Abrir no Mercado Pago
+          </a>
+        )}
+      </details>
+    );
+    return (
+      <section className="storefront-pix" aria-labelledby="online-pix-title">
+        <PixSummaryCard
+          titleId="online-pix-title"
+          amount={amount !== undefined ? formatCurrency(amount) : null}
+          payee={storeName}
+          status="Esperando o pagamento"
+          deadline={
+            expirationLabel || absoluteExpiration ? (
+              <>
+                {expirationLabel && <strong>{expirationLabel}</strong>}
+                {absoluteExpiration && <span>{absoluteExpiration}</span>}
+              </>
+            ) : null
+          }
+          qr={<PixQr value={payment.qrCode} />}
+        />
+        <Button
+          type="button"
+          className="storefront-primary-action storefront-pix-copy"
+          onClick={() => void copyCode()}
+        >
+          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          <span aria-live="polite">{copied ? 'Código copiado' : 'Copiar código Pix'}</span>
+        </Button>
+        {copyError && (
+          <p className="storefront-pix-message is-error" role="alert">
+            Não foi possível copiar. Selecione o código abaixo e copie pelo seu aparelho.
+          </p>
+        )}
+        {copyError && codeBlock}
+        <PixSteps
+          steps={[
+            <>
+              Toque em <strong>Copiar código Pix</strong>
+            </>,
+            <>
+              No app do banco, escolha <strong>Pix Copia e Cola</strong>
+            </>,
+            'Volte aqui: a confirmação aparece sozinha',
+          ]}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          disabled={checking}
+          onClick={() => void confirmPayment()}
+        >
+          {checking && <Loader2 className="animate-spin" aria-hidden="true" />}
+          {checking ? 'Conferindo pagamento…' : 'Já paguei'}
+        </Button>
+        {checkMessage && (
+          <p className="storefront-pix-message" role="status">
+            {checkMessage}
+          </p>
+        )}
+        {!copyError && codeBlock}
+        {mercadoPagoSeal}
       </section>
     );
   }
@@ -381,21 +503,7 @@ export function OnlinePixPayment({
           {checkMessage}
         </p>
       ) : null}
-      <div className="text-text-muted mt-4 flex items-center justify-center gap-2 text-xs">
-        {/* Logo oficial (checklist de qualidade do Mercado Pago). Enquanto o
-            arquivo da marca não estiver em public/brands, fica só o texto. */}
-        {/* eslint-disable-next-line @next/next/no-img-element -- SVG pequeno e estático */}
-        <img
-          src="/brands/mercado-pago.svg"
-          alt=""
-          aria-hidden="true"
-          className="h-5 w-auto"
-          onError={(event) => {
-            event.currentTarget.hidden = true;
-          }}
-        />
-        <span>Pagamento processado com segurança pelo Mercado Pago.</span>
-      </div>
+      {mercadoPagoSeal}
     </section>
   );
 }

@@ -19,6 +19,11 @@ import { toast } from 'sonner';
 import type { OrderStatus } from '@prisma/client';
 
 import { Button } from '@/components/ui/button';
+import {
+  OrderHistoryCard,
+  type OrderHistoryTone,
+} from '@/components/storefront/order-history-card';
+import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import { useOptionalStorefrontClientState } from '@/components/storefront/storefront-client-state-provider';
 import { cn, formatCurrency } from '@/lib/utils';
 import { OrderDetailsSheet } from '@/components/storefront/order-details-sheet';
@@ -47,6 +52,18 @@ const statusPresentation: Record<
   DELIVERED: { label: 'Concluído', icon: CheckCircle2, tone: 'success' },
   CANCELLED: { label: 'Cancelado', icon: XCircle, tone: 'error' },
 };
+
+const modalityLabels: Record<string, string> = {
+  DELIVERY: 'Entrega',
+  PICKUP: 'Retirada',
+  DINE_IN: 'Mesa',
+};
+
+function newLookTone(status: OrderStatus): OrderHistoryTone {
+  if (status === 'AWAITING_PAYMENT') return 'waiting';
+  if (status === 'DELIVERED') return 'done';
+  return status === 'CANCELLED' ? 'cancelled' : 'active';
+}
 
 interface PublicOrderHistoryProps {
   storeId: string;
@@ -152,6 +169,7 @@ export function PublicOrderHistory({
   storeSlug,
   excludeOrderNumbers = [],
 }: PublicOrderHistoryProps) {
+  const newLook = useStorefrontNewLook();
   const shellState = useOptionalStorefrontClientState();
   const shellManagesStore = shellState?.storeId === storeId && shellState.storeSlug === storeSlug;
   const orders = usePublicOrderHistoryStore((state) => state.orders);
@@ -348,6 +366,52 @@ export function PublicOrderHistory({
     const isActive = isActiveItem(item);
     const tone = isActive ? 'active' : presentation.tone;
     const estimateLabel = isActive ? formatEstimate(item.tracking.estimate) : null;
+
+    if (newLook) {
+      const { trackingToken, createdAt } = item.record;
+      const { orderNumber, status, modality, totalCents, itemsSummary } = item.tracking;
+      const repeating = repeatingToken === trackingToken;
+      return (
+        <OrderHistoryCard
+          key={orderKey}
+          orderNumber={orderNumber}
+          tone={newLookTone(status)}
+          status={presentation.label}
+          total={totalCents ? formatCurrency(totalCents) : null}
+          summary={itemsSummary ?? null}
+          estimate={estimateLabel}
+          meta={`${formatOrderDate(createdAt)} · ${modalityLabels[modality] ?? 'Retirada'}`}
+        >
+          {isActive ? (
+            <Link
+              href={`/${storeSlug}/order/${trackingToken}`}
+              className="storefront-primary-action"
+              aria-label={`${status === 'AWAITING_PAYMENT' ? 'Pagar' : 'Acompanhar'} pedido ${orderNumber}`}
+            >
+              {status === 'AWAITING_PAYMENT' ? 'Pagar pedido' : 'Acompanhar'}
+            </Link>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => handleOpenDetails(item)}
+                aria-label={`Detalhes do pedido ${orderNumber}`}
+              >
+                Detalhes
+              </button>
+              <button
+                type="button"
+                onClick={() => void repeat({ trackingToken }, trackingToken)}
+                disabled={repeatingToken !== null}
+                aria-label={`${REPEAT_ORDER_LABEL}: pedido ${orderNumber}`}
+              >
+                {repeating ? REPEAT_ORDER_BUSY_LABEL : REPEAT_ORDER_LABEL}
+              </button>
+            </>
+          )}
+        </OrderHistoryCard>
+      );
+    }
 
     return (
       <li
