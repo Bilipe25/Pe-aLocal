@@ -12,6 +12,7 @@ type Draft = Partial<
     | 'notes'
     | 'cashWithoutChange'
     | 'changeFor'
+    | 'saveCustomerData'
   >
 >;
 

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -67,18 +69,25 @@ describe('navegação inferior do storefront', () => {
     });
   });
 
-  it('mantém quatro destinos, estado ativo e badge da loja atual', () => {
+  it('mantém os destinos, o estado ativo e o badge da loja atual', () => {
     render(<StorefrontBottomNav storeId="store-a" storeSlug="loja-a" />);
 
     const navigation = screen.getByRole('navigation', { name: 'Navegação da loja' });
-    expect(navigation.querySelectorAll('a')).toHaveLength(4);
+    // Três abas no celular; "Sacola" só aparece no menu do computador.
+    expect(
+      [...navigation.querySelectorAll('a:not([data-key="cart"])')].map((link) => link.textContent),
+    ).toEqual(['Cardápio', 'Pedidos', 'Loja']);
+    const css = readFileSync('src/app/globals.css', 'utf8');
+    expect(css).toMatch(
+      /@media \(max-width: 767px\) \{[^@]*\.storefront-bottom-nav-link\[data-key='cart'\][^{]*\{\s*display: none;/,
+    );
     expect(screen.getByRole('link', { name: 'Cardápio' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: /^Sacola, 2 itens, R\$\s*20,00$/ })).toHaveAttribute(
       'href',
       '/loja-a?sacola=1',
     );
     expect(screen.getByRole('link', { name: 'Pedidos' })).toHaveAttribute('href', '/loja-a/orders');
-    expect(screen.getByRole('link', { name: 'Mais' })).toHaveAttribute('href', '/loja-a/mais');
+    expect(screen.getByRole('link', { name: 'Loja' })).toHaveAttribute('href', '/loja-a/mais');
     expect(screen.getByText('2')).toBeVisible();
   });
 
@@ -109,11 +118,12 @@ describe('navegação inferior do storefront', () => {
     '/loja-a/favorites',
     '/loja-a/account',
     '/loja-a/account/addresses',
-  ])('mantém Mais ativo na rota %s e não ativa Pedidos', (pathname) => {
+    '/loja-a/loyalty',
+  ])('mantém Loja ativa na rota %s e não ativa Pedidos', (pathname) => {
     navigationMocks.pathname = pathname;
     render(<StorefrontBottomNav storeId="store-a" storeSlug="loja-a" />);
 
-    expect(screen.getByRole('link', { name: 'Mais' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Loja' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Pedidos' })).not.toHaveAttribute(
       'aria-current',
       'page',
@@ -152,11 +162,11 @@ describe('navegação inferior do storefront', () => {
       document.querySelector('.storefront-bottom-nav-item.is-pending'),
     );
     expect(screen.getByRole('link', { name: 'Pedidos' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Mais' })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('link', { name: 'Loja' })).not.toHaveAttribute('aria-current');
     expect(screen.getByText('Abrindo Sacola')).toBeInTheDocument();
     expect(screen.queryByText('Abrindo Cardápio')).not.toBeInTheDocument();
     expect(screen.queryByText('Abrindo Pedidos')).not.toBeInTheDocument();
-    expect(screen.queryByText('Abrindo Mais')).not.toBeInTheDocument();
+    expect(screen.queryByText('Abrindo Loja')).not.toBeInTheDocument();
   });
   it('mostra o total na aba Sacola quando há itens', () => {
     render(<StorefrontBottomNav storeId="store-a" storeSlug="loja-a" />);

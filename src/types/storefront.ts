@@ -275,6 +275,13 @@ export interface PublicStorefrontBannerDto {
   imageAlt: string;
 }
 
+/** Cupom que a loja divulga e o cliente pode usar com um toque. */
+export interface PublicStoreCouponDto {
+  code: string;
+  title: string;
+  detail: string;
+}
+
 export interface PublicDeliveryZoneDto {
   id: string;
   name: string;

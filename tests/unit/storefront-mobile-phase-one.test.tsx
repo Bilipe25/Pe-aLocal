@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CartFab } from '@/components/storefront/cart-fab';
 import { CategoryNav } from '@/components/storefront/category-nav';
 import { ProductCard } from '@/components/storefront/product-card';
+import { StorefrontShareButton } from '@/components/storefront/storefront-share-button';
 import { StorefrontHero } from '@/components/storefront/storefront-hero';
 import { createDefaultCustomization } from '@/features/customization/domain/defaults';
 
@@ -16,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 const cartState = {
   storeId: 'store-1',
   storeSlug: 'loja-teste',
-  revision: 1,
+  couponCode: null as string | null,
   items: [
     {
       id: 'line-1',
@@ -43,7 +44,7 @@ vi.mock('@/stores/cart-store', () => ({
   selectCartStoreSlug: (state: typeof cartState) => state.storeSlug,
   selectCartItemCount: (state: typeof cartState) =>
     state.items.reduce((sum, item) => sum + item.quantity, 0),
-  selectCartRevision: (state: typeof cartState) => state.revision,
+  selectCartCouponCode: (state: typeof cartState) => state.couponCode,
   selectCartTotal: (state: typeof cartState) =>
     state.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
   useCartStore: (selector: (state: typeof cartState) => unknown) => selector(cartState),
@@ -99,67 +100,15 @@ describe('storefront mobile — fase 1', () => {
     expect(screen.queryByText('Horários')).not.toBeInTheDocument();
   });
 
-  it('mantém informações completas no painel mesmo quando estão ocultas da hero', async () => {
-    render(
-      <StorefrontHero
-        {...baseHeroProps}
-        acceptsPix
-        acceptsCash
-        acceptsCardOnDelivery
-        phone="(85) 99999-9999"
-        whatsapp="(85) 98888-7777"
-        fullAddress={{
-          street: 'Rua das Flores',
-          number: '123',
-          complement: null,
-          neighborhood: 'Centro',
-          city: 'Fortaleza',
-          state: 'CE',
-          zipCode: '60000000',
-        }}
-      />,
-    );
-
-    const trigger = screen.getByRole('button', { name: 'Sobre a loja' });
-    fireEvent.click(trigger);
-
-    expect(await screen.findByRole('dialog')).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Sobre a loja' })).toBeVisible();
-    expect(screen.getByText('Entrega')).toBeVisible();
-    expect(screen.getByText('Retirada no local')).toBeVisible();
-    expect(screen.getByText('Horário de funcionamento')).toBeVisible();
-    expect(screen.getByText('Rua das Flores, 123')).toBeVisible();
-    expect(screen.getByRole('link', { name: /Abrir endereço no mapa/ })).toHaveAttribute(
+  it('leva "Sobre a loja" para a aba Loja e some no pedido da mesa', () => {
+    const { rerender } = render(<StorefrontHero {...baseHeroProps} storePageHref="/sabor/mais" />);
+    expect(screen.getByRole('link', { name: 'Sobre a loja' })).toHaveAttribute(
       'href',
-      expect.stringContaining('query=Rua%20das%20Flores'),
-    );
-    expect(screen.getByText('Pix')).toBeVisible();
-    expect(screen.getByText('Pix').querySelector('svg')).toHaveClass('store-info-payment-icon-pix');
-    expect(screen.getByText('Dinheiro').querySelector('svg')).toHaveClass(
-      'store-info-payment-icon-cash',
-    );
-    expect(screen.getByText('Cartão no recebimento').querySelector('svg')).toHaveClass(
-      'store-info-payment-icon-card',
-    );
-    expect(screen.getByRole('link', { name: 'Ligar para (85) 99999-9999' })).toHaveAttribute(
-      'href',
-      'tel:+5585999999999',
-    );
-    expect(screen.getByRole('link', { name: 'WhatsApp' })).toHaveAttribute(
-      'href',
-      'https://wa.me/5585988887777',
+      '/sabor/mais',
     );
 
-    fireEvent.keyDown(document, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(trigger).toHaveFocus();
-
-    fireEvent.click(trigger);
-    const overlay = document.querySelector<HTMLElement>('.store-info-overlay');
-    expect(overlay).not.toBeNull();
-    fireEvent.pointerDown(overlay!, { button: 0, pointerType: 'mouse' });
-    fireEvent.click(overlay!);
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    rerender(<StorefrontHero {...baseHeroProps} />);
+    expect(screen.queryByRole('link', { name: 'Sobre a loja' })).not.toBeInTheDocument();
   });
 
   it('aplica cada preferência da hero de forma independente', () => {
@@ -216,15 +165,11 @@ describe('storefront mobile — fase 1', () => {
 
   it('copia o link quando Web Share não está disponível', async () => {
     mocks.clipboardWrite.mockResolvedValue(undefined);
-    render(<StorefrontHero {...baseHeroProps} shareUrl="https://pedido.local/sabor" />);
+    render(
+      <StorefrontShareButton storeName="Sabor da Vila" shareUrl="https://pedido.local/sabor" />,
+    );
 
-    // Agora o botão de compartilhar fica dentro do sheet "Sobre a loja"
-    fireEvent.click(screen.getByRole('button', { name: 'Sobre a loja' }));
-
-    const shareButton = await screen.findByRole('button', {
-      name: 'Compartilhar cardápio de Sabor da Vila',
-    });
-    fireEvent.click(shareButton);
+    fireEvent.click(screen.getByRole('button', { name: 'Compartilhar cardápio de Sabor da Vila' }));
 
     await waitFor(() =>
       expect(mocks.clipboardWrite).toHaveBeenCalledWith('https://pedido.local/sabor'),
@@ -308,107 +253,34 @@ describe('storefront mobile — fase 1', () => {
       name: /Ver sacola com 2 itens, total R\$\s63,80/,
     });
     expect(link).toHaveAttribute('href', '/loja-teste/cart');
-    expect(screen.getByText('2 itens')).toBeVisible();
+    expect(link).toHaveTextContent('2Ver sacola');
     expect(screen.getByText('R$ 63,80')).toBeVisible();
   });
 
-  it('oculta o FAB ao arrastar horizontalmente no mobile e o restaura após alterar o carrinho', () => {
-    const originalMatchMedia = window.matchMedia;
-    Object.defineProperty(window, 'matchMedia', {
-      configurable: true,
-      value: vi.fn().mockReturnValue({ matches: false }),
-    });
-
-    const { container, rerender } = render(<CartFab storeId="store-1" />);
-    const fab = container.querySelector<HTMLElement>('.storefront-cart-fab');
-    expect(fab).not.toBeNull();
-    Object.defineProperty(fab!, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({ width: 320 }),
-    });
-
-    fireEvent.pointerDown(fab!, {
-      pointerId: 1,
-      pointerType: 'touch',
-      isPrimary: true,
-      clientX: 120,
-      clientY: 20,
-      timeStamp: 0,
-    });
-    fireEvent.pointerMove(fab!, {
-      pointerId: 1,
-      pointerType: 'touch',
-      isPrimary: true,
-      clientX: 280,
-      clientY: 20,
-      timeStamp: 80,
-    });
-    expect(fab).toHaveClass('is-dragging');
-
-    fireEvent.pointerUp(fab!, {
-      pointerId: 1,
-      pointerType: 'touch',
-      isPrimary: true,
-      clientX: 280,
-      clientY: 20,
-      timeStamp: 100,
-    });
-    expect(fab).toHaveClass('is-dismissing-right');
-
-    cartState.revision += 1;
-    rerender(<CartFab storeId="store-1" />);
-    expect(container.querySelector('.storefront-cart-fab')).toBeVisible();
-
-    Object.defineProperty(window, 'matchMedia', {
-      configurable: true,
-      value: originalMatchMedia,
-    });
+  it('com cupom não mostra um total sem o desconto', () => {
+    cartState.couponCode = 'ZE10';
+    render(<CartFab storeId="store-1" />);
+    expect(
+      screen.getByRole('link', { name: 'Ver sacola com 2 itens, cupom aplicado' }),
+    ).toBeVisible();
+    expect(screen.queryByText(/63,80/)).toBeNull();
+    cartState.couponCode = null;
   });
 
-  it('mantém o FAB no lugar quando o gesto é vertical', () => {
-    const originalMatchMedia = window.matchMedia;
-    Object.defineProperty(window, 'matchMedia', {
-      configurable: true,
-      value: vi.fn().mockReturnValue({ matches: true }),
-    });
+  it('desce ao esvaziar e não aparece com a sacola vazia nem de outra loja', () => {
+    vi.useFakeTimers();
+    const items = cartState.items;
+    const { container, rerender } = render(<CartFab storeId="store-1" />);
+    cartState.items = [];
+    rerender(<CartFab storeId="store-1" />);
+    expect(container.querySelector('.storefront-cart-fab')).toHaveClass('is-leaving');
+    expect(screen.queryByRole('link')).toBeNull();
+    act(() => void vi.advanceTimersByTime(200));
+    expect(container).toBeEmptyDOMElement();
 
-    const { container } = render(<CartFab storeId="store-1" />);
-    const fab = container.querySelector<HTMLElement>('.storefront-cart-fab');
-    expect(fab).not.toBeNull();
-    Object.defineProperty(fab!, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({ width: 320 }),
-    });
-
-    fireEvent.pointerDown(fab!, {
-      pointerId: 2,
-      pointerType: 'touch',
-      isPrimary: true,
-      clientX: 120,
-      clientY: 20,
-    });
-    fireEvent.pointerMove(fab!, {
-      pointerId: 2,
-      pointerType: 'touch',
-      isPrimary: true,
-      clientX: 124,
-      clientY: 64,
-    });
-    fireEvent.pointerUp(fab!, {
-      pointerId: 2,
-      pointerType: 'touch',
-      isPrimary: true,
-      clientX: 124,
-      clientY: 64,
-    });
-
-    expect(fab).not.toHaveClass('is-dragging');
-    expect(fab).not.toHaveClass('is-dismissing-left');
-    expect(fab).not.toHaveClass('is-dismissing-right');
-
-    Object.defineProperty(window, 'matchMedia', {
-      configurable: true,
-      value: originalMatchMedia,
-    });
+    cartState.items = items;
+    rerender(<CartFab storeId="outra" />);
+    expect(container).toBeEmptyDOMElement();
+    vi.useRealTimers();
   });
 });

@@ -71,14 +71,6 @@ export default async function DineInMenuPage({
         pickupEnabled={false}
         minDeliveryFee={null}
         openingHours={store.openingHours}
-        acceptsPix={context.paymentMethods.some((method) => method.method === 'PIX')}
-        acceptsCash={context.paymentMethods.some((method) => method.method === 'CASH')}
-        acceptsCardOnDelivery={context.paymentMethods.some(
-          (method) => method.method === 'CARD_IN_PERSON',
-        )}
-        phone={store.phone}
-        whatsapp={store.whatsapp}
-        fullAddress={null}
         showEstimatedTimeInHero={store.settings?.showEstimatedTimeInHero}
         showFulfillmentInHero={false}
         showMinOrderValueInHero={false}

@@ -3,6 +3,7 @@ import { useSyncExternalStore, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CartFab } from '@/components/storefront/cart-fab';
+import { StorefrontCartBar } from '@/components/storefront/storefront-cart-bar';
 import { StorefrontBottomNav } from '@/components/storefront/storefront-bottom-nav';
 import { StorefrontCartWindow } from '@/components/storefront/storefront-cart-window';
 import type { CartFulfillmentOptions } from '@/features/storefront/cart-fulfillment';
@@ -169,6 +170,7 @@ function Storefront({
             offers={[]}
           />
         )}
+        <StorefrontCartBar storeId="store" storeSlug="loja" />
         <StorefrontBottomNav storeId="store" storeSlug="loja" />
       </div>
       <div data-sonner-toaster="">
@@ -413,6 +415,30 @@ describe('caminhos até a sacola', () => {
     });
     fireEvent.click(cartTab());
     expect(window.location.href).toBe(url);
+  });
+
+  it('a barra flutuante abre a janela no cardápio e devolve o foco ao fechar', async () => {
+    render(<Storefront />);
+    const bar = screen.getByRole('link', { name: /^Ver sacola com 2 itens, total/ });
+    expect(bar).toHaveAttribute('aria-haspopup', 'dialog');
+    bar.focus();
+    expect(fireEvent.click(bar)).toBe(false);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fechar sacola' }));
+    await waitFor(() => expect(cartWindow()).toBeNull());
+    await waitFor(() => expect(bar).toHaveFocus());
+  });
+
+  it('nas outras abas a barra leva ao cardápio com a sacola aberta e some em /cart', () => {
+    mocks.pathname = '/loja/orders';
+    const { rerender } = render(<StorefrontCartBar storeId="store" storeSlug="loja" />);
+    const bar = screen.getByRole('link', { name: /^Ver sacola/ });
+    expect(bar).toHaveAttribute('href', '/loja?sacola=1');
+    expect(bar).not.toHaveAttribute('aria-haspopup');
+
+    mocks.pathname = '/loja/cart';
+    rerender(<StorefrontCartBar storeId="store" storeSlug="loja" />);
+    expect(screen.queryByRole('link')).toBeNull();
   });
 
   it('abrir em outra guia continua sendo do navegador', () => {

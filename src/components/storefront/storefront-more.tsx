@@ -1,498 +1,355 @@
 'use client';
 
-import {
-  ChevronRight,
-  Gift,
-  Heart,
-  Home,
-  LogIn,
-  MapPin,
-  Phone,
-  Share2,
-  ShieldCheck,
-  Store,
-  Ticket,
-  UserRound,
-} from 'lucide-react';
+import { ChevronDown, MapPin, Phone, Share2, Store } from 'lucide-react';
+import Image from 'next/image';
 import Link from 'next/link';
-import { Suspense, use, useEffect } from 'react';
+import { Suspense, useId, useState } from 'react';
 
-import { StoreInfoSheet, type StoreInfoSheetProps } from '@/components/storefront/store-info-sheet';
 import { ProductImage } from '@/components/storefront/product-image';
-import { useOptionalStorefrontClientState } from '@/components/storefront/storefront-client-state-provider';
-import { StorefrontMoreRowLoading } from '@/components/storefront/storefront-tab-loading';
+import {
+  StorefrontBenefitsCard,
+  type Streamed,
+  type StorefrontLoyaltyProgress,
+  useStreamedValue,
+} from '@/components/storefront/storefront-benefits-card';
 import { StorefrontShareButton } from '@/components/storefront/storefront-share-button';
-import { customerAvailabilityDetail } from '@/features/stores/availability';
-import { normalizePhone } from '@/lib/brazil';
-import { useFavoritesStore } from '@/stores/favorites-store';
+import { WhatsAppGlyph } from '@/components/storefront/whatsapp-glyph';
+import type { StoreStatusSummary, StoreWeekDay } from '@/features/stores/week-schedule';
+import { formatZipCode, normalizePhone } from '@/lib/brazil';
+import { formatCurrency } from '@/lib/utils';
+import type { PublicStoreCouponDto } from '@/types/storefront';
 
-type StorefrontMoreStoreInfo = Omit<StoreInfoSheetProps, 'trigger'>;
+export interface StorefrontMoreAddress {
+  neighborhood: string;
+  city: string;
+  state: string;
+  /** Ausentes quando a loja prefere não publicar o endereço completo. */
+  street?: string;
+  number?: string;
+  complement?: string | null;
+  zipCode?: string;
+}
 
-interface StorefrontMoreProps {
+/** `verified`: cliente dentro da conta. `available`: dá para entrar. `null`: sem conta. */
+export type StorefrontAccountState = 'verified' | 'available' | null;
+
+export interface StorefrontMoreProps {
   storeId: string;
   storeSlug: string;
   storeName: string;
+  about: string | null;
   logoUrl: string | null;
   logoAssetId: string | null;
+  coverUrl: string | null;
+  coverAssetId: string | null;
   shareUrl: string;
-  offerCount: number | Promise<number>;
-  hasVerifiedConsumer: boolean | Promise<boolean>;
-  /** A loja oferece conta de cliente (e a verificação está pronta). */
-  consumerAccountAvailable?: boolean | Promise<boolean>;
-  /** A loja oferece conta, mas a entrada ainda não está ligada: aparece como "Em breve". */
-  consumerAccountPending?: boolean | Promise<boolean>;
-  storeInfo: StorefrontMoreStoreInfo | Promise<StorefrontMoreStoreInfo>;
-  loyaltyState?:
-    | {
-        progress: number;
-        requiredOrders: number;
-        availableRewards: number;
-        promiseLabel?: string | null;
-        nearestExpiryLabel?: string | null;
-      }
-    | null
-    | Promise<{
-        progress: number;
-        requiredOrders: number;
-        availableRewards: number;
-        promiseLabel?: string | null;
-        nearestExpiryLabel?: string | null;
-      } | null>;
+  phone: string | null;
+  whatsapp: string | null;
+  status: StoreStatusSummary;
+  week: StoreWeekDay[];
+  estimatedTime: string | null;
+  deliveryEnabled: boolean;
+  pickupEnabled: boolean;
+  minDeliveryFee: number | null;
+  minOrderValue: number;
+  address: StorefrontMoreAddress | null;
+  payments: string[];
+  loyalty?: Streamed<StorefrontLoyaltyProgress | null>;
+  coupons?: Streamed<PublicStoreCouponDto[]>;
+  account?: Streamed<StorefrontAccountState>;
 }
 
-function useStreamedValue<T>(value: T | Promise<T>): T {
-  return value instanceof Promise ? use(value) : value;
+const NO_COUPONS: PublicStoreCouponDto[] = [];
+const ABOUT_CLAMP_LENGTH = 110;
+
+function capitalize(text: string) {
+  return text.charAt(0).toLocaleUpperCase('pt-BR') + text.slice(1);
 }
 
-function MoreSectionHeader({
-  icon: Icon,
-  id,
-  title,
-}: {
-  icon: typeof UserRound;
-  id: string;
-  title: string;
-}) {
+/** "Pix, dinheiro ou cartão no recebimento". */
+export function paymentSentence(payments: string[]) {
+  const sentence =
+    payments.length > 1
+      ? `${payments.slice(0, -1).join(', ')} ou ${payments[payments.length - 1]}`
+      : (payments[0] ?? '');
+  return capitalize(sentence);
+}
+
+function ShopCover({
+  coverUrl,
+  coverAssetId,
+}: Pick<StorefrontMoreProps, 'coverUrl' | 'coverAssetId'>) {
+  const [failed, setFailed] = useState(false);
+  const src = coverAssetId ?? coverUrl;
+  // Sem capa (ou com a foto fora do ar), fica a cor da loja.
   return (
-    <div className="storefront-more-section-heading">
-      <Icon aria-hidden="true" />
-      <h2 id={id}>{title}</h2>
+    <div className="storefront-shop-cover" aria-hidden="true">
+      {src && !failed ? (
+        <Image
+          src={src}
+          unoptimized={!coverAssetId}
+          fill
+          sizes="(max-width: 639px) 100vw, 36rem"
+          alt=""
+          priority
+          onError={() => setFailed(true)}
+        />
+      ) : null}
     </div>
   );
 }
 
-function MoreRowContent({
-  icon: Icon,
-  title,
-  description,
-  badge,
-  disabled = false,
-}: {
-  icon: typeof Heart;
-  title: string;
-  description: string;
-  badge?: React.ReactNode;
-  disabled?: boolean;
-}) {
+function ShopAbout({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const contentId = useId();
+  const needsClamp = text.length > ABOUT_CLAMP_LENGTH;
   return (
-    <>
-      <span className="storefront-more-row-icon" aria-hidden="true">
-        <Icon />
-      </span>
-      <span className="storefront-more-row-copy">
-        <strong>{title}</strong>
-        <span>{description}</span>
-      </span>
-      <span className="storefront-more-row-trailing">
-        {badge}
-        {!disabled && <ChevronRight aria-hidden="true" />}
-      </span>
-    </>
+    <div className="storefront-shop-about">
+      <p id={contentId} className={needsClamp && !expanded ? 'is-clamped' : undefined}>
+        {text}
+      </p>
+      {needsClamp && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={contentId}
+          onClick={() => setExpanded((current) => !current)}
+        >
+          {expanded ? 'Ler menos' : 'Ler mais'}
+        </button>
+      )}
+    </div>
   );
 }
 
-function FavoritesLink({ storeId, href }: { storeId: string; href: string }) {
-  const shellState = useOptionalStorefrontClientState();
-  const shellManagesStore = shellState?.storeId === storeId;
-  const favoritesStoreId = useFavoritesStore((state) => state.storeId);
-  const productIds = useFavoritesStore((state) => state.productIds);
-  const setStore = useFavoritesStore((state) => state.setStore);
-  const count = favoritesStoreId === storeId ? productIds.length : 0;
-
-  useEffect(() => {
-    if (shellManagesStore) return;
-    setStore(storeId, []);
-  }, [setStore, shellManagesStore, storeId]);
+function WeekHours({ week }: { week: StoreWeekDay[] }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  const today = week.find((day) => day.isToday);
 
   return (
-    <Link
-      href={href}
-      className="storefront-more-row"
-      aria-label={
-        count > 0
-          ? `Favoritos, ${count} ${count === 1 ? 'produto salvo' : 'produtos salvos'}`
-          : 'Favoritos, nenhum produto salvo'
-      }
-    >
-      <MoreRowContent
-        icon={Heart}
-        title="Favoritos"
-        description="Seus produtos salvos"
-        badge={
-          count > 0 ? (
-            <span className="storefront-more-count" aria-hidden="true">
-              {count > 99 ? '99+' : count}
+    <div className="storefront-shop-hours">
+      <button
+        type="button"
+        className="storefront-shop-row"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <span className="storefront-shop-row-copy">
+          <strong>Horário</strong>
+          <span>
+            {today?.hours
+              ? `Hoje, das ${today.hours.open} às ${today.hours.close}`
+              : 'Hoje a loja não abre'}
+          </span>
+        </span>
+        <ChevronDown
+          className={`storefront-shop-chevron ${open ? 'is-open' : ''}`}
+          aria-hidden="true"
+        />
+        <span className="sr-only">{open ? 'Fechar a semana' : 'Ver a semana'}</span>
+      </button>
+      <ul id={listId} hidden={!open} aria-label="Horários da semana">
+        {week.map((day) => (
+          <li key={day.date} data-today={day.isToday ? '' : undefined}>
+            <span>
+              {day.name}
+              {day.isToday && <em>Hoje</em>}
+              {day.specialDate && (
+                <small>
+                  {day.specialDate}
+                  {day.hours ? ' · horário especial' : ''}
+                </small>
+              )}
             </span>
-          ) : undefined
-        }
-      />
-    </Link>
+            <span>{day.hours ? `${day.hours.open} às ${day.hours.close}` : 'Fechada'}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
-function OffersLink({
-  offerCount,
+function AccountLink({
+  account,
   catalogHref,
 }: {
-  offerCount: number | Promise<number>;
+  account: Streamed<StorefrontAccountState>;
   catalogHref: string;
 }) {
-  const count = useStreamedValue(offerCount);
-  // Cupons são códigos privados da loja e não têm lista pública: a linha só
-  // aparece quando há ofertas para mostrar, e leva direto a elas no cardápio.
-  if (count <= 0) return null;
-
-  return (
-    <Link
-      href={`${catalogHref}#ofertas`}
-      className="storefront-more-row storefront-content-arrival"
-      aria-label={`Ofertas, ${count} ${count === 1 ? 'oferta disponível' : 'ofertas disponíveis'}`}
-    >
-      <MoreRowContent
-        icon={Ticket}
-        title="Ofertas"
-        description="Veja os benefícios disponíveis hoje"
-        badge={
-          <span className="storefront-more-count" aria-hidden="true">
-            {count > 99 ? '99+' : count}
-          </span>
-        }
-      />
-    </Link>
+  const state = useStreamedValue(account);
+  if (!state) return null;
+  return state === 'verified' ? (
+    <Link href={`${catalogHref}/account`}>Minha conta</Link>
+  ) : (
+    <Link href={`${catalogHref}/orders#entrar`}>Entrar na minha conta</Link>
   );
 }
 
-function StoreInfoRow({
-  storeInfo,
-}: {
-  storeInfo: StorefrontMoreStoreInfo | Promise<StorefrontMoreStoreInfo>;
-}) {
-  const info = useStreamedValue(storeInfo);
-
-  return (
-    <StoreInfoSheet
-      {...info}
-      trigger={
-        <button type="button" className="storefront-more-row storefront-content-arrival">
-          <MoreRowContent
-            icon={Store}
-            title="Sobre a loja"
-            description="Horários, entrega e endereço"
-          />
-        </button>
-      }
-    />
-  );
-}
-
-function WhatsAppGlyph() {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M12.05 2C6.53 2 2.06 6.47 2.06 11.99c0 1.76.46 3.47 1.33 4.98L2 22l5.17-1.36a9.95 9.95 0 0 0 4.88 1.24h.01c5.51 0 9.99-4.47 9.99-9.99A9.93 9.93 0 0 0 12.05 2Zm5.82 14.13c-.24.69-1.42 1.32-1.96 1.4-.5.07-1.14.1-1.84-.12a16.6 16.6 0 0 1-1.66-.61c-2.92-1.26-4.83-4.2-4.98-4.39-.14-.2-1.19-1.58-1.19-3.02 0-1.43.75-2.14 1.02-2.43.27-.29.58-.36.78-.36h.56c.18 0 .42-.07.66.5.24.58.83 2.01.9 2.16.07.14.12.31.02.5-.1.2-.14.31-.29.48-.14.17-.3.38-.43.51-.14.14-.29.3-.13.59.17.29.74 1.21 1.58 1.96 1.09.97 2 1.27 2.29 1.41.29.15.46.12.63-.07.17-.2.72-.84.92-1.13.19-.29.38-.24.65-.14.26.1 1.68.79 1.97.94.29.14.48.21.55.33.07.12.07.69-.17 1.38Z" />
-    </svg>
-  );
-}
-
-/** Cartão da loja no topo: status de agora e contato a um toque. */
-function StoreStatusCard({
-  storeInfo,
+/** Aba "Loja": quem é a loja, os benefícios do cliente e as informações. */
+export function StorefrontMore({
+  storeId,
+  storeSlug,
   storeName,
+  about,
   logoUrl,
   logoAssetId,
-}: {
-  storeInfo: StorefrontMoreStoreInfo | Promise<StorefrontMoreStoreInfo>;
-  storeName: string;
-  logoUrl: string | null;
-  logoAssetId: string | null;
-}) {
-  const info = useStreamedValue(storeInfo);
-  const isOpen = info.availability?.acceptingOrders ?? false;
-  const whatsapp = info.whatsapp ? normalizePhone(info.whatsapp) : '';
-  const phone = info.phone ? normalizePhone(info.phone) : '';
+  coverUrl,
+  coverAssetId,
+  shareUrl,
+  phone,
+  whatsapp,
+  status,
+  week,
+  estimatedTime,
+  deliveryEnabled,
+  pickupEnabled,
+  minDeliveryFee,
+  minOrderValue,
+  address,
+  payments,
+  loyalty = null,
+  coupons = NO_COUPONS,
+  account = null,
+}: StorefrontMoreProps) {
+  const catalogHref = `/${storeSlug}`;
+  const whatsappNumber = whatsapp ? normalizePhone(whatsapp) : '';
+  const phoneNumber = phone ? normalizePhone(phone) : '';
+  const street = address?.street
+    ? [`${address.street}, ${address.number}`, address.complement?.trim()]
+        .filter(Boolean)
+        .join(' - ')
+    : null;
+  const region = address
+    ? `${address.neighborhood}, ${address.city} - ${address.state}${
+        address.zipCode ? ` · CEP ${formatZipCode(address.zipCode)}` : ''
+      }`
+    : null;
+  const mapHref = street
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+        `${street}, ${address?.neighborhood}, ${address?.city} - ${address?.state}, ${address?.zipCode}`,
+      )}`
+    : null;
+  const facts = [
+    estimatedTime ? { value: estimatedTime, label: 'Preparo' } : null,
+    deliveryEnabled && minDeliveryFee !== null
+      ? minDeliveryFee > 0
+        ? { value: formatCurrency(minDeliveryFee), label: 'Entrega a partir de' }
+        : { value: 'Grátis', label: 'Entrega' }
+      : null,
+    minOrderValue > 0 ? { value: formatCurrency(minOrderValue), label: 'Pedido mínimo' } : null,
+  ].filter((fact): fact is NonNullable<typeof fact> => fact !== null);
 
   return (
-    <section className="storefront-more-store storefront-content-arrival" aria-label="A loja agora">
-      <div className="storefront-more-store-main">
-        <span className="storefront-more-logo">
+    <main className="storefront-shop storefront-content-arrival">
+      <header className="storefront-shop-header">
+        <ShopCover coverUrl={coverUrl} coverAssetId={coverAssetId} />
+        <span className="storefront-shop-logo">
           <ProductImage
             name={storeName}
             imageUrl={logoUrl}
             imageAssetId={logoAssetId}
-            sizes="64px"
-            width={96}
+            sizes="80px"
+            width={192}
             priority
             loading="eager"
             fallback={<Store />}
           />
         </span>
-        <div className="storefront-more-store-copy">
-          <strong>{storeName}</strong>
-          {info.availability ? (
-            <span className={`storefront-more-store-status ${isOpen ? 'is-open' : 'is-closed'}`}>
-              <span aria-hidden="true" />
-              {isOpen ? 'Aberta agora' : 'Fechada'}
-              <small>{customerAvailabilityDetail(info.availability)}</small>
-            </span>
-          ) : null}
-        </div>
-      </div>
-      {whatsapp || phone ? (
-        <div className="storefront-more-store-actions">
-          {whatsapp ? (
-            <a
-              className="storefront-more-store-action is-whatsapp"
-              href={`https://wa.me/${whatsapp}`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <WhatsAppGlyph />
-              WhatsApp
-            </a>
-          ) : null}
-          {phone ? (
-            <a className="storefront-more-store-action" href={`tel:+${phone}`}>
-              <Phone aria-hidden="true" />
-              Ligar
-            </a>
-          ) : null}
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
-function ConsumerAccountSection({
-  hasVerifiedConsumer,
-  consumerAccountAvailable,
-  consumerAccountPending,
-  catalogHref,
-}: {
-  hasVerifiedConsumer: boolean | Promise<boolean>;
-  consumerAccountAvailable: boolean | Promise<boolean>;
-  consumerAccountPending: boolean | Promise<boolean>;
-  catalogHref: string;
-}) {
-  const verified = useStreamedValue(hasVerifiedConsumer);
-  const accountAvailable = useStreamedValue(consumerAccountAvailable);
-  const accountPending = useStreamedValue(consumerAccountPending);
-
-  if (verified) {
-    return (
-      <section
-        className="storefront-more-group storefront-content-arrival"
-        aria-labelledby="more-your-data"
-      >
-        <MoreSectionHeader icon={UserRound} id="more-your-data" title="Seus dados" />
-        <div className="storefront-more-list">
-          <Link href={`${catalogHref}/account`} className="storefront-more-row">
-            <MoreRowContent
-              icon={UserRound}
-              title="Minha conta"
-              description="E-mail, aparelhos conectados e sair"
-            />
-          </Link>
-          <Link href={`${catalogHref}/account/addresses`} className="storefront-more-row">
-            <MoreRowContent
-              icon={MapPin}
-              title="Meus endereços"
-              description="Gerencie seus endereços de entrega"
-            />
-          </Link>
-        </div>
-      </section>
-    );
-  }
-
-  if (!accountAvailable) {
-    if (!accountPending) return null;
-    return (
-      <section className="storefront-more-group" aria-labelledby="more-account">
-        <MoreSectionHeader icon={UserRound} id="more-account" title="Sua conta" />
-        <div className="storefront-more-list">
-          <div className="storefront-more-row is-disabled">
-            <MoreRowContent
-              icon={LogIn}
-              title="Entrar"
-              description="Seus pedidos ficam guardados neste aparelho"
-              badge={<span className="storefront-more-coming-soon">Em breve</span>}
-              disabled
-            />
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  return (
-    <section
-      className="storefront-more-group storefront-content-arrival"
-      aria-labelledby="more-account"
-    >
-      <MoreSectionHeader icon={UserRound} id="more-account" title="Sua conta" />
-      <div className="storefront-more-list">
-        <Link href={`${catalogHref}/orders#entrar`} className="storefront-more-row">
-          <MoreRowContent
-            icon={LogIn}
-            title="Entrar"
-            description="Veja seus pedidos e endereços em qualquer aparelho"
-          />
-        </Link>
-      </div>
-    </section>
-  );
-}
-
-export function StorefrontMore({
-  storeId,
-  storeSlug,
-  storeName,
-  logoUrl,
-  logoAssetId,
-  shareUrl,
-  offerCount,
-  hasVerifiedConsumer,
-  consumerAccountAvailable = false,
-  consumerAccountPending = false,
-  storeInfo,
-  loyaltyState = null,
-}: StorefrontMoreProps) {
-  const catalogHref = `/${storeSlug}`;
-
-  return (
-    <main className="storefront-more-main storefront-content-arrival">
-      <header className="storefront-more-header">
-        <Link
-          href={catalogHref}
-          className="storefront-more-home"
-          aria-label={`Ir para o cardápio de ${storeName}`}
-        >
-          <Home aria-hidden="true" />
-        </Link>
-        <div className="storefront-more-heading-copy">
-          <h1>Mais</h1>
-        </div>
+        <h1>{storeName}</h1>
+        <p className="storefront-shop-status" data-tone={status.tone}>
+          <span aria-hidden="true" />
+          <strong>{status.label}</strong>
+          {status.detail && <span> · {status.detail}</span>}
+        </p>
+        {about && <ShopAbout text={about} />}
       </header>
 
-      <Suspense fallback={<StorefrontMoreRowLoading label="Carregando a loja…" />}>
-        <StoreStatusCard
-          storeInfo={storeInfo}
+      <div className="storefront-shop-actions" role="group" aria-label="Falar com a loja">
+        {whatsappNumber && (
+          <a href={`https://wa.me/${whatsappNumber}`} target="_blank" rel="noopener noreferrer">
+            <WhatsAppGlyph />
+            WhatsApp
+          </a>
+        )}
+        {phoneNumber && (
+          <a href={`tel:+${phoneNumber}`}>
+            <Phone aria-hidden="true" />
+            Ligar
+          </a>
+        )}
+        {mapHref && (
+          <a href={mapHref} target="_blank" rel="noopener noreferrer">
+            <MapPin aria-hidden="true" />
+            Mapa
+          </a>
+        )}
+        <StorefrontShareButton
           storeName={storeName}
-          logoUrl={logoUrl}
-          logoAssetId={logoAssetId}
-        />
-      </Suspense>
+          shareUrl={shareUrl}
+          className="storefront-shop-share"
+          ariaLabel={`Compartilhar loja ${storeName}`}
+        >
+          <Share2 aria-hidden="true" />
+          Compartilhar
+        </StorefrontShareButton>
+      </div>
 
-      <section className="storefront-more-group" aria-labelledby="more-for-you">
-        <MoreSectionHeader icon={UserRound} id="more-for-you" title="Para você" />
-        <div className="storefront-more-list">
-          <FavoritesLink storeId={storeId} href={`${catalogHref}/favorites`} />
-          <Suspense fallback={<StorefrontMoreRowLoading label="Carregando ofertas…" />}>
-            <OffersLink offerCount={offerCount} catalogHref={catalogHref} />
-          </Suspense>
-          <Suspense fallback={<StorefrontMoreRowLoading label="Carregando fidelidade…" />}>
-            <LoyaltyLink
-              state={loyaltyState}
-              href={`${catalogHref}/loyalty`}
-              hasVerifiedConsumer={hasVerifiedConsumer}
-              consumerAccountAvailable={consumerAccountAvailable}
-            />
-          </Suspense>
-        </div>
-      </section>
-
-      <Suspense fallback={null}>
-        <ConsumerAccountSection
-          hasVerifiedConsumer={hasVerifiedConsumer}
-          consumerAccountAvailable={consumerAccountAvailable}
-          consumerAccountPending={consumerAccountPending}
-          catalogHref={catalogHref}
-        />
-      </Suspense>
-
-      <section className="storefront-more-group" aria-labelledby="more-store">
-        <MoreSectionHeader icon={Store} id="more-store" title="A loja" />
-        <div className="storefront-more-list">
-          <Suspense fallback={<StorefrontMoreRowLoading label="Carregando informações da loja…" />}>
-            <StoreInfoRow storeInfo={storeInfo} />
-          </Suspense>
-          <StorefrontShareButton
-            storeName={storeName}
-            shareUrl={shareUrl}
-            className="storefront-more-row"
-            ariaLabel={`Compartilhar loja ${storeName}`}
-          >
-            <MoreRowContent
-              icon={Share2}
-              title="Compartilhar loja"
-              description="Envie para alguém"
-            />
-          </StorefrontShareButton>
-          <Link href={`${catalogHref}/privacidade`} className="storefront-more-row">
-            <MoreRowContent
-              icon={ShieldCheck}
-              title="Privacidade"
-              description="Seus dados e como pedir para apagar"
-            />
-          </Link>
-        </div>
-      </section>
-    </main>
-  );
-}
-
-function LoyaltyLink({
-  state,
-  href,
-  hasVerifiedConsumer,
-  consumerAccountAvailable,
-}: {
-  state: StorefrontMoreProps['loyaltyState'];
-  href: string;
-  hasVerifiedConsumer: boolean | Promise<boolean>;
-  consumerAccountAvailable: boolean | Promise<boolean>;
-}) {
-  const loyalty = useStreamedValue(state);
-  const verified = useStreamedValue(hasVerifiedConsumer);
-  const accountAvailable = useStreamedValue(consumerAccountAvailable);
-  if (!loyalty) return null;
-  const description = loyalty.availableRewards
-    ? `${loyalty.availableRewards} ${loyalty.availableRewards === 1 ? 'benefício disponível' : 'benefícios disponíveis'}${loyalty.nearestExpiryLabel ? ` · use até ${loyalty.nearestExpiryLabel}` : ''}`
-    : loyalty.progress > 0
-      ? `${loyalty.progress} de ${loyalty.requiredOrders} pedidos${loyalty.promiseLabel ? ` · ${loyalty.promiseLabel}` : ''}`
-      : 'Faça seus pedidos e ganhe benefícios';
-  return (
-    <Link href={href} className="storefront-more-row storefront-content-arrival">
-      <MoreRowContent
-        icon={Gift}
-        title="Fidelidade"
-        description={description}
-        badge={
-          // Sem poder entrar, ninguém junta pontos ainda: a página explica.
-          !verified && !accountAvailable ? (
-            <span className="storefront-more-coming-soon">Em breve</span>
-          ) : undefined
-        }
+      <StorefrontBenefitsCard
+        storeId={storeId}
+        storeSlug={storeSlug}
+        loyalty={loyalty}
+        coupons={coupons}
       />
-    </Link>
+
+      <section aria-labelledby="shop-info">
+        <h2 id="shop-info" className="storefront-shop-heading">
+          Informações da loja
+        </h2>
+        <div className="storefront-shop-card">
+          {facts.length > 0 && (
+            <dl className="storefront-shop-facts">
+              {facts.map((fact) => (
+                <div key={fact.label}>
+                  <dt>{fact.label}</dt>
+                  <dd>{fact.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {week.some((day) => day.hours) && <WeekHours week={week} />}
+          {(region || pickupEnabled) && (
+            <div className="storefront-shop-row">
+              <address className="storefront-shop-row-copy">
+                {region && <strong>{street ?? region}</strong>}
+                {street && <span>{region}</span>}
+                {pickupEnabled &&
+                  (region ? (
+                    <span>Retirada no local disponível</span>
+                  ) : (
+                    <strong>Retirada no local disponível</strong>
+                  ))}
+              </address>
+            </div>
+          )}
+          {payments.length > 0 && (
+            <div className="storefront-shop-row">
+              <span className="storefront-shop-row-copy">
+                <strong>Pagamento</strong>
+                <span>{paymentSentence(payments)}</span>
+              </span>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <nav className="storefront-shop-links" aria-label="Conta e privacidade">
+        <Suspense fallback={null}>
+          <AccountLink account={account} catalogHref={catalogHref} />
+        </Suspense>
+        <Link href={`${catalogHref}/privacidade`}>Privacidade e seus dados</Link>
+      </nav>
+    </main>
   );
 }

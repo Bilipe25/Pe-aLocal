@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, CircleEllipsis, ReceiptText, ShoppingBag } from 'lucide-react';
+import { BookOpen, ReceiptText, ShoppingBag, Store } from 'lucide-react';
 import Link, { useLinkStatus } from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
@@ -23,7 +23,7 @@ interface StorefrontBottomNavProps {
   storeSlug: string;
 }
 
-type StorefrontNavKey = 'catalog' | 'cart' | 'order' | 'more';
+type StorefrontNavKey = 'catalog' | 'cart' | 'order' | 'store';
 
 export function resolveStorefrontNavKey(
   pathname: string,
@@ -40,10 +40,11 @@ export function resolveStorefrontNavKey(
     pathname.startsWith(`${catalogPath}/mais/`) ||
     pathname === `${catalogPath}/favorites` ||
     pathname.startsWith(`${catalogPath}/favorites/`) ||
+    pathname === `${catalogPath}/loyalty` ||
     pathname === `${catalogPath}/account` ||
     pathname.startsWith(`${catalogPath}/account/`)
   ) {
-    return 'more';
+    return 'store';
   }
   return null;
 }
@@ -104,7 +105,6 @@ function StorefrontNavItemContent({
           <span className="storefront-bottom-nav-indicator" aria-hidden="true" />
         )}
       </span>
-      {/* Com itens, a aba mostra o total: substitui a barra "Ver sacola" no celular. */}
       <span>{label}</span>
       {isFilledCart && !hideCartTotal && (
         <span className="storefront-cart-nav-total">{formatCurrency(cartTotal)}</span>
@@ -133,7 +133,7 @@ export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavP
   const catalogPath = `/${storeSlug}`;
   const cartPath = storefrontCartHref(storeSlug);
   const ordersPath = `${catalogPath}/orders`;
-  const morePath = `${catalogPath}/mais`;
+  const storePath = `${catalogPath}/mais`;
   const activeKey = resolveStorefrontNavKey(pathname, storeSlug);
   const [confirmedKey, setConfirmedKey] = useState(activeKey);
   const [pendingKey, setPendingKey] = useState<StorefrontNavKey | null>(null);
@@ -168,14 +168,15 @@ export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavP
 
   const navItems = [
     { key: 'catalog' as const, href: catalogPath, label: 'Cardápio', icon: BookOpen },
+    // Só no computador: no celular a sacola é a barra flutuante (`StorefrontCartBar`).
     { key: 'cart' as const, href: cartPath, label: 'Sacola', icon: ShoppingBag },
     { key: 'order' as const, href: ordersPath, label: 'Pedidos', icon: ReceiptText },
-    { key: 'more' as const, href: morePath, label: 'Mais', icon: CircleEllipsis },
+    { key: 'store' as const, href: storePath, label: 'Loja', icon: Store },
   ];
 
   return (
     <nav className="storefront-bottom-nav" aria-label="Navegação da loja">
-      <div className="storefront-bottom-nav-inner" data-nav-items={navItems.length}>
+      <div className="storefront-bottom-nav-inner">
         {navItems.map((item) => {
           const isCartItem = item.key === 'cart';
           const active = activeKey === item.key;

@@ -332,7 +332,7 @@ describe('finalizar pedido', () => {
       modality: 'DELIVERY',
       deliveryZoneId: ZONE_ID,
       deliveryAddress: { postalCode: '80000000', street: 'Rua das Flores', number: '120' },
-      saveCustomerData: false,
+      saveCustomerData: true,
       paymentMethod: 'PIX',
     });
     expect(window.location.href).toBe(url);
@@ -349,6 +349,13 @@ describe('finalizar pedido', () => {
     expect(field('Rua')).toHaveAttribute('aria-invalid', 'true');
     await waitFor(() => expect(field('Nome')).toHaveFocus());
     expect(mocks.createOrderAction).not.toHaveBeenCalled();
+  });
+
+  it('o rodapé tem só o botão de envio: o pagamento se troca no próprio cartão', async () => {
+    const { container } = renderCheckout();
+    await screen.findByRole('button', { name: /Enviar pedido/ });
+    expect(container.querySelectorAll('.storefront-finish-bar button')).toHaveLength(1);
+    expect(screen.getByRole('radio', { name: /Dinheiro/ })).toBeInTheDocument();
   });
 
   it('Enter em um campo não envia o pedido', async () => {
@@ -427,6 +434,24 @@ describe('finalizar pedido', () => {
     expect(field('Número')).toHaveValue('120');
     expect(field('CEP')).toHaveValue('80000-000');
     expect(field('WhatsApp')).toHaveValue('(11) 99999-9951');
+  });
+
+  it('quem desliga "Lembrar meus dados" continua com ele desligado e nada é salvo', async () => {
+    const remember = () => screen.getByRole('switch', { name: /Lembrar meus dados/ });
+    handOff('PICKUP');
+    const first = renderCheckout();
+    fillCustomer();
+    expect(remember()).toBeChecked();
+    fireEvent.click(remember());
+    first.unmount();
+
+    renderCheckout();
+    await waitFor(() => expect(field('Nome')).toHaveValue('Cliente Teste'));
+    expect(remember()).not.toBeChecked();
+    await readyToSend(/20,00/);
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(mocks.createOrderAction).toHaveBeenCalledOnce());
+    expect(mocks.createOrderAction.mock.calls[0]![1]).toMatchObject({ saveCustomerData: false });
   });
 
   it('apagar o complemento não fecha o campo em uso', async () => {
@@ -591,6 +616,8 @@ describe('finalizar pedido', () => {
       renderCheckout({ expectsDeviceRecognition: true });
       fireEvent.click(await screen.findByRole('button', { name: 'Não é você?' }));
       await waitFor(() => expect(field('Nome')).toHaveValue(''));
+      // Acabou de pedir para esquecer: não volta a guardar por conta própria.
+      expect(screen.getByRole('switch', { name: /Lembrar meus dados/ })).not.toBeChecked();
       expect(screen.queryByText('Marina S***')).toBeNull();
       expect(calls('forgetDevice=1', 'DELETE')).toHaveLength(1);
       await readyToSend(/25,00/);
@@ -871,7 +898,7 @@ describe('finalizar pedido', () => {
     expect(mocks.setCouponCode).toHaveBeenCalledWith(null);
   });
 
-  it('o cupom da sacola aparece só como desconto; salvar os dados começa desligado', async () => {
+  it('o cupom da sacola aparece só como desconto; salvar os dados começa ligado', async () => {
     cartState.couponCode = 'CART10';
     changeQuote = (next, body) =>
       body.couponCode
@@ -886,8 +913,7 @@ describe('finalizar pedido', () => {
     renderCheckout();
     expect((await screen.findAllByText('Desconto CART10')).length).toBeGreaterThan(0);
     expect(screen.queryByRole('textbox', { name: 'Cupom' })).toBeNull();
-    // LGPD: quem decide guardar os dados é o cliente.
-    expect(screen.getByRole('switch', { name: /Lembrar meus dados/ })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: /Lembrar meus dados/ })).toBeChecked();
   });
 
   it('retirada com Pix: guarda o pedido, limpa a sacola e abre o acompanhamento', async () => {
@@ -931,7 +957,7 @@ describe('finalizar pedido', () => {
     fireEvent.click(sendButton());
 
     const sent = await screen.findByRole('dialog', { name: 'Valeu, Cliente! Pedido enviado' });
-    expect(sent).toHaveTextContent('Loja Um já recebeu o pedido #1.');
+    expect(sent).toHaveTextContent('Loja Um já está com o seu pedido #1.');
     expect(sent).toHaveTextContent(/Retirada20–30 min/);
     expect(sent).toHaveTextContent(/TotalR\$\s20,00em dinheiro/);
     expect(mocks.replace).toHaveBeenCalledExactlyOnceWith(`/loja-1/order/${PUBLIC_TOKEN}`);

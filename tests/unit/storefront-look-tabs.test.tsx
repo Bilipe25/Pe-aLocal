@@ -155,34 +155,6 @@ function openAccountOrders(linked = true) {
   );
 }
 
-const storeInfo = {
-  name: 'Loja Teste',
-  description: null,
-  slogan: null,
-  aboutText: null,
-  logoUrl: null,
-  logoAssetId: null,
-  availability: {
-    acceptingOrders: true,
-    state: 'OPEN' as const,
-    reason: 'Aberta agora.',
-    nextTransitionAt: null,
-  },
-  estimatedTime: null,
-  minOrderValue: null,
-  deliveryEnabled: true,
-  pickupEnabled: true,
-  minDeliveryFee: null,
-  openingHours: [],
-  address: null,
-  acceptsPix: true,
-  acceptsCash: true,
-  acceptsCardOnDelivery: true,
-  phone: '11999990000',
-  whatsapp: '11999990000',
-  shareUrl: 'https://pedido.local/loja',
-};
-
 function openMore(props: Partial<Parameters<typeof StorefrontMore>[0]> = {}) {
   return inTheme(
     <StorefrontMore
@@ -192,9 +164,20 @@ function openMore(props: Partial<Parameters<typeof StorefrontMore>[0]> = {}) {
       logoUrl={null}
       logoAssetId={null}
       shareUrl="https://pedido.local/loja"
-      offerCount={2}
-      hasVerifiedConsumer={false}
-      storeInfo={storeInfo}
+      about={null}
+      coverUrl={null}
+      coverAssetId={null}
+      phone={null}
+      whatsapp={null}
+      status={{ tone: 'open', label: 'Aberta agora', detail: null }}
+      week={[]}
+      estimatedTime={null}
+      deliveryEnabled={false}
+      pickupEnabled={false}
+      minDeliveryFee={null}
+      minOrderValue={0}
+      address={null}
+      payments={[]}
       {...props}
     />,
   );
@@ -380,32 +363,15 @@ describe('vitrine: favoritos', () => {
   });
 });
 
-describe('vitrine: Mais, conta e fidelidade', () => {
-  it('avisa que a entrada chega em breve sem oferecer um link que não funciona', () => {
-    openMore({ consumerAccountPending: true });
-    const row = screen.getByText('Entrar').closest('.storefront-more-row')!;
-    expect(row).toHaveTextContent('Em breve');
-    expect(row.closest('a')).toBeNull();
-    expect(row).toHaveTextContent('Seus pedidos ficam guardados neste aparelho');
-  });
-
-  it('não promete conta em loja que não oferece', () => {
-    openMore({ consumerAccountPending: false });
-    expect(screen.queryByText('Em breve')).toBeNull();
-  });
-
-  it('marca a fidelidade como "Em breve" só enquanto não dá para entrar', () => {
-    const loyaltyState = { progress: 0, requiredOrders: 8, availableRewards: 0 };
-    const { unmount } = openMore({ loyaltyState });
-    expect(screen.getByRole('link', { name: /Fidelidade/ })).toHaveTextContent('Em breve');
-    unmount();
-    openMore({ loyaltyState, consumerAccountAvailable: true });
-    expect(screen.getByRole('link', { name: /Fidelidade/ })).not.toHaveTextContent('Em breve');
+describe('vitrine: Loja, conta e fidelidade', () => {
+  it('não oferece entrada enquanto ela não funciona', () => {
+    openMore({ account: null });
+    expect(screen.queryByText(/Entrar|Em breve/)).toBeNull();
   });
 
   it('leva quem já entrou à conta', () => {
-    openMore({ hasVerifiedConsumer: true });
-    expect(screen.getByRole('link', { name: /Minha conta/ })).toHaveAttribute(
+    openMore({ account: 'verified' });
+    expect(screen.getByRole('link', { name: 'Minha conta' })).toHaveAttribute(
       'href',
       '/loja/account',
     );

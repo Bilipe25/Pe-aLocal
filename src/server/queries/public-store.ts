@@ -136,6 +136,7 @@ const publicPurchaseStoreSelect = {
   name: true,
   slug: true,
   timeZone: true,
+  whatsapp: true,
   logoUrl: true,
   settings: {
     select: {
@@ -711,6 +712,7 @@ async function getPurchaseStoreFromDb(slug: string) {
     name: store.name,
     slug: store.slug,
     timeZone: store.timeZone,
+    whatsapp: store.whatsapp,
     logoUrl: store.logoUrl,
     settings: publicSettings,
     paymentConfig: {

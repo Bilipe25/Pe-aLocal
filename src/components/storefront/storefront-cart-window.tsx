@@ -114,7 +114,9 @@ export function StorefrontCartWindow({
             event.preventDefault();
             const target = returnFocusRef.current?.isConnected
               ? returnFocusRef.current
-              : document.querySelector<HTMLElement>('.storefront-bottom-nav [data-key="cart"]');
+              : document.querySelector<HTMLElement>(
+                  '.storefront-cart-fab-link, .storefront-bottom-nav [data-key="catalog"]',
+                );
             target?.focus({ preventScroll: true });
           }}
           onInteractOutside={(event) => {

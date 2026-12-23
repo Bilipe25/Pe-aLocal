@@ -629,8 +629,8 @@ describe('catálogo público', () => {
 
     const banner = screen.getByText(/Faltam.*para o pedido mínimo/);
     expect(banner).toHaveTextContent('Faltam R$ 13,00 para o pedido mínimo de R$ 25,00.');
-    expect(banner.parentElement).toHaveTextContent('Ver sacola');
-    expect(banner.parentElement?.querySelector('a')).toHaveAttribute('href', '/loja-1?sacola=1');
+    // O caminho até a sacola é a barra flutuante: o aviso não repete o botão.
+    expect(banner.parentElement?.querySelector('a')).toBeNull();
   });
 
   it('não mostra banner de pedido mínimo quando não há sacola ou o valor já foi atingido', () => {

@@ -183,5 +183,5 @@ it('o menu traz a tela inteira só do item em que o dedo encostou', () => {
   expect(orders).toHaveAttribute('data-prefetch', 'null');
   fireEvent.pointerDown(orders);
   expect(orders).toHaveAttribute('data-prefetch', 'true');
-  expect(screen.getByRole('link', { name: 'Mais' })).toHaveAttribute('data-prefetch', 'null');
+  expect(screen.getByRole('link', { name: 'Loja' })).toHaveAttribute('data-prefetch', 'null');
 });
