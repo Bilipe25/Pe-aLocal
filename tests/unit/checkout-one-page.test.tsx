@@ -125,9 +125,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
   usePathname: () => mocks.pathname,
 }));
-vi.mock('@/features/orders/actions', () => ({
-  createOrderAction: mocks.createOrderAction,
-}));
+vi.mock('@/lib/checkout/send-order', () => ({ sendOrder: mocks.createOrderAction }));
 vi.mock('@/lib/checkout/telemetry', () => ({
   reportCheckoutAbandonment: mocks.reportCheckoutAbandonment,
   reportCheckoutConversionEvent: mocks.reportCheckoutConversionEvent,

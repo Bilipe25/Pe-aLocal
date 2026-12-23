@@ -36,7 +36,6 @@ import {
   chargedDeliveryFee,
   type CartFulfillmentOptions,
 } from '@/features/storefront/cart-fulfillment';
-import { createOrderAction } from '@/features/orders/actions';
 import { useCheckoutQuote } from '@/hooks/use-checkout-quote';
 import {
   clearVisitorMemory,
@@ -49,6 +48,7 @@ import {
   rememberCartQuote,
   rememberConfirmedPostalCode,
 } from '@/lib/checkout/quote-handoff';
+import { sendOrder } from '@/lib/checkout/send-order';
 import {
   clearSavedCustomer,
   postalCodeDigits,
@@ -1159,7 +1159,7 @@ export function CheckoutForm({
           storageKey,
           idempotencyRef.current,
         );
-        const result = await createOrderAction(
+        const result = await sendOrder(
           storeSlug,
           { ...payload, idempotencyKey: idempotencyRef.current.key },
           { deviceSessionId: readMercadoPagoDeviceSessionId() },

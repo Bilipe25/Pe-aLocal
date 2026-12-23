@@ -71,6 +71,7 @@ import { persistPosCustomerAfterOrder } from '@/server/services/pos-customer-per
 import { acceptOrderInTransaction } from '@/server/services/order-workflow.service';
 import { confirmManualPaymentInTransaction } from '@/server/services/order-payment.service';
 import type { OrderMutationContext } from '@/server/services/order-mutation.types';
+import type { StepTimer } from '@/lib/step-timer';
 
 type CreateOrderParams =
   | {
@@ -79,6 +80,8 @@ type CreateOrderParams =
       recognitionBrowserToken?: string | null;
       deviceTokenHash?: string | null;
       consumerSessionTokenHash?: string | null;
+      /** Mede cada etapa do envio pelo cardápio. */
+      timer?: StepTimer;
     }
   | {
       input: DineInCheckoutInput;
@@ -120,10 +123,13 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
   const recognitionBrowserToken = dineIn || pos ? null : params.recognitionBrowserToken;
   const deviceTokenHash = dineIn || pos ? null : params.deviceTokenHash;
   const consumerSessionTokenHash = dineIn || pos ? null : params.consumerSessionTokenHash;
+  const timer = 'timer' in params ? params.timer : undefined;
   const blockCheckReady = standardInput ? await isCustomerBlockCheckReady() : false;
+  timer?.mark('prepare');
 
-  return getDb().$transaction(
+  const created = await getDb().$transaction(
     async (tx) => {
+      timer?.mark('connect');
       const diningTable = dineIn
         ? await tx.storeDiningTable.findUnique({
             where: { publicToken: params.tableToken },
@@ -636,6 +642,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
         : dineIn
           ? { ...dineInInput!, modality: 'DINE_IN' as const }
           : standardInput!;
+      timer?.mark('identity');
       const baseQuote = await calculateCheckoutQuote(
         dineIn || pos ? store.slug : params.storeSlug,
         quoteInput,
@@ -671,6 +678,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
           ...(pos ? { channel: 'POS' as const } : { requireDeliveryPostalCode: true }),
         },
       );
+      timer?.mark('quote');
       if (!baseQuote) throw new NotFoundError('Loja');
       let quote = pos
         ? applyAuthorizedPosManualDiscount(baseQuote, posInput!.manualDiscount)
@@ -1398,6 +1406,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
         });
       }
 
+      timer?.mark('order');
       const persistedCustomer = pos
         ? {
             ...(await persistPosCustomerAfterOrder({
@@ -1459,6 +1468,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
             })
           : null;
 
+      timer?.mark('customer');
       if (quote.couponId && quote.coupon) {
         if (onlinePayment) {
           await tx.couponReservation.create({
@@ -1574,6 +1584,8 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
       timeout: 15_000,
     },
   );
+  timer?.mark('commit');
+  return created;
 }
 
 function isRetryableTransactionError(error: unknown) {
@@ -1583,10 +1595,17 @@ function isRetryableTransactionError(error: unknown) {
 export async function createOrder(params: CreateOrderParams): Promise<CreateOrderResult> {
   const maxAttempts = 3;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const startedAt = performance.now();
     try {
       return await createOrderOnce(params);
     } catch (error) {
       if (!isRetryableTransactionError(error) || attempt === maxAttempts) throw error;
+      if ('timer' in params) params.timer?.mark('retried');
+      // Antes acontecia em silêncio: outro pedido mexeu nos mesmos dados e este recomeça.
+      console.warn('[ORDER_TRANSACTION_RETRY]', {
+        attempt,
+        durationMs: Math.round(performance.now() - startedAt),
+      });
     }
   }
 

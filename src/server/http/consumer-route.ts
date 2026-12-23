@@ -15,7 +15,7 @@ function invalidRequest() {
   return new ValidationError('Os dados enviados são inválidos.');
 }
 
-export function assertConsumerMutationRequest(request: Request) {
+export function assertConsumerMutationRequest(request: Request, maxBytes = MAX_BODY_BYTES) {
   if (request.headers.get('sec-fetch-site') === 'cross-site') throw invalidRequest();
   const origin = request.headers.get('origin');
   if (!origin) {
@@ -32,12 +32,12 @@ export function assertConsumerMutationRequest(request: Request) {
     throw invalidRequest();
   }
   const declared = request.headers.get('content-length');
-  if (declared && /^\d+$/u.test(declared) && Number(declared) > MAX_BODY_BYTES) {
+  if (declared && /^\d+$/u.test(declared) && Number(declared) > maxBytes) {
     throw invalidRequest();
   }
 }
 
-export async function readConsumerJson(request: Request) {
+export async function readConsumerJson(request: Request, maxBytes = MAX_BODY_BYTES) {
   const reader = request.body?.getReader();
   if (!reader) throw invalidRequest();
   const decoder = new TextDecoder();
@@ -48,7 +48,7 @@ export async function readConsumerJson(request: Request) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_BODY_BYTES) {
+      if (size > maxBytes) {
         await reader.cancel().catch(() => undefined);
         throw invalidRequest();
       }
