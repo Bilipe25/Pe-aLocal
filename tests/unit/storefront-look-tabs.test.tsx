@@ -53,6 +53,7 @@ import { createDefaultCustomization } from '@/features/customization/domain/defa
 import { useCartStore } from '@/stores/cart-store';
 import { useFavoritesStore } from '@/stores/favorites-store';
 import { usePublicOrderHistoryStore } from '@/stores/public-order-history-store';
+import { usePublicOrderTrackingStore } from '@/stores/public-order-tracking-store';
 import type { PublicStorefrontCategoryDto } from '@/types/storefront';
 import { AuthenticationError } from '@/server/errors';
 
@@ -113,23 +114,29 @@ function openDeviceOrders(orders: (object | null)[] | 'erro' | 'carregando') {
           : Promise.resolve({ ok: true, json: async () => ({ orders }) }),
     ),
   );
-  return inTheme(<PublicOrderHistory storeId="loja-1" storeSlug="loja" />);
+  return inTheme(
+    <PublicOrderHistory
+      storeId="loja-1"
+      storeSlug="loja"
+      storeName="Loja"
+      timeZone="America/Sao_Paulo"
+    />,
+  );
 }
 
 const accountOrder = {
+  ...tracking(41, 'DELIVERED'),
   id: 'pedido-1',
-  orderNumber: 41,
-  status: 'DELIVERED',
-  paymentStatus: 'PAID',
-  modality: 'DINE_IN',
-  total: 6_200,
+  status: 'DELIVERED' as const,
+  paymentStatus: 'PAID' as const,
+  modality: 'DINE_IN' as const,
+  totalCents: 6_200,
   createdAt: '2026-12-10T22:00:00.000Z',
   trackingToken: token(9),
   items: [
-    { productName: 'X-Salada', quantity: 2 },
-    { productName: 'Batata Frita', quantity: 1 },
+    { productId: 'a', productName: 'X-Salada', unitPrice: 2_000, quantity: 2 },
+    { productId: 'b', productName: 'Batata Frita', unitPrice: 2_200, quantity: 1 },
   ],
-  _count: { items: 3 },
 };
 
 function openAccountOrders(linked = true) {
@@ -137,16 +144,27 @@ function openAccountOrders(linked = true) {
     <ConsumerOrderHistory
       storeId="loja-1"
       storeSlug="loja"
+      timeZone="America/Sao_Paulo"
       linked={linked}
       customerName="Cliente Teste"
       active={
         linked
-          ? [{ ...accountOrder, id: 'pedido-2', orderNumber: 42, status: 'OUT_FOR_DELIVERY' }]
+          ? [
+              {
+                ...accountOrder,
+                id: 'pedido-2',
+                orderNumber: 42,
+                status: 'OUT_FOR_DELIVERY' as const,
+              },
+            ]
           : []
       }
       previous={
         linked
-          ? [accountOrder, { ...accountOrder, id: 'p3', orderNumber: 40, status: 'CANCELLED' }]
+          ? [
+              accountOrder,
+              { ...accountOrder, id: 'p3', orderNumber: 40, status: 'CANCELLED' as const },
+            ]
           : []
       }
       hasMore={linked}
@@ -280,6 +298,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   usePublicOrderHistoryStore.setState({ setStore: setHistoryStore, orders: [] });
+  usePublicOrderTrackingStore.setState({ byToken: {}, receivedAt: 0, failed: false });
   useFavoritesStore.setState({ setStore: setFavoritesStore, productIds: [] });
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -289,8 +308,8 @@ describe('vitrine: pedidos', () => {
   it('mostra situação, previsão e um botão claro no pedido em andamento', async () => {
     openDeviceOrders([
       tracking(12, 'PREPARING', {
-        estimate: {
-          label: 'Chega',
+        forecast: {
+          scheduled: false,
           minAt: '2026-12-22T22:00:00.000Z',
           maxAt: '2026-12-22T22:20:00.000Z',
         },
@@ -300,25 +319,23 @@ describe('vitrine: pedidos', () => {
 
     const current = (await screen.findByText('Pedido #12')).closest('li')!;
     expect(current).toHaveTextContent('Em preparo');
-    expect(current).toHaveTextContent(/Chega: \d{2}:00–\d{2}:20/);
-    expect(within(current).getByRole('link', { name: 'Acompanhar pedido 12' })).toHaveAttribute(
+    expect(current).toHaveTextContent(/Chega entre 19:00 e 19:20/);
+    expect(within(current).getByRole('link', { name: 'Abrir pedido 12' })).toHaveAttribute(
       'href',
       `/loja/order/${token(0)}`,
     );
-    const previous = screen.getByText('Pedido #11').closest('li')!;
+    const previous = screen.getByRole('button', { name: 'Detalhes do pedido 11' }).closest('li')!;
     expect(within(previous).getByRole('button', { name: /Detalhes/ })).toBeVisible();
     expect(
       within(previous).getByRole('button', { name: 'Pedir de novo: pedido 11' }),
     ).toBeVisible();
   });
 
-  it('chama para pagar quando falta o Pix e identifica o pedido da mesa', async () => {
+  it('chama para pagar quando falta o Pix', async () => {
     openDeviceOrders([tracking(15, 'AWAITING_PAYMENT', { modality: 'DINE_IN' })]);
 
-    expect(await screen.findByRole('link', { name: 'Pagar pedido 15' })).toHaveTextContent(
-      'Pagar pedido',
-    );
-    expect(screen.getByText(/· Mesa$/)).toBeVisible();
+    expect(await screen.findByRole('link', { name: /^Ver pedido 15/ })).toBeVisible();
+    expect(screen.getByText('Falta pagar')).toBeVisible();
   });
 
   it('abre os detalhes dentro do tema da loja, para herdar cores e fontes', async () => {
@@ -333,10 +350,9 @@ describe('vitrine: pedidos', () => {
     openAccountOrders();
 
     expect(screen.getByRole('link', { name: 'Acompanhar pedido 42' })).toBeVisible();
-    const previous = screen.getByText('Pedido #41').closest('li')!;
+    const previous = screen.getByRole('link', { name: 'Detalhes do pedido 41' }).closest('li')!;
     expect(previous).toHaveClass('storefront-order-card');
-    expect(previous).toHaveTextContent('2× X-Salada, 1× Batata Frita, mais 1 item');
-    expect(previous).toHaveTextContent('Mesa');
+    expect(previous).toHaveTextContent('2× X-Salada, Batata Frita');
     expect(within(previous).getByRole('link', { name: 'Detalhes do pedido 41' })).toBeVisible();
   });
 

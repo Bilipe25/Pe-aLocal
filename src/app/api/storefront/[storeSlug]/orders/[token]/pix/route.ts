@@ -4,6 +4,7 @@ import { triggerNewOrder, triggerPaymentUpdated } from '@/lib/pusher/server';
 import { getDb } from '@/server/database/client';
 import { getRateLimiter, RATE_LIMITS } from '@/server/rate-limit';
 import { isDeployedRuntime } from '@/server/runtime-environment';
+import { secondsUntil } from '@/server/services/customer-order-tracking.service';
 import { dispatchCommittedOrderEvents } from '@/server/services/order-event-dispatch.service';
 import {
   ensureMercadoPagoPixCreated,
@@ -58,7 +59,11 @@ export async function GET(
     {
       paymentStatus: order.paymentStatus,
       payment: presentation
-        ? { ...presentation, expiresAt: presentation.expiresAt?.toISOString() ?? null }
+        ? {
+            ...presentation,
+            expiresAt: presentation.expiresAt?.toISOString() ?? null,
+            remainingSeconds: secondsUntil(presentation.expiresAt),
+          }
         : null,
     },
     { headers: noStore },
@@ -123,6 +128,7 @@ export async function POST(
           ? {
               ...presentation,
               expiresAt: presentation.expiresAt?.toISOString() ?? null,
+              remainingSeconds: secondsUntil(presentation.expiresAt),
             }
           : null,
       },

@@ -6,6 +6,7 @@ import {
   getCustomerOrderTrackingState,
   getCustomerOrderTrackingStates,
   getPublicPaymentStatusLabel,
+  toCustomerOrderSummaries,
   toCustomerOrderTrackingState,
 } from '@/server/services/customer-order-tracking.service';
 
@@ -210,6 +211,11 @@ describe('acompanhamento público do pedido', () => {
       },
     ]);
 
+    // Pedido antigo, sem foto guardada: usa a foto do produto.
+    mocks.productFindMany.mockResolvedValue([
+      { id: 'product-a', imageUrl: null, imageAssetId: 'asset-a' },
+    ]);
+
     const result = await getCustomerOrderTrackingStates(['token-a', 'token-b'], 'burger-do-ze');
 
     expect(mocks.orderFindMany).toHaveBeenCalledTimes(1);
@@ -227,8 +233,85 @@ describe('acompanhamento público do pedido', () => {
         orderNumber: 42,
         totalCents: 4_290,
         itemsSummary: '1x X-Burguer',
+        image: { assetId: 'asset-a', url: null },
       }),
     );
+  });
+
+  describe('situação dos pedidos na aba Pedidos', () => {
+    const now = new Date('2026-08-01T15:00:00.000Z');
+    const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
+    const summarize = async (overrides: object) => {
+      const [summary] = await toCustomerOrderSummaries(
+        [
+          {
+            ...base,
+            tenantId: 'tenant-a',
+            storeId: 'store-a',
+            publicToken: 'token-a',
+            total: 4_290,
+            items: [],
+            modality: 'DELIVERY',
+            status: 'PENDING',
+            createdAt: minutesAgo(120),
+            statusChangedAt: minutesAgo(120),
+            preparingAt: null,
+            readyAt: null,
+            dispatchedAt: null,
+            scheduledFor: null,
+            promisedFulfillmentMinAt: minutesAgo(70),
+            promisedFulfillmentMaxAt: minutesAgo(60),
+            mercadoPagoPayment: null,
+            store: { settings: null },
+            ...overrides,
+          } as never,
+        ],
+        now,
+      );
+      return summary!;
+    };
+
+    it('marca atraso depois do fim da previsão e "sem atualização" depois de 2 horas', async () => {
+      expect((await summarize({ promisedFulfillmentMaxAt: minutesAgo(-5) })).delay).toBeNull();
+      expect((await summarize({})).delay).toBe('LATE');
+      const stopped = {
+        createdAt: minutesAgo(300),
+        statusChangedAt: minutesAgo(300),
+        promisedFulfillmentMinAt: minutesAgo(131),
+        promisedFulfillmentMaxAt: minutesAgo(121),
+      };
+      expect((await summarize(stopped)).delay).toBe('STALE');
+      expect((await summarize({ ...stopped, status: 'DELIVERED' })).delay).toBeNull();
+    });
+
+    it('não chama de atrasado o pedido pronto no balcão nem o que espera o Pix', async () => {
+      const ready = { status: 'READY', readyAt: minutesAgo(65), statusChangedAt: minutesAgo(65) };
+      expect((await summarize({ ...ready, modality: 'PICKUP' })).delay).toBeNull();
+      expect((await summarize({ ...ready, modality: 'DELIVERY' })).delay).toBe('LATE');
+
+      const waiting = await summarize({
+        status: 'AWAITING_PAYMENT',
+        createdAt: minutesAgo(400),
+        promisedFulfillmentMaxAt: minutesAgo(300),
+        mercadoPagoPayment: {
+          creationStatus: 'CREATED',
+          qrCode: 'pix-de-teste',
+          expiresAt: new Date(now.getTime() + 90_000),
+        },
+      });
+      expect(waiting).toMatchObject({
+        delay: null,
+        forecast: null,
+        pix: { qrCode: 'pix-de-teste', remainingSeconds: 90 },
+      });
+    });
+
+    it('não entrega o código Pix depois que o pedido saiu do pagamento', async () => {
+      const paid = await summarize({
+        mercadoPagoPayment: { creationStatus: 'CREATED', qrCode: 'pix', expiresAt: now },
+      });
+      expect(paid.pix).toBeNull();
+    });
   });
 
   it('usa o snapshot da imagem do pedido sem depender do produto atual', async () => {

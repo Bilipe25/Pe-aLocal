@@ -22,7 +22,7 @@ export default function OrderNotFound() {
           Não encontramos este pedido
         </h1>
         <p className="text-text-muted mt-2 max-w-sm text-sm">
-          O link pode estar incompleto. Seus pedidos feitos neste aparelho ficam em Meus pedidos.
+          O link pode estar incompleto. Seus pedidos feitos neste aparelho ficam na aba Pedidos.
         </p>
         <div className="mt-5 grid w-full max-w-xs gap-2">
           <Link

@@ -49,12 +49,12 @@ describe('arquitetura de navegação do storefront', () => {
     expect(fs.existsSync(path.join(storefrontRoot, 'loading.tsx'))).toBe(false);
     expect(read('(tabs)/(catalog)/loading.tsx')).toContain('Carregando o cardápio da loja');
     expect(read('(tabs)/cart/loading.tsx')).toContain('StorefrontCartLoading');
-    expect(read('(tabs)/orders/loading.tsx')).toContain('StorefrontOrdersLoading');
+    expect(read('(tabs)/orders/loading.tsx')).toContain('OrdersAccountLoading');
   });
 
   it('usa previews de loading específicos por rota e preserva reduced motion', () => {
     expect(read('(tabs)/cart/loading.tsx')).toContain('StorefrontCartLoading');
-    expect(read('(tabs)/orders/loading.tsx')).toContain('StorefrontOrdersLoading');
+    expect(read('(tabs)/orders/loading.tsx')).toContain('OrdersAccountLoading');
     expect(read('(tabs)/mais/loading.tsx')).toContain('StorefrontMoreLoading');
     expect(read('(tabs)/favorites/loading.tsx')).toContain('StorefrontFavoritesLoading');
     expect(read('(tabs)/account/loading.tsx')).toContain('StorefrontAccountLoading');
@@ -95,6 +95,7 @@ describe('arquitetura de navegação do storefront', () => {
   it('libera conteúdo estático antes dos dados secundários das abas', () => {
     const cartPage = read('(tabs)/cart/page.tsx');
     const ordersPage = read('(tabs)/orders/page.tsx');
+    const ordersLayout = read('(tabs)/orders/layout.tsx');
     const morePage = read('(tabs)/mais/page.tsx');
 
     expect(cartPage).toContain('const offersPromise = getPublicOffers');
@@ -102,10 +103,11 @@ describe('arquitetura de navegação do storefront', () => {
     expect(cartPage).not.toContain('await getPublicOffers');
     expect(cartPage).not.toContain('await offersPromise');
     expect(cartPage).not.toContain('await comboOffersPromise');
-    expect(ordersPage).toContain('<StorePurchaseHeader');
-    expect(ordersPage).toContain(
-      '<Suspense fallback={<StorefrontOrdersContentLoading standalone />}>',
-    );
+    // A lista fica no layout, que não é trocado: assim há um esqueleto só.
+    expect(ordersLayout).toContain('<PublicOrderHistory');
+    expect(ordersLayout).toContain('getPublicStoreShellBySlug');
+    expect(ordersPage).not.toContain('<PublicOrderHistory');
+    expect(ordersPage).not.toContain('<Suspense');
     // A Loja só espera leituras públicas em cache; o que é do cliente chega depois.
     expect(morePage).toContain('loyalty={loyalty}');
     expect(morePage).toContain('coupons={coupons}');

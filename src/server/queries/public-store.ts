@@ -188,6 +188,8 @@ const publicStoreShellSelect = {
   name: true,
   slug: true,
   timeZone: true,
+  phone: true,
+  whatsapp: true,
   logoUrl: true,
   settings: {
     select: {
@@ -580,6 +582,8 @@ async function getStoreShellFromDb(slug: string) {
     name: store.name,
     slug: store.slug,
     timeZone: store.timeZone,
+    phone: store.phone,
+    whatsapp: store.whatsapp,
     logoUrl: store.logoUrl,
     settings: store.settings
       ? {
@@ -608,7 +612,7 @@ async function getStoreShellFromDb(slug: string) {
 }
 
 async function getPublicStoreShellBySlugForRequest(slug: string) {
-  return unstable_cache(() => getStoreShellFromDb(slug), ['public-store-shell', slug], {
+  return unstable_cache(() => getStoreShellFromDb(slug), ['public-store-shell-v2', slug], {
     revalidate: PUBLIC_CACHE_SECONDS,
     tags: [CACHE_TAGS.storeSlug(slug)],
   })();

@@ -34,6 +34,26 @@ export interface CustomerOrderTrackingStateDTO {
   }> | null;
 }
 
+/** Pix automático de um pedido que ainda não foi pago. */
+export interface CustomerOrderPixDTO {
+  creationStatus: 'PENDING' | 'CREATED' | 'RETRYABLE_ERROR' | 'FAILED';
+  qrCode: string | null;
+  /** Quanto faltava, pelo relógio do servidor, no momento da resposta. */
+  remainingSeconds: number | null;
+}
+
+/** Pedido na aba Pedidos: o acompanhamento e o que os cartões mostram. */
+export interface CustomerOrderSummaryDTO extends CustomerOrderTrackingStateDTO {
+  createdAt?: string;
+  image?: { assetId: string | null; url: string | null } | null;
+  forecast?: { minAt: string; maxAt: string; scheduled: boolean } | null;
+  /** LATE: passou da previsão. STALE: parado há mais de 2 horas depois dela. Só exibição. */
+  delay?: 'LATE' | 'STALE' | null;
+  pix?: CustomerOrderPixDTO | null;
+  /** Canal ao vivo do pedido em andamento. */
+  channelName?: string | null;
+}
+
 export interface CustomerOrderTrackingSignalDTO {
   status: OrderStatus;
   paymentStatus: PaymentStatus;

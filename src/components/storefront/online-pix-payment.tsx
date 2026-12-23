@@ -1,9 +1,9 @@
 'use client';
 
 import { Check, CheckCircle2, Clock, Copy, ExternalLink, Loader2, QrCode } from 'lucide-react';
-import encodeQR from 'qr';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 
+import { PixQr } from '@/components/storefront/pix-qr';
 import { PixSteps, PixSummaryCard } from '@/components/storefront/pix-look';
 import { preloadOrderSentScreen } from '@/components/storefront/order-sent-host';
 import { announceOrderChanged } from '@/features/storefront/order-sent';
@@ -11,6 +11,7 @@ import { prepareOrderSentSound } from '@/features/storefront/order-sent-sound';
 import { storefrontCartHref } from '@/features/storefront/cart-window';
 import { Button } from '@/components/ui/button';
 import { reportCheckoutConversionEvent } from '@/lib/checkout/telemetry';
+import { countdownLabel, useRemainingSeconds } from '@/hooks/use-remaining-seconds';
 import { formatCurrency } from '@/lib/utils';
 import type { CartSnapshot } from '@/stores/cart-store';
 import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
@@ -21,15 +22,8 @@ interface PixPresentation {
   qrCode: string | null;
   ticketUrl: string | null;
   expiresAt: string | null;
-}
-
-function remainingLabel(expiresAt: string | null, now: number) {
-  if (!expiresAt) return null;
-  const remaining = Math.max(0, new Date(expiresAt).getTime() - now);
-  if (remaining === 0) return 'Este Pix expirou.';
-  const minutes = Math.floor(remaining / 60_000);
-  const seconds = Math.floor((remaining % 60_000) / 1_000);
-  return `Expira em ${minutes}:${String(seconds).padStart(2, '0')}`;
+  /** Quanto falta pelo relógio do servidor; o do celular pode estar errado. */
+  remainingSeconds: number | null;
 }
 
 function absoluteExpirationLabel(expiresAt: string | null, timeZone: string) {
@@ -47,33 +41,6 @@ function absoluteExpirationLabel(expiresAt: string | null, timeZone: string) {
     .format(expiration)
     .replace(',', ' às');
   return `Válido até ${formatted}`;
-}
-
-function PixQr({ value }: { value: string }) {
-  const qr = useMemo(() => {
-    try {
-      const matrix = encodeQR(value, 'raw', { ecc: 'medium', border: 4, scale: 1 });
-      const path = matrix
-        .flatMap((row, y) => row.flatMap((filled, x) => (filled ? [`M${x} ${y}h1v1h-1z`] : [])))
-        .join('');
-      return { size: matrix.length, path };
-    } catch {
-      return null;
-    }
-  }, [value]);
-  if (!qr) return null;
-  return (
-    <svg
-      viewBox={`0 0 ${qr.size} ${qr.size}`}
-      className="h-52 w-52"
-      role="img"
-      aria-label="QR Code Pix"
-      shapeRendering="crispEdges"
-    >
-      <rect width={qr.size} height={qr.size} fill="white" />
-      <path d={qr.path} fill="currentColor" />
-    </svg>
-  );
 }
 
 type SyncResult = { paymentStatus?: string; payment?: PixPresentation | null } | null;
@@ -117,13 +84,16 @@ export function OnlinePixPayment({
   const rebuildBaseHref = rebuildBaseHrefOverride ?? `/${encodeURIComponent(storeSlug)}`;
   // Na mesa a sacola é outra página; na loja, a chave decide entre página e janela.
   const rebuildCartHref = rebuildBaseHrefOverride ? `${rebuildBaseHref}/cart` : storeCartHref;
-  const [payment, setPayment] = useState(initialPayment);
+  const [{ payment, receivedAt }, setReceived] = useState(() => ({
+    payment: initialPayment,
+    receivedAt: performance.now(),
+  }));
+  const remaining = useRemainingSeconds(payment.remainingSeconds, receivedAt);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   const [finalStatus, setFinalStatus] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [checkMessage, setCheckMessage] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
   const completed = finalStatus !== null;
   const hasQr = Boolean(payment.qrCode);
 
@@ -144,7 +114,9 @@ export function OnlinePixPayment({
 
   const endpoint = pixEndpoint(storeSlug, publicToken);
   const apply = (result: SyncResult) => {
-    if (result?.payment) setPayment(result.payment);
+    if (result?.payment) {
+      setReceived({ payment: result.payment, receivedAt: performance.now() });
+    }
     if (result?.paymentStatus && result.paymentStatus !== 'PENDING') {
       setFinalStatus(result.paymentStatus);
     }
@@ -161,7 +133,9 @@ export function OnlinePixPayment({
         controller.signal,
       )
         .then((result) => {
-          if (result?.payment) setPayment(result.payment);
+          if (result?.payment) {
+            setReceived({ payment: result.payment, receivedAt: performance.now() });
+          }
           if (result?.paymentStatus && result.paymentStatus !== 'PENDING') {
             setFinalStatus(result.paymentStatus);
           }
@@ -205,12 +179,6 @@ export function OnlinePixPayment({
 
   useEffect(() => void preloadOrderSentScreen().catch(() => undefined), []);
   useEffect(prepareOrderSentSound, []);
-
-  useEffect(() => {
-    if (!payment.expiresAt) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [payment.expiresAt]);
 
   useEffect(() => {
     if (!payment.qrCode) return;
@@ -303,8 +271,8 @@ export function OnlinePixPayment({
     );
   }
 
-  const expired = Boolean(payment.expiresAt && new Date(payment.expiresAt).getTime() <= now);
-  const expirationLabel = remainingLabel(payment.expiresAt, now);
+  const expired = remaining === 0;
+  const expirationLabel = remaining === null ? null : `Expira em ${countdownLabel(remaining)}`;
   const absoluteExpiration = absoluteExpirationLabel(payment.expiresAt, timeZone);
 
   if (expired) {
@@ -379,8 +347,7 @@ export function OnlinePixPayment({
         deadline={
           expirationLabel || absoluteExpiration ? (
             <>
-              {/* O segundo do servidor nunca é o do aparelho; o relógio acerta no próximo tique. */}
-              {expirationLabel && <strong suppressHydrationWarning>{expirationLabel}</strong>}
+              {expirationLabel && <strong>{expirationLabel}</strong>}
               {absoluteExpiration && <span>{absoluteExpiration}</span>}
             </>
           ) : null

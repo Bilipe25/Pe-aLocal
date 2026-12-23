@@ -5,9 +5,11 @@ import type {
   OrderModality,
   OrderStatus,
   PaymentStatus,
+  Prisma,
 } from '@prisma/client';
 
 import { storeAssetUrl } from '@/features/assets/urls';
+import { privateCustomerOrderChannel } from '@/lib/pusher/customer-channel';
 import { getDb } from '@/server/database/client';
 import {
   getFullPublicOrderDetailsByToken,
@@ -16,6 +18,7 @@ import {
 } from '@/server/repositories/order.repository';
 import type {
   CustomerOrderDetailsDTO,
+  CustomerOrderSummaryDTO,
   CustomerOrderTrackingStateDTO,
 } from '@/types/order-tracking';
 
@@ -242,10 +245,165 @@ export async function getCustomerOrderTrackingState(publicToken: string, storeSl
   });
 }
 
+export const customerOrderSummarySelect = {
+  tenantId: true,
+  storeId: true,
+  publicToken: true,
+  orderNumber: true,
+  total: true,
+  items: {
+    orderBy: [{ position: 'asc' }, { id: 'asc' }],
+    select: {
+      productId: true,
+      productName: true,
+      unitPrice: true,
+      quantity: true,
+      imageUrl: true,
+      imageAssetId: true,
+    },
+  },
+  modality: true,
+  status: true,
+  paymentStatus: true,
+  version: true,
+  createdAt: true,
+  statusChangedAt: true,
+  preparingAt: true,
+  readyAt: true,
+  dispatchedAt: true,
+  promisedFulfillmentMinAt: true,
+  promisedFulfillmentMaxAt: true,
+  scheduledFor: true,
+  updatedAt: true,
+  cancellationReasonCode: true,
+  mercadoPagoPayment: { select: { creationStatus: true, qrCode: true, expiresAt: true } },
+  store: {
+    select: {
+      settings: { select: { estimatedTimeMinMinutes: true, estimatedTimeMaxMinutes: true } },
+    },
+  },
+} satisfies Prisma.OrderSelect;
+
+type CustomerOrderSummaryRow = Prisma.OrderGetPayload<{
+  select: typeof customerOrderSummarySelect;
+}>;
+
+/** Pedido parado há mais tempo que isto, depois da previsão, fica "sem atualização". */
+const STALE_AFTER_FORECAST_MS = 2 * 60 * 60_000;
+
+/** Segundos até o vencimento pelo relógio do servidor; o do celular pode estar errado. */
+export function secondsUntil(date: Date | null | undefined, now = new Date()) {
+  return date ? Math.max(0, Math.ceil((date.getTime() - now.getTime()) / 1_000)) : null;
+}
+
+/** A previsão do acompanhamento, ou a prometida quando a etapa atual não recalcula outra. */
+function summaryForecast(
+  snapshot: TrackingSnapshot,
+  current: CustomerOrderTrackingStateDTO['estimate'],
+) {
+  if (['AWAITING_PAYMENT', 'DELIVERED', 'CANCELLED'].includes(snapshot.status)) return null;
+  if (current) {
+    return { minAt: current.minAt, maxAt: current.maxAt, scheduled: Boolean(current.scheduled) };
+  }
+  const minAt =
+    snapshot.promisedFulfillmentMinAt ??
+    addMinutes(snapshot.createdAt, snapshot.estimatedTimeMinMinutes);
+  const maxAt =
+    snapshot.promisedFulfillmentMaxAt ??
+    addMinutes(snapshot.createdAt, snapshot.estimatedTimeMaxMinutes);
+  return {
+    minAt: minAt.toISOString(),
+    maxAt: maxAt.toISOString(),
+    scheduled: Boolean(snapshot.scheduledFor),
+  };
+}
+
+function summaryDelay(
+  snapshot: TrackingSnapshot,
+  forecast: CustomerOrderSummaryDTO['forecast'],
+  now: Date,
+): CustomerOrderSummaryDTO['delay'] {
+  if (!forecast) return null;
+  const maxAt = Date.parse(forecast.maxAt);
+  if (maxAt >= now.getTime()) return null;
+  // Uma mudança de etapa depois da previsão também é notícia da loja.
+  const lastNews = Math.max(maxAt, snapshot.statusChangedAt.getTime());
+  if (now.getTime() - lastNews > STALE_AFTER_FORECAST_MS) return 'STALE';
+  // Pronto no balcão ou na mesa: a loja já fez a parte dela.
+  return snapshot.status === 'READY' && snapshot.modality !== 'DELIVERY' ? null : 'LATE';
+}
+
+/** Monta os pedidos da aba Pedidos, do aparelho ou da conta, com as mesmas regras. */
+export async function toCustomerOrderSummaries(
+  orders: CustomerOrderSummaryRow[],
+  now = new Date(),
+): Promise<CustomerOrderSummaryDTO[]> {
+  const hasImage = (item: { imageAssetId: string | null; imageUrl: string | null }) =>
+    Boolean(item.imageAssetId || item.imageUrl);
+  // Pedidos antigos não guardaram a foto: usa a do produto, numa consulta só.
+  const productIds = [
+    ...new Set(
+      orders
+        .filter((order) => !order.items.some(hasImage))
+        .flatMap((order) => order.items.map((item) => item.productId))
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const [first] = orders;
+  const products =
+    first && productIds.length > 0
+      ? await getDb().product.findMany({
+          where: { tenantId: first.tenantId, storeId: first.storeId, id: { in: productIds } },
+          select: { id: true, imageUrl: true, imageAssetId: true },
+        })
+      : [];
+  const productImages = new Map(products.map((product) => [product.id, product]));
+
+  return Promise.all(
+    orders.map(async (order) => {
+      const snapshot: TrackingSnapshot = {
+        ...order,
+        items: order.items.map(({ productId, productName, unitPrice, quantity }) => ({
+          productId,
+          productName,
+          unitPrice,
+          quantity,
+        })),
+        estimatedTimeMinMinutes: order.store.settings?.estimatedTimeMinMinutes ?? 30,
+        estimatedTimeMaxMinutes: order.store.settings?.estimatedTimeMaxMinutes ?? 50,
+      };
+      const state = toCustomerOrderTrackingState(snapshot, now);
+      const forecast = summaryForecast(snapshot, state.estimate);
+      const image =
+        order.items.find(hasImage) ??
+        order.items
+          .map((item) => productImages.get(item.productId))
+          .find((product) => product && hasImage(product));
+      const open = order.status !== 'DELIVERED' && order.status !== 'CANCELLED';
+      const pix = order.status === 'AWAITING_PAYMENT' ? order.mercadoPagoPayment : null;
+      return {
+        ...state,
+        createdAt: order.createdAt.toISOString(),
+        image: image ? { assetId: image.imageAssetId, url: image.imageUrl } : null,
+        forecast,
+        delay: summaryDelay(snapshot, forecast, now),
+        pix: pix
+          ? {
+              creationStatus: pix.creationStatus,
+              qrCode: pix.qrCode,
+              remainingSeconds: secondsUntil(pix.expiresAt, now),
+            }
+          : null,
+        channelName: open ? await privateCustomerOrderChannel(order.publicToken) : null,
+      };
+    }),
+  );
+}
+
 export async function getCustomerOrderTrackingStates(
   publicTokens: string[],
   storeSlug: string,
-): Promise<Array<CustomerOrderTrackingStateDTO | null>> {
+): Promise<Array<CustomerOrderSummaryDTO | null>> {
   if (publicTokens.length === 0) return [];
   const orders = await getDb().order.findMany({
     where: {
@@ -253,46 +411,10 @@ export async function getCustomerOrderTrackingStates(
       publicTokenExpiresAt: { gt: new Date() },
       store: { slug: storeSlug },
     },
-    select: {
-      publicToken: true,
-      orderNumber: true,
-      total: true,
-      items: {
-        select: { productId: true, productName: true, unitPrice: true, quantity: true },
-      },
-      modality: true,
-      status: true,
-      paymentStatus: true,
-      version: true,
-      createdAt: true,
-      statusChangedAt: true,
-      preparingAt: true,
-      readyAt: true,
-      dispatchedAt: true,
-      promisedFulfillmentMinAt: true,
-      promisedFulfillmentMaxAt: true,
-      scheduledFor: true,
-      updatedAt: true,
-      cancellationReasonCode: true,
-      store: {
-        select: {
-          settings: {
-            select: { estimatedTimeMinMinutes: true, estimatedTimeMaxMinutes: true },
-          },
-        },
-      },
-    },
+    select: customerOrderSummarySelect,
   });
-  const states = new Map(
-    orders.map((order) => [
-      order.publicToken,
-      toCustomerOrderTrackingState({
-        ...order,
-        estimatedTimeMinMinutes: order.store.settings?.estimatedTimeMinMinutes ?? 30,
-        estimatedTimeMaxMinutes: order.store.settings?.estimatedTimeMaxMinutes ?? 50,
-      }),
-    ]),
-  );
+  const summaries = await toCustomerOrderSummaries(orders);
+  const states = new Map(orders.map((order, index) => [order.publicToken, summaries[index]!]));
   return publicTokens.map((token) => states.get(token) ?? null);
 }
 
