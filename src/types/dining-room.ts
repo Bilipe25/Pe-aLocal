@@ -106,6 +106,8 @@ export interface PublicDiningSessionDto {
   state: 'OPEN' | 'CLOSED' | 'INVALID';
   tableLabel?: string;
   storeName?: string;
+  /** Só para a página vestir o tema da loja. */
+  storeSlug?: string;
   continueOrderingHref?: string;
   publicOperationsEnabled?: boolean;
   assistanceRequested?: boolean;

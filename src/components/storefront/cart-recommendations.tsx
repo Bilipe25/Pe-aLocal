@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { ProductImage } from '@/components/storefront/product-image';
+import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import { reportStorefrontEvent } from '@/lib/checkout/telemetry';
 import { formatCurrency } from '@/lib/utils';
 import { useCartStore } from '@/stores/cart-store';
@@ -72,6 +73,7 @@ function isRecommendationResponse(value: unknown): value is PublicCartRecommenda
 }
 
 export function CartRecommendations({ storeSlug, storeOpen }: CartRecommendationsProps) {
+  const newLook = useStorefrontNewLook();
   const items = useCartStore((state) => state.items);
   const addItem = useCartStore((state) => state.addItem);
   const removeQuantity = useCartStore((state) => state.removeQuantity);
@@ -107,8 +109,11 @@ export function CartRecommendations({ storeSlug, storeOpen }: CartRecommendation
   );
   const visibleRecommendations = useMemo(
     () =>
-      state.recommendations.filter((recommendation) => !currentProductIds.has(recommendation.id)),
-    [currentProductIds, state.recommendations],
+      state.recommendations
+        .filter((recommendation) => !currentProductIds.has(recommendation.id))
+        // Em lista, três bastam: conforme o cliente adiciona, entram as próximas.
+        .slice(0, newLook ? 3 : undefined),
+    [currentProductIds, newLook, state.recommendations],
   );
 
   useEffect(() => {
@@ -317,8 +322,10 @@ export function CartRecommendations({ storeSlug, storeOpen }: CartRecommendation
         >
           <div className="storefront-cart-recommendations-heading">
             <div>
-              <h2 id="cart-recommendations-title">Que tal adicionar algo?</h2>
-              <p>Complete seu pedido com estas sugestões.</p>
+              <h2 id="cart-recommendations-title">
+                {newLook ? 'Combina com seu pedido' : 'Que tal adicionar algo?'}
+              </h2>
+              {!newLook && <p>Complete seu pedido com estas sugestões.</p>}
             </div>
             {state.status === 'loading' && visibleRecommendations.length > 0 && (
               <LoaderCircle className="animate-spin" aria-label="Atualizando sugestões" />
@@ -381,7 +388,7 @@ export function CartRecommendations({ storeSlug, storeOpen }: CartRecommendation
                         <LoaderCircle className="animate-spin" aria-hidden="true" />
                       ) : added ? (
                         <Check aria-hidden="true" />
-                      ) : recommendation.requiresConfiguration ? (
+                      ) : recommendation.requiresConfiguration && !newLook ? (
                         <SlidersHorizontal aria-hidden="true" />
                       ) : (
                         <Plus aria-hidden="true" />

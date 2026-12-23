@@ -1,10 +1,12 @@
 'use client';
 
 import * as Dialog from '@radix-ui/react-dialog';
+import { openCartWindow } from '@/lib/navigation/cart-window';
 import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
+import { useStorefrontCartHref } from '@/components/storefront/storefront-look-context';
 import { Button } from '@/components/ui/button';
 import {
   applyRepeatOrder,
@@ -35,6 +37,7 @@ interface PendingChoice {
  */
 export function useRepeatOrder({ storeId, storeSlug }: { storeId?: string; storeSlug: string }) {
   const { navigate, isNavigating } = useNavigationTransition();
+  const cartHref = useStorefrontCartHref(encodeURIComponent(storeSlug));
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [navigatingKey, setNavigatingKey] = useState<string | null>(null);
   const [choice, setChoice] = useState<PendingChoice | null>(null);
@@ -74,8 +77,9 @@ export function useRepeatOrder({ storeId, storeSlug }: { storeId?: string; store
             ? `${unitsLabel(result.addedQuantity)} na sacola. ${result.issues.length === 1 ? '1 ficou' : `${result.issues.length} ficaram`} de fora.`
             : `${unitsLabel(result.addedQuantity)} na sacola.`,
         );
+        if (openCartWindow()) return;
         setNavigatingKey(key);
-        navigate(`/${encodeURIComponent(storeSlug)}/cart`);
+        navigate(cartHref);
       } catch {
         toast.error('Não foi possível montar a sacola agora. Tente de novo.');
       } finally {
@@ -83,7 +87,7 @@ export function useRepeatOrder({ storeId, storeSlug }: { storeId?: string; store
         setBusyKey(null);
       }
     },
-    [navigate, storeId, storeSlug],
+    [cartHref, navigate, storeId, storeSlug],
   );
 
   const dialog: ReactNode = (

@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import { priceGroupedSelections } from '@/domain/catalog/option-pricing';
 import { OptionGroupSelector } from '@/components/storefront/option-group-selector';
 import { ProductImage } from '@/components/storefront/product-image';
+import { revealOptionGroup } from '@/components/storefront/reveal-option-group';
+import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { formatCurrency } from '@/lib/utils';
@@ -293,6 +295,9 @@ function IndividualComboConfigurator({ offer, storeOpen, onClose, cartItem }: Co
   const updateItem = useCartStore((state) => state.updateItem);
   const removeQuantity = useCartStore((state) => state.removeQuantity);
   const [quantity, setQuantity] = useState(cartItem?.quantity ?? 1);
+  const newLook = useStorefrontNewLook();
+  const [showMissing, setShowMissing] = useState(false);
+  const optionsRef = useRef<HTMLDivElement>(null);
   const groups = useMemo(
     () =>
       offer.kind === 'FLEXIBLE_COMBO'
@@ -394,6 +399,8 @@ function IndividualComboConfigurator({ offer, storeOpen, onClose, cartItem }: Co
   const missingRequired = chosen.some(
     (slot) => !slot.choice || hasIncompleteOptions(slot.choice.product, selected.get(slot.key)),
   );
+  /** Sem o produto do item não há o que escolher: aí o botão continua desligado. */
+  const missingProduct = chosen.some((slot) => !slot.choice);
   const regularBasePrice = chosen.reduce(
     (total, slot) => total + (slot.choice?.product.basePrice ?? 0),
     0,
@@ -425,8 +432,27 @@ function IndividualComboConfigurator({ offer, storeOpen, onClose, cartItem }: Co
       new Map(current).set(key, new Map(current.get(key) ?? []).set(groupId, options)),
     );
   }
+  function revealFirstMissingGroup() {
+    setShowMissing(true);
+    const slotIndex = chosen.findIndex(
+      (slot) => slot.choice && hasIncompleteOptions(slot.choice.product, selected.get(slot.key)),
+    );
+    const slot = chosen[slotIndex];
+    const group = slot?.choice?.product.optionGroups.find((candidate) => {
+      const count = selected.get(slot.key)?.get(candidate.id)?.length ?? 0;
+      return candidate.isRequired
+        ? count < Math.max(1, candidate.minSelections)
+        : count > 0 && count < candidate.minSelections;
+    });
+    // O mesmo grupo pode aparecer em vários itens do combo: procura só dentro do item certo.
+    revealOptionGroup(optionsRef.current?.children[slotIndex], group?.id);
+  }
   function saveCombo() {
-    if (!storeOpen || missingRequired) return;
+    if (!storeOpen || missingProduct) return;
+    if (missingRequired) {
+      if (newLook) revealFirstMissingGroup();
+      return;
+    }
     const nextItem = {
       kind: 'COMBO' as const,
       comboId: offer.id,
@@ -491,7 +517,7 @@ function IndividualComboConfigurator({ offer, storeOpen, onClose, cartItem }: Co
                 </p>
               </div>
             </div>
-            <div className="storefront-product-modal-options space-y-6">
+            <div ref={optionsRef} className="storefront-product-modal-options space-y-6">
               {chosen.map((slot) => (
                 <section
                   key={slot.key}
@@ -542,6 +568,7 @@ function IndividualComboConfigurator({ offer, storeOpen, onClose, cartItem }: Co
                       group={group}
                       selected={selected.get(slot.key)?.get(group.id) ?? []}
                       onChange={(options) => updateOptions(slot.key, group.id, options)}
+                      showMissing={showMissing}
                     />
                   ))}
                   {slot.choice?.product.allowNotes && (
@@ -570,7 +597,7 @@ function IndividualComboConfigurator({ offer, storeOpen, onClose, cartItem }: Co
             {storeOpen === false && (
               <p className="storefront-product-modal-message">A loja está fechada agora.</p>
             )}
-            {missingRequired && (
+            {missingRequired && !newLook && (
               <p className="storefront-product-modal-message">
                 Selecione os complementos obrigatórios para continuar.
               </p>
@@ -614,7 +641,7 @@ function IndividualComboConfigurator({ offer, storeOpen, onClose, cartItem }: Co
               <Button
                 type="button"
                 onClick={saveCombo}
-                disabled={!storeOpen || missingRequired}
+                disabled={!storeOpen || (newLook ? missingProduct : missingRequired)}
                 className="storefront-product-modal-cta"
               >
                 {cartItem ? 'Atualizar' : 'Adicionar'} · {formatCurrency(unitPrice * quantity)}

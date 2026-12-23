@@ -5,17 +5,44 @@ import { Suspense, useMemo, type ComponentProps } from 'react';
 import { CatalogView } from '@/components/storefront/catalog-view';
 import { ConsumerPersonalization } from '@/components/storefront/consumer-personalization';
 import { CouponFromUrl } from '@/components/storefront/coupon-from-url';
+import { StorefrontCartWindow } from '@/components/storefront/storefront-cart-window';
 import { StorefrontHero } from '@/components/storefront/storefront-hero';
 import { StorefrontSchedulingProvider } from '@/components/storefront/storefront-scheduling-context';
-import type { PublicStoreAvailabilityInput } from '@/features/stores/availability';
+import {
+  customerAvailabilityDetail,
+  type EffectiveStoreAvailability,
+  type PublicStoreAvailabilityInput,
+} from '@/features/stores/availability';
 import { canScheduleOrders, listScheduledOrderSlots } from '@/features/stores/scheduling';
+import type { CartFulfillmentOptions } from '@/features/storefront/cart-fulfillment';
 import { useStoreAvailability } from '@/hooks/use-store-availability';
+import type { PublicStoreSchedulingDto } from '@/types/storefront';
 
 type HeroProps = Omit<ComponentProps<typeof StorefrontHero>, 'availability'>;
 type CatalogProps = Omit<
   ComponentProps<typeof CatalogView>,
-  'storeOpen' | 'initialCouponCode' | 'personalizationSlot'
+  'storeOpen' | 'initialCouponCode' | 'personalizationSlot' | 'closedNotice'
 >;
+
+const NO_OFFERS: NonNullable<CatalogProps['offers']> = [];
+
+/** Aviso do cardápio quando a loja não recebe pedidos agora; `null` com ela aberta. */
+export function getClosedNotice(
+  availability: EffectiveStoreAvailability | null,
+  canSchedule: boolean,
+): string | null {
+  if (!availability || availability.acceptingOrders) return null;
+  if (canSchedule) {
+    return 'A loja está fechada agora. Monte o pedido e escolha o horário na hora de finalizar.';
+  }
+  if (availability.state === 'CLOSED_BY_SCHEDULE') {
+    return `A loja está fechada. Você pode ver o cardápio. ${customerAvailabilityDetail(availability)}`;
+  }
+  if (availability.state === 'PAUSED') {
+    return 'Os pedidos estão pausados. Volte em alguns minutos.';
+  }
+  return 'A loja não está recebendo pedidos agora. Você pode ver o cardápio.';
+}
 
 /**
  * Parte interativa da vitrine estática. Tudo o que depende do relógio, da URL
@@ -27,11 +54,14 @@ export function StorefrontCatalogIsland({
   catalog,
   availabilityInput,
   availabilityGeneratedAt,
+  cartFulfillment = null,
 }: {
   hero: HeroProps;
   catalog: CatalogProps;
   availabilityInput: PublicStoreAvailabilityInput;
   availabilityGeneratedAt: number;
+  /** Ausente mantém a sacola como página. */
+  cartFulfillment?: CartFulfillmentOptions | null;
 }) {
   const availability = useStoreAvailability({
     storeSlug: catalog.storeSlug,
@@ -39,11 +69,23 @@ export function StorefrontCatalogIsland({
     generatedAt: availabilityGeneratedAt,
   });
   // O servidor revalida o horário no checkout; aqui só decidimos o rótulo do botão.
-  const canSchedule = useMemo(() => {
-    const scheduling = availabilityInput.scheduling;
-    if (!availability || !scheduling || !canScheduleOrders(availability, scheduling)) return false;
-    return listScheduledOrderSlots(availabilityInput, scheduling, new Date()).length > 0;
+  const scheduling = useMemo<PublicStoreSchedulingDto | null>(() => {
+    const settings = availabilityInput.scheduling;
+    if (!availability || !settings || !canScheduleOrders(availability, settings)) return null;
+    const slots = listScheduledOrderSlots(availabilityInput, settings, new Date());
+    if (slots.length === 0) return null;
+    return {
+      available: true,
+      timeZone: availabilityInput.timeZone,
+      slotMinutes: settings.slotMinutes,
+      slots: slots.map((slot) => ({
+        startsAt: slot.startsAt.toISOString(),
+        endsAt: slot.endsAt.toISOString(),
+        localDate: slot.localDate,
+      })),
+    };
   }, [availability, availabilityInput]);
+  const canSchedule = scheduling !== null;
 
   return (
     <>
@@ -53,6 +95,7 @@ export function StorefrontCatalogIsland({
         <CatalogView
           {...catalog}
           storeOpen={availability ? availability.acceptingOrders : null}
+          closedNotice={getClosedNotice(availability, canSchedule)}
           personalizationSlot={
             <ConsumerPersonalization storeId={catalog.storeId} storeSlug={catalog.storeSlug} />
           }
@@ -63,6 +106,21 @@ export function StorefrontCatalogIsland({
       <Suspense fallback={null}>
         <CouponFromUrl />
       </Suspense>
+
+      {/* Lê `?sacola=1` no navegador: o cardápio continua inteiro no HTML e no cache. */}
+      {cartFulfillment && (
+        <Suspense fallback={null}>
+          <StorefrontCartWindow
+            storeId={catalog.storeId}
+            storeSlug={catalog.storeSlug}
+            storeName={hero.name}
+            availability={availability}
+            scheduling={scheduling}
+            fulfillmentOptions={cartFulfillment}
+            offers={catalog.offers ?? NO_OFFERS}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

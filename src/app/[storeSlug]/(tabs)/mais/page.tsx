@@ -115,9 +115,14 @@ export default async function MorePage({ params }: MorePageProps) {
   const verifiedConsumerPromise = hasVerifiedConsumer(store.slug);
   // "Entrar" só aparece quando a loja oferece conta de cliente e a verificação
   // (e-mail ou telefone) está configurada.
-  const consumerAccountPromise = getConsumerStoreScope(store.slug).then(
+  const consumerScopePromise = getConsumerStoreScope(store.slug);
+  const consumerAccountPromise = consumerScopePromise.then(
     (scope) =>
       scope?.entitlement?.consumerIdentityEnabled === true && isConsumerVerificationReady(),
+  );
+  const consumerAccountPendingPromise = consumerScopePromise.then(
+    (scope) =>
+      scope?.entitlement?.consumerIdentityEnabled === true && !isConsumerVerificationReady(),
   );
   const loyaltyStatePromise = getMoreLoyaltyState(store);
   const fullAddress =
@@ -185,6 +190,7 @@ export default async function MorePage({ params }: MorePageProps) {
         offerCount={offerCountPromise}
         hasVerifiedConsumer={verifiedConsumerPromise}
         consumerAccountAvailable={consumerAccountPromise}
+        consumerAccountPending={consumerAccountPendingPromise}
         storeInfo={storeInfoPromise}
         loyaltyState={loyaltyStatePromise}
       />

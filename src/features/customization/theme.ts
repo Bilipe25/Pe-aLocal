@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 
 import type { StoreCustomizationConfig } from '@/schemas/customization';
 
-type StorefrontStyle = CSSProperties & Record<`--store-${string}`, string>;
+export type StorefrontStyle = CSSProperties & Record<`--store-${string}`, string>;
 
 const FONT_FAMILIES = {
   inter: 'var(--font-inter), ui-sans-serif, system-ui, sans-serif',

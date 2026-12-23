@@ -8,6 +8,13 @@ import { type MouseEvent, useCallback, useEffect, useRef, useState } from 'react
 import { formatCurrency } from '@/lib/utils';
 import { useIntentPrefetch } from '@/lib/navigation/use-intent-prefetch';
 import {
+  useStorefrontCartHref,
+  useStorefrontCartWindow,
+  useStorefrontNewLook,
+} from '@/components/storefront/storefront-look-context';
+import { openCartWindow } from '@/lib/navigation/cart-window';
+import {
+  selectCartCouponCode,
   selectCartItemCount,
   selectCartStoreId,
   selectCartTotal,
@@ -50,6 +57,7 @@ function StorefrontNavItemContent({
   cartItemCount,
   cartTotal,
   hasOrders,
+  hideCartTotal,
   icon: Icon,
   itemKey,
   label,
@@ -59,6 +67,7 @@ function StorefrontNavItemContent({
   cartItemCount: number;
   cartTotal: number;
   hasOrders: boolean;
+  hideCartTotal: boolean;
   icon: typeof BookOpen;
   itemKey: StorefrontNavKey;
   label: string;
@@ -100,7 +109,7 @@ function StorefrontNavItemContent({
         )}
       </span>
       {/* Com itens, a aba mostra o total: substitui a barra "Ver sacola" no celular. */}
-      <span>{isFilledCart ? formatCurrency(cartTotal) : label}</span>
+      <span>{isFilledCart && !hideCartTotal ? formatCurrency(cartTotal) : label}</span>
       {pending ? (
         <span className="sr-only" role="status" aria-live="polite">
           Abrindo {label}
@@ -116,16 +125,21 @@ export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavP
   const activeCartStoreId = useCartStore(selectCartStoreId);
   const cartItemCount = useCartStore(selectCartItemCount);
   const cartTotal = useCartStore(selectCartTotal);
+  const newLook = useStorefrontNewLook();
+  const cartWindow = useStorefrontCartWindow();
+  const hasCoupon = useCartStore((state) => Boolean(selectCartCouponCode(state)));
   const historyOrders = usePublicOrderHistoryStore((state) => state.orders);
   const hasOrders = historyOrders.length > 0;
 
   const catalogPath = `/${storeSlug}`;
-  const cartPath = `${catalogPath}/cart`;
+  const cartPath = useStorefrontCartHref(storeSlug);
   const ordersPath = `${catalogPath}/orders`;
   const morePath = `${catalogPath}/mais`;
   const activeKey = resolveStorefrontNavKey(pathname, storeSlug);
   const [confirmedKey, setConfirmedKey] = useState(activeKey);
   const [pendingKey, setPendingKey] = useState<StorefrontNavKey | null>(null);
+  // O total daqui não conhece o desconto do cupom, e na própria sacola ele já está na tela.
+  const hideCartTotal = newLook && (hasCoupon || activeKey === 'cart');
   const scopedCartItemCount = activeCartStoreId === storeId ? cartItemCount : 0;
 
   // "Cardápio" tocado no próprio cardápio volta ao topo (substitui o botão flutuante).
@@ -134,6 +148,12 @@ export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavP
     event.preventDefault();
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+  };
+
+  // No cardápio a sacola sobe por cima dele; nas outras abas o link leva até lá.
+  const handleCartClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+    if (openCartWindow()) event.preventDefault();
   };
 
   const handlePendingChange = useCallback((key: StorefrontNavKey, pending: boolean) => {
@@ -161,28 +181,39 @@ export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavP
           const isCartItem = item.key === 'cart';
           const active = activeKey === item.key;
           const confirmed = confirmedKey === item.key;
+          const opensWindow = isCartItem && cartWindow;
+          const opensHere = opensWindow && activeKey === 'catalog';
           return (
             <Link
               key={item.key}
               href={item.href}
-              {...prefetchOnIntent(item.href)}
+              {...(opensHere ? undefined : prefetchOnIntent(item.href))}
               data-key={item.key}
               className="storefront-bottom-nav-link"
               aria-current={confirmed ? 'page' : undefined}
               aria-label={
                 isCartItem && scopedCartItemCount > 0
-                  ? `Sacola, ${scopedCartItemCount} ${scopedCartItemCount === 1 ? 'item' : 'itens'}, ${formatCurrency(cartTotal)}`
+                  ? `Sacola, ${scopedCartItemCount} ${scopedCartItemCount === 1 ? 'item' : 'itens'}${hideCartTotal ? '' : `, ${formatCurrency(cartTotal)}`}`
                   : item.label
               }
-              onClick={item.key === 'catalog' ? handleCatalogClick : undefined}
+              aria-haspopup={opensHere ? 'dialog' : undefined}
+              data-no-progress={opensHere || undefined}
+              onClick={
+                item.key === 'catalog'
+                  ? handleCatalogClick
+                  : opensWindow
+                    ? handleCartClick
+                    : undefined
+              }
               // O cardápio restaura a própria posição na lista ao voltar.
-              scroll={item.key === 'catalog' ? false : undefined}
+              scroll={item.key === 'catalog' || opensWindow ? false : undefined}
             >
               <StorefrontNavItemContent
                 active={active}
                 cartItemCount={scopedCartItemCount}
                 cartTotal={cartTotal}
                 hasOrders={hasOrders}
+                hideCartTotal={hideCartTotal}
                 icon={item.icon}
                 itemKey={item.key}
                 label={item.label}

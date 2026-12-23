@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Bell, BellOff, LoaderCircle } from 'lucide-react';
 import type { OrderStatus } from '@prisma/client';
 
+import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import { Button } from '@/components/ui/button';
 import { base64UrlToUint8Array, sha256Hex } from '@/lib/web-push/base64url';
 import { MERCHANT_PUSH_ACTIVE_STORAGE_KEY } from '@/lib/web-push/merchant-badge';
@@ -48,6 +49,7 @@ export function OrderPushSubscription({
   publicVapidKey?: string | null;
   status: OrderStatus;
 }) {
+  const newLook = useStorefrontNewLook();
   const [state, setState] = useState<PushState>('idle');
   const [message, setMessage] = useState<string | null>(null);
   const terminal = status === 'DELIVERED' || status === 'CANCELLED';
@@ -164,6 +166,36 @@ export function OrderPushSubscription({
   if (state === 'unsupported' || terminal) return null;
 
   const busy = state === 'requesting' || state === 'subscribing' || state === 'disabling';
+
+  if (newLook) {
+    return (
+      <div className="storefront-order-push" aria-live="polite">
+        {state === 'enabled' ? <Bell aria-hidden="true" /> : <BellOff aria-hidden="true" />}
+        <div>
+          <p>
+            {state === 'enabled'
+              ? 'Você será avisado neste aparelho quando o pedido mudar.'
+              : state === 'denied'
+                ? 'Os avisos estão bloqueados nas configurações do navegador.'
+                : 'Avisar neste aparelho quando o pedido mudar'}
+          </p>
+          {message && <p role="status">{message}</p>}
+        </div>
+        {state !== 'denied' && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void (state === 'enabled' ? disable() : enable())}
+          >
+            {busy && <LoaderCircle className="animate-spin" aria-hidden="true" />}
+            {state === 'enabled' ? 'Desativar' : busy ? 'Aguarde…' : 'Ativar'}
+          </Button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="border-tinta/10 bg-papel mt-4 rounded-xl border p-3.5" aria-live="polite">
       <div className="flex items-start gap-3">

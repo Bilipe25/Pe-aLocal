@@ -1,0 +1,234 @@
+'use client';
+
+import * as Dialog from '@radix-ui/react-dialog';
+import { Bike, ChevronRight, MapPin, Store, X } from 'lucide-react';
+import { useRef } from 'react';
+
+import type { CartFulfillment } from '@/hooks/use-cart-fulfillment';
+import { formatCurrency } from '@/lib/utils';
+import type { PublicDeliveryZoneDto } from '@/types/storefront';
+
+function joinDetails(...parts: Array<string | false | null | undefined>) {
+  return parts.filter(Boolean).join(' · ');
+}
+
+export function feeLabel(fee: number) {
+  return fee === 0 ? 'Grátis' : formatCurrency(fee);
+}
+
+interface CartFulfillmentSectionProps {
+  fulfillment: CartFulfillment;
+  /** Taxa confirmada pelo servidor; `null` enquanto confirma ou sem bairro. */
+  confirmedFee: number | null;
+  /** A sacola já ganhou frete grátis: vale para qualquer bairro. */
+  freeDelivery: boolean;
+  /** A loja deixou de atender o bairro escolhido. */
+  zoneUnavailable: boolean;
+  /** O endereço salvo já define a região: mostra só entrega ou retirada. */
+  hidePlace?: boolean;
+  sheetOpen: boolean;
+  onSheetOpenChange: (open: boolean) => void;
+  onAnnounce: (message: string) => void;
+}
+
+/** "Entrega ou retirada" no topo da sacola, com o bairro logo abaixo. */
+export function CartFulfillmentSection({
+  fulfillment,
+  confirmedFee,
+  freeDelivery,
+  zoneUnavailable,
+  hidePlace = false,
+  sheetOpen,
+  onSheetOpenChange,
+  onAnnounce,
+}: CartFulfillmentSectionProps) {
+  const sectionRef = useRef<HTMLElement>(null);
+  const { modality, needsZone, feeDependsOnAddress, options, zone } = fulfillment;
+  const canChooseModality = options.deliveryEnabled && options.pickupEnabled;
+  const byZone = options.deliveryFeeMode === 'ZONES';
+  const zoneFee = (fee: number) => feeLabel(freeDelivery ? 0 : fee);
+
+  function chooseModality(next: 'DELIVERY' | 'PICKUP') {
+    if (next === modality) return;
+    fulfillment.setModality(next);
+    onAnnounce(next === 'PICKUP' ? 'Retirada na loja, sem taxa.' : 'Entrega escolhida.');
+  }
+
+  function chooseZone(next: PublicDeliveryZoneDto) {
+    fulfillment.setZone(next.id);
+    onSheetOpenChange(false);
+    onAnnounce(`Entrega em ${next.name}. Taxa: ${zoneFee(next.fee)}.`);
+  }
+
+  return (
+    <section
+      ref={sectionRef}
+      className="storefront-cart-fulfillment"
+      aria-label="Como quer receber"
+      data-modality={modality}
+    >
+      {canChooseModality && (
+        <div className="storefront-cart-modality" role="group" aria-label="Entrega ou retirada">
+          <button
+            type="button"
+            aria-pressed={modality === 'DELIVERY'}
+            onClick={() => chooseModality('DELIVERY')}
+          >
+            <Bike aria-hidden="true" />
+            Entrega
+          </button>
+          <button
+            type="button"
+            aria-pressed={modality === 'PICKUP'}
+            onClick={() => chooseModality('PICKUP')}
+          >
+            <Store aria-hidden="true" />
+            Retirada <small>grátis</small>
+          </button>
+        </div>
+      )}
+
+      {hidePlace ? null : modality === 'PICKUP' ? (
+        <div className="storefront-cart-place">
+          <MapPin aria-hidden="true" />
+          <span>
+            <strong>{options.pickupAddress ?? 'Retirada na loja'}</strong>
+            <span>Você busca na loja · sem taxa</span>
+          </span>
+          {options.pickupMapHref && (
+            <a href={options.pickupMapHref} target="_blank" rel="noopener noreferrer">
+              Ver mapa<span className="sr-only"> (abre em outra página)</span>
+            </a>
+          )}
+        </div>
+      ) : byZone ? (
+        <button
+          type="button"
+          className={['storefront-cart-place', (needsZone || zoneUnavailable) && 'is-missing']
+            .filter(Boolean)
+            .join(' ')}
+          aria-haspopup="dialog"
+          data-cart-place
+          onClick={() => onSheetOpenChange(true)}
+        >
+          <MapPin aria-hidden="true" />
+          <span>
+            <strong>{zone ? zone.name : 'Escolha seu bairro'}</strong>
+            <span>
+              {zone && zoneUnavailable
+                ? 'Sem entrega neste bairro agora'
+                : zone
+                  ? joinDetails(
+                      options.estimatedTime && (zone.estimatedTime ?? options.estimatedTime),
+                      confirmedFee === null ? zoneFee(zone.fee) : feeLabel(confirmedFee),
+                    )
+                  : joinDetails(
+                      options.estimatedTime,
+                      freeDelivery
+                        ? 'entrega grátis'
+                        : options.minDeliveryFee === 0
+                          ? 'entrega grátis em alguns bairros'
+                          : `a partir de ${formatCurrency(options.minDeliveryFee)}`,
+                    )}
+            </span>
+          </span>
+          {zone ? <em>Trocar</em> : <ChevronRight aria-hidden="true" />}
+        </button>
+      ) : (
+        <div className="storefront-cart-place">
+          <MapPin aria-hidden="true" />
+          <span>
+            <strong>Entrega no seu endereço</strong>
+            <span>
+              {joinDetails(
+                options.estimatedTime,
+                feeDependsOnAddress
+                  ? 'taxa calculada pelo CEP'
+                  : feeLabel(confirmedFee ?? options.minDeliveryFee),
+              )}
+            </span>
+          </span>
+        </div>
+      )}
+
+      {byZone && (
+        <Dialog.Root open={sheetOpen} onOpenChange={onSheetOpenChange}>
+          <Dialog.Portal
+            container={
+              typeof document === 'undefined'
+                ? undefined
+                : document.querySelector<HTMLElement>('.storefront-theme')
+            }
+          >
+            <Dialog.Overlay className="storefront-zone-overlay" />
+            <Dialog.Content
+              className="storefront-zone-sheet"
+              onCloseAutoFocus={(event) => {
+                // Quem abriu pode ter sumido (o botão muda depois da escolha).
+                event.preventDefault();
+                const section = sectionRef.current;
+                (
+                  section?.querySelector<HTMLElement>('[data-cart-place]') ??
+                  section?.querySelector<HTMLElement>('[aria-pressed="true"]')
+                )?.focus();
+              }}
+            >
+              <header>
+                <div>
+                  <Dialog.Title>Onde vamos entregar?</Dialog.Title>
+                  <Dialog.Description>A taxa depende da região.</Dialog.Description>
+                </div>
+                <Dialog.Close aria-label="Fechar lista de bairros">
+                  <X aria-hidden="true" />
+                </Dialog.Close>
+              </header>
+              <div className="storefront-zone-scroll">
+                <ul>
+                  {options.deliveryZones.map((candidate) => {
+                    const details = joinDetails(
+                      options.estimatedTime && candidate.estimatedTime,
+                      (candidate.minOrderValue ?? 0) > options.minOrderValue &&
+                        `pedido mínimo ${formatCurrency(candidate.minOrderValue!)}`,
+                    );
+                    return (
+                      <li key={candidate.id}>
+                        <button
+                          type="button"
+                          aria-pressed={candidate.id === zone?.id}
+                          onClick={() => chooseZone(candidate)}
+                        >
+                          <i aria-hidden="true" />
+                          <span>
+                            <strong>{candidate.name}</strong>
+                            {details && <span>{details}</span>}
+                          </span>
+                          <b>{zoneFee(candidate.fee)}</b>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {options.pickupEnabled && (
+                  <div className="storefront-zone-pickup">
+                    <strong>Seu bairro não está na lista?</strong>
+                    <p>Dá para pedir e buscar na loja, sem taxa.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        chooseModality('PICKUP');
+                        onSheetOpenChange(false);
+                      }}
+                    >
+                      <Store aria-hidden="true" />
+                      Retirar na loja
+                    </button>
+                  </div>
+                )}
+              </div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      )}
+    </section>
+  );
+}

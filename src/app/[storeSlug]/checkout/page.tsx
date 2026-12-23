@@ -3,12 +3,15 @@ import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
+
+import { storefrontCartHref } from '@/features/storefront/cart-window';
 import { storefrontDeliveryOffer } from '@/domain/delivery/storefront-offer';
 import { formatPhone } from '@/lib/brazil';
 
 import { CheckoutFormLoader } from '@/components/storefront/checkout-form-loader';
 import { StorePurchaseHeader } from '@/components/storefront/store-purchase-header';
 import { StoreClosedBanner } from '@/components/storefront/store-closed-banner';
+import { getPublicCartFulfillment } from '@/server/queries/public-cart-fulfillment';
 import {
   getPublicDeliveryZones,
   getPublicPurchaseStoreBySlug,
@@ -18,7 +21,16 @@ import {
   getConsumerStoreScope,
   getCurrentConsumer,
 } from '@/server/services/consumer-auth.service';
+import {
+  getStorefrontDeviceCookieName,
+  isStorefrontDeviceToken,
+} from '@/server/services/customer-device-recognition.service';
 import { getConsumerLoyaltyState } from '@/server/services/loyalty.service';
+import {
+  isStorefrontCartFulfillmentEnabled,
+  isStorefrontCartWindowEnabled,
+  isStorefrontOnePageCheckoutEnabled,
+} from '@/server/storefront-new-look';
 
 interface CheckoutPageProps {
   params: Promise<{ storeSlug: string }>;
@@ -63,6 +75,9 @@ function parseCouponCode(value?: string) {
 
 export default async function CheckoutPage({ params, searchParams }: CheckoutPageProps) {
   const [{ storeSlug }, query] = await Promise.all([params, searchParams]);
+  // Não depende da loja: começa junto para o checkout abrir mais rápido.
+  const consumerScopePromise = getConsumerStoreScope(storeSlug);
+  consumerScopePromise.catch(() => undefined);
   const store = await getPublicPurchaseStoreBySlug(storeSlug);
 
   if (!store) notFound();
@@ -89,9 +104,16 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
   const logoUrl = store.customization.assets.logo?.url ?? store.logoUrl;
   const logoAssetId = store.customization.assets.logo?.id ?? null;
   // Áreas de entrega e conta do cliente não dependem uma da outra.
-  const [deliveryZones, consumerScope] = await Promise.all([
+  const [deliveryZones, consumerScope, fulfillmentOptions] = await Promise.all([
     store.settings.deliveryEnabled ? getPublicDeliveryZones(store.id) : Promise.resolve([]),
-    getConsumerStoreScope(store.slug),
+    consumerScopePromise,
+    isStorefrontCartFulfillmentEnabled(store.slug)
+      ? getPublicCartFulfillment({
+          id: store.id,
+          slug: store.slug,
+          acceptingOrders: store.availability.acceptingOrders,
+        })
+      : null,
   ]);
   const deliveryEnabled = storefrontDeliveryOffer(store.settings, deliveryZones).deliveryEnabled;
   const consumer = consumerScope?.entitlement?.consumerIdentityEnabled
@@ -116,11 +138,13 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
       })
     : null;
 
+  const onePage = isStorefrontOnePageCheckoutEnabled(store.slug) ? fulfillmentOptions : null;
+
   return (
     <div className="storefront-checkout-page">
       <div className="storefront-checkout-shell">
         <StorePurchaseHeader
-          backHref={`/${store.slug}/cart`}
+          backHref={storefrontCartHref(store.slug, isStorefrontCartWindowEnabled(store.slug))}
           backLabel="Voltar para a sacola"
           title="Finalizar pedido"
           storeName={store.name}
@@ -147,6 +171,19 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
               paymentConfig={store.paymentConfig}
               deliveryZones={deliveryZones}
               deliveryFeeMode={store.settings.deliveryFeeMode}
+              cartFulfillment={
+                fulfillmentOptions && {
+                  pickupAddress: fulfillmentOptions.pickupAddress,
+                  pickupMapHref: fulfillmentOptions.pickupMapHref,
+                }
+              }
+              onePage={onePage}
+              expectsDeviceRecognition={
+                onePage !== null &&
+                isStorefrontDeviceToken(
+                  (await cookies()).get(getStorefrontDeviceCookieName())?.value,
+                )
+              }
               storeName={store.name}
               storeCity={store.address?.city ?? ''}
               storeState={store.address?.state ?? ''}

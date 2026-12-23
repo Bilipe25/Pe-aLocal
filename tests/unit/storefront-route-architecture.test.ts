@@ -76,13 +76,31 @@ describe('arquitetura de navegação do storefront', () => {
     expect(css).toMatch(/\.storefront-skeleton-block[\s\S]*animation: none !important/);
   });
 
+  it('mantém o cardápio estático com a sacola em janela', () => {
+    const catalogPage = read('(tabs)/(catalog)/page.tsx');
+    const island = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/storefront/storefront-catalog-island.tsx'),
+      'utf8',
+    );
+
+    // `?sacola=1` é lido só no navegador; no servidor tiraria o cardápio do cache.
+    expect(catalogPage).toContain('export const revalidate = 60');
+    const catalogCode = catalogPage.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
+    expect(catalogCode).not.toMatch(/searchParams|cookies\(|headers\(/);
+    expect(island).toMatch(/<Suspense fallback=\{null\}>\s*<StorefrontCartWindow/);
+    expect(island).not.toContain('useSearchParams');
+  });
+
   it('libera conteúdo estático antes dos dados secundários das abas', () => {
     const cartPage = read('(tabs)/cart/page.tsx');
     const ordersPage = read('(tabs)/orders/page.tsx');
     const morePage = read('(tabs)/mais/page.tsx');
 
-    expect(cartPage).toContain('const comboOffersPromise = getPublicOffers');
-    expect(cartPage).not.toContain('const offers = await getPublicOffers');
+    expect(cartPage).toContain('const offersPromise = getPublicOffers');
+    expect(cartPage).toContain('comboOffers={comboOffersPromise}');
+    expect(cartPage).not.toContain('await getPublicOffers');
+    expect(cartPage).not.toContain('await offersPromise');
+    expect(cartPage).not.toContain('await comboOffersPromise');
     expect(ordersPage).toContain('<StorePurchaseHeader');
     expect(ordersPage).toContain(
       '<Suspense fallback={<StorefrontOrdersContentLoading standalone />}>',

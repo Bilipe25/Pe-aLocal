@@ -173,12 +173,18 @@ describe('queries públicas da loja', () => {
       availability: { acceptingOrders: true },
       customization: { assets: { logo: null } },
     });
-    expect(mocks.storeFindUnique.mock.calls[0]?.[0]?.select).not.toHaveProperty('description');
-    expect(mocks.storeFindUnique.mock.calls[0]?.[0]?.select).not.toHaveProperty('openingHours');
-    expect(mocks.storeFindUnique.mock.calls[0]?.[0]?.select).toHaveProperty('entitlement');
-    expect(mocks.storeFindUnique.mock.calls[0]?.[0]?.select).toHaveProperty(
-      'paymentProviderConnections',
+    // A moldura cacheada é lida antes, só para o horário não esperar esta consulta.
+    const [shellSelect, purchaseSelect] = mocks.storeFindUnique.mock.calls.map(
+      ([query]) => query.select,
     );
+    expect(mocks.storeFindUnique).toHaveBeenCalledTimes(2);
+    expect(shellSelect).not.toHaveProperty('entitlement');
+    expect(shellSelect).not.toHaveProperty('paymentProviderConnections');
+    expect(purchaseSelect).not.toHaveProperty('description');
+    expect(purchaseSelect).not.toHaveProperty('openingHours');
+    expect(purchaseSelect).toHaveProperty('entitlement');
+    expect(purchaseSelect).toHaveProperty('paymentProviderConnections');
+    expect(mocks.getEffectiveStoreAvailabilityForTenant).toHaveBeenCalledOnce();
     expect(mocks.listPublicStoreBanners).not.toHaveBeenCalled();
     expect(mocks.findActivePrimaryStoreDomain).not.toHaveBeenCalled();
   });

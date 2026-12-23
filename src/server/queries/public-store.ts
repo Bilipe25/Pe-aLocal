@@ -751,10 +751,18 @@ async function getPublicPurchaseStoreBySlugForRequest(slug: string) {
   // A conexão do provedor pode mudar por OAuth, refresh ou webhook sem passar
   // por uma action da loja. Esta leitura permanece dinâmica para que a forma
   // anunciada no checkout seja sempre a mesma que o servidor aceitará.
-  const store = await getPurchaseStoreFromDb(slug);
+  // A moldura cacheada já tem o id da loja: o horário é lido junto, não depois.
+  const shell = await getPublicStoreShellBySlug(slug);
+  const [store, shellAvailability] = await Promise.all([
+    getPurchaseStoreFromDb(slug),
+    shell ? getEffectiveStoreAvailabilityForTenant(shell.tenantId, shell.id) : null,
+  ]);
   if (!store) return null;
 
-  const availability = await getEffectiveStoreAvailabilityForTenant(store.tenantId, store.id);
+  const availability =
+    shellAvailability && shell?.id === store.id
+      ? shellAvailability
+      : await getEffectiveStoreAvailabilityForTenant(store.tenantId, store.id);
   const scheduling = await resolvePublicScheduling(store, availability);
   return { ...store, availability, scheduling };
 }

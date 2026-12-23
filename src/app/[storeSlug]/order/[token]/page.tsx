@@ -1,6 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { summarizeAdjustments } from '@/lib/checkout/adjustment-summary';
 import { MapPin, MessageCircle, Receipt } from 'lucide-react';
+import Link from 'next/link';
 import {
   getOrderByPublicToken,
   isPublicOrderTokenExpired,
@@ -31,6 +32,8 @@ import {
 } from '@/server/services/customer-order-tracking.service';
 import { getPublicVapidKey } from '@/lib/web-push/config';
 import { storeWhatsappUrl } from '@/lib/storefront/whatsapp';
+import { OrderDetailsCard } from '@/components/storefront/order-details-card';
+import { isStorefrontNewLookEnabled } from '@/server/storefront-new-look';
 import { getOrderReviewByPublicToken } from '@/server/services/order-review.service';
 
 export const dynamic = 'force-dynamic';
@@ -185,6 +188,157 @@ export default async function OrderPage({ params }: OrderPageProps) {
     `Olá! Sobre o pedido #${String(order.orderNumber).padStart(4, '0')} na ${order.store.name}.`,
   );
 
+  const onlinePix =
+    order.payment?.provider === 'MERCADO_PAGO' &&
+    order.paymentStatus === 'PENDING' &&
+    order.mercadoPagoPayment ? (
+      <OnlinePixPayment
+        storeSlug={order.store.slug}
+        publicToken={order.publicToken}
+        timeZone={order.store.timeZone}
+        amount={order.total}
+        storeName={order.store.name}
+        initialPayment={{
+          creationStatus: order.mercadoPagoPayment.creationStatus,
+          qrCode: order.mercadoPagoPayment.qrCode,
+          ticketUrl: order.mercadoPagoPayment.ticketUrl,
+          expiresAt: order.mercadoPagoPayment.expiresAt?.toISOString() ?? null,
+        }}
+      />
+    ) : null;
+  const manualPix =
+    order.paymentMethod === 'PIX' &&
+    order.payment?.provider === null &&
+    ['PENDING', 'CUSTOMER_REPORTED_PAID'].includes(order.paymentStatus) ? (
+      <PixPaymentInfo
+        pixKeyType={order.store.settings?.pixKeyType ?? null}
+        pixKey={order.store.settings?.pixKey ?? null}
+        pixRecipient={order.store.settings?.pixRecipient ?? null}
+        pixBank={order.store.settings?.pixBank ?? null}
+        pixInstructions={order.store.settings?.pixInstructions ?? null}
+        total={order.total}
+        orderNumber={order.orderNumber}
+        storeWhatsapp={order.store.whatsapp}
+        storeName={order.store.name}
+        publicToken={order.publicToken}
+        paymentStatus={order.paymentStatus}
+        pixPayload={pixPayload}
+        pixQrSvg={pixPayload ? qrSvg(pixPayload) : null}
+      />
+    ) : null;
+  const tracking = (
+    <CustomerOrderTracking
+      publicToken={order.publicToken}
+      storeSlug={order.store.slug}
+      channelName={trackingChannel}
+      timeZone={order.store.timeZone}
+      initialState={initialTrackingState}
+      publicVapidKey={getPublicVapidKey()}
+      automaticPayment={order.payment?.provider === 'MERCADO_PAGO'}
+      storeWhatsapp={order.store.whatsapp}
+      storeName={order.store.name}
+      storeId={order.storeId}
+      placedAt={order.createdAt.toISOString()}
+      paymentShownAbove={Boolean(onlinePix)}
+      initialReview={
+        order.status === 'DELIVERED'
+          ? await getOrderReviewByPublicToken(order.publicToken, order.store.slug)
+          : null
+      }
+    />
+  );
+  const claimPanel =
+    order.store.entitlement?.consumerIdentityEnabled &&
+    order.status === 'DELIVERED' &&
+    (await canOfferOrderClaim(order.id)) ? (
+      <ConsumerAuthPanel
+        storeSlug={order.store.slug}
+        storeName={order.store.name}
+        purpose="ORDER_CLAIM"
+        trackingToken={order.publicToken}
+        verificationMethod={getConsumerVerificationMethod()}
+      />
+    ) : null;
+  const mapHref = pickupAddress
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pickupAddress)}`
+    : null;
+
+  if (isStorefrontNewLookEnabled(order.store.slug)) {
+    // Falta pagar: o Pix vem antes de tudo. Depois disso, o andamento é o principal.
+    const paymentFirst =
+      Boolean(onlinePix) ||
+      (Boolean(manualPix) &&
+        order.paymentStatus === 'PENDING' &&
+        (order.status === 'PENDING' || order.status === 'AWAITING_PAYMENT'));
+    // Pix em aberto: o cartão dele muda sozinho, e um texto fixo aqui o contradiria.
+    // Cancelado sem pagar: "pendente" pareceria uma cobrança.
+    const paymentDetail =
+      onlinePix || (order.status === 'CANCELLED' && order.paymentStatus === 'PENDING')
+        ? null
+        : (paymentWhenLabel(order) ??
+          getPublicPaymentStatusLabel({
+            paymentStatus: order.paymentStatus,
+            provider: order.payment?.provider ?? null,
+            cancellationReasonCode: order.cancellationReasonCode,
+          }));
+    const payment = paymentDetail?.startsWith('Pix ')
+      ? paymentDetail
+      : [paymentMap[order.paymentMethod], paymentDetail?.toLowerCase()].filter(Boolean).join(' · ');
+    const change =
+      order.paymentMethod === 'CASH' && order.changeFor
+        ? ` · troco para ${formatCurrency(order.changeFor)}`
+        : '';
+    return (
+      <CustomerOrderAccessBoundary storeSlug={order.store.slug}>
+        <div className="storefront-page-bottom-safe storefront-order-page">
+          <StorePurchaseHeader
+            backHref={`/${order.store.slug}/orders`}
+            backLabel="Voltar para meus pedidos"
+            title={`Pedido #${order.orderNumber}`}
+            storeName={store.name}
+          />
+          <main className="storefront-tracking-main">
+            {paymentFirst && (onlinePix ?? manualPix)}
+            {tracking}
+            {!paymentFirst && manualPix}
+            <OrderDetailsCard
+              modality={order.modality}
+              place={
+                order.modality === 'DELIVERY'
+                  ? `Entrega · ${order.deliveryAddress ?? 'endereço combinado com a loja'}`
+                  : order.modality === 'DINE_IN'
+                    ? (order.diningTableLabelSnapshot ?? 'No salão')
+                    : `Retirada · ${pickupAddress ?? 'na loja'}`
+              }
+              mapHref={mapHref}
+              paymentMethod={order.paymentMethod}
+              payment={`${payment}${change}`}
+              items={order.items}
+              subtotal={order.subtotal}
+              deliveryFee={order.deliveryFee}
+              discounts={
+                order.discount === 0
+                  ? []
+                  : discountRows.length > 0
+                    ? discountRows.map((row) => ({
+                        key: row.key,
+                        label: row.type === 'FREE_DELIVERY' ? 'Entrega grátis' : row.label,
+                        amount: row.amount,
+                      }))
+                    : [{ key: 'discount', label: 'Descontos', amount: order.discount }]
+              }
+              total={order.total}
+            />
+            {claimPanel}
+            <Link href={`/${order.store.slug}`} className="storefront-order-menu-link">
+              Voltar ao cardápio
+            </Link>
+          </main>
+        </div>
+      </CustomerOrderAccessBoundary>
+    );
+  }
+
   return (
     <CustomerOrderAccessBoundary storeSlug={order.store.slug}>
       <div className="storefront-page-bottom-safe">
@@ -198,62 +352,12 @@ export default async function OrderPage({ params }: OrderPageProps) {
         />
 
         <main className="storefront-tracking-main">
-          <CustomerOrderTracking
-            publicToken={order.publicToken}
-            storeSlug={order.store.slug}
-            channelName={trackingChannel}
-            timeZone={order.store.timeZone}
-            initialState={initialTrackingState}
-            publicVapidKey={getPublicVapidKey()}
-            automaticPayment={order.payment?.provider === 'MERCADO_PAGO'}
-            storeWhatsapp={order.store.whatsapp}
-            storeName={order.store.name}
-            storeId={order.storeId}
-            initialReview={
-              order.status === 'DELIVERED'
-                ? await getOrderReviewByPublicToken(order.publicToken, order.store.slug)
-                : null
-            }
-          />
+          {tracking}
 
-          {order.payment?.provider === 'MERCADO_PAGO' &&
-            order.paymentStatus === 'PENDING' &&
-            order.mercadoPagoPayment && (
-              <OnlinePixPayment
-                storeSlug={order.store.slug}
-                publicToken={order.publicToken}
-                timeZone={order.store.timeZone}
-                amount={order.total}
-                storeName={order.store.name}
-                initialPayment={{
-                  creationStatus: order.mercadoPagoPayment.creationStatus,
-                  qrCode: order.mercadoPagoPayment.qrCode,
-                  ticketUrl: order.mercadoPagoPayment.ticketUrl,
-                  expiresAt: order.mercadoPagoPayment.expiresAt?.toISOString() ?? null,
-                }}
-              />
-            )}
+          {onlinePix}
 
           {/* Pix Instructions */}
-          {order.paymentMethod === 'PIX' &&
-            order.payment?.provider === null &&
-            ['PENDING', 'CUSTOMER_REPORTED_PAID'].includes(order.paymentStatus) && (
-              <PixPaymentInfo
-                pixKeyType={order.store.settings?.pixKeyType ?? null}
-                pixKey={order.store.settings?.pixKey ?? null}
-                pixRecipient={order.store.settings?.pixRecipient ?? null}
-                pixBank={order.store.settings?.pixBank ?? null}
-                pixInstructions={order.store.settings?.pixInstructions ?? null}
-                total={order.total}
-                orderNumber={order.orderNumber}
-                storeWhatsapp={order.store.whatsapp}
-                storeName={order.store.name}
-                publicToken={order.publicToken}
-                paymentStatus={order.paymentStatus}
-                pixPayload={pixPayload}
-                pixQrSvg={pixPayload ? qrSvg(pixPayload) : null}
-              />
-            )}
+          {manualPix}
 
           {/* Resumo dos Itens */}
           <section className="storefront-tracking-card">
@@ -390,17 +494,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
           ) : null}
           {/* Só depois da entrega, com o envio de código ligado e se a ficha
               ainda não tem conta (o servidor recusa a ligação nos outros casos). */}
-          {order.store.entitlement?.consumerIdentityEnabled &&
-          order.status === 'DELIVERED' &&
-          (await canOfferOrderClaim(order.id)) ? (
-            <ConsumerAuthPanel
-              storeSlug={order.store.slug}
-              storeName={order.store.name}
-              purpose="ORDER_CLAIM"
-              trackingToken={order.publicToken}
-              verificationMethod={getConsumerVerificationMethod()}
-            />
-          ) : null}
+          {claimPanel}
         </main>
       </div>
     </CustomerOrderAccessBoundary>

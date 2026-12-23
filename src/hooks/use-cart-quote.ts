@@ -20,6 +20,8 @@ interface UseCartQuoteInput {
   quoteEndpoint?: string;
   /** Horário agendado usado na prévia quando a loja está fechada e aceita agendamento. */
   scheduledFor?: string | null;
+  /** Região escolhida na sacola, para a taxa e o total já saírem certos. */
+  deliveryZoneId?: string | null;
 }
 
 function responseErrorMessage(payload: unknown) {
@@ -43,8 +45,12 @@ export function useCartQuote({
   enabled = true,
   quoteEndpoint,
   scheduledFor,
+  deliveryZoneId,
 }: UseCartQuoteInput) {
   const [quote, setQuote] = useState<CheckoutQuoteDto | null>(null);
+  const [quotedItems, setQuotedItems] = useState<CartItem[]>([]);
+  const [quotedModality, setQuotedModality] = useState<CartFulfillmentModality | null>(null);
+  const itemsRef = useRef(items);
   const [status, setStatus] = useState<CartQuoteStatus>('idle');
   const [error, setError] = useState<string | null>(null);
   const [resolvedRequestKey, setResolvedRequestKey] = useState<string | null>(null);
@@ -59,13 +65,18 @@ export function useCartQuote({
     const normalizedCouponCode = couponCode?.trim().toUpperCase();
     return {
       ...(modality === 'DINE_IN' ? {} : { modality }),
+      ...(modality === 'DELIVERY' && deliveryZoneId ? { deliveryZoneId } : {}),
       couponCode: normalizedCouponCode || undefined,
       ...(modality !== 'DINE_IN' && scheduledFor ? { scheduledFor } : {}),
       items: items.map(cartItemToCheckoutLine),
     };
-  }, [couponCode, items, modality, scheduledFor]);
+  }, [couponCode, deliveryZoneId, items, modality, scheduledFor]);
   const requestKey = useMemo(() => JSON.stringify(requestBody), [requestBody]);
   const canRequest = enabled && items.length > 0;
+
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   useEffect(() => {
     if (!canRequest) {
@@ -106,6 +117,8 @@ export function useCartQuote({
         if (!response.ok) throw new Error(responseErrorMessage(payload));
         if (controller.signal.aborted) return;
         setQuote(payload as CheckoutQuoteDto);
+        setQuotedItems(itemsRef.current);
+        setQuotedModality(modality);
         setStatus('success');
         setError(null);
         successfulRequestKeyRef.current = requestKey;
@@ -125,7 +138,7 @@ export function useCartQuote({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [canRequest, quoteEndpoint, requestKey, retryKey, revision, storeSlug]);
+  }, [canRequest, modality, quoteEndpoint, requestKey, retryKey, revision, storeSlug]);
 
   useEffect(() => {
     if (!canRequest) return;
@@ -162,6 +175,11 @@ export function useCartQuote({
 
   return {
     ...visibleState,
+    /** Última resposta confirmada e os itens dela, para estimar enquanto a próxima não chega. */
+    lastQuote: quote,
+    quotedItems,
+    /** `false` quando a última resposta era para outro modo: as ofertas podem mudar. */
+    lastQuoteMatchesModality: quote === null || quotedModality === modality,
     retry: () => {
       setResolvedRequestKey(null);
       setRetryKey((current) => current + 1);

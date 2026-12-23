@@ -9,6 +9,7 @@ import { ProductCard } from '@/components/storefront/product-card';
 import { useLiveOffers } from '@/hooks/use-live-offers';
 import { productPromotionPrices } from '@/features/storefront/offer-presentation';
 import { useOptionalStorefrontClientState } from '@/components/storefront/storefront-client-state-provider';
+import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import type { StoreCustomizationConfig } from '@/schemas/customization';
 import { useFavoritesStore } from '@/stores/favorites-store';
 import type { PublicStorefrontCategoryDto, PublicStorefrontOfferDto } from '@/types/storefront';
@@ -33,6 +34,7 @@ export function StorefrontFavorites({
   offers: initialOffers,
 }: StorefrontFavoritesProps) {
   const { navigate } = useNavigationTransition();
+  const newLook = useStorefrontNewLook();
   const offers = useLiveOffers(storeSlug, initialOffers);
   const promotionalPrices = productPromotionPrices(offers);
   const shellState = useOptionalStorefrontClientState();
@@ -83,7 +85,9 @@ export function StorefrontFavorites({
         <p>
           {hasUnavailableFavorites
             ? 'Os produtos que você salvou não estão disponíveis no cardápio neste momento.'
-            : 'Use o coração no cardápio para guardar seus preferidos.'}
+            : newLook
+              ? 'Abra um produto e toque no coração para guardar seus preferidos.'
+              : 'Use o coração no cardápio para guardar seus preferidos.'}
         </p>
         <Link href={`/${storeSlug}`}>Ver cardápio</Link>
       </div>
@@ -108,6 +112,7 @@ export function StorefrontFavorites({
           imageUrl={product.imageUrl}
           imageAssetId={product.imageAssetId}
           onClick={() => navigate(`/${storeSlug}#product-${product.id}`)}
+          onQuickAdd={newLook ? () => navigate(`/${storeSlug}#product-${product.id}`) : undefined}
           disabled={product.isSoldOut}
           showImage={customization.layout.showProductImages}
           showBadges={customization.layout.showProductBadges}

@@ -2,6 +2,8 @@
 
 import { RotateCcw } from 'lucide-react';
 
+import { RepeatOrderCard } from '@/components/storefront/repeat-order-card';
+import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import {
   REPEAT_ORDER_BUSY_LABEL,
   REPEAT_ORDER_LABEL,
@@ -26,10 +28,35 @@ export function ConsumerRepurchaseSection(props: {
     storeSlug: props.storeSlug,
   });
 
+  const newLook = useStorefrontNewLook();
+
   const cards = [
     ...(props.shortcuts.usual ? [{ shortcut: props.shortcuts.usual, title: 'Seu de sempre' }] : []),
     ...props.shortcuts.frequent.map((shortcut) => ({ shortcut, title: 'Pedido frequente' })),
   ];
+
+  if (newLook) {
+    return (
+      <section className="storefront-repeat-section" aria-labelledby="consumer-repurchase-title">
+        <h2 id="consumer-repurchase-title">Peça de novo</h2>
+        <div className="storefront-repeat-track">
+          {cards.map(({ shortcut, title }) => (
+            <RepeatOrderCard
+              key={shortcut.orderId}
+              orderNumber={shortcut.orderNumber}
+              items={shortcut.items}
+              extraItemsCount={shortcut.extraItemsCount}
+              detail={`${title} · ${shortcut.occurrences} vezes`}
+              busy={busyKey === shortcut.orderId}
+              disabled={busyKey !== null}
+              onRepeat={() => void repeat({ orderId: shortcut.orderId }, shortcut.orderId)}
+            />
+          ))}
+        </div>
+        {dialog}
+      </section>
+    );
+  }
 
   return (
     <section className="my-3 px-4 sm:my-4 sm:px-6" aria-labelledby="consumer-repurchase-title">

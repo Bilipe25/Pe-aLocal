@@ -144,7 +144,7 @@ export function CustomerRecognitionDialog({
                         ) : null}
                         {address.requiresDeliveryZoneSelection ? (
                           <span className="text-text-muted mt-1 block text-xs">
-                            Confirme a região atendida na próxima etapa.
+                            Depois, confirme a região atendida.
                           </span>
                         ) : null}
                       </span>

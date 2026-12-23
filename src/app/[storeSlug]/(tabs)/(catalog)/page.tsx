@@ -11,7 +11,9 @@ import {
   getPublicStoreAvailabilityInput,
   getPublicStoreSnapshotBySlug,
 } from '@/server/queries/public-store';
+import { getPublicCartFulfillment } from '@/server/queries/public-cart-fulfillment';
 import { getPublicLoyaltyPromise } from '@/server/queries/public-loyalty';
+import { isStorefrontCartWindowEnabled } from '@/server/storefront-new-look';
 
 /**
  * Vitrine estática com revalidação incremental (ISR).
@@ -52,13 +54,23 @@ export default async function StorePage({ params }: StorePageProps) {
     redirect(`/${store.slug}`);
   }
 
-  const [categories, deliveryZones, offers, availability, loyalty] = await Promise.all([
-    getPublicCatalog(store.id, store.tenantId, store.customization.categoryImages, store.timeZone),
-    store.settings?.deliveryEnabled ? getPublicDeliveryZones(store.id) : Promise.resolve([]),
-    getPublicOffers(store.id, store.tenantId, store.timeZone),
-    getPublicStoreAvailabilityInput(store),
-    getPublicLoyaltyPromise(store.id, store.tenantId),
-  ]);
+  const [categories, deliveryZones, offers, availability, loyalty, cartFulfillment] =
+    await Promise.all([
+      getPublicCatalog(
+        store.id,
+        store.tenantId,
+        store.customization.categoryImages,
+        store.timeZone,
+      ),
+      store.settings?.deliveryEnabled ? getPublicDeliveryZones(store.id) : Promise.resolve([]),
+      getPublicOffers(store.id, store.tenantId, store.timeZone),
+      getPublicStoreAvailabilityInput(store),
+      getPublicLoyaltyPromise(store.id, store.tenantId),
+      // Vem do mesmo cache da sacola; aberto ou fechado é decidido no navegador.
+      isStorefrontCartWindowEnabled(store.slug)
+        ? getPublicCartFulfillment({ id: store.id, slug: store.slug, acceptingOrders: true })
+        : Promise.resolve(null),
+    ]);
   const deliveryOffer = storefrontDeliveryOffer(store.settings, deliveryZones);
   const minDeliveryFee = deliveryOffer.minDeliveryFee;
   const fullAddress =
@@ -93,6 +105,7 @@ export default async function StorePage({ params }: StorePageProps) {
       <StorefrontCatalogIsland
         availabilityInput={availability.input}
         availabilityGeneratedAt={availability.generatedAt}
+        cartFulfillment={cartFulfillment}
         hero={{
           name: store.name,
           description: store.description,

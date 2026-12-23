@@ -2,12 +2,27 @@ import { describe, expect, it } from 'vitest';
 
 import {
   changeForError,
+  changeSuggestions,
   describeCashChange,
   formatEstimateRange,
   parseChangeForCents,
 } from '@/lib/storefront/checkout-change';
 
 const plain = (text: string | null) => text?.replace(/ /g, ' ') ?? null;
+
+describe('changeSuggestions', () => {
+  it.each([
+    [5_290, [6_000, 10_000]],
+    [4_790, [5_000, 10_000]],
+    [5_000, [6_000, 10_000]],
+    [1_250, [2_000, 5_000]],
+    [650, [1_000, 2_000]],
+    [9_500, [10_000, 15_000]],
+    [21_300, [22_000, 25_000]],
+  ])('total %i sugere notas acima dele: %j', (total, expected) => {
+    expect(changeSuggestions(total)).toEqual(expected);
+  });
+});
 
 describe('parseChangeForCents', () => {
   it.each([

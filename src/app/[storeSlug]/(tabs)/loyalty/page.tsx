@@ -7,13 +7,16 @@ import { notFound, redirect } from 'next/navigation';
 import { StorePurchaseHeader } from '@/components/storefront/store-purchase-header';
 import { Button } from '@/components/ui/button';
 import { formatCurrency } from '@/lib/utils';
+import { isConsumerVerificationReady } from '@/server/consumer-verification/provider';
 import { AuthenticationError, NotFoundError } from '@/server/errors';
 import { getPublicStoreShellBySlug } from '@/server/queries/public-store';
 import {
   CONSUMER_SESSION_COOKIE,
+  getConsumerStoreScope,
   requireConsumerForStore,
 } from '@/server/services/consumer-auth.service';
 import { getConsumerLoyaltyState } from '@/server/services/loyalty.service';
+import { isStorefrontNewLookEnabled } from '@/server/storefront-new-look';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
@@ -66,6 +69,14 @@ export default async function ConsumerLoyaltyPage({
   // Sem programa ativo: um link antigo ou compartilhado volta para "Mais"
   // em vez de cair numa página de erro.
   if (!state) redirect(`/${store.slug}/mais`);
+  // Sem a entrada ligada, o botão "Entrar" levaria a lugar nenhum.
+  const accountComingSoon =
+    !identityId &&
+    isStorefrontNewLookEnabled(store.slug) &&
+    !(
+      isConsumerVerificationReady() &&
+      (await getConsumerStoreScope(store.slug))?.entitlement?.consumerIdentityEnabled
+    );
   const progress = state.cycle?.progress ?? 0;
   const required = state.cycle?.requiredOrders ?? state.program.requiredOrders;
   const promisedBenefit = state.cycle ?? state.program;
@@ -82,7 +93,7 @@ export default async function ConsumerLoyaltyPage({
         logoImageUrl={store.customization.assets.logo?.url ?? store.logoUrl}
         logoImageAssetId={store.customization.assets.logo?.id ?? null}
       />
-      <main className="mx-auto w-full max-w-xl px-4 pt-6 pb-10">
+      <main className="storefront-loyalty mx-auto w-full max-w-xl px-4 pt-6 pb-10">
         {!identityId ? (
           <section className="rounded-2xl border border-[var(--store-border)] bg-[var(--store-surface)] p-5">
             <Gift className="storefront-action-text size-7" aria-hidden="true" />
@@ -95,12 +106,27 @@ export default async function ConsumerLoyaltyPage({
                 ? `usar em pedidos a partir de ${formatCurrency(minimum)}.`
                 : 'usar no próximo pedido.'}
             </p>
-            <p className="mt-4 text-sm text-[var(--store-muted-text)]">
-              Entre para guardar seus pontos. Você continua podendo comprar sem entrar.
-            </p>
-            <Button asChild className="storefront-primary-bg mt-5 min-h-11 w-full text-white">
-              <Link href={`/${store.slug}/orders#entrar`}>Entrar</Link>
-            </Button>
+            {accountComingSoon ? (
+              <>
+                <p className="storefront-loyalty-soon">
+                  <strong>Em breve</strong>
+                  Para juntar pontos será preciso entrar na sua conta, e essa opção ainda não está
+                  disponível. Você continua podendo comprar normalmente.
+                </p>
+                <Button asChild className="storefront-primary-bg mt-5 min-h-11 w-full text-white">
+                  <Link href={`/${store.slug}`}>Ver cardápio</Link>
+                </Button>
+              </>
+            ) : (
+              <>
+                <p className="mt-4 text-sm text-[var(--store-muted-text)]">
+                  Entre para guardar seus pontos. Você continua podendo comprar sem entrar.
+                </p>
+                <Button asChild className="storefront-primary-bg mt-5 min-h-11 w-full text-white">
+                  <Link href={`/${store.slug}/orders#entrar`}>Entrar</Link>
+                </Button>
+              </>
+            )}
           </section>
         ) : (
           <>
@@ -176,7 +202,7 @@ export default async function ConsumerLoyaltyPage({
                   </p>
                 ) : null}
                 <div
-                  className="mt-6 grid max-w-full gap-1.5"
+                  className="storefront-loyalty-stamps mt-6 grid max-w-full gap-1.5"
                   style={{
                     gridTemplateColumns: `repeat(${Math.min(required, 10)}, minmax(0, 2rem))`,
                   }}
@@ -185,6 +211,7 @@ export default async function ConsumerLoyaltyPage({
                   {Array.from({ length: required }, (_, index) => (
                     <span
                       key={index}
+                      data-earned={index < progress ? '' : undefined}
                       className={`${index < progress ? 'storefront-primary-bg border-transparent' : 'border-[var(--store-border)] bg-[var(--store-surface)]'} aspect-square w-full rounded-full border`}
                     />
                   ))}

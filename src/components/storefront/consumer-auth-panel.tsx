@@ -5,6 +5,7 @@ import { ArrowLeft, Loader2, Mail, MessageSquareText, Smartphone, X } from 'luci
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
 
+import { useStorefrontNewLook } from '@/components/storefront/storefront-look-context';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatPhoneInput } from '@/lib/brazil';
@@ -27,6 +28,7 @@ export function ConsumerAuthPanel({
   compact?: boolean;
   verificationMethod: 'email' | 'phone';
 }) {
+  const newLook = useStorefrontNewLook();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -127,6 +129,11 @@ export function ConsumerAuthPanel({
     if (purpose === 'ORDER_CLAIM' && verificationMethod === 'phone') requestCode();
   }
 
+  // No visual novo a janela precisa estar dentro do tema para herdar cores e fontes.
+  const portalContainer =
+    newLook && typeof document !== 'undefined'
+      ? (document.querySelector<HTMLElement>('.storefront-theme') ?? undefined)
+      : undefined;
   const isEmail = verificationMethod === 'email';
   const needsIdentifierInput = purpose !== 'ORDER_CLAIM' || isEmail;
 
@@ -135,7 +142,9 @@ export function ConsumerAuthPanel({
       <div
         id={compact ? undefined : 'entrar'}
         className={
-          compact ? '' : 'border-border bg-surface-tertiary mt-6 scroll-mt-24 rounded-xl border p-4'
+          compact
+            ? ''
+            : 'storefront-consumer-panel border-border bg-surface-tertiary mt-6 scroll-mt-24 rounded-xl border p-4'
         }
       >
         {!compact ? (
@@ -175,9 +184,9 @@ export function ConsumerAuthPanel({
         ) : null}
       </div>
       <Dialog.Root open={open} onOpenChange={setOpen}>
-        <Dialog.Portal>
+        <Dialog.Portal container={portalContainer}>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45" />
-          <Dialog.Content className="bg-surface fixed inset-x-3 top-1/2 z-50 mx-auto max-w-md -translate-y-1/2 rounded-xl p-5 shadow-xl focus:outline-none">
+          <Dialog.Content className="storefront-consumer-dialog bg-surface fixed inset-x-3 top-1/2 z-50 mx-auto max-w-md -translate-y-1/2 rounded-xl p-5 shadow-xl focus:outline-none">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <Dialog.Title className="text-xl font-bold">

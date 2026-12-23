@@ -19,6 +19,20 @@ export function parseChangeForCents(text: string | null | undefined): number | n
   return Number.isFinite(cents) ? cents : null;
 }
 
+/** As duas próximas notas acima do total: R$ 52,90 sugere 60 e 100; R$ 47,90, 50 e 100. */
+export function changeSuggestions(totalCents: number): [number, number] {
+  const above = (step: number) => (Math.floor(totalCents / step) + 1) * step;
+  const candidates = [
+    above(1_000),
+    ...(totalCents < 2_000 ? [above(2_000)] : []),
+    above(5_000),
+    above(10_000),
+    above(5_000) + 5_000,
+  ];
+  const [first, second] = [...new Set(candidates)].sort((a, b) => a - b);
+  return [first!, second!];
+}
+
 /** Mensagem para o campo "Troco para", ou null quando o valor serve. */
 export function changeForError(text: string | null | undefined, totalCents: number | null) {
   const cents = parseChangeForCents(text);

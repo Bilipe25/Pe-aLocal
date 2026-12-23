@@ -23,6 +23,11 @@ import {
   OrderReviewCard,
   type OrderReviewSnapshot,
 } from '@/components/storefront/order-review-card';
+import { OrderTrackingPanel } from '@/components/storefront/order-tracking-panel';
+import {
+  useStorefrontCartHref,
+  useStorefrontNewLook,
+} from '@/components/storefront/storefront-look-context';
 import { Button } from '@/components/ui/button';
 import {
   useCustomerOrderTracking,
@@ -158,11 +163,13 @@ export function CustomerOrderTracking({
   initialState,
   publicVapidKey,
   automaticPayment = false,
-  rebuildBaseHref = `/${encodeURIComponent(storeSlug)}`,
+  rebuildBaseHref: rebuildBaseHrefOverride,
   storeWhatsapp = null,
   storeName,
   storeId,
   initialReview = null,
+  placedAt = null,
+  paymentShownAbove = false,
 }: {
   publicToken: string;
   storeSlug: string;
@@ -179,7 +186,16 @@ export function CustomerOrderTracking({
   storeId?: string;
   /** Avaliação já feita; ausente mostra as estrelas quando o pedido é concluído. */
   initialReview?: OrderReviewSnapshot | null;
+  /** Quando o pedido foi feito; usado só no visual novo. */
+  placedAt?: string | null;
+  /** O cartão do Pix online está acima: até pagar, ele conta a situação do pedido. */
+  paymentShownAbove?: boolean;
 }) {
+  const newLook = useStorefrontNewLook();
+  const storeCartHref = useStorefrontCartHref(encodeURIComponent(storeSlug));
+  const rebuildBaseHref = rebuildBaseHrefOverride ?? `/${encodeURIComponent(storeSlug)}`;
+  // Na mesa a sacola é outra página; na loja, a chave decide entre página e janela.
+  const rebuildCartHref = rebuildBaseHrefOverride ? `${rebuildBaseHref}/cart` : storeCartHref;
   const expireCustomerOrderAccess = useExpireCustomerOrderAccess();
   const tracking = useCustomerOrderTracking({
     publicToken,
@@ -259,11 +275,105 @@ export function CustomerOrderTracking({
       const cart = useCartStore.getState();
       cart.setStore(backup.storeId, storeSlug);
       cart.restoreSnapshot(backup.snapshot, useCartStore.getState().revision);
-      navigate(`${rebuildBaseHref}/cart`);
+      navigate(rebuildCartHref);
     } catch {
       navigate(rebuildBaseHref);
     }
   };
+
+  if (newLook) {
+    const orderLabel = `#${String(state.orderNumber).padStart(4, '0')}${storeName ? ` na ${storeName}` : ''}`;
+    const placedAtMoment = placedAt ? formatMoment(placedAt, timeZone, now || null) : null;
+    return (
+      <OrderTrackingPanel
+        state={state}
+        description={statusDescription}
+        connection={tracking.connection}
+        isRefreshing={tracking.isRefreshing}
+        error={tracking.error}
+        onRefresh={() => void tracking.refresh()}
+        steps={timeline.map((step) => step.status)}
+        currentIndex={currentIndex}
+        estimate={
+          estimate && {
+            label: estimate.label,
+            scheduled: Boolean(estimate.scheduled),
+            window: estimate.scheduled
+              ? formatScheduledSlotLabel(estimate.minAt, estimate.maxAt, timeZone)
+              : `${formatTime(estimate.minAt, timeZone)} – ${formatTime(estimate.maxAt, timeZone)}`,
+          }
+        }
+        placedAtLabel={
+          placedAtMoment &&
+          (placedAtMoment.includes(',')
+            ? `Feito em ${placedAtMoment}`
+            : `Feito às ${placedAtMoment}`)
+        }
+        changedAtLabel={formatMoment(state.statusChangedAt, timeZone, now || null)}
+        notice={
+          showAcceptanceDelay
+            ? {
+                title: 'A loja ainda não confirmou seu pedido.',
+                text: `Normalmente leva poucos minutos. ${
+                  acceptanceWhatsappUrl
+                    ? 'Se preferir, fale com a loja.'
+                    : 'Se demorar, entre em contato com a loja.'
+                }`,
+                action: acceptanceWhatsappUrl
+                  ? { label: 'Falar com a loja no WhatsApp', href: acceptanceWhatsappUrl }
+                  : undefined,
+              }
+            : estimateLate && state.estimate
+              ? {
+                  title: `Está levando mais que o previsto (até ${formatMoment(state.estimate.maxAt, timeZone, now || null)}).`,
+                  text: lateWhatsappUrl ? undefined : 'A loja ainda está cuidando dele.',
+                  action: lateWhatsappUrl
+                    ? { label: 'Perguntar à loja no WhatsApp', href: lateWhatsappUrl }
+                    : undefined,
+                }
+              : null
+        }
+        contactUrl={storeWhatsappUrl(storeWhatsapp, `Olá! Sobre o pedido ${orderLabel}.`)}
+        push={
+          <OrderPushSubscription
+            publicToken={publicToken}
+            storeSlug={storeSlug}
+            publicVapidKey={publicVapidKey}
+            status={state.status}
+          />
+        }
+        hideStatus={
+          paymentShownAbove &&
+          state.status === 'AWAITING_PAYMENT' &&
+          state.paymentStatus === 'PENDING'
+        }
+      >
+        {state.status === 'CANCELLED' && canRebuildOnlineOrder ? (
+          <Button type="button" className="storefront-primary-action" onClick={rebuildOnlineOrder}>
+            Refazer este pedido
+          </Button>
+        ) : null}
+        {state.status === 'DELIVERED' ? (
+          <OrderReviewCard
+            publicToken={publicToken}
+            storeSlug={storeSlug}
+            storeName={storeName}
+            initialReview={initialReview}
+          />
+        ) : null}
+        {storeId &&
+        (state.status === 'DELIVERED' ||
+          (state.status === 'CANCELLED' && !canRebuildOnlineOrder)) ? (
+          <OrderFinishedActions
+            storeId={storeId}
+            storeSlug={storeSlug}
+            trackingToken={publicToken}
+            canRepeat={state.status === 'DELIVERED'}
+          />
+        ) : null}
+      </OrderTrackingPanel>
+    );
+  }
 
   return (
     <section className="border-tinta/10 bg-papel rounded-2xl border p-4.5 shadow-sm sm:p-5">
