@@ -4380,6 +4380,21 @@
   }
 }
 
+/* Veio da sacola. A barra de envio não entra na animação: fica onde estava o botão
+   "Continuar", e um `transform` acima dela a soltaria do rodapé. */
+@media (prefers-reduced-motion: no-preference) {
+  .storefront-theme.storefront-theme[data-from-cart]
+    :is(.storefront-finish-main > *, .storefront-finish-side > :not(.storefront-finish-bar)) {
+    animation: storefront-checkout-in 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .storefront-theme.storefront-theme[data-from-cart]
+    .storefront-checkout-shell
+    .storefront-purchase-copy {
+    animation: storefront-checkout-title-in 180ms ease-out;
+  }
+}
+
 /* =============================================================================
  * Sacola em janela, por cima do cardápio
  * ========================================================================== */

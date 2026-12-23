@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { markLeavingCart } from '@/lib/navigation/cart-to-checkout';
 
 interface CartCheckoutLinkProps {
   href: string;
@@ -39,7 +40,9 @@ export function CartCheckoutLink({
   const [queued, setQueued] = useState(false);
 
   useEffect(() => {
-    if (queued && !updating) router.push(href);
+    if (!queued || updating) return;
+    markLeavingCart();
+    router.push(href);
   }, [href, queued, router, updating]);
 
   // A sacola já baixa o código ao abrir. A página com os dados só vem depois do valor
@@ -68,7 +71,10 @@ export function CartCheckoutLink({
         aria-busy={queued || undefined}
         onClick={(event) => {
           onContinue?.();
-          if (!updating) return;
+          if (!updating) {
+            markLeavingCart();
+            return;
+          }
           event.preventDefault();
           setQueued(true);
         }}

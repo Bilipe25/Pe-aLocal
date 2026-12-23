@@ -381,7 +381,14 @@ function CheckoutFormShape() {
           <StorefrontSkeletonLine width="10rem" />
         </div>
         <div className="storefront-finish-bar">
+          {/* Pagamento em cima e aviso embaixo: o botão nasce na altura do definitivo. */}
+          <div className="storefront-payment-review min-h-11 justify-end">
+            <StorefrontSkeletonLine width="9rem" />
+          </div>
           <StorefrontSkeletonBlock className="block" height="3.375rem" />
+          <p className="flex h-[1.18125rem] items-center justify-center">
+            <StorefrontSkeletonLine width="11rem" />
+          </p>
         </div>
       </div>
     </div>
