@@ -21,6 +21,7 @@ import { useCheckoutQuote } from '@/hooks/use-checkout-quote';
 import {
   readCartQuote,
   rememberCartQuote,
+  rememberConfirmedPostalCode,
   resetCartQuoteForTests,
 } from '@/lib/checkout/quote-handoff';
 import type { CheckoutQuoteInput } from '@/schemas/checkout';
@@ -132,6 +133,17 @@ describe('total da sacola no finalizar', () => {
 
     rememberCartQuote('loja', input, quote(1000, false));
     expect(readCartQuote('loja', input)).toBeNull();
+  });
+
+  it('com CEP, vale só para o CEP que o servidor confirmou naquele bairro', () => {
+    const byZone: CheckoutQuoteInput = { ...input, modality: 'DELIVERY', deliveryZoneId: 'centro' };
+    rememberCartQuote('loja', byZone, quote(1000));
+    expect(readCartQuote('loja', { ...byZone, deliveryPostalCode: '01001000' })).toBeNull();
+    rememberConfirmedPostalCode('loja', 'centro', '01001000');
+    expect(readCartQuote('loja', { ...byZone, deliveryPostalCode: '01001000' })?.total).toBe(1000);
+    expect(readCartQuote('loja', { ...byZone, deliveryPostalCode: '02002000' })).toBeNull();
+    rememberConfirmedPostalCode('loja', 'outro', '01001000');
+    expect(readCartQuote('loja', { ...byZone, deliveryPostalCode: '01001000' })).toBeNull();
   });
 
   it('a sacola da loja guarda o total; a da mesa, não', async () => {

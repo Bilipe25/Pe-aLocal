@@ -137,7 +137,11 @@ export function useCartQuote({
         setQuote(null);
         setStatus('error');
         setError(
-          caught instanceof Error ? caught.message : 'Não foi possível atualizar os valores agora.',
+          caught instanceof TypeError
+            ? 'Seus itens continuam na sacola. Não foi possível atualizar o total.'
+            : caught instanceof Error
+              ? caught.message
+              : 'Não foi possível atualizar os valores agora.',
         );
       }
     }, delay);

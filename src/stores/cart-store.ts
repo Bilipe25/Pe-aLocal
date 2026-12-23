@@ -1,5 +1,6 @@
 'use client';
 
+import { clearVisitorMemory } from '@/lib/checkout/visitor-memory';
 import { create } from 'zustand';
 
 // =============================================================================
@@ -749,3 +750,7 @@ export function subscribeToCartStorage(storeId: string, storeSlug: string) {
   window.addEventListener('storage', listener);
   return () => window.removeEventListener('storage', listener);
 }
+
+useCartStore.subscribe((state, previous) => {
+  if (previous.storeId !== state.storeId || !state.items.length) clearVisitorMemory();
+});

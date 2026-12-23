@@ -1,3 +1,4 @@
+import { readVisitorMemory, clearVisitorMemory } from '@/lib/checkout/visitor-memory';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -160,6 +161,7 @@ function respondQuote(body: QuoteBody) {
 }
 
 beforeEach(() => {
+  clearVisitorMemory();
   vi.clearAllMocks();
   vi.stubGlobal('sessionStorage', memoryStorage());
   vi.stubGlobal('localStorage', memoryStorage());
@@ -205,6 +207,26 @@ async function chooseZone(name: RegExp) {
 }
 
 describe('entrega, retirada e bairro na sacola', () => {
+  it('busca a zona pelo CEP e entrega o dado ao checkout apenas em memória', async () => {
+    open();
+    await settled(/Total a partir de.*35,00/);
+    press(/Escolher o bairro/);
+    const input = await screen.findByLabelText('CEP da entrega');
+    fireEvent.change(input, { target: { value: '01001000' } });
+    mocks.fetchQuote.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ deliveryZoneId: centro.id }),
+    });
+    press(/^Buscar$/);
+    await waitFor(() => expect(draft()?.deliveryZoneId).toBe(centro.id));
+    expect(readVisitorMemory('store')?.deliveryPostalCode).toBe('01001-000');
+    expect(readVisitorMemory('outra')).toBeUndefined();
+    expect(JSON.stringify(draft())).not.toContain('01001');
+    act(() => {
+      useCartStore.getState().clearCart();
+    });
+    expect(readVisitorMemory('store')).toBeUndefined();
+  });
   it('no primeiro pedido começa em entrega e só libera depois do bairro', async () => {
     open();
     await settled(/Total a partir de.*35,00/);

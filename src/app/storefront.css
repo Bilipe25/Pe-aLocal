@@ -3651,7 +3651,7 @@
  * ========================================================================== */
 
 .storefront-theme.storefront-theme .storefront-checkout-shell:has(.storefront-finish) {
-  padding-bottom: calc(9rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(13rem + env(safe-area-inset-bottom));
 }
 
 .storefront-theme.storefront-theme :is(.storefront-finish-main, .storefront-finish-side) {
@@ -4787,4 +4787,100 @@
   .storefront-theme.storefront-theme .storefront-sent-check :is(circle, polyline) {
     animation: none;
   }
+}
+
+/* Contraste dos controles segue o par de cores da ação principal da loja. */
+.storefront-theme.storefront-theme
+  :is(
+    .storefront-category-button.is-active,
+    .storefront-bottom-nav-item.has-cart,
+    .storefront-product-cart:not(.is-counting) button
+  ) {
+  background: var(--store-button-background);
+  color: var(--store-button-text);
+  border-color: var(--store-button-background);
+}
+.storefront-theme.storefront-theme .storefront-bottom-nav-item.has-cart {
+  gap: 0;
+  line-height: 1.1;
+  padding-block: 2px;
+}
+.storefront-theme.storefront-theme
+  .storefront-bottom-nav-item.has-cart
+  .storefront-bottom-nav-badge {
+  color: var(--store-text);
+  background: var(--store-surface);
+  border-color: var(--store-button-background);
+  font-size: 0.6875rem;
+}
+.storefront-theme.storefront-theme .storefront-cart-nav-total {
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.storefront-theme.storefront-theme .storefront-payment-review {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  line-height: 1.2;
+}
+.storefront-theme.storefront-theme .storefront-payment-review button {
+  margin-left: auto;
+  min-height: 44px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.storefront-theme.storefront-theme .storefront-finish-bar {
+  padding-top: 0;
+}
+.storefront-theme.storefront-theme .storefront-finish :is(input, textarea, select) {
+  scroll-margin-block: 6rem 13rem;
+}
+.storefront-theme.storefront-theme .storefront-finish-payments label:focus-within {
+  outline: 2px solid var(--store-text);
+  outline-offset: 2px;
+}
+.storefront-theme.storefront-theme .storefront-cart-items output {
+  color: var(--store-text);
+}
+
+.storefront-theme.storefront-theme .storefront-postal-lookup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  font-size: 0.9375rem;
+}
+.storefront-theme.storefront-theme .storefront-postal-lookup input {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 0.625rem;
+  margin-top: 0.375rem;
+  border: 1px solid var(--store-border);
+  border-radius: var(--store-radius);
+  font-size: 1rem;
+}
+.storefront-theme.storefront-theme .storefront-postal-lookup button {
+  padding: 0 1rem;
+  min-height: 48px;
+}
+.storefront-theme.storefront-theme .storefront-postal-lookup :is(p, strong) {
+  grid-column: 1/-1;
+}
+.storefront-theme.storefront-theme .storefront-postal-lookup p {
+  color: var(--store-danger);
+}
+.storefront-theme.storefront-theme .storefront-address-extra summary {
+  cursor: pointer;
+  line-height: 1.4;
+  min-height: 44px;
+  padding-block: 0.75rem;
+  font-weight: 600;
+}
+.storefront-theme.storefront-theme .storefront-address-extra[open] > * + * {
+  margin-top: 0.625rem;
 }

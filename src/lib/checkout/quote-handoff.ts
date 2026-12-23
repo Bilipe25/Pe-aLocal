@@ -12,6 +12,22 @@ type QuoteRequest = Partial<CheckoutQuoteInput>;
 
 let latest: { storeSlug: string; key: string; quote: CheckoutQuoteDto; at: number } | null = null;
 
+/** Último CEP que o servidor confirmou neste bairro: com ele, a taxa é a do bairro. */
+let confirmed: { storeSlug: string; zoneId: string; postalCode: string } | null = null;
+
+export function rememberConfirmedPostalCode(storeSlug: string, zoneId: string, postalCode: string) {
+  confirmed = { storeSlug, zoneId, postalCode };
+}
+
+/** A sacola calcula pelo bairro; o checkout manda também o CEP. */
+function withoutConfirmedPostalCode(storeSlug: string, request: QuoteRequest): QuoteRequest {
+  return confirmed?.storeSlug === storeSlug &&
+    confirmed.zoneId === request.deliveryZoneId &&
+    confirmed.postalCode === request.deliveryPostalCode
+    ? { ...request, deliveryPostalCode: undefined }
+    : request;
+}
+
 /** Só o que muda o valor, em ordem fixa. */
 function quoteKey(request: QuoteRequest) {
   return JSON.stringify([
@@ -37,9 +53,11 @@ export function rememberCartQuote(
 export function readCartQuote(storeSlug: string, request: QuoteRequest): CheckoutQuoteDto | null {
   if (!latest || latest.storeSlug !== storeSlug) return null;
   if (Date.now() - latest.at > HANDOFF_MAX_AGE_MS) return null;
-  return latest.quote.canCheckout && latest.key === quoteKey(request) ? latest.quote : null;
+  const key = quoteKey(withoutConfirmedPostalCode(storeSlug, request));
+  return latest.quote.canCheckout && latest.key === key ? latest.quote : null;
 }
 
 export function resetCartQuoteForTests() {
   latest = null;
+  confirmed = null;
 }

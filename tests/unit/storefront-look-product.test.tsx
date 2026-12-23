@@ -93,7 +93,7 @@ beforeEach(() => {
 describe('produto', () => {
   it('leva ao grupo que falta em vez de apagar o botão', () => {
     render(modal());
-    const add = screen.getByRole('button', { name: /^Adicionar/ });
+    const add = screen.getByRole('button', { name: /^Escolha o ponto/ });
     expect(add).toBeEnabled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
@@ -109,7 +109,7 @@ describe('produto', () => {
 
   it('ao escolher, tira o alerta, mostra a escolha no cabeçalho e adiciona', () => {
     render(modal());
-    fireEvent.click(screen.getByRole('button', { name: /^Adicionar/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Escolha o ponto/ }));
     fireEvent.click(screen.getByRole('radio', { name: 'Ao ponto' }));
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -118,19 +118,19 @@ describe('produto', () => {
     );
 
     fireEvent.click(screen.getByRole('checkbox', { name: /Cheddar/ }));
-    expect(screen.getByText('1 de 2')).toBeInTheDocument();
+    expect(screen.getByText('1 de 1')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Adicionar.*32,90/ }));
     expect(cartItems()).toMatchObject([{ productId: 'burger', unitPrice: 3290 }]);
   });
 
   it('com mais de um grupo faltando, vai primeiro ao de cima e depois ao seguinte', () => {
     render(modal({ groups: [DONENESS, SIDES] }));
-    fireEvent.click(screen.getByRole('button', { name: /^Adicionar/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Escolha o ponto/ }));
     expect(screen.getByRole('radio', { name: 'Ao ponto' })).toHaveFocus();
 
     fireEvent.click(screen.getByRole('radio', { name: 'Ao ponto' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Arroz' }));
-    fireEvent.click(screen.getByRole('button', { name: /^Adicionar/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Escolha as opções/ }));
 
     expect(scrollIntoView.mock.contexts[1]).toHaveAttribute('data-option-group', 'sides');
     expect(screen.getByRole('alert')).toHaveTextContent('Escolha mais 1 opção para continuar');

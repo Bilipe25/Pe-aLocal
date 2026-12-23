@@ -1,3 +1,4 @@
+import { clearVisitorMemory } from '@/lib/checkout/visitor-memory';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -273,6 +274,7 @@ async function readyToSendAfterName() {
 
 describe('finalizar pedido', () => {
   beforeEach(() => {
+    clearVisitorMemory();
     vi.clearAllMocks();
     cartState.couponCode = null;
     Object.defineProperty(window, 'sessionStorage', {
@@ -411,6 +413,33 @@ describe('finalizar pedido', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Entrega' }));
     expect(field('Rua')).toHaveValue('Rua das Flores');
+  });
+
+  it('mantém o preenchimento só na aba ao voltar da sacola', async () => {
+    handOff('DELIVERY', ZONE_ID);
+    const first = renderCheckout();
+    fillCustomer();
+    fillAddress();
+    first.unmount();
+    renderCheckout();
+    await waitFor(() => expect(field('Nome')).toHaveValue('Cliente Teste'));
+    expect(field('Rua')).toHaveValue('Rua das Flores');
+    expect(field('Número')).toHaveValue('120');
+    expect(field('CEP')).toHaveValue('80000-000');
+    expect(field('WhatsApp')).toHaveValue('(11) 99999-9951');
+  });
+
+  it('apagar o complemento não fecha o campo em uso', async () => {
+    handOff('DELIVERY', ZONE_ID);
+    renderCheckout();
+    const complement = document.getElementById('complement')!;
+    const extra = complement.closest('details')!;
+    expect(extra.open).toBe(false);
+    extra.open = true;
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+    fireEvent.change(complement, { target: { value: 'Apto 1' } });
+    fireEvent.change(complement, { target: { value: '' } });
+    expect(extra.open).toBe(true);
   });
 
   it('dinheiro: sugere as próximas notas e exige uma resposta', async () => {

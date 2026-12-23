@@ -105,7 +105,10 @@ function StorefrontNavItemContent({
         )}
       </span>
       {/* Com itens, a aba mostra o total: substitui a barra "Ver sacola" no celular. */}
-      <span>{isFilledCart && !hideCartTotal ? formatCurrency(cartTotal) : label}</span>
+      <span>{label}</span>
+      {isFilledCart && !hideCartTotal && (
+        <span className="storefront-cart-nav-total">{formatCurrency(cartTotal)}</span>
+      )}
       {pending ? (
         <span className="sr-only" role="status" aria-live="polite">
           Abrindo {label}

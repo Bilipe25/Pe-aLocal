@@ -8,6 +8,7 @@ import {
   useDeferredValue,
   useEffect,
   useMemo,
+  useImperativeHandle,
   useRef,
   useState,
 } from 'react';
@@ -226,11 +227,7 @@ export function CatalogView({
       ? remembered
       : (categories[0]?.id ?? null);
   });
-  const [selectedProduct, setSelectedProduct] = useState<PublicStorefrontProductSummaryDto | null>(
-    null,
-  );
-  const [selectedPromotionalPrice, setSelectedPromotionalPrice] = useState<number | null>(null);
-  const [productDetailState, setProductDetailState] = useState<ProductDetailState | null>(null);
+  const productWindow = useRef<ProductWindowHandle>(null);
   const [search, setSearch] = useState(() => getCatalogMemory?.().search ?? '');
   const [sort, setSort] = useState<CatalogSort>(() => getCatalogMemory?.().sort ?? 'RELEVANCE');
   const [onlyAvailable, setOnlyAvailable] = useState(
@@ -485,16 +482,20 @@ export function CatalogView({
         ? getCachedProductDetail?.(product.id)
         : readLocalProductDetail(productDetailCacheRef.current, product.id);
       if (!bypassCache && cachedDetail) {
-        setProductDetailState({ productId: product.id, status: 'success', detail: cachedDetail });
+        productWindow.current?.update({
+          productId: product.id,
+          status: 'success',
+          detail: cachedDetail,
+        });
         return;
       }
 
-      setProductDetailState({ productId: product.id, status: 'loading' });
+      productWindow.current?.update({ productId: product.id, status: 'loading' });
 
       try {
         const detail = await resolveProductDetail(product, bypassCache);
         if (selectedProductIdRef.current === product.id) {
-          setProductDetailState({
+          productWindow.current?.update({
             productId: product.id,
             status: 'success',
             detail,
@@ -502,7 +503,7 @@ export function CatalogView({
         }
       } catch (error) {
         if (selectedProductIdRef.current !== product.id) return;
-        setProductDetailState({
+        productWindow.current?.update({
           productId: product.id,
           status: 'error',
           message:
@@ -542,8 +543,10 @@ export function CatalogView({
     lastFocusedProductRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     selectedProductIdRef.current = product.id;
-    setSelectedProduct(product);
-    setSelectedPromotionalPrice(promotionalPrice ?? promotionalPrices.get(product.id) ?? null);
+    productWindow.current?.open(
+      product,
+      promotionalPrice ?? promotionalPrices.get(product.id) ?? null,
+    );
     productDetailPrefetchQueueRef.current?.prioritizeExplicitRequest(product.id);
     void loadProductDetail(product);
   }
@@ -598,8 +601,7 @@ export function CatalogView({
 
   function closeProduct() {
     selectedProductIdRef.current = null;
-    setSelectedProduct(null);
-    setSelectedPromotionalPrice(null);
+    productWindow.current?.close();
     requestAnimationFrame(() => lastFocusedProductRef.current?.focus());
   }
 
@@ -918,23 +920,6 @@ export function CatalogView({
     return null;
   }
 
-  const selectedProductDetail =
-    selectedProduct &&
-    productDetailState?.productId === selectedProduct.id &&
-    productDetailState.status === 'success'
-      ? productDetailState.detail
-      : null;
-  const selectedProductDetailStatus =
-    selectedProduct && productDetailState?.productId === selectedProduct.id
-      ? productDetailState.status
-      : 'loading';
-  const selectedProductDetailError =
-    selectedProduct &&
-    productDetailState?.productId === selectedProduct.id &&
-    productDetailState.status === 'error'
-      ? productDetailState.message
-      : undefined;
-
   const showSearchSummary =
     customization.layout.showSearch &&
     (deferredSearch.trim() || activeFilterCount > 0 || search !== deferredSearch);
@@ -1031,22 +1016,31 @@ export function CatalogView({
         <Fragment key={section}>{renderSection(section)}</Fragment>
       ))}
 
-      {selectedProduct && (
-        <ProductModal
-          product={selectedProduct}
-          detail={selectedProductDetail}
-          detailStatus={selectedProductDetailStatus}
-          detailError={selectedProductDetailError}
-          onRetry={() => void loadProductDetail(selectedProduct, true)}
-          onClose={closeProduct}
-          storeOpen={storeOpen}
-          isFavorite={favoriteProductIdSet.has(selectedProduct.id)}
-          onFavoriteToggle={() => toggleFavorite(selectedProduct.id)}
-          promotionalPrice={selectedPromotionalPrice}
-          showAddedToast={false}
-          onAdded={() => announceCartQuantity(selectedProduct)}
-        />
-      )}
+      <ProductWindow
+        ref={productWindow}
+        render={(
+          selectedProduct,
+          selectedPromotionalPrice,
+          selectedProductDetail,
+          selectedProductDetailStatus,
+          selectedProductDetailError,
+        ) => (
+          <ProductModal
+            product={selectedProduct}
+            detail={selectedProductDetail}
+            detailStatus={selectedProductDetailStatus}
+            detailError={selectedProductDetailError}
+            onRetry={() => void loadProductDetail(selectedProduct, true)}
+            onClose={closeProduct}
+            storeOpen={storeOpen}
+            isFavorite={favoriteProductIdSet.has(selectedProduct.id)}
+            onFavoriteToggle={() => toggleFavorite(selectedProduct.id)}
+            promotionalPrice={selectedPromotionalPrice}
+            showAddedToast={false}
+            onAdded={() => announceCartQuantity(selectedProduct)}
+          />
+        )}
+      />
 
       <StorefrontFilters
         open={filtersOpen}
@@ -1067,4 +1061,73 @@ export function CatalogView({
       <CartFab storeId={cartScopeId} href={cartHref} onOpen={openCart} />
     </>
   );
+}
+
+type ProductWindowHandle = {
+  open: (product: PublicStorefrontProductSummaryDto, price: number | null) => void;
+  update: (state: ProductDetailState) => void;
+  close: () => void;
+};
+
+// Abrir e carregar as opções não deve renderizar todos os cartões do catálogo.
+function ProductWindow({
+  ref,
+  render,
+}: {
+  ref: React.Ref<ProductWindowHandle>;
+  render: (
+    product: PublicStorefrontProductSummaryDto,
+    price: number | null,
+    detail: PublicStorefrontProductDetailDto | null,
+    status: ProductDetailState['status'],
+    error?: string,
+  ) => ReactNode;
+}) {
+  const [selectedProduct, setSelectedProduct] = useState<PublicStorefrontProductSummaryDto | null>(
+    null,
+  );
+  const [selectedPromotionalPrice, setSelectedPromotionalPrice] = useState<number | null>(null);
+  const [productDetailState, setProductDetailState] = useState<ProductDetailState | null>(null);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      open(product, price) {
+        setSelectedProduct(product);
+        setSelectedPromotionalPrice(price);
+      },
+      update: setProductDetailState,
+      close() {
+        setSelectedProduct(null);
+        setProductDetailState(null);
+      },
+    }),
+    [],
+  );
+  const selectedProductDetail =
+    selectedProduct &&
+    productDetailState?.productId === selectedProduct.id &&
+    productDetailState.status === 'success'
+      ? productDetailState.detail
+      : null;
+  const selectedProductDetailStatus =
+    selectedProduct && productDetailState?.productId === selectedProduct.id
+      ? productDetailState.status
+      : 'loading';
+  const selectedProductDetailError =
+    selectedProduct &&
+    productDetailState?.productId === selectedProduct.id &&
+    productDetailState.status === 'error'
+      ? productDetailState.message
+      : undefined;
+
+  return selectedProduct
+    ? render(
+        selectedProduct,
+        selectedPromotionalPrice,
+        selectedProductDetail,
+        selectedProductDetailStatus,
+        selectedProductDetailError,
+      )
+    : null;
 }

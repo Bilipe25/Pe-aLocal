@@ -200,7 +200,11 @@ export function ProductModal({
     ? 'Escolha o tamanho'
     : flavorGroup
       ? `Escolha ${chosenFlavors > 0 ? 'mais ' : ''}${missingFlavors} ${missingFlavors === 1 ? 'sabor' : 'sabores'}`
-      : null;
+      : missingRequired
+        ? /ponto da carne/i.test(incompleteRequiredGroups[0].title)
+          ? 'Escolha o ponto'
+          : 'Escolha as opções'
+        : null;
   const portalContainer =
     typeof document === 'undefined'
       ? undefined

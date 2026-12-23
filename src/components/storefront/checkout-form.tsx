@@ -38,7 +38,12 @@ import {
 } from '@/features/storefront/cart-fulfillment';
 import { createOrderAction } from '@/features/orders/actions';
 import { useCheckoutQuote } from '@/hooks/use-checkout-quote';
-import { readCartQuote } from '@/lib/checkout/quote-handoff';
+import {
+  clearVisitorMemory,
+  readVisitorMemory,
+  rememberVisitor,
+} from '@/lib/checkout/visitor-memory';
+import { readCartQuote, rememberConfirmedPostalCode } from '@/lib/checkout/quote-handoff';
 import {
   clearCheckoutDraft,
   readCheckoutDraft,
@@ -451,6 +456,12 @@ export function CheckoutForm({
     isLoading: quoteLoading,
     refetch: refetchQuote,
   } = useCheckoutQuote({ storeSlug, input: quoteInput, readKnownQuote });
+  useEffect(() => {
+    if (!quoteIsCurrent || !quote?.canCheckout || !quotePostalCode) return;
+    if (quote.deliveryZoneId && quote.deliveryZoneId === deliveryZoneId) {
+      rememberConfirmedPostalCode(storeSlug, deliveryZoneId, quotePostalCode);
+    }
+  }, [deliveryZoneId, quote, quoteIsCurrent, quotePostalCode, storeSlug]);
   const effectiveQuote = acceptedChangedQuote ?? quote;
   const couponQuoteIssue =
     effectiveQuote?.issues.find((issue) => issue.code === 'COUPON_INVALID') ?? null;
@@ -619,7 +630,9 @@ export function CheckoutForm({
     if (activeStoreId !== storeId || restoredRef.current) return;
     restoredRef.current = true;
     const draft = readCheckoutDraft(getSessionStorage(), storeId);
-    if (!draft) {
+    const visitor = initialAuthenticatedCustomer ? undefined : readVisitorMemory(storeId);
+    if (initialAuthenticatedCustomer) clearVisitorMemory();
+    if (!draft && !visitor) {
       if (!initialCouponCode && cartCouponCode) {
         setValue('couponCode', cartCouponCode);
       }
@@ -627,24 +640,32 @@ export function CheckoutForm({
     }
     reset((current) => ({
       ...current,
+      ...visitor,
+      deliveryPostalCode: visitor
+        ? visitor.deliveryZoneId === draft?.deliveryZoneId
+          ? (visitor.deliveryPostalCode ?? '')
+          : ''
+        : current.deliveryPostalCode,
       // Com a escolha na sacola, ela vale mais que um endereço antigo do checkout.
       modality:
-        draft.modality === 'DELIVERY' && canDeliver
+        draft?.modality === 'DELIVERY' && canDeliver
           ? 'DELIVERY'
-          : draft.modality === 'PICKUP' && pickupEnabled
+          : draft?.modality === 'PICKUP' && pickupEnabled
             ? 'PICKUP'
             : defaultModality,
-      paymentMethod: availablePaymentMethods.includes(draft.paymentMethod)
-        ? draft.paymentMethod
-        : defaultPayment,
+      paymentMethod:
+        draft && availablePaymentMethods.includes(draft.paymentMethod)
+          ? draft.paymentMethod
+          : defaultPayment,
       deliveryZoneId:
-        draft.deliveryZoneId && deliveryZones.some((zone) => zone.id === draft.deliveryZoneId)
+        draft?.deliveryZoneId && deliveryZones.some((zone) => zone.id === draft.deliveryZoneId)
           ? draft.deliveryZoneId
           : '',
       couponCode: initialCouponCode || cartCouponCode || '',
     }));
   }, [
     activeStoreId,
+    initialAuthenticatedCustomer,
     availablePaymentMethods,
     canDeliver,
     cartCouponCode,
@@ -658,6 +679,48 @@ export function CheckoutForm({
     setValue,
     storeId,
   ]);
+
+  const { subscribe } = form;
+  useEffect(
+    () =>
+      subscribe({
+        formState: { values: true },
+        callback: ({ values }) => {
+          if (
+            !restoredRef.current ||
+            completedRef.current ||
+            useCartStore.getState().storeId !== storeId ||
+            !useCartStore.getState().items.length
+          )
+            return;
+          if (values.identityMode !== 'VISITOR' || initialAuthenticatedCustomer) {
+            clearVisitorMemory();
+            return;
+          }
+          const {
+            customerName,
+            customerPhone,
+            address,
+            deliveryPostalCode,
+            deliveryZoneId,
+            notes,
+            cashWithoutChange,
+            changeFor,
+          } = values;
+          rememberVisitor(storeId, {
+            customerName,
+            customerPhone,
+            address: { ...address },
+            deliveryPostalCode,
+            deliveryZoneId: deliveryZoneId || undefined,
+            notes,
+            cashWithoutChange,
+            changeFor,
+          });
+        },
+      }),
+    [subscribe, storeId, initialAuthenticatedCustomer],
+  );
 
   useEffect(() => {
     if (!restoredRef.current || completedRef.current) return;
@@ -1066,6 +1129,7 @@ export function CheckoutForm({
         }
 
         completedRef.current = true;
+        clearVisitorMemory();
         recognitionSessionActiveRef.current = false;
         if (!result.data.onlinePayment) {
           reportCheckoutEvent(storeSlug, { event: 'checkout_completed', step: 'review' });
@@ -1211,6 +1275,7 @@ export function CheckoutForm({
       setValue(field, '', { shouldDirty: true });
     }
     setValue('identityMode', 'VISITOR', { shouldDirty: true });
+    clearVisitorMemory();
   }
 
   function removeCoupon() {
@@ -1372,6 +1437,15 @@ export function CheckoutForm({
           null
         }
         scheduled={scheduledFor !== null}
+        scheduleLabel={
+          scheduledFor && scheduling
+            ? formatScheduledSlotLabel(
+                scheduledFor,
+                scheduling.slots.find((slot) => slot.startsAt === scheduledFor)?.endsAt ?? null,
+                scheduling.timeZone,
+              )
+            : null
+        }
         loyalty={loyaltyChooser}
         notices={
           <OfferEligibilityNotices notices={effectiveQuote?.offerNotices} storeSlug={storeSlug} />

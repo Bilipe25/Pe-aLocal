@@ -1,6 +1,6 @@
 'use client';
 
-import { Minus, Plus } from 'lucide-react';
+import { Minus, Plus, SlidersHorizontal } from 'lucide-react';
 import { useRef } from 'react';
 
 interface ProductCardCartControlProps {
@@ -59,7 +59,7 @@ export function ProductCardCartControl({
             : `Ver opções de ${name}`
         }
       >
-        <Plus aria-hidden="true" />
+        {onRemove ? <Plus aria-hidden="true" /> : <SlidersHorizontal aria-hidden="true" />}
       </button>
     </div>
   );

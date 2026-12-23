@@ -25,7 +25,7 @@ function searchable(text: string) {
 
 /** Regra do grupo em poucas palavras: "Escolha 1", "Opcional · até 4". */
 function groupRuleLabel(group: PublicStorefrontOptionGroupDto, flavorPricing: boolean) {
-  const max = group.maxSelections;
+  const max = Math.min(group.maxSelections, group.options.length);
   const noun = flavorPricing ? (max === 1 ? ' sabor' : ' sabores') : '';
   if (!group.isRequired) return group.isMultiple ? `Opcional · até ${max}${noun}` : 'Opcional';
   if (!group.isMultiple) return `Escolha 1${noun}`;
@@ -170,7 +170,7 @@ export function OptionGroupSelector({
               >
                 {complete && group.isRequired && <Check aria-hidden="true" />}
                 <span>
-                  {selected.length} de {group.maxSelections}
+                  {selected.length} de {Math.min(group.maxSelections, group.options.length)}
                 </span>
               </span>
             ) : null}
