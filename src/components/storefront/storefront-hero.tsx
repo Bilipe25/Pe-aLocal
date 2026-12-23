@@ -2,9 +2,9 @@
 
 import { Banknote, CalendarDays, ChevronDown, Clock, Package, Store } from 'lucide-react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { useState } from 'react';
 
-import { StoreInfoSheet, type StoreInfoAddress } from '@/components/storefront/store-info-sheet';
 import {
   customerAvailabilityDetail,
   type EffectiveStoreAvailability,
@@ -29,12 +29,6 @@ export interface StorefrontHeroProps {
   pickupEnabled?: boolean;
   minDeliveryFee?: number | null;
   openingHours?: OpeningHour[];
-  acceptsPix?: boolean;
-  acceptsCash?: boolean;
-  acceptsCardOnDelivery?: boolean;
-  phone?: string | null;
-  whatsapp?: string | null;
-  fullAddress?: StoreInfoAddress | null;
   showEstimatedTimeInHero?: boolean;
   showFulfillmentInHero?: boolean;
   showMinOrderValueInHero?: boolean;
@@ -44,7 +38,8 @@ export interface StorefrontHeroProps {
   coverUrl: string | null;
   coverAssetId?: string | null;
   config: StoreCustomizationConfig;
-  shareUrl?: string;
+  /** Endereço da aba "Loja". Ausente (pedido na mesa) esconde o atalho. */
+  storePageHref?: string;
 }
 
 const STATUS_CONFIG = {
@@ -110,12 +105,6 @@ export function StorefrontHero({
   pickupEnabled = false,
   minDeliveryFee,
   openingHours = [],
-  acceptsPix = false,
-  acceptsCash = false,
-  acceptsCardOnDelivery = false,
-  phone = null,
-  whatsapp = null,
-  fullAddress = null,
   showEstimatedTimeInHero = true,
   showFulfillmentInHero = false,
   showMinOrderValueInHero = true,
@@ -125,7 +114,7 @@ export function StorefrontHero({
   coverUrl,
   coverAssetId,
   config,
-  shareUrl,
+  storePageHref,
 }: StorefrontHeroProps) {
   const [failedCover, setFailedCover] = useState(false);
   const coverSrc = config.layout.showCover ? (coverAssetId ?? coverUrl) : null;
@@ -181,28 +170,12 @@ export function StorefrontHero({
         <div className="storefront-hero-overlay" />
       </div>
 
-      <StoreInfoSheet
-        name={name}
-        description={description}
-        slogan={config.identity.slogan}
-        aboutText={config.identity.aboutText}
-        logoUrl={logoUrl}
-        logoAssetId={logoAssetId}
-        availability={availability}
-        estimatedTime={estimatedTime ?? null}
-        minOrderValue={minOrderValue}
-        deliveryEnabled={deliveryEnabled}
-        pickupEnabled={pickupEnabled}
-        minDeliveryFee={minDeliveryFee ?? null}
-        openingHours={openingHours}
-        address={fullAddress}
-        acceptsPix={acceptsPix}
-        acceptsCash={acceptsCash}
-        acceptsCardOnDelivery={acceptsCardOnDelivery}
-        phone={phone}
-        whatsapp={whatsapp}
-        shareUrl={shareUrl}
-      />
+      {storePageHref && (
+        <Link href={storePageHref} className="store-info-trigger">
+          <Store aria-hidden="true" />
+          <span>Sobre a loja</span>
+        </Link>
+      )}
 
       <div className="storefront-hero-content">
         <div className="storefront-hero-identity">

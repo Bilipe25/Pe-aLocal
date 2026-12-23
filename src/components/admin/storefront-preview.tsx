@@ -309,6 +309,7 @@ export const StorefrontPreview = memo(function StorefrontPreview({
               logoUrl={logoUrl}
               coverUrl={coverUrl}
               config={config}
+              storePageHref="#"
             />
 
             {config.layout.showSearch && (

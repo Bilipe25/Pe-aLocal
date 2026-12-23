@@ -9,6 +9,7 @@ import { StorefrontSchedulingProvider } from '@/components/storefront/storefront
 import { createDefaultCustomization } from '@/features/customization/domain';
 import type { EffectiveStoreAvailability } from '@/features/stores/availability';
 import { useCartStore } from '@/stores/cart-store';
+import { useFavoritesStore } from '@/stores/favorites-store';
 
 const mocks = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn() },
@@ -193,10 +194,22 @@ describe('cardápio', () => {
     expect(screen.queryByRole('group')).not.toBeInTheDocument();
   });
 
-  it('não mostra coração no cartão nem "+" no produto esgotado', () => {
+  it('marca e desmarca favorito no cartão sem abrir o produto', () => {
+    useFavoritesStore.setState({ productIds: [] });
     render(catalog());
 
-    expect(screen.queryByRole('button', { name: /favorit/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: /^Favoritar / })[0]);
+    const active = screen.getAllByRole('button', { name: /^Remover .* dos favoritos$/ })[0];
+    expect(active).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.click(active);
+    expect(useFavoritesStore.getState().productIds).toEqual([]);
+  });
+
+  it('não mostra "+" no produto esgotado', () => {
+    render(catalog());
+
     expect(screen.getByRole('button', { name: 'Produto esgotado: Refrigerante' })).toBeDisabled();
     expect(
       screen.queryByRole('button', { name: 'Adicionar Refrigerante à sacola' }),

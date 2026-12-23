@@ -22,11 +22,9 @@ import {
   STOREFRONT_PRODUCT_DETAIL_CACHE_TTL_MS,
   useOptionalStorefrontClientState,
 } from '@/components/storefront/storefront-client-state-provider';
-import Link from 'next/link';
 import { ProductCard } from '@/components/storefront/product-card';
 import { ProductModal } from '@/components/storefront/product-modal';
-import { storefrontCartHref } from '@/features/storefront/cart-window';
-import { openCartWindow, readCartWindowScroll } from '@/lib/navigation/cart-window';
+import { readCartWindowScroll } from '@/lib/navigation/cart-window';
 import { useStorefrontCanSchedule } from '@/components/storefront/storefront-scheduling-context';
 import { ScrollToTop } from '@/components/storefront/scroll-to-top';
 import { StoreBanners } from '@/components/storefront/store-banners';
@@ -86,6 +84,7 @@ interface CatalogViewProps {
   /** Aviso abaixo das categorias quando a loja não recebe pedidos. */
   closedNotice?: string | null;
   cartScopeId?: string;
+  /** Só na mesa: página da sacola aberta pela barra flutuante. */
   cartHref?: string;
 }
 
@@ -177,7 +176,7 @@ export function CatalogView({
   personalizationSlot,
   closedNotice = null,
   cartScopeId = storeId,
-  cartHref: cartHrefOverride,
+  cartHref,
   loyalty = null,
 }: CatalogViewProps) {
   const shellState = useOptionalStorefrontClientState();
@@ -195,14 +194,6 @@ export function CatalogView({
   const addCartItem = useCartStore((state) => state.addItem);
   const removeCartQuantity = useCartStore((state) => state.removeQuantity);
 
-  const storeCartHref = storefrontCartHref(storeSlug);
-  const cartHref = cartHrefOverride ?? storeCartHref;
-  const openCart = !cartHrefOverride
-    ? (event: React.MouseEvent<HTMLAnchorElement>) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-        if (openCartWindow()) event.preventDefault();
-      }
-    : undefined;
   const cartItems = useCartStore((state) =>
     state.storeId === cartScopeId ? state.items : NO_CART_ITEMS,
   );
@@ -299,7 +290,7 @@ export function CatalogView({
   const offers = useLiveOffers(
     storeSlug,
     initialOffers,
-    cartHref.startsWith('/q/') ? 'DINE_IN' : undefined,
+    cartHref?.startsWith('/q/') ? 'DINE_IN' : undefined,
   );
   const promotionalPrices = useMemo(() => productPromotionPrices(offers), [offers]);
   const benefits = useMemo(() => buildStorefrontBenefits({ offers, loyalty }), [offers, loyalty]);
@@ -747,8 +738,7 @@ export function CatalogView({
       showBadges={customization.layout.showProductBadges}
       variant={variant}
       isFavorite={favoriteProductIdSet.has(product.id)}
-      // O coração fica só dentro do produto.
-
+      onFavoriteToggle={() => toggleFavorite(product.id)}
       cart={{
         quantity: cartQuantities.get(product.id) ?? 0,
         closed: storeOpen === false && !canSchedule,
@@ -991,16 +981,6 @@ export function CatalogView({
             Faltam {formatCurrency(missingForMinimum)} para o pedido mínimo de{' '}
             {formatCurrency(effectiveMinOrder)}.
           </span>
-          <Link
-            href={cartHref}
-            onClick={openCart}
-            aria-haspopup={openCart ? 'dialog' : undefined}
-            data-no-progress={openCart ? true : undefined}
-            className="storefront-minimum-banner-action"
-            aria-label="Ver sacola para continuar"
-          >
-            Ver sacola
-          </Link>
         </div>
       )}
 
@@ -1058,7 +1038,8 @@ export function CatalogView({
       </p>
 
       <ScrollToTop />
-      <CartFab storeId={cartScopeId} href={cartHref} onOpen={openCart} />
+      {/* Na loja a barra da sacola vem do layout das abas; a mesa não tem abas. */}
+      {cartHref && <CartFab storeId={cartScopeId} href={cartHref} />}
     </>
   );
 }

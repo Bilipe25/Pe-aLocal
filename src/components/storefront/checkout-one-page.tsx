@@ -102,7 +102,6 @@ interface CheckoutOnePageProps {
   schedulePicker: ReactNode;
   scheduleIssue: string | null;
   scheduled: boolean;
-  scheduleLabel?: string | null;
   loyalty: ReactNode;
   notices: ReactNode;
   couponIssue: string | null;
@@ -213,7 +212,6 @@ export function CheckoutOnePage({
   schedulePicker,
   scheduleIssue,
   scheduled,
-  scheduleLabel,
   loyalty,
   notices,
   couponIssue,
@@ -1050,22 +1048,6 @@ export function CheckoutOnePage({
         </section>
 
         <div className="storefront-finish-bar">
-          <div className="storefront-payment-review">
-            {scheduleLabel && <span>{scheduleLabel}</span>}
-            <button
-              type="button"
-              onClick={() => {
-                const group = document.getElementById('finish-payment-title')?.parentElement;
-                group?.scrollIntoView({ block: 'center' });
-                group
-                  ?.querySelector<HTMLInputElement>('input:checked')
-                  ?.focus({ preventScroll: true });
-              }}
-            >
-              {paymentMethod === 'PIX' ? 'Pix' : paymentMethod === 'CASH' ? 'Dinheiro' : 'Cartão'} ·{' '}
-              {paymentOptions.length > 1 ? 'Trocar pagamento' : 'Ver pagamento'}
-            </button>
-          </div>
           <button
             type="button"
             className="storefront-primary-action"

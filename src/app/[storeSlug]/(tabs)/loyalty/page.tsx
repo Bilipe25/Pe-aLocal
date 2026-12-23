@@ -65,7 +65,7 @@ export default async function ConsumerLoyaltyPage({
     storeId: store.id,
     consumerIdentityId: identityId,
   });
-  // Sem programa ativo: um link antigo ou compartilhado volta para "Mais"
+  // Sem programa ativo: um link antigo ou compartilhado volta para "Loja"
   // em vez de cair numa página de erro.
   if (!state) redirect(`/${store.slug}/mais`);
   // Sem a entrada ligada, o botão "Entrar" levaria a lugar nenhum.
@@ -85,7 +85,7 @@ export default async function ConsumerLoyaltyPage({
     <div className="storefront-page-bottom-safe">
       <StorePurchaseHeader
         backHref={`/${store.slug}/mais`}
-        backLabel="Voltar para Mais"
+        backLabel="Voltar para a loja"
         title="Fidelidade"
         storeName={store.name}
         logoImageUrl={store.customization.assets.logo?.url ?? store.logoUrl}

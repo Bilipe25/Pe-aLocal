@@ -19,8 +19,10 @@ import { CustomerOrderTracking } from '@/components/storefront/customer-order-tr
 import { OrderSentHost } from '@/components/storefront/order-sent-host';
 import {
   announceOrderChanged,
+  completeSentOrder,
   dismissSentOrder,
   readSentOrder,
+  rememberOrderCustomer,
   resetSentOrdersForTests,
   showSentOrder,
   type SentOrder,
@@ -42,6 +44,7 @@ const order: SentOrder = {
   paymentLabel: 'em dinheiro',
   publicVapidKey: `B${'A'.repeat(86)}`,
 };
+const whatsapp = { phone: '85999999999', details: '*Itens*\n1x Suco', payment: null };
 const subscription = {
   endpoint: 'https://push.example/id',
   toJSON: () => ({ endpoint: 'https://push.example/id', keys: { p256dh: 'p', auth: 'a' } }),
@@ -129,6 +132,32 @@ describe('pedido enviado', () => {
     expect(window.location.pathname).toBe('/loja/order/token-1');
   });
 
+  it('oferece mandar o pedido no WhatsApp da loja assim que os dados chegam', async () => {
+    render(<OrderSentHost />);
+    act(() => {
+      rememberOrderCustomer('token-1', 'Ana Souza');
+      showSentOrder({ ...order, whatsapp: 'LOADING' });
+    });
+    const link = await screen.findByRole('link', { name: 'Enviar pedido no WhatsApp' });
+    expect(link).toHaveAttribute('aria-disabled', 'true');
+    expect(link).not.toHaveAttribute('href');
+
+    act(() => completeSentOrder('outro', whatsapp));
+    expect(link).not.toHaveAttribute('href');
+    act(() => completeSentOrder('token-1', whatsapp));
+    expect(link).not.toHaveAttribute('aria-disabled');
+    const url = new URL(link.getAttribute('href')!);
+    expect(url.pathname).toBe('/5585999999999');
+    expect(url.searchParams.get('text')).toContain('*Cliente:* Ana Souza');
+  });
+
+  it('loja sem WhatsApp não mostra o botão', async () => {
+    render(<OrderSentHost />);
+    act(() => showSentOrder(order));
+    await screen.findByRole('dialog');
+    expect(screen.queryByRole('link', { name: /WhatsApp/ })).toBeNull();
+  });
+
   it('explica o agendado e o Pix que a loja ainda confere', async () => {
     render(<OrderSentHost />);
     act(() => showSentOrder({ ...order, scheduled: true, when: 'Sexta, 19:00 às 19:30' }));
@@ -179,6 +208,7 @@ describe('Pix pago com o acompanhamento aberto', () => {
         initialState={initial as never}
         automaticPayment={automatic}
         total={4890}
+        whatsapp={whatsapp}
       />
       <OrderSentHost />
     </>
@@ -213,6 +243,8 @@ describe('Pix pago com o acompanhamento aberto', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Pagamento confirmado!' });
     expect(dialog).toHaveTextContent('Retirada09:35 – 09:55');
     expect(dialog).toHaveTextContent(/R\$\s48,90no Pix/);
+    const link = screen.getByRole('link', { name: 'Enviar pedido no WhatsApp' });
+    expect(decodeURIComponent(link.getAttribute('href')!)).toContain('Pix, pago pelo site');
   });
 
   it('não repete a confirmação para quem abre um pedido já pago', () => {

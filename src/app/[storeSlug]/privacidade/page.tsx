@@ -26,7 +26,7 @@ export default async function StorePrivacyPage({
     <div className="storefront-page-bottom-safe">
       <StorePurchaseHeader
         backHref={`/${store.slug}/mais`}
-        backLabel="Voltar a Mais"
+        backLabel="Voltar para a loja"
         title="Privacidade"
         storeName={store.name}
         logoImageUrl={store.customization?.assets?.logo?.url ?? store.logoUrl}
@@ -36,16 +36,17 @@ export default async function StorePrivacyPage({
         <section>
           <h1 className="text-2xl font-bold">Seus dados em {store.name}</h1>
           <p className="text-text-secondary mt-2">
-            Usamos seu nome, telefone e endereço só para preparar e entregar seus pedidos. Se você
-            marcar “salvar meus dados” no pedido, eles ficam guardados para você não precisar
-            digitar de novo.
+            Usamos seu nome, telefone e endereço só para preparar e entregar seus pedidos. A opção
+            “Lembrar meus dados neste celular” já vem ligada ao finalizar o pedido: com ela, eles
+            ficam guardados para você não precisar digitar de novo. Se não quiser, é só desligar
+            antes de enviar.
           </p>
         </section>
         <section>
           <h2 className="font-bold">O que fica guardado</h2>
           <ul className="text-text-secondary mt-2 list-disc space-y-1 pl-5">
             <li>Nome e telefone usados nos pedidos.</li>
-            <li>Endereços de entrega que você pediu para salvar.</li>
+            <li>Endereços de entrega dos pedidos feitos com essa opção ligada.</li>
             <li>Os pedidos, porque a loja precisa deles para o caixa e as notas.</li>
             <li>Se você criar conta: o e-mail de acesso, favoritos e preferências.</li>
           </ul>
@@ -54,7 +55,10 @@ export default async function StorePrivacyPage({
           <h2 className="font-bold">Como apagar</h2>
           <p className="text-text-secondary mt-2">
             Se você tem conta, entre em{' '}
-            <Link className="text-brand-700 font-semibold underline" href={`/${store.slug}/account`}>
+            <Link
+              className="text-brand-700 font-semibold underline"
+              href={`/${store.slug}/account`}
+            >
               Minha conta
             </Link>{' '}
             e toque em “Excluir minha conta”. Para apagar nome, telefone e endereços guardados pela

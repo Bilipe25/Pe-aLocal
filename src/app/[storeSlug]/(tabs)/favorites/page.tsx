@@ -41,7 +41,7 @@ export default async function FavoritesPage({ params }: FavoritesPageProps) {
     <div className="storefront-page-bottom-safe">
       <StorePurchaseHeader
         backHref={`/${store.slug}/mais`}
-        backLabel="Voltar a Mais"
+        backLabel="Voltar para a loja"
         title="Favoritos"
         storeName={store.name}
         logoImageUrl={store.customization.assets.logo?.url ?? store.logoUrl}

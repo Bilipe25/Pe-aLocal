@@ -75,7 +75,7 @@ import {
 import type { CheckoutQuoteInput } from '@/schemas/checkout';
 import { selectCartCouponCode, subscribeToCartStorage, useCartStore } from '@/stores/cart-store';
 import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
-import { showSentOrder } from '@/features/storefront/order-sent';
+import { rememberOrderCustomer, showSentOrder } from '@/features/storefront/order-sent';
 import { prepareOrderSentSound } from '@/features/storefront/order-sent-sound';
 import { formatCurrency } from '@/lib/utils';
 import { usePublicOrderHistoryStore } from '@/stores/public-order-history-store';
@@ -135,6 +135,8 @@ export interface CheckoutFormProps {
   /** Este aparelho tem dados salvos: espera o reconhecimento antes de mostrar os campos. */
   expectsDeviceRecognition?: boolean;
   storeName?: string;
+  /** A tela de pedido enviado oferece mandar uma cópia no WhatsApp da loja. */
+  storeHasWhatsapp?: boolean;
   storeCity?: string;
   storeState?: string;
   automaticRecognitionManaged?: boolean;
@@ -260,6 +262,7 @@ export function CheckoutForm({
   publicVapidKey = null,
   expectsDeviceRecognition = false,
   storeName = '',
+  storeHasWhatsapp = false,
   storeCity = '',
   storeState = '',
   initialModality,
@@ -370,8 +373,8 @@ export function CheckoutForm({
         complement: initialAuthenticatedCustomer?.address?.complement ?? '',
         reference: initialAuthenticatedCustomer?.address?.reference ?? '',
       },
-      // Visitante decide salvar os dados (LGPD); conta autenticada já guarda o endereço.
-      saveCustomerData: Boolean(initialAuthenticatedCustomer),
+      // Já vem ligado, à vista e fácil de desligar; a página de privacidade diz o mesmo.
+      saveCustomerData: true,
       addressLabel: 'HOME',
       setAddressAsDefault: false,
       paymentMethod: defaultPayment,
@@ -708,6 +711,7 @@ export function CheckoutForm({
             notes,
             cashWithoutChange,
             changeFor,
+            saveCustomerData,
           } = values;
           rememberVisitor(storeId, {
             customerName,
@@ -718,6 +722,8 @@ export function CheckoutForm({
             notes,
             cashWithoutChange,
             changeFor,
+            // Quem desligou não pode encontrar ligado ao voltar da sacola.
+            saveCustomerData,
           });
         },
       }),
@@ -1175,6 +1181,7 @@ export function CheckoutForm({
           // Vibração é opcional.
         }
         const orderPath = `/${storeSlug}/order/${result.data.publicToken}`;
+        rememberOrderCustomer(result.data.publicToken, validValues.customerName);
         // Com Pix falta pagar: vai direto a ele, e a confirmação aparece depois.
         if (validValues.paymentMethod !== 'PIX') {
           const slot = scheduledFor
@@ -1201,6 +1208,7 @@ export function CheckoutForm({
             total: formatCurrency(effectiveQuote.total),
             paymentLabel: validValues.paymentMethod === 'CASH' ? 'em dinheiro' : 'no cartão',
             publicVapidKey,
+            whatsapp: storeHasWhatsapp ? 'LOADING' : null,
           });
         }
         setOrderSent(true);
@@ -1439,15 +1447,6 @@ export function CheckoutForm({
           null
         }
         scheduled={scheduledFor !== null}
-        scheduleLabel={
-          scheduledFor && scheduling
-            ? formatScheduledSlotLabel(
-                scheduledFor,
-                scheduling.slots.find((slot) => slot.startsAt === scheduledFor)?.endsAt ?? null,
-                scheduling.timeZone,
-              )
-            : null
-        }
         loyalty={loyaltyChooser}
         notices={
           <OfferEligibilityNotices notices={effectiveQuote?.offerNotices} storeSlug={storeSlug} />

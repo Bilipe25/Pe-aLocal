@@ -41,15 +41,14 @@ describe('previews semânticos de loading do storefront', () => {
     expect(status.querySelectorAll('[data-loading-item="order"]')).toHaveLength(3);
   });
 
-  it('mantém a hierarquia real de Mais', () => {
+  it('mantém a hierarquia real da Loja', () => {
     render(<StorefrontMoreLoading />);
 
-    const status = expectAccessiblePreview('Carregando atalhos da loja…');
-    expect(status).toHaveTextContent('Mais');
-    expect(status).toHaveTextContent('Para você');
-    expect(status).toHaveTextContent('A loja');
-    expect(status.querySelector('[data-loading-layout="more-personal"]')?.children).toHaveLength(3);
-    expect(status.querySelector('[data-loading-layout="more-store"]')?.children).toHaveLength(2);
+    const status = expectAccessiblePreview('Carregando a loja…');
+    expect(status).toHaveTextContent('Seus benefícios');
+    expect(status).toHaveTextContent('Informações da loja');
+    expect(status.querySelector('[data-loading-layout="shop-actions"]')?.children).toHaveLength(4);
+    expect(status.querySelectorAll('[data-loading-layout="shop-card"]')).toHaveLength(2);
   });
 
   it('representa favoritos como grid de produtos', () => {

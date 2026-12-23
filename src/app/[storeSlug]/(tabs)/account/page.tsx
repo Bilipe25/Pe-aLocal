@@ -42,7 +42,7 @@ export default async function ConsumerAccountPage({
     <div className="storefront-page-bottom-safe">
       <StorePurchaseHeader
         backHref={`/${store.slug}/mais`}
-        backLabel="Voltar a Mais"
+        backLabel="Voltar para a loja"
         title="Minha conta"
         storeName={store.name}
         logoImageUrl={store.customization.assets.logo?.url ?? store.logoUrl}

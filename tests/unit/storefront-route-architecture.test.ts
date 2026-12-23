@@ -21,11 +21,12 @@ function listSourceFiles(directory: string): string[] {
 }
 
 describe('arquitetura de navegação do storefront', () => {
-  it('mantém as quatro abas sob uma única moldura persistente', () => {
+  it('mantém as três abas e a sacola flutuante sob uma única moldura persistente', () => {
     const tabsLayout = read('(tabs)/layout.tsx');
 
     expect(tabsLayout).toContain('StorefrontClientStateProvider');
     expect(tabsLayout).toContain('<StorefrontBottomNav');
+    expect(tabsLayout).toContain('<StorefrontCartBar');
     expect(fs.existsSync(path.join(storefrontRoot, '(tabs)/(catalog)/page.tsx'))).toBe(true);
     expect(fs.existsSync(path.join(storefrontRoot, '(tabs)/cart/page.tsx'))).toBe(true);
     expect(fs.existsSync(path.join(storefrontRoot, '(tabs)/orders/page.tsx'))).toBe(true);
@@ -105,9 +106,13 @@ describe('arquitetura de navegação do storefront', () => {
     expect(ordersPage).toContain(
       '<Suspense fallback={<StorefrontOrdersContentLoading standalone />}>',
     );
-    expect(morePage).toContain('offerCount={offerCountPromise}');
-    expect(morePage).toContain('hasVerifiedConsumer={verifiedConsumerPromise}');
-    expect(morePage).not.toContain('await Promise.all');
+    // A Loja só espera leituras públicas em cache; o que é do cliente chega depois.
+    expect(morePage).toContain('loyalty={loyalty}');
+    expect(morePage).toContain('coupons={coupons}');
+    expect(morePage).toContain('account={account}');
+    expect(morePage).not.toMatch(
+      /await (loyalty|coupons|account|getLoyalty|getPublicStoreCoupons)/,
+    );
   });
 
   it('não manda os estilos do painel para a loja pública', () => {

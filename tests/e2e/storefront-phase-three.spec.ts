@@ -19,22 +19,22 @@ test.describe('storefront mobile — fase 3', () => {
     await page.reload();
   });
 
-  test('mantém quatro destinos e abre o hub Mais', async ({ page }) => {
+  test('mantém três destinos e abre a aba Loja', async ({ page }) => {
     const navigation = page.getByRole('navigation', { name: 'Navegação da loja' });
     await expect(navigation).toBeVisible();
-    await expect(navigation.getByRole('link')).toHaveCount(4);
+    await expect(navigation.getByRole('link')).toHaveCount(3);
     await expect(navigation.getByRole('link', { name: 'Cardápio' })).toHaveAttribute(
       'aria-current',
       'page',
     );
 
-    await navigation.getByRole('link', { name: 'Mais' }).click();
+    await navigation.getByRole('link', { name: 'Loja' }).click();
     await expect(page).toHaveURL(`/${storeSlug}/mais`);
-    await expect(page.getByRole('heading', { name: 'Mais', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Seus benefícios' })).toBeVisible();
     await expect(
       page
         .getByRole('navigation', { name: 'Navegação da loja' })
-        .getByRole('link', { name: 'Mais' }),
+        .getByRole('link', { name: 'Loja' }),
     ).toHaveAttribute('aria-current', 'page');
   });
 
@@ -47,7 +47,7 @@ test.describe('storefront mobile — fase 3', () => {
       element.setAttribute('data-e2e-shell-marker', value);
     }, marker);
 
-    await navigation.getByRole('link', { name: 'Mais' }).click();
+    await navigation.getByRole('link', { name: 'Loja' }).click();
     await expect(page).toHaveURL(`/${storeSlug}/mais`);
     await expect(page.getByRole('navigation', { name: 'Navegação da loja' })).toHaveAttribute(
       'data-e2e-shell-marker',
@@ -122,31 +122,31 @@ test.describe('storefront mobile — fase 3', () => {
   });
 
   test('marca somente o destino acionado durante uma navegação lenta', async ({ page }) => {
-    let delayCartNavigation = false;
-    await page.route(`**/${storeSlug}/cart**`, async (route) => {
+    let delayNavigation = false;
+    await page.route(`**/${storeSlug}/orders**`, async (route) => {
       const headers = route.request().headers();
       const isPrefetch = headers['next-router-prefetch'] === '1' || headers.purpose === 'prefetch';
       if (isPrefetch) {
         await route.abort();
         return;
       }
-      if (delayCartNavigation) {
+      if (delayNavigation) {
         await new Promise((resolve) => setTimeout(resolve, 600));
       }
       await route.continue();
     });
     await page.reload();
-    delayCartNavigation = true;
+    delayNavigation = true;
 
     const navigation = page.getByRole('navigation', { name: 'Navegação da loja' });
-    const navigationPromise = navigation.getByRole('link', { name: /Sacola/ }).click();
+    const navigationPromise = navigation.getByRole('link', { name: 'Pedidos' }).click();
 
     await expect(navigation.locator('.storefront-bottom-nav-item.is-pending')).toHaveCount(1);
     await expect(
-      navigation.getByRole('link', { name: /Sacola/ }).locator('.is-pending'),
+      navigation.getByRole('link', { name: 'Pedidos' }).locator('.is-pending'),
     ).toHaveCount(1);
     await navigationPromise;
-    await expect(page).toHaveURL(`/${storeSlug}/cart`);
+    await expect(page).toHaveURL(`/${storeSlug}/orders`);
   });
 
   test('restaura busca e rolagem do catálogo ao retornar de outra aba', async ({ page }) => {
@@ -158,7 +158,7 @@ test.describe('storefront mobile — fase 3', () => {
     await page
       .getByRole('navigation', { name: 'Navegação da loja' })
       .getByRole('link', {
-        name: 'Mais',
+        name: 'Loja',
       })
       .click();
     await expect(page).toHaveURL(`/${storeSlug}/mais`);
@@ -175,26 +175,9 @@ test.describe('storefront mobile — fase 3', () => {
       .toBeGreaterThanOrEqual(Math.max(0, rememberedScroll - 8));
   });
 
-  test('não repete a tela de hidratação local do carrinho na segunda visita', async ({ page }) => {
-    const navigation = page.getByRole('navigation', { name: 'Navegação da loja' });
-    await navigation.getByRole('link', { name: /Sacola/ }).click();
-    await expect(page).toHaveURL(`/${storeSlug}/cart`);
-    await expect(page.getByText('Carregando sua sacola…')).toHaveCount(0);
-
-    await page
-      .getByRole('navigation', { name: 'Navegação da loja' })
-      .getByRole('link', {
-        name: 'Mais',
-      })
-      .click();
-    await page
-      .getByRole('navigation', { name: 'Navegação da loja' })
-      .getByRole('link', {
-        name: /Sacola/,
-      })
-      .click();
-    await expect(page).toHaveURL(`/${storeSlug}/cart`);
-    await expect(page.getByText('Carregando sua sacola…')).toHaveCount(0);
+  test('não mostra a barra da sacola enquanto ela está vazia', async ({ page }) => {
+    await expect(page.getByRole('navigation', { name: 'Navegação da loja' })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Sacola/i })).toHaveCount(0);
   });
 
   test('carrega diretamente cada aba com a navegação íntegra', async ({ page }) => {
@@ -202,7 +185,7 @@ test.describe('storefront mobile — fase 3', () => {
       await page.goto(`/${storeSlug}${suffix}`);
       const navigation = page.getByRole('navigation', { name: 'Navegação da loja' });
       await expect(navigation).toBeVisible();
-      await expect(navigation.getByRole('link')).toHaveCount(4);
+      await expect(navigation.getByRole('link')).toHaveCount(3);
     }
   });
 

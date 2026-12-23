@@ -70,18 +70,6 @@ export default async function StorePage({ params }: StorePageProps) {
     ]);
   const deliveryOffer = storefrontDeliveryOffer(store.settings, deliveryZones);
   const minDeliveryFee = deliveryOffer.minDeliveryFee;
-  const fullAddress =
-    store.address && 'street' in store.address
-      ? {
-          street: store.address.street,
-          number: store.address.number,
-          complement: store.address.complement,
-          neighborhood: store.address.neighborhood,
-          city: store.address.city,
-          state: store.address.state,
-          zipCode: store.address.zipCode,
-        }
-      : null;
   const config = store.customization.config;
   const canonicalUrl = getStorefrontCanonicalUrl({
     slug: store.slug,
@@ -117,12 +105,7 @@ export default async function StorePage({ params }: StorePageProps) {
           pickupEnabled: store.settings?.pickupEnabled,
           minDeliveryFee,
           openingHours: store.openingHours,
-          acceptsPix: store.settings?.acceptsPix,
-          acceptsCash: store.settings?.acceptsCash,
-          acceptsCardOnDelivery: store.settings?.acceptsCardOnDelivery,
-          phone: store.phone,
-          whatsapp: store.whatsapp,
-          fullAddress,
+          storePageHref: `/${store.slug}/mais`,
           showEstimatedTimeInHero: store.settings?.showEstimatedTimeInHero,
           showFulfillmentInHero: store.settings?.showFulfillmentInHero,
           showMinOrderValueInHero: store.settings?.showMinOrderValueInHero,

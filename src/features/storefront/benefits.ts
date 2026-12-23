@@ -74,7 +74,7 @@ export function buildStorefrontBenefits({
   return benefits.slice(0, MAX_STOREFRONT_BENEFITS);
 }
 
-/** Texto do prêmio da fidelidade, igual ao da aba "Mais". */
+/** Texto do prêmio da fidelidade, igual ao da aba "Loja". */
 export function loyaltyRewardLabel(program: {
   rewardType: 'FIXED_DISCOUNT' | 'PERCENT_DISCOUNT' | 'FREE_PRODUCT';
   rewardValue: number | null;

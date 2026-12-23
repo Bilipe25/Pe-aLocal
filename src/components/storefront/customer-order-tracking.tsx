@@ -25,7 +25,8 @@ import { OrderPushSubscription } from '@/components/pwa/order-push-subscription'
 import type { CartSnapshot } from '@/stores/cart-store';
 import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import { useCartStore } from '@/stores/cart-store';
-import { onOrderChanged, showSentOrder } from '@/features/storefront/order-sent';
+import { completeSentOrder, onOrderChanged, showSentOrder } from '@/features/storefront/order-sent';
+import type { OrderWhatsapp } from '@/lib/orders/order-whatsapp';
 import { formatCurrency } from '@/lib/utils';
 import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
 
@@ -145,6 +146,7 @@ export function CustomerOrderTracking({
   placedAt = null,
   paymentShownAbove = false,
   total = null,
+  whatsapp = null,
 }: {
   publicToken: string;
   storeSlug: string;
@@ -167,6 +169,8 @@ export function CustomerOrderTracking({
   paymentShownAbove?: boolean;
   /** Total em centavos, mostrado na confirmação depois do Pix. */
   total?: number | null;
+  /** Cópia do pedido para o cliente mandar à loja, oferecida na confirmação. */
+  whatsapp?: OrderWhatsapp | null;
 }) {
   const storeCartHref = storefrontCartHref(encodeURIComponent(storeSlug));
   const rebuildBaseHref = rebuildBaseHrefOverride ?? `/${encodeURIComponent(storeSlug)}`;
@@ -185,6 +189,8 @@ export function CustomerOrderTracking({
 
   const { refresh } = tracking;
   useEffect(() => onOrderChanged(publicToken, () => void refresh()), [publicToken, refresh]);
+
+  useEffect(() => completeSentOrder(publicToken, whatsapp), [publicToken, whatsapp]);
 
   // O Pix foi pago (ou informado) com esta tela aberta: é a hora da confirmação. Quem
   // abre um pedido já pago vê só o andamento.
@@ -221,6 +227,7 @@ export function CustomerOrderTracking({
       total: total !== null ? formatCurrency(total) : null,
       paymentLabel: 'no Pix',
       publicVapidKey,
+      whatsapp,
     });
   }, [
     automaticPayment,
@@ -232,6 +239,7 @@ export function CustomerOrderTracking({
     storeSlug,
     timeZone,
     total,
+    whatsapp,
   ]);
 
   if (tracking.expired || !tracking.state) {

@@ -99,66 +99,41 @@ function MoreLoadingRow() {
   );
 }
 
-export function StorefrontMoreRowLoading({ label = 'Carregando informação…' }: { label?: string }) {
-  return (
-    <div className="storefront-more-loading-slot" role="status" aria-live="off">
-      <span className="sr-only">{label}</span>
-      <div aria-hidden="true">
-        <MoreLoadingRow />
-      </div>
-    </div>
-  );
-}
-
 export function StorefrontMoreLoading() {
   return (
     <LoadingStatus
-      label="Carregando atalhos da loja…"
-      className="storefront-more-main storefront-page-bottom-safe storefront-route-loading"
+      label="Carregando a loja…"
+      className="storefront-shop storefront-page-bottom-safe storefront-route-loading"
     >
-      <header className="storefront-more-header">
-        <StorefrontSkeletonCircle
-          className="storefront-loading-more-home storefront-more-home"
-          size="2.75rem"
-        />
-        <div className="storefront-more-heading-copy">
-          <h1>Mais</h1>
-        </div>
-      </header>
-
-      <div className="storefront-more-store">
-        <div className="storefront-more-store-main">
-          <StorefrontSkeletonCircle size="3.5rem" />
-          <span className="storefront-loading-copy">
-            <StorefrontSkeletonLine width="min(9rem, 70%)" />
-            <StorefrontSkeletonLine width="min(12rem, 90%)" />
-          </span>
-        </div>
+      <div className="storefront-shop-header">
+        <StorefrontSkeletonBlock className="storefront-shop-cover" />
+        <StorefrontSkeletonBlock className="storefront-shop-logo" />
+        <StorefrontSkeletonLine width="min(11rem, 60%)" />
+        <StorefrontSkeletonLine width="min(14rem, 75%)" />
       </div>
-
-      <section className="storefront-more-group">
-        <div className="storefront-more-section-heading">
-          <StorefrontSkeletonCircle size="1.25rem" />
-          <h2>Para você</h2>
-        </div>
-        <div className="storefront-more-list" data-loading-layout="more-personal">
-          {Array.from({ length: 3 }, (_, index) => (
-            <MoreLoadingRow key={index} />
-          ))}
-        </div>
-      </section>
-
-      <section className="storefront-more-group">
-        <div className="storefront-more-section-heading">
-          <StorefrontSkeletonCircle size="1.25rem" />
-          <h2>A loja</h2>
-        </div>
-        <div className="storefront-more-list" data-loading-layout="more-store">
-          {Array.from({ length: 2 }, (_, index) => (
-            <MoreLoadingRow key={index} />
-          ))}
-        </div>
-      </section>
+      <div className="storefront-shop-actions" data-loading-layout="shop-actions">
+        {Array.from({ length: 4 }, (_, index) => (
+          <StorefrontSkeletonBlock key={index} />
+        ))}
+      </div>
+      {[
+        { title: 'Seus benefícios', rows: 2 },
+        { title: 'Informações da loja', rows: 4 },
+      ].map(({ title, rows }) => (
+        <section key={title}>
+          <h2 className="storefront-shop-heading">{title}</h2>
+          <div className="storefront-shop-card" data-loading-layout="shop-card">
+            {Array.from({ length: rows }, (_, index) => (
+              <div key={index} className="storefront-shop-row">
+                <span className="storefront-shop-row-copy">
+                  <StorefrontSkeletonLine width="45%" />
+                  <StorefrontSkeletonLine width="75%" />
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
     </LoadingStatus>
   );
 }
@@ -381,10 +356,7 @@ function CheckoutFormShape() {
           <StorefrontSkeletonLine width="10rem" />
         </div>
         <div className="storefront-finish-bar">
-          {/* Pagamento em cima e aviso embaixo: o botão nasce na altura do definitivo. */}
-          <div className="storefront-payment-review min-h-11 justify-end">
-            <StorefrontSkeletonLine width="9rem" />
-          </div>
+          {/* Com o aviso embaixo, o botão nasce na altura do definitivo. */}
           <StorefrontSkeletonBlock className="block" height="3.375rem" />
           <p className="flex h-[1.18125rem] items-center justify-center">
             <StorefrontSkeletonLine width="11rem" />

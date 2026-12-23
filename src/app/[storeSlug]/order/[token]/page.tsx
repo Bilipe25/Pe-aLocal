@@ -10,6 +10,8 @@ import {
   getPublicStoreShellBySlug,
 } from '@/server/queries/public-store';
 import { formatCurrency } from '@/lib/utils';
+import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
+import { buildOrderWhatsapp } from '@/lib/orders/order-whatsapp';
 import { PixPendingNote } from '@/components/storefront/pix-look';
 import { PixPaymentInfo } from '@/components/storefront/pix-payment-info';
 import { buildStaticPixPayload } from '@/lib/pix/br-code';
@@ -145,6 +147,34 @@ export default async function OrderPage({ params }: OrderPageProps) {
       sourceId: adjustment.sourceIdSnapshot,
     })),
   );
+  const discounts =
+    order.discount === 0
+      ? []
+      : discountRows.length > 0
+        ? discountRows.map((row) => ({
+            key: row.key,
+            label: row.type === 'FREE_DELIVERY' ? 'Entrega grátis' : row.label,
+            amount: row.amount,
+          }))
+        : [{ key: 'discount', label: 'Descontos', amount: order.discount }];
+  const scheduledSlot = initialTrackingState.estimate?.scheduled
+    ? initialTrackingState.estimate
+    : null;
+  // Só interessa logo depois do envio. Na mesa a equipe está ao lado.
+  const whatsapp =
+    order.modality === 'DINE_IN' || order.status === 'DELIVERED' || order.status === 'CANCELLED'
+      ? null
+      : buildOrderWhatsapp(order.store.whatsapp, {
+          ...order,
+          discounts,
+          scheduledLabel: scheduledSlot
+            ? formatScheduledSlotLabel(
+                scheduledSlot.minAt,
+                scheduledSlot.maxAt,
+                order.store.timeZone,
+              )
+            : null,
+        });
   const pickupAddress =
     order.modality === 'PICKUP' ? formatPickupAddress(order.store.address) : null;
   const pixPayload =
@@ -212,6 +242,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
       placedAt={order.createdAt.toISOString()}
       paymentShownAbove={Boolean(onlinePix)}
       total={order.total}
+      whatsapp={whatsapp}
       initialReview={
         order.status === 'DELIVERED'
           ? await getOrderReviewByPublicToken(order.publicToken, order.store.slug)
@@ -296,17 +327,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
             items={order.items}
             subtotal={order.subtotal}
             deliveryFee={order.deliveryFee}
-            discounts={
-              order.discount === 0
-                ? []
-                : discountRows.length > 0
-                  ? discountRows.map((row) => ({
-                      key: row.key,
-                      label: row.type === 'FREE_DELIVERY' ? 'Entrega grátis' : row.label,
-                      amount: row.amount,
-                    }))
-                  : [{ key: 'discount', label: 'Descontos', amount: order.discount }]
-            }
+            discounts={discounts}
             total={order.total}
           />
           {claimPanel}

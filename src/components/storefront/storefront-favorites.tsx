@@ -84,7 +84,7 @@ export function StorefrontFavorites({
         <p>
           {hasUnavailableFavorites
             ? 'Os produtos que você salvou não estão disponíveis no cardápio neste momento.'
-            : 'Abra um produto e toque no coração para guardar seus preferidos.'}
+            : 'Toque no coração de um produto para guardar seus preferidos.'}
         </p>
         <Link href={`/${storeSlug}`}>Ver cardápio</Link>
       </div>
