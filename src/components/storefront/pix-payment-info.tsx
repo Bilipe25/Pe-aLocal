@@ -16,6 +16,7 @@ import { preloadOrderSentScreen } from '@/components/storefront/order-sent-host'
 import { Button } from '@/components/ui/button';
 import { reportPixPaymentAction } from '@/features/orders/actions';
 import { announceOrderChanged } from '@/features/storefront/order-sent';
+import { prepareOrderSentSound } from '@/features/storefront/order-sent-sound';
 import { pixKeyKindLabel } from '@/lib/brazil';
 import { storeWhatsappUrl } from '@/lib/storefront/whatsapp';
 import {
@@ -113,6 +114,7 @@ export function PixPaymentInfo({
   }, [currentStatus, publicToken]);
 
   useEffect(() => void preloadOrderSentScreen().catch(() => undefined), []);
+  useEffect(prepareOrderSentSound, []);
 
   function handleReportPayment() {
     setError(null);

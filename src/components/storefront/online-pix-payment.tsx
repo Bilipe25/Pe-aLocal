@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { PixSteps, PixSummaryCard } from '@/components/storefront/pix-look';
 import { preloadOrderSentScreen } from '@/components/storefront/order-sent-host';
 import { announceOrderChanged } from '@/features/storefront/order-sent';
+import { prepareOrderSentSound } from '@/features/storefront/order-sent-sound';
 import { storefrontCartHref } from '@/features/storefront/cart-window';
 import { Button } from '@/components/ui/button';
 import { reportCheckoutConversionEvent } from '@/lib/checkout/telemetry';
@@ -203,6 +204,7 @@ export function OnlinePixPayment({
   }, [finalStatus, publicToken]);
 
   useEffect(() => void preloadOrderSentScreen().catch(() => undefined), []);
+  useEffect(prepareOrderSentSound, []);
 
   useEffect(() => {
     if (!payment.expiresAt) return;

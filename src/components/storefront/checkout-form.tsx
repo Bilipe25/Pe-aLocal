@@ -76,6 +76,7 @@ import type { CheckoutQuoteInput } from '@/schemas/checkout';
 import { selectCartCouponCode, subscribeToCartStorage, useCartStore } from '@/stores/cart-store';
 import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
 import { showSentOrder } from '@/features/storefront/order-sent';
+import { prepareOrderSentSound } from '@/features/storefront/order-sent-sound';
 import { formatCurrency } from '@/lib/utils';
 import { usePublicOrderHistoryStore } from '@/stores/public-order-history-store';
 import type {
@@ -625,6 +626,7 @@ export function CheckoutForm({
 
   // A confirmação já está no aparelho quando a loja responde.
   useEffect(() => void preloadOrderSentScreen().catch(() => undefined), []);
+  useEffect(prepareOrderSentSound, []);
 
   useEffect(() => {
     if (activeStoreId !== storeId || restoredRef.current) return;
