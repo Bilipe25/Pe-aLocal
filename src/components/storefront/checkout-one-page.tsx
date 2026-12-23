@@ -102,6 +102,7 @@ interface CheckoutOnePageProps {
   schedulePicker: ReactNode;
   scheduleIssue: string | null;
   scheduled: boolean;
+  scheduleLabel?: string | null;
   loyalty: ReactNode;
   notices: ReactNode;
   couponIssue: string | null;
@@ -212,6 +213,7 @@ export function CheckoutOnePage({
   schedulePicker,
   scheduleIssue,
   scheduled,
+  scheduleLabel,
   loyalty,
   notices,
   couponIssue,
@@ -346,31 +348,39 @@ export function CheckoutOnePage({
           ? 'Veja o aviso do pedido para enviar.'
           : null;
 
+  // Aberto pela pessoa, continua aberto mesmo se ela apagar o que escreveu.
+  const [addressExtraOpen, setAddressExtraOpen] = useState(false);
   const failedAttempt = submitCount > 0 && missing.length > 0;
-  const status = submitError
-    ? { text: submitError, error: true }
-    : changedQuote
-      ? { text: 'O pedido mudou. Aceite o novo valor para enviar.', error: true }
-      : failedAttempt
-        ? { text: `Falta: ${missing.join(', ')}.`, error: true }
-        : !recognitionSettled
-          ? { text: 'Buscando seus dados neste celular…', error: false }
-          : missing.length > 0
-            ? { text: missingFieldsMessage(missing)!, error: false }
-            : quoteError && !quoteReady
-              ? { text: quoteError, error: true }
-              : conflictingBagZone
-                ? { text: 'Confirme o endereço da entrega.', error: true }
-                : blockedBy
-                  ? { text: blockedBy, error: true }
-                  : !delivery
-                    ? { text: 'Você busca na loja. Este pedido não será entregue.', error: false }
-                    : usingSavedAddress
-                      ? { text: `Entrega em ${savedAddress.maskedAddress}`, error: false }
-                      : {
-                          text: `Entrega em ${values.address.street.trim()}, ${values.address.number.trim()}`,
-                          error: false,
-                        };
+  const status =
+    errors.changeFor?.message && values.changeFor && paymentMethod === 'CASH'
+      ? { text: errors.changeFor.message, error: true }
+      : submitError
+        ? { text: submitError, error: true }
+        : changedQuote
+          ? { text: 'O pedido mudou. Aceite o novo valor para enviar.', error: true }
+          : failedAttempt
+            ? { text: `Falta: ${missing.join(', ')}.`, error: true }
+            : !recognitionSettled
+              ? { text: 'Buscando seus dados neste celular…', error: false }
+              : missing.length > 0
+                ? { text: missingFieldsMessage(missing)!, error: false }
+                : quoteError && !quoteReady
+                  ? { text: quoteError, error: true }
+                  : conflictingBagZone
+                    ? { text: 'Confirme o endereço da entrega.', error: true }
+                    : blockedBy
+                      ? { text: blockedBy, error: true }
+                      : !delivery
+                        ? {
+                            text: 'Você busca na loja. Este pedido não será entregue.',
+                            error: false,
+                          }
+                        : usingSavedAddress
+                          ? { text: `Entrega em ${savedAddress.maskedAddress}`, error: false }
+                          : {
+                              text: `Entrega em ${values.address.street.trim()}, ${values.address.number.trim()}`,
+                              error: false,
+                            };
 
   const paymentOptions = paymentConfig.methods.flatMap((configured): PaymentOption[] => {
     if (configured.method === 'CARD_IN_PERSON') return [];
@@ -466,6 +476,7 @@ export function CheckoutOnePage({
                 onChange: (event) =>
                   setValue('customerPhone', formatPhoneInput(event.target.value), {
                     shouldDirty: true,
+                    shouldValidate: Boolean(errors.customerPhone),
                   }),
               })}
             />
@@ -652,7 +663,7 @@ export function CheckoutOnePage({
                   label="Bairro"
                   optional={byZone}
                   autoComplete="address-level3"
-                  placeholder={resolved.zone?.name}
+                  placeholder={resolved.zone?.name.split(' (')[0]}
                   error={errors.address?.neighborhood?.message}
                   {...register('address.neighborhood')}
                 />
@@ -673,23 +684,38 @@ export function CheckoutOnePage({
                   {...register('address.number')}
                 />
               </div>
-              <TextField
-                id="complement"
-                label="Complemento"
-                optional
-                autoComplete="address-line2"
-                placeholder="Apto, bloco"
-                error={errors.address?.complement?.message}
-                {...register('address.complement')}
-              />
-              <TextField
-                id="reference"
-                label="Referência"
-                optional
-                placeholder="Perto de onde fica"
-                error={errors.address?.reference?.message}
-                {...register('address.reference')}
-              />
+              <details
+                className="storefront-address-extra"
+                onToggle={(event) => setAddressExtraOpen(event.currentTarget.open)}
+                open={
+                  Boolean(
+                    addressExtraOpen ||
+                    values.address.complement ||
+                    values.address.reference ||
+                    errors.address?.complement ||
+                    errors.address?.reference,
+                  ) || undefined
+                }
+              >
+                <summary>Complemento e referência (opcional)</summary>
+                <TextField
+                  id="complement"
+                  label="Complemento"
+                  optional
+                  autoComplete="address-line2"
+                  placeholder="Apto, bloco"
+                  error={errors.address?.complement?.message}
+                  {...register('address.complement')}
+                />
+                <TextField
+                  id="reference"
+                  label="Referência"
+                  optional
+                  placeholder="Perto de onde fica"
+                  error={errors.address?.reference?.message}
+                  {...register('address.reference')}
+                />
+              </details>
               {storeCity && (
                 <p className="storefront-finish-hint">
                   Esta loja entrega em {storeCity}
@@ -1024,6 +1050,22 @@ export function CheckoutOnePage({
         </section>
 
         <div className="storefront-finish-bar">
+          <div className="storefront-payment-review">
+            {scheduleLabel && <span>{scheduleLabel}</span>}
+            <button
+              type="button"
+              onClick={() => {
+                const group = document.getElementById('finish-payment-title')?.parentElement;
+                group?.scrollIntoView({ block: 'center' });
+                group
+                  ?.querySelector<HTMLInputElement>('input:checked')
+                  ?.focus({ preventScroll: true });
+              }}
+            >
+              {paymentMethod === 'PIX' ? 'Pix' : paymentMethod === 'CASH' ? 'Dinheiro' : 'Cartão'} ·{' '}
+              {paymentOptions.length > 1 ? 'Trocar pagamento' : 'Ver pagamento'}
+            </button>
+          </div>
           <button
             type="button"
             className="storefront-primary-action"

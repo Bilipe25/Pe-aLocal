@@ -2,7 +2,7 @@
 
 import * as Dialog from '@radix-ui/react-dialog';
 import { Bike, ChevronRight, MapPin, Store, X } from 'lucide-react';
-import { useRef } from 'react';
+import { useRef, useState, useEffect } from 'react';
 
 import type { CartFulfillment } from '@/hooks/use-cart-fulfillment';
 import { formatCurrency } from '@/lib/utils';
@@ -18,6 +18,7 @@ export function feeLabel(fee: number) {
 
 interface CartFulfillmentSectionProps {
   fulfillment: CartFulfillment;
+  lookupPostalCode?: (code: string, signal: AbortSignal) => Promise<PublicDeliveryZoneDto | string>;
   /** Taxa confirmada pelo servidor; `null` enquanto confirma ou sem bairro. */
   confirmedFee: number | null;
   /** A sacola já ganhou frete grátis: vale para qualquer bairro. */
@@ -34,6 +35,7 @@ interface CartFulfillmentSectionProps {
 /** "Entrega ou retirada" no topo da sacola, com o bairro logo abaixo. */
 export function CartFulfillmentSection({
   fulfillment,
+  lookupPostalCode,
   confirmedFee,
   freeDelivery,
   zoneUnavailable,
@@ -183,6 +185,9 @@ export function CartFulfillmentSection({
                 </Dialog.Close>
               </header>
               <div className="storefront-zone-scroll">
+                {lookupPostalCode && sheetOpen && (
+                  <PostalLookup lookup={lookupPostalCode} onChoose={chooseZone} />
+                )}
                 <ul>
                   {options.deliveryZones.map((candidate) => {
                     const details = joinDetails(
@@ -230,5 +235,78 @@ export function CartFulfillmentSection({
         </Dialog.Root>
       )}
     </section>
+  );
+}
+
+function PostalLookup({
+  lookup,
+  onChoose,
+}: {
+  lookup: NonNullable<CartFulfillmentSectionProps['lookupPostalCode']>;
+  onChoose: (zone: PublicDeliveryZoneDto) => void;
+}) {
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+  async function search() {
+    if (code.length !== 8) {
+      setMessage('Informe os 8 números do CEP.');
+      return;
+    }
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = await lookup(code, controller.signal);
+      if (controller.signal.aborted) return;
+      if (typeof result === 'string') setMessage(result);
+      else onChoose(result);
+    } catch {
+      if (!controller.signal.aborted)
+        setMessage('Não foi possível consultar o CEP. Tente de novo ou escolha um bairro.');
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+  return (
+    <div className="storefront-postal-lookup">
+      <label>
+        CEP da entrega
+        <input
+          autoComplete="postal-code"
+          inputMode="numeric"
+          enterKeyHint="search"
+          placeholder="00000-000"
+          maxLength={9}
+          value={code.replace(/^(\d{5})(\d+)/, '$1-$2')}
+          onChange={(e) => {
+            active.current?.abort();
+            setBusy(false);
+            setMessage('');
+            setCode(e.target.value.replace(/\D/g, '').slice(0, 8));
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void search();
+            }
+          }}
+        />
+      </label>
+      <button
+        type="button"
+        className="storefront-primary-action"
+        disabled={busy}
+        onClick={() => void search()}
+      >
+        {busy ? 'Buscando…' : 'Buscar'}
+      </button>
+      <p role="status">{message}</p>
+      <strong>Ou escolha seu bairro</strong>
+    </div>
   );
 }

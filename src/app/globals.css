@@ -2540,6 +2540,21 @@ body {
   }
 }
 
+/* Da sacola para o finalizar: o conteúdo desliza de leve; o botão fica parado.
+   Já começa visível: partindo do zero, um celular lento mostra a tela vazia. */
+@keyframes storefront-checkout-in {
+  from {
+    opacity: 0.4;
+    transform: translateX(1rem);
+  }
+}
+
+@keyframes storefront-checkout-title-in {
+  from {
+    opacity: 0.4;
+  }
+}
+
 /* Uma janela aberta desliga o toque no resto da página; o "Desfazer" continua valendo. */
 body:has(.storefront-cart-window) [data-sonner-toast] {
   pointer-events: auto;

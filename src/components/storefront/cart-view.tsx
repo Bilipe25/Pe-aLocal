@@ -5,6 +5,10 @@ import {
   isPendingFulfillmentIssue,
   type CartFulfillmentOptions,
 } from '@/features/storefront/cart-fulfillment';
+import { cartItemToCheckoutLine } from '@/lib/checkout/cart-intent';
+import { readVisitorMemory, rememberVisitor } from '@/lib/checkout/visitor-memory';
+import { fetchQuote } from '@/lib/checkout/fetch-quote';
+import { rememberConfirmedPostalCode } from '@/lib/checkout/quote-handoff';
 import { estimateCart } from '@/features/storefront/cart-estimate';
 import { presentCartCombo } from '@/features/storefront/cart-offer-presentation';
 import { RepeatOrderNotice } from '@/components/storefront/repeat-order-notice';
@@ -41,6 +45,8 @@ import { toast } from 'sonner';
 import { ProductImage } from '@/components/storefront/product-image';
 import { StorePurchaseHeader } from '@/components/storefront/store-purchase-header';
 import { CartCheckoutLink } from '@/components/storefront/cart-checkout-link';
+import { useRouter } from 'next/navigation';
+import { allowsPassiveProductDetailPrefetch } from '@/features/storefront/product-detail-prefetch';
 import { loadCheckoutForm } from '@/components/storefront/checkout-form-preload';
 import { CartFulfillmentSection, feeLabel } from '@/components/storefront/cart-fulfillment-section';
 import { CartRecommendations } from '@/components/storefront/cart-recommendations';
@@ -387,6 +393,22 @@ export function CartView({
     (quoteState.status === 'success' && !canCheckout) ||
     (estimating && quote !== null && !quoteAllowsCheckout && quote.missingForMinimum === 0);
   const checkoutHref = checkoutHrefOverride ?? buildCartCheckoutHref(storeSlug);
+  const router = useRouter();
+  const prepareCheckout =
+    cartHydrated &&
+    activeStoreId === storeId &&
+    items.length > 0 &&
+    orderingEnabled &&
+    quoteModality !== 'DINE_IN' &&
+    !checkoutHrefOverride;
+  useEffect(() => {
+    if (!prepareCheckout || !allowsPassiveProductDetailPrefetch()) return;
+    const timer = setTimeout(() => {
+      void loadCheckoutForm().catch(() => undefined);
+      router.prefetch?.(checkoutHref);
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [prepareCheckout, checkoutHref, router]);
   const editingItem = items.find((item) => item.id === editingItemId) ?? null;
   const zoneUnavailable = globalIssues.some((issue) => issue.code === 'OUTSIDE_DELIVERY_AREA');
   const summaryCaption = fulfillment
@@ -665,6 +687,47 @@ export function CartView({
           {fulfillment && (
             <CartFulfillmentSection
               fulfillment={fulfillment}
+              lookupPostalCode={async (postalCode, signal) => {
+                const result = await fetchQuote(
+                  '/api/storefront/' +
+                    encodeURIComponent(storeSlug) +
+                    '/checkout/quote?context=cart',
+                  {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    signal,
+                    cache: 'no-store',
+                    body: JSON.stringify({
+                      modality: 'DELIVERY',
+                      deliveryPostalCode: postalCode,
+                      items: items.map(cartItemToCheckoutLine),
+                      scheduledFor: previewSlot?.startsAt,
+                    }),
+                  },
+                );
+                if (!result.ok) throw new Error();
+                const data: {
+                  deliveryZoneId?: string;
+                  issues?: { code: string; message: string }[];
+                } = await result.json();
+                const zone = fulfillment.options.deliveryZones.find(
+                  (z) => z.id === data.deliveryZoneId,
+                );
+                if (!zone)
+                  return (
+                    data.issues?.find((issue) => issue.code === 'OUTSIDE_DELIVERY_AREA')?.message ??
+                    'Escolha seu bairro na lista.'
+                  );
+                if (!signal.aborted) {
+                  rememberConfirmedPostalCode(storeSlug, zone.id, postalCode);
+                  rememberVisitor(storeId, {
+                    ...readVisitorMemory(storeId),
+                    deliveryZoneId: zone.id,
+                    deliveryPostalCode: postalCode.slice(0, 5) + '-' + postalCode.slice(5),
+                  });
+                }
+                return zone;
+              }}
               confirmedFee={
                 delivery && !estimating && !fulfillment.needsZone && !zoneUnavailable
                   ? delivery.fee
@@ -785,7 +848,7 @@ export function CartView({
             )}
           </section>
 
-          {recommendations}
+          {quoteState.status !== 'error' && recommendations}
           <section className="storefront-cart-coupon" aria-labelledby={`${couponPanelId}-title`}>
             {appliedCoupon ? (
               <div className="storefront-cart-coupon-applied" role="status">
@@ -895,10 +958,6 @@ export function CartView({
           {quoteState.status === 'error' && (
             <div className="storefront-cart-notice is-error" role="alert">
               <span>{quoteState.error}</span>
-              <button type="button" onClick={quoteState.retry}>
-                <RefreshCw aria-hidden="true" />
-                Tentar novamente
-              </button>
             </div>
           )}
           {globalIssues.map((issue) => (
@@ -982,7 +1041,7 @@ export function CartView({
                 onClick={quoteState.retry}
               >
                 <RefreshCw aria-hidden="true" />
-                Recalcular valores
+                Tentar novamente
               </Button>
             ) : zoneUnavailable && !estimating ? (
               <Button
@@ -1017,7 +1076,7 @@ export function CartView({
               >
                 <span className="storefront-cart-continue-copy">
                   <strong>Escolher o bairro</strong>
-                  <span>Falta só isso para continuar</span>
+                  <span>Use o CEP ou escolha na lista</span>
                 </span>
                 <ChevronRight aria-hidden="true" />
               </Button>

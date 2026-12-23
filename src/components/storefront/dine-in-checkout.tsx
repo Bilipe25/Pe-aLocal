@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { Button } from '@/components/ui/button';
 import { OrderPushInvite } from '@/components/pwa/order-push-subscription';
 import { OrderSentCheck } from '@/components/storefront/order-sent-check';
+import { prepareOrderSentSound } from '@/features/storefront/order-sent-sound';
 import { DiningSessionActions } from '@/components/storefront/dining-session-actions';
 import { DiningVisitNotice } from '@/components/storefront/dining-visit-notice';
 import { createDineInOrderAction } from '@/features/orders/actions';
@@ -105,6 +106,8 @@ export function DineInCheckout({
   const idempotencyRef = useRef<CheckoutIdempotencyRecord | null>(null);
   const customerNameRef = useRef<HTMLInputElement>(null);
   const payerEmailRef = useRef<HTMLInputElement>(null);
+
+  useEffect(prepareOrderSentSound, []);
 
   useEffect(() => {
     setStore(cartScopeId, storeSlug);
