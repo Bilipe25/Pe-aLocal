@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { readSentOrder, resetSentOrdersForTests } from '@/features/storefront/order-sent';
+import { OrderSentHost } from '@/components/storefront/order-sent-host';
 import { CheckoutForm } from '@/components/storefront/checkout-form';
 import type { CartFulfillmentOptions } from '@/features/storefront/cart-fulfillment';
 import {
@@ -46,6 +48,8 @@ const mocks = vi.hoisted(() => ({
   createOrderAction: vi.fn(),
   fetch: vi.fn(),
   push: vi.fn(),
+  replace: vi.fn(),
+  pathname: '/loja-1/checkout',
   reportCheckoutAbandonment: vi.fn(),
   reportCheckoutConversionEvent: vi.fn(),
   reportCheckoutEvent: vi.fn(),
@@ -111,7 +115,8 @@ const quote: CheckoutQuoteDto = {
 };
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push }),
+  useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
+  usePathname: () => mocks.pathname,
 }));
 vi.mock('@/features/orders/actions', () => ({
   createOrderAction: mocks.createOrderAction,
@@ -286,6 +291,7 @@ describe('finalizar pedido', () => {
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
     window.scrollTo = vi.fn();
     clearPaymentReportToken(PUBLIC_TOKEN);
+    resetSentOrdersForTests();
     usePublicOrderHistoryStore.setState({ storeId: 'store-1', storeSlug: 'loja-1', orders: [] });
     savedZone = { id: ZONE_ID, name: 'Centro', fee: 500 };
     changeQuote = (next) => next;
@@ -316,7 +322,7 @@ describe('finalizar pedido', () => {
     fireEvent.click(sendButton());
     fireEvent.click(sendButton());
     await waitFor(() => expect(mocks.createOrderAction).toHaveBeenCalled());
-    await screen.findByText(/Pedido #1 enviado/);
+    await screen.findByText('Abrindo o Pix…');
     expect(mocks.createOrderAction).toHaveBeenCalledOnce();
     expect(mocks.createOrderAction.mock.calls[0]![1]).toMatchObject({
       identityMode: 'VISITOR',
@@ -864,7 +870,8 @@ describe('finalizar pedido', () => {
     renderCheckout();
     await readyToSendAfterName();
     fireEvent.click(sendButton());
-    expect(await screen.findByText(/Pedido #1 enviado/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Abrindo o Pix…' })).toBeDisabled();
+    expect(readSentOrder()).toBeNull();
     expect(mocks.clearCart).toHaveBeenCalledOnce();
     expect(mocks.reportCheckoutEvent).toHaveBeenCalledWith('loja-1', {
       event: 'checkout_completed',
@@ -879,9 +886,30 @@ describe('finalizar pedido', () => {
     expect(readPublicOrderHistory(window.localStorage, 'store-1', 'loja-1')).toHaveLength(1);
     expect(window.sessionStorage.getItem(`payment-report:${PUBLIC_TOKEN}`)).toBeNull();
     expect(window.localStorage.getItem(`payment-report:${PUBLIC_TOKEN}`)).toBeNull();
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(`/loja-1/order/${PUBLIC_TOKEN}`), {
-      timeout: 3_000,
-    });
+    // Troca o checkout no histórico: voltar não reabre um pedido já enviado.
+    expect(mocks.replace).toHaveBeenCalledWith(`/loja-1/order/${PUBLIC_TOKEN}`);
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it('dinheiro: confirma na hora, por cima do checkout, e já abre o pedido por baixo', async () => {
+    changeQuote = (next) => ({ ...next, estimatedMinMinutes: 20, estimatedMaxMinutes: 30 });
+    handOff('PICKUP');
+    renderCheckout({ storeName: 'Loja Um' });
+    render(<OrderSentHost />);
+    await readyToSendAfterName();
+    fireEvent.click(screen.getByRole('radio', { name: 'Dinheiro na retirada' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Não preciso' }));
+    fireEvent.click(sendButton());
+
+    const sent = await screen.findByRole('dialog', { name: 'Valeu, Cliente! Pedido enviado' });
+    expect(sent).toHaveTextContent('Loja Um já recebeu o pedido #1.');
+    expect(sent).toHaveTextContent(/Retirada20–30 min/);
+    expect(sent).toHaveTextContent(/TotalR\$\s20,00em dinheiro/);
+    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith(`/loja-1/order/${PUBLIC_TOKEN}`);
+    // Some só quando o cliente escolhe.
+    fireEvent.click(within(sent).getByRole('button', { name: 'Voltar ao cardápio' }));
+    expect(mocks.replace).toHaveBeenLastCalledWith('/loja-1');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   const onlinePix = (environment: 'PRODUCTION' | 'SANDBOX') => ({
@@ -917,7 +945,8 @@ describe('finalizar pedido', () => {
     type('E-mail', 'cliente@example.com');
     await readyToSendAfterName();
     fireEvent.click(sendButton());
-    expect(await screen.findByText(/[Pp]edido #2/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Abrindo o Pix…' })).toBeDisabled();
+    expect(readSentOrder()).toBeNull();
     expect(mocks.reportCheckoutEvent).not.toHaveBeenCalledWith(
       'loja-1',
       expect.objectContaining({ event: 'checkout_completed' }),

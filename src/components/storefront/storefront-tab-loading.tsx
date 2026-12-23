@@ -356,6 +356,47 @@ export function StorefrontAccountLoading() {
 }
 
 /** Finalizar pedido: cabeçalho real e os blocos do formulário no lugar certo. */
+/** Mesmo desenho do formulário real: dados, entrega, pagamento, itens e botão. */
+function CheckoutFormShape() {
+  return (
+    <div className="storefront-finish">
+      <div className="storefront-finish-main">
+        <div className="storefront-finish-card">
+          <StorefrontSkeletonLine width="6rem" />
+          <StorefrontSkeletonBlock className="mt-4 block" height="3rem" />
+          <StorefrontSkeletonBlock className="mt-4 block" height="3rem" />
+        </div>
+        <div className="storefront-finish-card">
+          <StorefrontSkeletonLine width="8rem" />
+          <StorefrontSkeletonLine className="mt-3 block" width="12rem" />
+        </div>
+        <div className="storefront-finish-card">
+          <StorefrontSkeletonLine width="7rem" />
+          <StorefrontSkeletonBlock className="mt-4 block" height="3.25rem" />
+          <StorefrontSkeletonBlock className="mt-2 block" height="3.25rem" />
+        </div>
+      </div>
+      <div className="storefront-finish-side">
+        <div className="storefront-finish-card">
+          <StorefrontSkeletonLine width="10rem" />
+        </div>
+        <div className="storefront-finish-bar">
+          <StorefrontSkeletonBlock className="block" height="3.375rem" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Só o formulário: a página já chegou e falta o código dele. */
+export function StorefrontCheckoutFormLoading() {
+  return (
+    <LoadingStatus label="Abrindo a finalização do pedido…" className="storefront-route-loading">
+      <CheckoutFormShape />
+    </LoadingStatus>
+  );
+}
+
 export function StorefrontCheckoutLoading() {
   return (
     <LoadingStatus
@@ -365,20 +406,7 @@ export function StorefrontCheckoutLoading() {
       <div className="storefront-checkout-shell" data-loading-layout="checkout">
         <StorefrontSkeletonHeader title="Finalizar pedido" />
         <main className="storefront-checkout-main">
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-            <div className="storefront-checkout-summary rounded-2xl p-4 sm:p-6">
-              <StorefrontSkeletonLine width="9rem" />
-              <StorefrontSkeletonBlock className="mt-6 block" height="3rem" />
-              <StorefrontSkeletonBlock className="mt-4 block" height="3rem" />
-              <StorefrontSkeletonLine className="mt-8 block" width="7rem" />
-              <StorefrontSkeletonBlock className="mt-4 block" height="3rem" />
-              <StorefrontSkeletonBlock className="mt-8 block" height="2.75rem" />
-            </div>
-            <div className="storefront-checkout-summary hidden h-56 rounded-2xl p-4 lg:block">
-              <StorefrontSkeletonLine width="8rem" />
-              <StorefrontSkeletonBlock className="mt-5 block" height="6rem" />
-            </div>
-          </div>
+          <CheckoutFormShape />
         </main>
       </div>
     </LoadingStatus>

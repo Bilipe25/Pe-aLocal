@@ -17,6 +17,8 @@ interface CartCheckoutLinkProps {
   updating: boolean;
   /** Guarda a escolha da sacola antes de trocar de página. */
   onContinue?: () => void;
+  /** Código da próxima tela. Presente, a página também é preparada antes do toque. */
+  prepare?: () => Promise<unknown>;
 }
 
 /**
@@ -31,6 +33,7 @@ export function CartCheckoutLink({
   amount,
   updating,
   onContinue,
+  prepare,
 }: CartCheckoutLinkProps) {
   const router = useRouter();
   const [queued, setQueued] = useState(false);
@@ -39,10 +42,27 @@ export function CartCheckoutLink({
     if (queued && !updating) router.push(href);
   }, [href, queued, router, updating]);
 
+  // Só depois do valor confirmado: a página não disputa o servidor com a sacola.
+  // Quem tocou antes já vai sair, então a página pode vir junto.
+  const ready = Boolean(prepare) && (!updating || queued);
+
+  useEffect(() => {
+    if (!ready || !prepare) return;
+    const load = () => void prepare().catch(() => undefined);
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(load, { timeout: 1_500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = window.setTimeout(load, 200);
+    return () => window.clearTimeout(timer);
+  }, [prepare, ready]);
+
   return (
     <Button asChild className="storefront-primary-action storefront-cart-continue">
       <Link
         href={href}
+        // `true` traz também os dados; o padrão do Next traz só o esqueleto.
+        prefetch={ready ? true : null}
         data-cart-summary-action
         aria-busy={queued || undefined}
         onClick={(event) => {

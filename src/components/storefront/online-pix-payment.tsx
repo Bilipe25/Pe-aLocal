@@ -5,6 +5,8 @@ import encodeQR from 'qr';
 import { useEffect, useMemo, useState } from 'react';
 
 import { PixSteps, PixSummaryCard } from '@/components/storefront/pix-look';
+import { preloadOrderSentScreen } from '@/components/storefront/order-sent-host';
+import { announceOrderChanged } from '@/features/storefront/order-sent';
 import { storefrontCartHref } from '@/features/storefront/cart-window';
 import { Button } from '@/components/ui/button';
 import { reportCheckoutConversionEvent } from '@/lib/checkout/telemetry';
@@ -195,6 +197,13 @@ export function OnlinePixPayment({
     };
   }, [completed, hasQr, payment.creationStatus, publicToken, storeSlug]);
 
+  // O acompanhamento mostra "Pagamento confirmado" sem esperar a próxima consulta dele.
+  useEffect(() => {
+    if (finalStatus) announceOrderChanged(publicToken);
+  }, [finalStatus, publicToken]);
+
+  useEffect(() => void preloadOrderSentScreen().catch(() => undefined), []);
+
   useEffect(() => {
     if (!payment.expiresAt) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
@@ -368,7 +377,8 @@ export function OnlinePixPayment({
         deadline={
           expirationLabel || absoluteExpiration ? (
             <>
-              {expirationLabel && <strong>{expirationLabel}</strong>}
+              {/* O segundo do servidor nunca é o do aparelho; o relógio acerta no próximo tique. */}
+              {expirationLabel && <strong suppressHydrationWarning>{expirationLabel}</strong>}
               {absoluteExpiration && <span>{absoluteExpiration}</span>}
             </>
           ) : null

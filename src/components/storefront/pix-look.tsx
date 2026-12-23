@@ -35,6 +35,16 @@ export function PixSummaryCard({
   );
 }
 
+/** Liga o envio ao pagamento: o pedido saiu, e ainda falta uma coisa. */
+export function PixPendingNote({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="storefront-pix-pending" role="status">
+      <strong>{title}</strong>
+      <span>{children}</span>
+    </div>
+  );
+}
+
 export function PixSteps({ steps }: { steps: ReactNode[] }) {
   return (
     <ol className="storefront-tracking-card storefront-pix-steps" aria-label="Como pagar">

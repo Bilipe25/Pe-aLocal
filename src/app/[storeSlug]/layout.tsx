@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { notFound } from 'next/navigation';
 
+import { OrderSentHost } from '@/components/storefront/order-sent-host';
 import { getStorefrontThemeStyle, storefrontThemeClass } from '@/features/customization/theme';
 import { getSiteUrl, getStorefrontCanonicalUrl } from '@/lib/storefront/urls';
 import {
@@ -128,6 +129,7 @@ export default async function StoreLayout({ children, params }: StoreLayoutProps
       data-customization-source={store.customization.source}
     >
       {children}
+      <OrderSentHost />
     </div>
   );
 }

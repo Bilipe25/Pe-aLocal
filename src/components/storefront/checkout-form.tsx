@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import {
   type FormEvent,
+  useCallback,
   useEffect,
   useEffectEvent,
   useMemo,
@@ -37,6 +38,7 @@ import {
 } from '@/features/storefront/cart-fulfillment';
 import { createOrderAction } from '@/features/orders/actions';
 import { useCheckoutQuote } from '@/hooks/use-checkout-quote';
+import { readCartQuote } from '@/lib/checkout/quote-handoff';
 import {
   clearCheckoutDraft,
   readCheckoutDraft,
@@ -60,9 +62,16 @@ import {
 } from '@/lib/orders/checkout-idempotency';
 import { cartItemToCheckoutLine } from '@/lib/checkout/cart-intent';
 import { storePaymentReportToken } from '@/lib/orders/payment-report-token-memory';
-import { changeForError, parseChangeForCents } from '@/lib/storefront/checkout-change';
+import {
+  changeForError,
+  formatEstimateRange,
+  parseChangeForCents,
+} from '@/lib/storefront/checkout-change';
 import type { CheckoutQuoteInput } from '@/schemas/checkout';
 import { selectCartCouponCode, subscribeToCartStorage, useCartStore } from '@/stores/cart-store';
+import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
+import { showSentOrder } from '@/features/storefront/order-sent';
+import { formatCurrency } from '@/lib/utils';
 import { usePublicOrderHistoryStore } from '@/stores/public-order-history-store';
 import type {
   CustomerRecognitionConfirmationResult,
@@ -77,6 +86,7 @@ import type {
   PublicStoreSchedulingDto,
 } from '@/types/storefront';
 import { MercadoPagoDeviceScript } from '@/components/storefront/mercado-pago-device-script';
+import { preloadOrderSentScreen } from '@/components/storefront/order-sent-host';
 import { ScheduledSlotPicker } from '@/components/storefront/scheduled-slot-picker';
 import { readMercadoPagoDeviceSessionId } from '@/lib/mercado-pago/device-session';
 
@@ -112,6 +122,8 @@ export interface CheckoutFormProps {
   deliveryZones?: PublicDeliveryZoneDto[];
   /** Como a loja cobra a entrega. Ausente = por região. */
   deliveryFeeMode?: PublicDeliveryFeeMode;
+  /** Liga o convite de avisos na tela de pedido enviado. */
+  publicVapidKey?: string | null;
   /** O que a loja oferece para receber o pedido; a escolha feita na sacola já vem pronta. */
   fulfillmentOptions: CartFulfillmentOptions;
   /** Este aparelho tem dados salvos: espera o reconhecimento antes de mostrar os campos. */
@@ -239,6 +251,7 @@ export function CheckoutForm({
   deliveryZones = [],
   deliveryFeeMode = 'ZONES',
   fulfillmentOptions,
+  publicVapidKey = null,
   expectsDeviceRecognition = false,
   storeName = '',
   storeCity = '',
@@ -267,13 +280,8 @@ export function CheckoutForm({
   const rememberOrder = usePublicOrderHistoryStore((state) => state.rememberOrder);
   const [isPending, startTransition] = useTransition();
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [orderConfirmed, setOrderConfirmed] = useState<{
-    orderNumber: number;
-    token: string;
-    onlinePaymentState: 'READY' | 'PENDING' | null;
-    firstName: string | null;
-  } | null>(null);
-  const successNavTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Fica ligado até a próxima tela chegar: o checkout não volta a parecer editável.
+  const [orderSent, setOrderSent] = useState(false);
   const [couponReviewError, setCouponReviewError] = useState<string | null>(null);
   const [selectedLoyaltyRewardId, setSelectedLoyaltyRewardId] = useState<string | null>(null);
   const [changedQuote, setChangedQuote] = useState<CheckoutQuoteDto | null>(null);
@@ -429,13 +437,20 @@ export function CheckoutForm({
     savedAddressReference,
     storeId,
   ]);
+  const hasAccount = Boolean(initialAuthenticatedCustomer);
+  const readKnownQuote = useCallback(
+    (input: Partial<CheckoutQuoteInput>) =>
+      // Com conta, a sacola já contou as ofertas dela; pedindo para outra pessoa, não valem.
+      hasAccount && input.useVerifiedOffers === false ? null : readCartQuote(storeSlug, input),
+    [hasAccount, storeSlug],
+  );
   const {
     quote,
     isCurrent: quoteIsCurrent,
     error: quoteError,
     isLoading: quoteLoading,
     refetch: refetchQuote,
-  } = useCheckoutQuote({ storeSlug, input: quoteInput });
+  } = useCheckoutQuote({ storeSlug, input: quoteInput, readKnownQuote });
   const effectiveQuote = acceptedChangedQuote ?? quote;
   const couponQuoteIssue =
     effectiveQuote?.issues.find((issue) => issue.code === 'COUPON_INVALID') ?? null;
@@ -597,15 +612,8 @@ export function CheckoutForm({
     };
   }, [recognitionEndpoint, storeSlug]);
 
-  useEffect(() => {
-    if (!orderConfirmed) return;
-    successNavTimerRef.current = setTimeout(() => {
-      navigate(`/${storeSlug}/order/${orderConfirmed.token}`);
-    }, 1400);
-    return () => {
-      if (successNavTimerRef.current) clearTimeout(successNavTimerRef.current);
-    };
-  }, [navigate, orderConfirmed, storeSlug]);
+  // A confirmação já está no aparelho quando a loja responde.
+  useEffect(() => void preloadOrderSentScreen().catch(() => undefined), []);
 
   useEffect(() => {
     if (activeStoreId !== storeId || restoredRef.current) return;
@@ -1100,12 +1108,38 @@ export function CheckoutForm({
         } catch {
           // Vibração é opcional.
         }
-        setOrderConfirmed({
-          orderNumber: result.data.orderNumber,
-          token: result.data.publicToken,
-          onlinePaymentState: result.data.onlinePaymentState,
-          firstName: validValues.customerName.trim().split(/\s+/)[0]?.slice(0, 30) || null,
-        });
+        const orderPath = `/${storeSlug}/order/${result.data.publicToken}`;
+        // Com Pix falta pagar: vai direto a ele, e a confirmação aparece depois.
+        if (validValues.paymentMethod !== 'PIX') {
+          const slot = scheduledFor
+            ? scheduling?.slots.find((option) => option.startsAt === scheduledFor)
+            : undefined;
+          showSentOrder({
+            kind: 'SENT',
+            publicToken: result.data.publicToken,
+            storeSlug,
+            orderPath,
+            menuPath: `/${storeSlug}`,
+            orderNumber: result.data.orderNumber,
+            firstName: validValues.customerName.trim().split(/\s+/)[0]?.slice(0, 30) || null,
+            storeName,
+            modality: validValues.modality,
+            when:
+              scheduledFor && scheduling
+                ? formatScheduledSlotLabel(scheduledFor, slot?.endsAt ?? null, scheduling.timeZone)
+                : (formatEstimateRange(
+                    effectiveQuote.estimatedMinMinutes,
+                    effectiveQuote.estimatedMaxMinutes,
+                  ) ?? fulfillmentOptions.estimatedTime),
+            scheduled: Boolean(scheduledFor),
+            total: formatCurrency(effectiveQuote.total),
+            paymentLabel: validValues.paymentMethod === 'CASH' ? 'em dinheiro' : 'no cartão',
+            publicVapidKey,
+          });
+        }
+        setOrderSent(true);
+        // Substitui o checkout no histórico: voltar não reabre um pedido já enviado.
+        navigate(orderPath, { replace: true });
       } catch {
         setSubmitError('Não foi possível enviar seu pedido agora. Seus dados foram preservados.');
       }
@@ -1220,7 +1254,7 @@ export function CheckoutForm({
     );
   }
 
-  if (items.length === 0 && !orderConfirmed) {
+  if (items.length === 0 && !orderSent) {
     return (
       <div className="border-tinta/10 bg-papel rounded-2xl border p-8 text-center">
         <ReceiptText className="text-text-muted mx-auto h-10 w-10" aria-hidden="true" />
@@ -1253,34 +1287,6 @@ export function CheckoutForm({
           onForget={() => void forgetRecognizedCustomer()}
         />
       ) : null}
-
-      {orderConfirmed && (
-        <div
-          className="checkout-success-overlay"
-          role="status"
-          aria-live="assertive"
-          aria-atomic="true"
-        >
-          <svg className="checkout-success-check" viewBox="0 0 36 36" aria-hidden="true">
-            <circle className="check-circle" cx="18" cy="18" r="16" />
-            <polyline className="check-mark" points="11,18 16,23 25,13" />
-          </svg>
-          <p className="checkout-success-title">
-            {orderConfirmed.onlinePaymentState === 'READY'
-              ? `Pix do pedido #${orderConfirmed.orderNumber} gerado!`
-              : orderConfirmed.onlinePaymentState === 'PENDING'
-                ? `Pedido #${orderConfirmed.orderNumber} criado. Gerando o Pix…`
-                : orderConfirmed.firstName
-                  ? `Valeu, ${orderConfirmed.firstName}! Pedido #${orderConfirmed.orderNumber} enviado.`
-                  : `Pedido #${orderConfirmed.orderNumber} enviado!`}
-          </p>
-          {orderConfirmed.onlinePaymentState === null && (
-            <p className="checkout-success-subtitle">
-              {storeName ? `${storeName} já recebeu seu pedido.` : 'A loja já recebeu seu pedido.'}
-            </p>
-          )}
-        </div>
-      )}
     </>
   );
 
@@ -1376,7 +1382,8 @@ export function CheckoutForm({
         onAcceptChangedQuote={acceptChangedQuote}
         onChangeForEdited={clearChangeForErrors}
         submitError={submitError}
-        submitting={isPending}
+        submitting={isPending || orderSent}
+        sent={orderSent}
         onSubmit={confirmOrder}
       />
       {overlays}

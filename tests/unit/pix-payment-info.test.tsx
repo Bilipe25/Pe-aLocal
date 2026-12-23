@@ -89,8 +89,29 @@ describe('PixPaymentInfo', () => {
     expect(await screen.findByText(/Código Pix copiado/)).toBeInTheDocument();
     expect(mocks.clipboardWriteText).toHaveBeenCalledWith('00020126CODIGO6304ABCD');
     expect(screen.getByRole('button', { name: 'Código copiado' })).toBeInTheDocument();
-    // A chave continua disponível para quem prefere digitar.
-    expect(screen.getByRole('button', { name: 'Copiar chave Pix' })).toBeInTheDocument();
+  });
+
+  it('com o código, não fala em chave e mantém o recado da loja', () => {
+    render(
+      <PixPaymentInfo
+        {...props}
+        pixPayload="00020126CODIGO6304ABCD"
+        pixInstructions="Envie o comprovante."
+      />,
+    );
+    expect(screen.queryByText(/chave/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /chave/i })).toBeNull();
+    expect(screen.queryByText('financeiro@loja.test')).toBeNull();
+    expect(screen.getByText('Envie o comprovante.')).toBeInTheDocument();
+  });
+
+  it('se não conseguir copiar, mostra o código para seleção manual', async () => {
+    mocks.clipboardWriteText.mockRejectedValue(new Error('Permissão negada'));
+    render(<PixPaymentInfo {...props} pixPayload="00020126CODIGO6304ABCD" />);
+    expect(screen.queryByText('00020126CODIGO6304ABCD')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar código Pix' }));
+    expect(await screen.findByText('00020126CODIGO6304ABCD')).toBeInTheDocument();
+    expect(screen.getByText(/Selecione o código abaixo/)).toBeInTheDocument();
   });
 
   it('sem código gerado, mostra só a chave', () => {

@@ -13,6 +13,8 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { OrderPushInvite } from '@/components/pwa/order-push-subscription';
+import { OrderSentCheck } from '@/components/storefront/order-sent-check';
 import { DiningSessionActions } from '@/components/storefront/dining-session-actions';
 import { DiningVisitNotice } from '@/components/storefront/dining-visit-notice';
 import { createDineInOrderAction } from '@/features/orders/actions';
@@ -26,6 +28,7 @@ import {
 import { MercadoPagoDeviceScript } from '@/components/storefront/mercado-pago-device-script';
 import { readMercadoPagoDeviceSessionId } from '@/lib/mercado-pago/device-session';
 import { readDiningVisit, rememberDiningVisit } from '@/lib/storefront/dining-visit';
+import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import { formatCurrency } from '@/lib/utils';
 import { useCartStore } from '@/stores/cart-store';
 
@@ -37,6 +40,7 @@ interface DineInCheckoutProps {
   storeSlug: string;
   storeName: string;
   cartScopeId: string;
+  publicVapidKey?: string | null;
   paymentMethods: Array<{
     method: DineInPaymentMethod;
     processing: 'ONLINE' | 'MANUAL';
@@ -65,6 +69,7 @@ export function DineInCheckout({
   storeName,
   cartScopeId,
   paymentMethods,
+  publicVapidKey = null,
 }: DineInCheckoutProps) {
   const items = useCartStore((state) => state.items);
   const activeStoreId = useCartStore((state) => state.storeId);
@@ -95,6 +100,8 @@ export function DineInCheckout({
     sessionToken: string | null;
   } | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [openingPix, setOpeningPix] = useState(false);
+  const { navigate } = useNavigationTransition();
   const idempotencyRef = useRef<CheckoutIdempotencyRecord | null>(null);
   const customerNameRef = useRef<HTMLInputElement>(null);
   const payerEmailRef = useRef<HTMLInputElement>(null);
@@ -207,6 +214,13 @@ export function DineInCheckout({
         });
       }
       clearCart();
+      if (result.data.onlinePayment) {
+        // A cozinha só recebe depois do pagamento: dizer "recebido" aqui deixaria a
+        // mesa esperando um pedido que ainda não saiu.
+        setOpeningPix(true);
+        navigate(`/q/${tableToken}/order/${result.data.publicToken}`, { replace: true });
+        return;
+      }
       setConfirmed({
         orderNumber: result.data.orderNumber,
         token: result.data.publicToken,
@@ -222,14 +236,18 @@ export function DineInCheckout({
   if (confirmed) {
     return (
       <main className="dine-in-success">
-        <span className="dine-in-success-icon">
-          <ReceiptText aria-hidden="true" />
-        </span>
+        <OrderSentCheck />
         <p className="dine-in-table-chip">
           <Utensils aria-hidden="true" /> {tableLabel}
         </p>
         <h1>Pedido #{confirmed.orderNumber} recebido</h1>
-        <p>A confirmação está pendente. Você pode acompanhar o preparo sem sair da mesa.</p>
+        <p>A equipe vai confirmar em instantes. Acompanhe o preparo sem sair da mesa.</p>
+        <OrderPushInvite
+          publicToken={confirmed.token}
+          storeSlug={storeSlug}
+          publicVapidKey={publicVapidKey}
+          modality="DINE_IN"
+        />
         <div className="dine-in-success-actions">
           <Button asChild className="storefront-primary-action">
             <Link href={`/q/${tableToken}/order/${confirmed.token}`}>Acompanhar pedido</Link>
@@ -243,6 +261,14 @@ export function DineInCheckout({
           />
         ) : null}
       </main>
+    );
+  }
+
+  if (openingPix) {
+    return (
+      <p className="dine-in-loading" role="status">
+        Abrindo o Pix…
+      </p>
     );
   }
 

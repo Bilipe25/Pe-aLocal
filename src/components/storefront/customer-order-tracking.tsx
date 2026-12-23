@@ -2,6 +2,7 @@
 
 import { CheckCircle2, Clock3, Package, Truck, XCircle, type LucideIcon } from 'lucide-react';
 import type { OrderStatus } from '@prisma/client';
+import { useEffect, useRef } from 'react';
 
 import {
   ExpiredOrderAccess,
@@ -24,6 +25,8 @@ import { OrderPushSubscription } from '@/components/pwa/order-push-subscription'
 import type { CartSnapshot } from '@/stores/cart-store';
 import { useNavigationTransition } from '@/lib/navigation/use-navigation-transition';
 import { useCartStore } from '@/stores/cart-store';
+import { onOrderChanged, showSentOrder } from '@/features/storefront/order-sent';
+import { formatCurrency } from '@/lib/utils';
 import { formatScheduledSlotLabel } from '@/features/stores/scheduling';
 
 const statusPresentation: Record<
@@ -141,6 +144,7 @@ export function CustomerOrderTracking({
   initialReview = null,
   placedAt = null,
   paymentShownAbove = false,
+  total = null,
 }: {
   publicToken: string;
   storeSlug: string;
@@ -161,6 +165,8 @@ export function CustomerOrderTracking({
   placedAt?: string | null;
   /** O cartão do Pix online está acima: até pagar, ele conta a situação do pedido. */
   paymentShownAbove?: boolean;
+  /** Total em centavos, mostrado na confirmação depois do Pix. */
+  total?: number | null;
 }) {
   const storeCartHref = storefrontCartHref(encodeURIComponent(storeSlug));
   const rebuildBaseHref = rebuildBaseHrefOverride ?? `/${encodeURIComponent(storeSlug)}`;
@@ -176,6 +182,57 @@ export function CustomerOrderTracking({
   });
   const now = useMinuteClock();
   const { navigate } = useNavigationTransition();
+
+  const { refresh } = tracking;
+  useEffect(() => onOrderChanged(publicToken, () => void refresh()), [publicToken, refresh]);
+
+  // O Pix foi pago (ou informado) com esta tela aberta: é a hora da confirmação. Quem
+  // abre um pedido já pago vê só o andamento.
+  const currentState = tracking.state;
+  const previousPaymentRef = useRef(initialState.paymentStatus);
+  useEffect(() => {
+    if (!currentState) return;
+    const previous = previousPaymentRef.current;
+    previousPaymentRef.current = currentState.paymentStatus;
+    if (previous !== 'PENDING' || currentState.status === 'CANCELLED') return;
+    const kind =
+      currentState.paymentStatus === 'PAID' && automaticPayment
+        ? 'PAID'
+        : currentState.paymentStatus === 'CUSTOMER_REPORTED_PAID'
+          ? 'PIX_REPORTED'
+          : null;
+    if (!kind) return;
+    const slot = currentState.estimate?.late ? null : currentState.estimate;
+    showSentOrder({
+      kind,
+      publicToken,
+      storeSlug,
+      orderPath: `${rebuildBaseHref}/order/${publicToken}`,
+      menuPath: rebuildBaseHref,
+      orderNumber: currentState.orderNumber,
+      storeName,
+      modality: currentState.modality,
+      when: slot
+        ? slot.scheduled
+          ? formatScheduledSlotLabel(slot.minAt, slot.maxAt, timeZone)
+          : `${formatTime(slot.minAt, timeZone)} – ${formatTime(slot.maxAt, timeZone)}`
+        : null,
+      scheduled: Boolean(slot?.scheduled),
+      total: total !== null ? formatCurrency(total) : null,
+      paymentLabel: 'no Pix',
+      publicVapidKey,
+    });
+  }, [
+    automaticPayment,
+    currentState,
+    publicToken,
+    publicVapidKey,
+    rebuildBaseHref,
+    storeName,
+    storeSlug,
+    timeZone,
+    total,
+  ]);
 
   if (tracking.expired || !tracking.state) {
     return <ExpiredOrderAccess storeSlug={storeSlug} />;

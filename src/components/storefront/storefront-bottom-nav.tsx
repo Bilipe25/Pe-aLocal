@@ -116,7 +116,8 @@ function StorefrontNavItemContent({
 }
 
 export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavProps) {
-  const prefetchOnIntent = useIntentPrefetch();
+  const [intentHref, setIntentHref] = useState<string | null>(null);
+  const prefetchOnIntent = useIntentPrefetch(setIntentHref);
   const pathname = usePathname();
   const activeCartStoreId = useCartStore(selectCartStoreId);
   const cartItemCount = useCartStore(selectCartItemCount);
@@ -182,6 +183,7 @@ export function StorefrontBottomNav({ storeId, storeSlug }: StorefrontBottomNavP
             <Link
               key={item.key}
               href={item.href}
+              prefetch={!opensHere && intentHref === item.href ? true : null}
               {...(opensHere ? undefined : prefetchOnIntent(item.href))}
               data-key={item.key}
               className="storefront-bottom-nav-link"

@@ -321,12 +321,12 @@ describe('vitrine: pagar com Pix', () => {
     expect(screen.queryByText(/pagamento pendente/i)).not.toBeInTheDocument();
   });
 
-  it('no Pix da loja, mostra código, chave e recebedor', async () => {
+  it('no Pix da loja, mostra só o código copia e cola', async () => {
     await openPage(makeOrder({ paymentMethod: 'PIX' }));
 
     const pix = screen.getByRole('region', { name: 'Pague com Pix' });
-    expect(pix).toHaveTextContent('pix@loja.test');
-    expect(pix).toHaveTextContent('Banco Teste');
+    expect(pix).not.toHaveTextContent('pix@loja.test');
+    expect(pix).not.toHaveTextContent('Banco Teste');
     expect(within(pix).getByRole('button', { name: 'Copiar código Pix' })).toBeEnabled();
     expect(within(pix).getByRole('button', { name: 'Já paguei' })).toBeDisabled();
     expect(before(pix, screen.getByRole('heading', { name: 'A loja recebeu seu pedido' }))).toBe(

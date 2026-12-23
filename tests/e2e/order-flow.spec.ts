@@ -98,6 +98,11 @@ test.describe.serial('compra publica e acompanhamento', () => {
     await submit.click();
 
     await expect(page).toHaveURL(new RegExp(`/${storeSlug}/order/[^/]+$`));
+    // A confirmação fica por cima até o cliente escolher; o pedido já carregou por baixo.
+    const sent = page.getByRole('dialog', { name: /Pedido enviado/ });
+    await expect(sent).toBeVisible();
+    await sent.getByRole('button', { name: 'Acompanhar pedido' }).click();
+    await expect(sent).toBeHidden();
     await expect(page.getByRole('heading', { name: 'A loja recebeu seu pedido' })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Etapas do pedido' })).toBeVisible();
 

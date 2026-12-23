@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 
+import { OrderSentHost } from '@/components/storefront/order-sent-host';
 import { StorefrontThemeShell } from '@/components/storefront/storefront-theme-shell';
 import { getDineInStorefrontContext } from '@/server/services/dine-in-storefront.service';
 
@@ -36,6 +37,7 @@ export default async function DineInLayout({
       data-dine-in-context="true"
     >
       {children}
+      <OrderSentHost />
     </StorefrontThemeShell>
   );
 }
