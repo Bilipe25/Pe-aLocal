@@ -62,6 +62,7 @@ const ownerTeam: Team = {
   invitableRoles: [],
   invites: [],
   kitchenIncluded: true,
+  tablesIncluded: true,
   assignableRoles: ['ATTENDANT'],
   roleDefaults: { ATTENDANT: attendantDefaults },
   members: [

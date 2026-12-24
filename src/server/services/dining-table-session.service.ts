@@ -14,6 +14,7 @@ import {
   isDiningSessionStale,
 } from '@/domain/dining-room';
 import { diningCartScopeId } from '@/domain/dining-tables';
+import { buildTableBill } from '@/domain/table-bill';
 import { canTransitionOrder } from '@/domain/orders/order-workflow';
 import { canTransitionPayment } from '@/domain/orders/payment-workflow';
 import { getOrderCapabilities } from '@/features/orders/capabilities';
@@ -43,6 +44,15 @@ import { hasTenantPermission, Permission } from '@/server/permissions';
 import * as auditRepo from '@/server/repositories/audit-log.repository';
 import * as sessionRepo from '@/server/repositories/dining-table-session.repository';
 import { createDiningRoomOperationalEvent } from '@/server/services/operational-outbox.service';
+import {
+  activePayments,
+  closeBlockedReason,
+  findBillSession,
+  sessionBill,
+  sessionServiceFee,
+  toTableBillDto,
+  type TableActor,
+} from '@/server/services/table-bill-core';
 import type {
   DiningBillItemDto,
   DiningRoomSnapshotDto,
@@ -52,7 +62,7 @@ import type {
 
 type CheckoutSessionClient = Prisma.TransactionClient;
 
-function generateSessionToken() {
+export function generateSessionToken() {
   return randomBytes(32).toString('base64url');
 }
 
@@ -68,14 +78,20 @@ export function parseDiningInput<T>(
   );
 }
 
-function isRetryableTransactionError(error: unknown) {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034';
+/** Disputa entre duas transações. No `SELECT … FOR UPDATE` o Prisma a informa como P2010. */
+export function isRetryableTransactionError(error: unknown) {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  return (
+    error.code === 'P2034' || (error.code === 'P2010' && /\b(40001|40P01)\b/.test(error.message))
+  );
 }
+
+const MAX_TRANSACTION_ATTEMPTS = 5;
 
 export async function runSerializableDiningOperation<T>(
   operation: (tx: Prisma.TransactionClient) => Promise<T>,
 ) {
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
+  for (let attempt = 1; attempt <= MAX_TRANSACTION_ATTEMPTS; attempt += 1) {
     try {
       return await getDb().$transaction(operation, {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -83,7 +99,9 @@ export async function runSerializableDiningOperation<T>(
         timeout: 15_000,
       });
     } catch (error) {
-      if (!isRetryableTransactionError(error) || attempt === 3) throw error;
+      if (!isRetryableTransactionError(error) || attempt === MAX_TRANSACTION_ATTEMPTS) throw error;
+      // Toques simultâneos não voltam a disputar no mesmo instante.
+      await new Promise((resolve) => setTimeout(resolve, attempt * 20 * (1 + Math.random())));
     }
   }
   throw new Error('unreachable dining session transaction retry state');
@@ -120,24 +138,45 @@ export async function resolveOpenServiceRequests(
   });
 }
 
+export function mergedSessionMessage(tableLabel: string) {
+  return `Esta mesa está junto com a ${tableLabel}. Faça isso na ${tableLabel}.`;
+}
+
+/** Fechar a mesa principal libera as que foram juntadas a ela. */
+async function closeMergedSessions(
+  tx: Prisma.TransactionClient,
+  sessionId: string,
+  now: Date,
+  closedById?: string,
+) {
+  return tx.diningTableSession.updateMany({
+    where: { mergedIntoSessionId: sessionId, status: 'OPEN' },
+    data: { status: 'CLOSED', closedAt: now, closedById, version: { increment: 1 } },
+  });
+}
+
 export async function getOrCreateDiningSessionForCheckout(
   tx: CheckoutSessionClient,
   table: { id: string; tenantId: string; storeId: string },
   now: Date,
+  openedBy?: { userId: string; guestCount?: number },
 ) {
   await tx.$executeRaw`
     SELECT pg_advisory_xact_lock(hashtextextended(${`dining-session:${table.tenantId}:${table.storeId}:${table.id}`}, 0))
   `;
 
-  const current = await sessionRepo.findOpenSessionForTable(tx, {
+  const own = await sessionRepo.findOpenSessionForTable(tx, {
     tenantId: table.tenantId,
     storeId: table.storeId,
     diningTableId: table.id,
   });
+  // Mesa juntada: o pedido entra na conta da mesa principal.
+  const current = own?.mergedInto?.status === 'OPEN' ? own.mergedInto : own;
 
   if (current) {
     const lastActivityAt = getDiningSessionLastActivity({
-      openedAt: current.openedAt,
+      // O garçom que lança itens renova `lastOrderAt` e mantém a mesma conta.
+      openedAt: current.lastOrderAt > current.openedAt ? current.lastOrderAt : current.openedAt,
       orders: current.orders,
       openRequests: current.serviceRequests,
     });
@@ -155,6 +194,7 @@ export async function getOrCreateDiningSessionForCheckout(
       data: { status: 'CLOSED', closedAt: now, version: { increment: 1 } },
     });
     if (closed.count !== 1) throw new ConcurrencyError('O atendimento da mesa');
+    await closeMergedSessions(tx, current.id, now);
     if (current.serviceRequests.length > 0) await resolveOpenServiceRequests(tx, current.id, now);
     if (!canRollover) {
       // Esquecido aberto: os pedidos e valores pendentes continuam na Central.
@@ -189,6 +229,13 @@ export async function getOrCreateDiningSessionForCheckout(
       publicToken: generateSessionToken(),
       openedAt: now,
       lastOrderAt: now,
+      ...(openedBy
+        ? {
+            openedById: openedBy.userId,
+            waiterId: openedBy.userId,
+            guestCount: openedBy.guestCount,
+          }
+        : {}),
     },
     select: { id: true, publicToken: true },
   });
@@ -196,10 +243,14 @@ export async function getOrCreateDiningSessionForCheckout(
     {
       tenantId: table.tenantId,
       storeId: table.storeId,
+      userId: openedBy?.userId,
       action: 'DINING_SESSION_OPENED',
       entity: 'DiningTableSession',
       entityId: created.id,
-      metadata: { diningTableId: table.id, source: current ? 'AUTO_ROLLOVER' : 'CHECKOUT' },
+      metadata: {
+        diningTableId: table.id,
+        source: openedBy ? 'WAITER' : current ? 'AUTO_ROLLOVER' : 'CHECKOUT',
+      },
     },
     tx,
   );
@@ -223,19 +274,40 @@ export async function getDiningRoomSnapshotForStore(input: {
   storeName: string;
   enabledForNewOrders: boolean;
 }): Promise<DiningRoomSnapshotDto> {
-  const rows = await sessionRepo.listDiningRoomRows(input.tenantId, input.storeId);
+  const [rows, settings] = await Promise.all([
+    sessionRepo.listDiningRoomRows(input.tenantId, input.storeId),
+    getDb().storeSettings.findUnique({
+      where: { storeId: input.storeId },
+      select: { serviceFeeEnabled: true, serviceFeeBasisPoints: true },
+    }),
+  ]);
   const now = new Date();
   const tables = rows.map((table) => {
     const session = table.sessions[0] ?? null;
     const financial = buildDiningSessionFinancialSummary(session?.orders ?? []);
+    const bill = session
+      ? buildTableBill({
+          orders: session.orders,
+          splitSettledCents: session.splitSettledCents,
+          serviceFeeBasisPoints: sessionServiceFee(session, settings),
+          payments: activePayments(session.payments),
+          people: 1,
+        })
+      : null;
     const progress = buildDiningTableProgress({
       orders: session?.orders ?? [],
       openRequests: session?.serviceRequests ?? [],
     });
     const assistance = session?.serviceRequests.find((request) => request.type === 'ASSISTANCE');
-    const bill = session?.serviceRequests.find((request) => request.type === 'BILL');
-    const request = assistance ?? bill ?? null;
-    const state = !session ? 'FREE' : assistance ? 'ASSISTANCE' : bill ? 'BILL' : 'OPEN';
+    const billRequest = session?.serviceRequests.find((request) => request.type === 'BILL');
+    const request = assistance ?? billRequest ?? null;
+    const state = !session
+      ? 'FREE'
+      : assistance
+        ? 'ASSISTANCE'
+        : billRequest || bill?.waitingCents
+          ? 'BILL'
+          : 'OPEN';
     return {
       tableId: table.id,
       label: table.label,
@@ -246,19 +318,24 @@ export async function getDiningRoomSnapshotForStore(input: {
       sessionVersion: session?.version ?? null,
       openedAt: session?.openedAt.toISOString() ?? null,
       lastOrderAt: session?.lastOrderAt.toISOString() ?? null,
-      isStale: session
-        ? isDiningSessionStale(
-            getDiningSessionLastActivity({
-              openedAt: session.openedAt,
-              orders: session.orders,
-              openRequests: session.serviceRequests,
-            }),
-            now,
-          )
-        : false,
+      // Mesa juntada não tem pedidos próprios: quem conta é a principal.
+      isStale:
+        session && !session.mergedInto
+          ? isDiningSessionStale(
+              getDiningSessionLastActivity({
+                openedAt: session.openedAt,
+                orders: session.orders,
+                openRequests: session.serviceRequests,
+              }),
+              now,
+            )
+          : false,
       orderCount: financial.orderCount,
-      totalConsideredCents: financial.totalConsideredCents,
-      pendingCents: financial.pendingCents,
+      // Com a taxa, para bater com o que falta receber.
+      totalConsideredCents: bill?.totalCents ?? 0,
+      pendingCents: bill ? bill.remainingCents + bill.waitingCents : 0,
+      waitingPixCents: bill?.waitingCents ?? 0,
+      mergedIntoLabel: session?.mergedInto?.diningTable.label ?? null,
       newOrderCount: progress.newOrderCount,
       preparingOrderCount: progress.preparingOrderCount,
       readyOrderCount: progress.readyOrderCount,
@@ -311,9 +388,12 @@ export async function getDiningSessionDetail(sessionId: string): Promise<DiningS
   );
   const row = await sessionRepo.findDiningSessionDetail(session.tenantId, store.id, sessionId);
   if (!row) throw new NotFoundError('Atendimento da mesa');
-  const [financialSummary, transferDestinations] = await Promise.all([
-    Promise.resolve(buildDiningSessionFinancialSummary(row.orders)),
+  const financialSummary = buildDiningSessionFinancialSummary(row.orders);
+  const [billSession, transferDestinations] = await Promise.all([
     row.status === 'OPEN'
+      ? findBillSession(getDb(), { tenantId: session.tenantId, storeId: store.id }, row.id)
+      : Promise.resolve(null),
+    row.status === 'OPEN' && !row.mergedInto
       ? sessionRepo.listAvailableTransferDestinations(
           session.tenantId,
           store.id,
@@ -322,12 +402,25 @@ export async function getDiningSessionDetail(sessionId: string): Promise<DiningS
       : Promise.resolve([]),
   ]);
   const openRequests = row.serviceRequests.filter((request) => request.status === 'OPEN');
-  const closeEvaluation = evaluateDiningSessionClose({
+  const capabilities = getOrderCapabilities(session);
+  const operates = hasTenantPermission(session, Permission.OPERATE_DINING_ROOM);
+  const receives = operates && capabilities.canConfirmPayment;
+  const bill = billSession
+    ? toTableBillDto(billSession, { canReceive: receives, canConfirmPix: receives })
+    : null;
+  const ordersEvaluation = evaluateDiningSessionClose({
     orders: row.orders,
     openRequestCount: countBlockingServiceRequests(openRequests),
   });
-  const capabilities = getOrderCapabilities(session);
-  const operates = hasTenantPermission(session, Permission.OPERATE_DINING_ROOM);
+  const closeMessage = row.mergedInto
+    ? mergedSessionMessage(row.mergedInto.diningTable.label)
+    : (bill?.closeBlockedReason ?? ordersEvaluation.message);
+  const closeEvaluation = {
+    ...ordersEvaluation,
+    canClose: closeMessage === null,
+    message: closeMessage,
+  };
+  const splitInUse = Boolean(billSession?.payments.length);
   return {
     sessionId: row.id,
     storeName: store.name,
@@ -350,6 +443,8 @@ export async function getDiningSessionDetail(sessionId: string): Promise<DiningS
       store.entitlement.dineInQrEnabled &&
       hasTenantPermission(session, Permission.OPERATE_POS),
     table: row.diningTable,
+    mergedIntoLabel: row.mergedInto?.diningTable.label ?? null,
+    bill,
     orders: row.orders.map((order) => ({
       id: order.id,
       orderNumber: order.orderNumber,
@@ -364,8 +459,9 @@ export async function getDiningSessionDetail(sessionId: string): Promise<DiningS
       items: order.items.map(billItem),
       onlinePayment: Boolean(order.payment?.provider),
       canReceive:
-        operates &&
-        capabilities.canConfirmPayment &&
+        receives &&
+        // Conta com pagamentos por pessoa só termina de ser recebida por pessoa.
+        !splitInUse &&
         !order.payment?.provider &&
         order.status !== 'CANCELLED' &&
         canTransitionPayment(
@@ -464,18 +560,20 @@ export async function createPublicDiningServiceRequest(
   const token = parseDiningInput(diningSessionTokenSchema.safeParse(publicToken));
   const input = parseDiningInput(diningServiceRequestSchema.safeParse(rawInput));
   const result = await runSerializableDiningOperation(async (tx) => {
-    const session = await tx.diningTableSession.findUnique({
+    const select = {
+      id: true,
+      tenantId: true,
+      storeId: true,
+      status: true,
+      diningTableId: true,
+      version: true,
+      store: { select: { entitlement: { select: { dineInQrEnabled: true } } } },
+    } satisfies Prisma.DiningTableSessionSelect;
+    const own = await tx.diningTableSession.findUnique({
       where: { publicToken: token },
-      select: {
-        id: true,
-        tenantId: true,
-        storeId: true,
-        status: true,
-        diningTableId: true,
-        version: true,
-        store: { select: { entitlement: { select: { dineInQrEnabled: true } } } },
-      },
+      select: { ...select, mergedInto: { select } },
     });
+    const session = own?.mergedInto ?? own;
     if (!session) throw new NotFoundError('Atendimento da mesa');
     if (session.status !== 'OPEN')
       throw new BusinessRuleError('Este atendimento já foi encerrado.');
@@ -575,10 +673,26 @@ export async function resolveDiningServiceRequest(
     storeId,
     Permission.OPERATE_DINING_ROOM,
   );
+  return resolveServiceRequestAs(
+    {
+      tenantId: session.tenantId,
+      storeId: store.id,
+      userId: session.userId,
+      userName: session.name,
+    },
+    rawInput,
+  );
+}
+
+/** Mesma operação para quem já teve a permissão conferida, como o garçom. */
+export async function resolveServiceRequestAs(
+  actor: TableActor,
+  rawInput: ResolveDiningServiceRequestInput,
+) {
   const input = parseDiningInput(resolveDiningServiceRequestSchema.safeParse(rawInput));
   const result = await runSerializableDiningOperation(async (tx) => {
     const request = await tx.diningTableServiceRequest.findFirst({
-      where: { id: input.requestId, tenantId: session.tenantId, storeId: store.id },
+      where: { id: input.requestId, tenantId: actor.tenantId, storeId: actor.storeId },
       select: {
         id: true,
         type: true,
@@ -594,7 +708,7 @@ export async function resolveDiningServiceRequest(
       data: {
         status: 'RESOLVED',
         resolvedAt: new Date(),
-        resolvedById: session.userId,
+        resolvedById: actor.userId,
         version: { increment: 1 },
       },
     });
@@ -606,9 +720,9 @@ export async function resolveDiningServiceRequest(
     });
     await auditRepo.createAuditLog(
       {
-        tenantId: session.tenantId,
-        storeId: store.id,
-        userId: session.userId,
+        tenantId: actor.tenantId,
+        storeId: actor.storeId,
+        userId: actor.userId,
         action: 'DINING_SERVICE_REQUEST_RESOLVED',
         entity: 'DiningTableServiceRequest',
         entityId: request.id,
@@ -617,8 +731,8 @@ export async function resolveDiningServiceRequest(
       tx,
     );
     const outboxEvent = await createDiningRoomOperationalEvent(tx, {
-      tenantId: session.tenantId,
-      storeId: store.id,
+      tenantId: actor.tenantId,
+      storeId: actor.storeId,
       sessionId: request.diningTableSession.id,
       tableId: request.diningTableSession.diningTableId,
       eventType: 'DINING_REQUEST_RESOLVED',
@@ -628,8 +742,11 @@ export async function resolveDiningServiceRequest(
     return { request, changed: true, outboxEvent };
   });
   if (result.changed) {
-    console.info('[DINING_REQUEST_RESOLVED]', { storeId: store.id, requestId: result.request.id });
-    await triggerDiningRoomUpdated(store.id, {
+    console.info('[DINING_REQUEST_RESOLVED]', {
+      storeId: actor.storeId,
+      requestId: result.request.id,
+    });
+    await triggerDiningRoomUpdated(actor.storeId, {
       eventId: result.outboxEvent?.id,
       tableId: result.request.diningTableSession.diningTableId,
       sessionId: result.request.diningTableSession.id,
@@ -645,17 +762,31 @@ export async function closeDiningSession(storeId: string, rawInput: CloseDiningS
     storeId,
     Permission.OPERATE_DINING_ROOM,
   );
+  return closeDiningSessionAs(
+    {
+      tenantId: session.tenantId,
+      storeId: store.id,
+      userId: session.userId,
+      userName: session.name,
+    },
+    rawInput,
+  );
+}
+
+/** Mesma operação para quem já teve a permissão conferida, como o garçom. */
+export async function closeDiningSessionAs(actor: TableActor, rawInput: CloseDiningSessionInput) {
   const input = parseDiningInput(closeDiningSessionSchema.safeParse(rawInput));
   const result = await runSerializableDiningOperation(async (tx) => {
     await tx.$executeRaw`SELECT "id" FROM "dining_table_sessions" WHERE "id" = ${input.sessionId} FOR UPDATE`;
     const current = await tx.diningTableSession.findFirst({
-      where: { id: input.sessionId, tenantId: session.tenantId, storeId: store.id },
+      where: { id: input.sessionId, tenantId: actor.tenantId, storeId: actor.storeId },
       select: {
         id: true,
         status: true,
         version: true,
         diningTableId: true,
         openedAt: true,
+        mergedInto: { select: { diningTable: { select: { label: true } } } },
         orders: { select: sessionRepo.diningSessionOrderSelect },
         serviceRequests: {
           where: { status: 'OPEN' },
@@ -665,14 +796,20 @@ export async function closeDiningSession(storeId: string, rawInput: CloseDiningS
     });
     if (!current) throw new NotFoundError('Atendimento da mesa');
     if (current.status === 'CLOSED') return { current, changed: false, outboxEvent: null };
+    if (current.mergedInto) {
+      throw new BusinessRuleError(mergedSessionMessage(current.mergedInto.diningTable.label));
+    }
+    const billSession = await findBillSession(tx, actor, current.id);
+    if (!billSession) throw new NotFoundError('Atendimento da mesa');
+    const bill = sessionBill(billSession);
+    const blockedReason = closeBlockedReason(billSession, bill);
     const evaluation = evaluateDiningSessionClose({
       orders: current.orders,
       openRequestCount: countBlockingServiceRequests(current.serviceRequests),
     });
     const now = new Date();
-    const closingStale = !evaluation.canClose && input.staleReason !== undefined;
-    if (!evaluation.canClose && !closingStale)
-      throw new BusinessRuleError(evaluation.message ?? 'A mesa ainda não pode ser fechada.');
+    const closingStale = blockedReason !== null && input.staleReason !== undefined;
+    if (blockedReason !== null && !closingStale) throw new BusinessRuleError(blockedReason);
     if (
       closingStale &&
       !isDiningSessionStale(
@@ -693,19 +830,22 @@ export async function closeDiningSession(storeId: string, rawInput: CloseDiningS
       data: {
         status: 'CLOSED',
         closedAt: now,
-        closedById: session.userId,
+        closedById: actor.userId,
+        // Mesa esquecida: a taxa não foi recebida.
+        serviceFeeCents: closingStale ? 0 : bill.serviceFeeCents,
         version: { increment: 1 },
       },
     });
     if (updated.count !== 1) throw new ConcurrencyError('O atendimento da mesa');
+    await closeMergedSessions(tx, current.id, now, actor.userId);
     if (current.serviceRequests.length > 0) {
-      await resolveOpenServiceRequests(tx, current.id, now, session.userId);
+      await resolveOpenServiceRequests(tx, current.id, now, actor.userId);
     }
     await auditRepo.createAuditLog(
       {
-        tenantId: session.tenantId,
-        storeId: store.id,
-        userId: session.userId,
+        tenantId: actor.tenantId,
+        storeId: actor.storeId,
+        userId: actor.userId,
         action: 'DINING_SESSION_CLOSED',
         entity: 'DiningTableSession',
         entityId: current.id,
@@ -724,8 +864,8 @@ export async function closeDiningSession(storeId: string, rawInput: CloseDiningS
       tx,
     );
     const outboxEvent = await createDiningRoomOperationalEvent(tx, {
-      tenantId: session.tenantId,
-      storeId: store.id,
+      tenantId: actor.tenantId,
+      storeId: actor.storeId,
       sessionId: current.id,
       tableId: current.diningTableId,
       eventType: 'DINING_SESSION_CLOSED',
@@ -735,8 +875,11 @@ export async function closeDiningSession(storeId: string, rawInput: CloseDiningS
     return { current, changed: true, outboxEvent };
   });
   if (result.changed) {
-    console.info('[DINING_SESSION_CLOSED]', { storeId: store.id, sessionId: result.current.id });
-    await triggerDiningRoomUpdated(store.id, {
+    console.info('[DINING_SESSION_CLOSED]', {
+      storeId: actor.storeId,
+      sessionId: result.current.id,
+    });
+    await triggerDiningRoomUpdated(actor.storeId, {
       eventId: result.outboxEvent?.id,
       tableId: result.current.diningTableId,
       sessionId: result.current.id,
@@ -752,24 +895,49 @@ export async function transferDiningSession(storeId: string, rawInput: TransferD
     storeId,
     Permission.OPERATE_DINING_ROOM,
   );
+  return transferDiningSessionAs(
+    {
+      tenantId: session.tenantId,
+      storeId: store.id,
+      userId: session.userId,
+      userName: session.name,
+    },
+    rawInput,
+  );
+}
+
+/** Mesma operação para quem já teve a permissão conferida, como o garçom. */
+export async function transferDiningSessionAs(
+  actor: TableActor,
+  rawInput: TransferDiningSessionInput,
+) {
   const input = parseDiningInput(transferDiningSessionSchema.safeParse(rawInput));
   const result = await runSerializableDiningOperation(async (tx) => {
     const lockKeys = [input.sessionId, input.destinationTableId].sort();
     for (const key of lockKeys) {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`dining-transfer:${session.tenantId}:${store.id}:${key}`}, 0))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`dining-transfer:${actor.tenantId}:${actor.storeId}:${key}`}, 0))`;
     }
     const current = await tx.diningTableSession.findFirst({
-      where: { id: input.sessionId, tenantId: session.tenantId, storeId: store.id },
-      select: { id: true, status: true, version: true, diningTableId: true },
+      where: { id: input.sessionId, tenantId: actor.tenantId, storeId: actor.storeId },
+      select: {
+        id: true,
+        status: true,
+        version: true,
+        diningTableId: true,
+        mergedInto: { select: { diningTable: { select: { label: true } } } },
+      },
     });
     if (!current) throw new NotFoundError('Atendimento da mesa');
     if (current.status !== 'OPEN')
       throw new BusinessRuleError('Este atendimento já foi encerrado.');
+    if (current.mergedInto) {
+      throw new BusinessRuleError(mergedSessionMessage(current.mergedInto.diningTable.label));
+    }
     if (current.diningTableId === input.destinationTableId) {
       throw new BusinessRuleError('Escolha uma mesa diferente para a transferência.');
     }
     const destination = await tx.storeDiningTable.findFirst({
-      where: { id: input.destinationTableId, tenantId: session.tenantId, storeId: store.id },
+      where: { id: input.destinationTableId, tenantId: actor.tenantId, storeId: actor.storeId },
       select: { id: true, label: true, isActive: true },
     });
     if (!destination) throw new NotFoundError('Mesa de destino');
@@ -777,8 +945,8 @@ export async function transferDiningSession(storeId: string, rawInput: TransferD
     const occupied = await tx.diningTableSession.findFirst({
       where: {
         diningTableId: destination.id,
-        tenantId: session.tenantId,
-        storeId: store.id,
+        tenantId: actor.tenantId,
+        storeId: actor.storeId,
         status: 'OPEN',
       },
       select: { id: true },
@@ -791,9 +959,9 @@ export async function transferDiningSession(storeId: string, rawInput: TransferD
     if (updated.count !== 1) throw new ConcurrencyError('O atendimento da mesa');
     await auditRepo.createAuditLog(
       {
-        tenantId: session.tenantId,
-        storeId: store.id,
-        userId: session.userId,
+        tenantId: actor.tenantId,
+        storeId: actor.storeId,
+        userId: actor.userId,
         action: 'DINING_SESSION_TRANSFERRED',
         entity: 'DiningTableSession',
         entityId: current.id,
@@ -802,8 +970,8 @@ export async function transferDiningSession(storeId: string, rawInput: TransferD
       tx,
     );
     const outboxEvent = await createDiningRoomOperationalEvent(tx, {
-      tenantId: session.tenantId,
-      storeId: store.id,
+      tenantId: actor.tenantId,
+      storeId: actor.storeId,
       sessionId: current.id,
       tableId: destination.id,
       eventType: 'DINING_SESSION_TRANSFERRED',
@@ -813,12 +981,12 @@ export async function transferDiningSession(storeId: string, rawInput: TransferD
     return { current, destination, outboxEvent };
   });
   console.info('[DINING_SESSION_TRANSFERRED]', {
-    storeId: store.id,
+    storeId: actor.storeId,
     sessionId: result.current.id,
     fromDiningTableId: result.current.diningTableId,
     toDiningTableId: result.destination.id,
   });
-  await triggerDiningRoomUpdated(store.id, {
+  await triggerDiningRoomUpdated(actor.storeId, {
     eventId: result.outboxEvent.id,
     tableId: result.destination.id,
     sessionId: result.current.id,

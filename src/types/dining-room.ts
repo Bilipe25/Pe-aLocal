@@ -1,4 +1,5 @@
 import type { DiningSessionFinancialSummary } from '@/domain/dining-room';
+import type { TableBillDto } from '@/types/table-bill';
 
 export type DiningRoomAttentionState = 'FREE' | 'OPEN' | 'ASSISTANCE' | 'BILL';
 
@@ -17,6 +18,10 @@ export interface DiningRoomTableDto {
   orderCount: number;
   totalConsideredCents: number;
   pendingCents: number;
+  /** Pix por pessoa que o caixa ainda precisa confirmar. */
+  waitingPixCents: number;
+  /** Mesa juntada: a conta está nesta outra mesa. */
+  mergedIntoLabel: string | null;
   newOrderCount: number;
   preparingOrderCount: number;
   readyOrderCount: number;
@@ -66,6 +71,9 @@ export interface DiningSessionDetailDto {
   needsPresenceCheck: boolean;
   canLaunchOrder: boolean;
   table: { id: string; label: string; isActive: boolean };
+  mergedIntoLabel: string | null;
+  /** Conta com taxa e divisão; nula depois de fechada. */
+  bill: TableBillDto | null;
   orders: Array<{
     id: string;
     orderNumber: number;

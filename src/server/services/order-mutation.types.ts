@@ -9,6 +9,8 @@ export interface OrderMutationContext {
   canRefundPayment: boolean;
   /** Limita a mudança aos pedidos que estão no nome deste entregador. */
   onlyCourierId?: string;
+  /** Pedido do garçom: só vale se entrar neste atendimento da mesa. */
+  expectedDiningSessionId?: string;
 }
 
 export interface OrderMutationResult {

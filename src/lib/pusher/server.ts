@@ -203,7 +203,7 @@ async function notifyTeamMember(tenantId: string, userId: string, event: string)
 }
 
 export type DiningRoomInvalidationReason =
-  'ORDER_ATTACHED' | 'REQUEST_OPENED' | 'REQUEST_RESOLVED' | 'TRANSFERRED' | 'CLOSED';
+  'ORDER_ATTACHED' | 'REQUEST_OPENED' | 'REQUEST_RESOLVED' | 'TRANSFERRED' | 'CLOSED' | 'UPDATED';
 
 export async function triggerDiningRoomUpdated(
   storeId: string,

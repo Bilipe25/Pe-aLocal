@@ -20,7 +20,7 @@ import {
   overridesForRole,
   overridesToMemberColumns,
   Permission,
-  singleScreenHome,
+  adjustableAreas,
   teamPermissionState,
   type PermissionOverrides,
   type TeamPermissionArea,
@@ -42,7 +42,7 @@ import { isPinAccessConfigured, teamDisplayName } from '@/server/services/team-p
 
 type Tx = Prisma.TransactionClient;
 
-const ROLES_GIVEN_BY_OWNER: readonly TenantRole[] = ['ATTENDANT', 'KITCHEN', 'COURIER'];
+const ROLES_GIVEN_BY_OWNER: readonly TenantRole[] = ['ATTENDANT', 'WAITER', 'KITCHEN', 'COURIER'];
 
 export const ROLE_LABELS: Record<TenantRole, string> = {
   OWNER: 'proprietário',
@@ -50,6 +50,7 @@ export const ROLE_LABELS: Record<TenantRole, string> = {
   ATTENDANT: 'atendente',
   KITCHEN: 'cozinha',
   COURIER: 'entregador',
+  WAITER: 'garçom',
 };
 
 const AREA_LABELS: Record<TeamPermissionArea, string> = {
@@ -204,7 +205,12 @@ export async function updateTeamMember(tenantId: string, memberId: string, input
     if (nextRole === 'OWNER' && data.permissions) {
       throw new BusinessRuleError('O proprietário tem sempre acesso completo.');
     }
-    if (singleScreenHome(nextRole) && data.permissions) {
+    const adjustable = adjustableAreas(nextRole);
+    if (
+      Object.keys(data.permissions ?? {}).some(
+        (area) => !adjustable.includes(area as TeamPermissionArea),
+      )
+    ) {
       throw new BusinessRuleError(
         `O papel de ${ROLE_LABELS[nextRole]} tem acesso fixo. Para liberar mais, troque o papel.`,
       );
@@ -328,7 +334,7 @@ export async function removeTeamMember(tenantId: string, memberId: string) {
 export async function listTeam(tenantId: string) {
   const actor = await requireTeamAccess(tenantId);
   const db = getDb();
-  const [members, invites, tenant, storesWithKitchen] = await Promise.all([
+  const [members, invites, tenant, storesWithKitchen, storesWithTables] = await Promise.all([
     db.tenantMember.findMany({
       where: { tenantId, removedAt: null },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -349,6 +355,7 @@ export async function listTeam(tenantId: string) {
       select: { name: true, stores: { select: { name: true }, take: 2 } },
     }),
     db.storeEntitlement.count({ where: { tenantId, kdsEnabled: true } }),
+    db.storeEntitlement.count({ where: { tenantId, posEnabled: true, dineInQrEnabled: true } }),
   ]);
 
   const roles = assignableRoles(actor);
@@ -361,6 +368,8 @@ export async function listTeam(tenantId: string) {
     invites,
     /** Sem a Tela da cozinha no plano, quem tem o papel Cozinha não vê nada. */
     kitchenIncluded: storesWithKitchen > 0,
+    /** O Garçom depende do PDV e das mesas. */
+    tablesIncluded: storesWithTables > 0,
     /** O que cada papel libera por padrão, para mostrar antes de salvar a troca. */
     roleDefaults: Object.fromEntries(
       roles.map((role) => [role, teamPermissionState(defaultTenantAccess(role))]),

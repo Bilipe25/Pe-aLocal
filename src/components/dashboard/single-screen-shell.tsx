@@ -4,8 +4,8 @@ import type { ReactNode } from 'react';
 import { SignOutButton } from '@/components/dashboard/sign-out-button';
 
 /**
- * Painel de quem tem uma tela só (Cozinha e Entregador): sem menu, busca nem
- * dados da loja. A tela da cozinha traz a própria barra, então esta some.
+ * Painel de quem tem uma tela só (Cozinha, Garçom e Entregador): sem menu, busca nem
+ * dados da loja. A cozinha e o garçom trazem a própria barra, então esta some.
  */
 export function SingleScreenShell({
   userName,

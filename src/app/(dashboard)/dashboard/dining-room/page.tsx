@@ -9,7 +9,11 @@ import { getActiveStoreContext } from '@/server/services/store-context.service';
 
 export const metadata = { title: 'Salão — PedidoLocal' };
 
-export default async function DiningRoomPage() {
+export default async function DiningRoomPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const context = await getActiveStoreContext(Permission.VIEW_DINING_ROOM);
   if (!context) redirect('/dashboard/stores');
   const initialSnapshot = await getDiningRoomSnapshotForStore({
@@ -30,6 +34,7 @@ export default async function DiningRoomPage() {
         storeId={context.store.id}
         authorizationScope={authorizationScope}
         initialSnapshot={initialSnapshot}
+        initialFilter={(await searchParams).filtro === 'contas' ? 'BILL' : 'ALL'}
       />
     </HydrationBoundary>
   );

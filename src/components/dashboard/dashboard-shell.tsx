@@ -108,6 +108,7 @@ const TENANT_ROLE_LABELS: Record<TenantRole, string> = {
   ATTENDANT: 'Atendente',
   KITCHEN: 'Cozinha',
   COURIER: 'Entregador',
+  WAITER: 'Garçom',
 };
 
 function Brand({ inverse = false }: { inverse?: boolean }) {

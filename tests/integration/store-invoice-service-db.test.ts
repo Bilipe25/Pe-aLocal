@@ -268,7 +268,7 @@ describe.skipIf(!databaseUrl)('ações da cobrança', { timeout: 15_000 }, async
     await expect(invoices.reportInvoicePayment(invoice.id)).rejects.toMatchObject({
       statusCode: 404,
     });
-    for (const role of ['MANAGER', 'ATTENDANT', 'KITCHEN', 'COURIER']) {
+    for (const role of ['MANAGER', 'ATTENDANT', 'WAITER', 'KITCHEN', 'COURIER']) {
       asMember(role);
       await expect(invoices.reportInvoicePayment(invoice.id)).rejects.toMatchObject({
         statusCode: 403,

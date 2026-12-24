@@ -10,7 +10,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { pinLinkMessage } from '@/domain/team/pin-access';
 import { createTeamInviteAction } from '@/features/team/actions';
-import { KitchenNotIncluded } from '@/features/team/components/kitchen-not-included';
+import {
+  KitchenNotIncluded,
+  TablesNotIncluded,
+} from '@/features/team/components/kitchen-not-included';
 import { RolePicker } from '@/features/team/components/role-picker';
 import { TeamPanel } from '@/features/team/components/team-panel';
 import { ROLE_PRESENTATION } from '@/features/team/presentation';
@@ -130,6 +133,7 @@ export function InvitePanel({
           )}
           <p className="text-text-secondary mt-2 text-sm">{ROLE_PRESENTATION[role].summary}</p>
           {role === 'KITCHEN' && !team.kitchenIncluded ? <KitchenNotIncluded /> : null}
+          {role === 'WAITER' && !team.tablesIncluded ? <TablesNotIncluded /> : null}
         </div>
         <Button type="submit" size="lg" className="w-full" disabled={saving} aria-busy={saving}>
           {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}

@@ -1,7 +1,12 @@
 import type { TenantRole } from '@prisma/client';
 
 /** Papéis que podem entrar só com PIN. Dono e gerente usam sempre e-mail e senha. */
-export const PIN_ROLES = ['ATTENDANT', 'KITCHEN', 'COURIER'] as const satisfies TenantRole[];
+export const PIN_ROLES = [
+  'ATTENDANT',
+  'WAITER',
+  'KITCHEN',
+  'COURIER',
+] as const satisfies TenantRole[];
 
 export const MAX_PIN_ATTEMPTS = 5;
 export const INVITE_TTL_MS = 24 * 60 * 60 * 1000;

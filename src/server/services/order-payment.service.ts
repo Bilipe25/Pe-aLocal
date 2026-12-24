@@ -312,7 +312,23 @@ export async function confirmManualPayment(
   if (!context.canConfirmPayment) {
     throw new AuthorizationError('Seu perfil não possui permissão para confirmar pagamentos.');
   }
-  return getDb().$transaction((tx) => confirmManualPaymentInTransaction(tx, context, input));
+  return getDb().$transaction(async (tx) => {
+    const splitBill = await tx.diningSessionPayment.findFirst({
+      where: {
+        tenantId: context.tenantId,
+        storeId: context.storeId,
+        status: { in: ['PENDING', 'CONFIRMED'] },
+        diningTableSession: { status: 'OPEN', orders: { some: { id: input.orderId } } },
+      },
+      select: { id: true },
+    });
+    if (splitBill) {
+      throw new BusinessRuleError(
+        'A conta desta mesa está sendo paga por pessoa. Termine de receber no Salão.',
+      );
+    }
+    return confirmManualPaymentInTransaction(tx, context, input);
+  });
 }
 
 export async function confirmManualPaymentInTransaction(

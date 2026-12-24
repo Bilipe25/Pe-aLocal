@@ -30,6 +30,7 @@ enum TenantRole {
   ATTENDANT
   KITCHEN
   COURIER
+  WAITER
 }
 
 enum TenantStatus {
@@ -176,6 +177,12 @@ enum DiningTableServiceRequestType {
 enum DiningTableServiceRequestStatus {
   OPEN
   RESOLVED
+}
+
+enum DiningSessionPaymentStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
 }
 
 enum OrderChangeSource {
@@ -510,6 +517,14 @@ enum AuditAction {
   DINING_SESSION_CLOSED
   DINING_SESSION_TRANSFERRED
   DINING_SERVICE_REQUEST_RESOLVED
+  DINING_SESSION_MERGED
+  DINING_SESSION_ASSIGNED
+  DINING_ITEMS_SERVED
+  DINING_SERVICE_FEE_CHANGED
+  DINING_BILL_REQUESTED
+  DINING_PAYMENT_REGISTERED
+  DINING_PAYMENT_CANCELLED
+  ORDER_ITEM_CANCELLED
   POS_MANUAL_DISCOUNT_APPLIED
   DATA_EXPORTED
 }
@@ -596,6 +611,15 @@ model User {
   paymentOAuthAttempts      PaymentProviderOAuthAttempt[] @relation("PaymentProviderOAuthAttemptInitiatedBy")
   diningSessionsClosed      DiningTableSession[]          @relation("DiningTableSessionClosedBy")
   diningRequestsResolved    DiningTableServiceRequest[]   @relation("DiningTableServiceRequestResolvedBy")
+  diningRequestsMade        DiningTableServiceRequest[]   @relation("DiningTableServiceRequestRequestedBy")
+  diningSessionsOpened      DiningTableSession[]          @relation("DiningTableSessionOpenedBy")
+  diningSessionsWaited      DiningTableSession[]          @relation("DiningTableSessionWaiter")
+  diningFeesWaived          DiningTableSession[]          @relation("DiningTableSessionFeeWaivedBy")
+  diningPaymentsCreated     DiningSessionPayment[]        @relation("DiningSessionPaymentCreatedBy")
+  diningPaymentsConfirmed   DiningSessionPayment[]        @relation("DiningSessionPaymentConfirmedBy")
+  diningPaymentsCancelled   DiningSessionPayment[]        @relation("DiningSessionPaymentCancelledBy")
+  orderItemsServed          OrderItem[]                   @relation("OrderItemServedBy")
+  orderItemsCancelled       OrderItemCancellation[]       @relation("OrderItemCancelledBy")
   posDraftsCreated          PosDraft[]                    @relation("PosDraftCreatedBy")
   posDiscountsApplied       PosManualDiscountLedger[]     @relation("PosManualDiscountAppliedBy")
   posDiscountsAuthorized    PosManualDiscountLedger[]     @relation("PosManualDiscountAuthorizedBy")
@@ -677,6 +701,8 @@ model Tenant {
   diningTables                   StoreDiningTable[]
   diningTableSessions            DiningTableSession[]
   diningTableServiceRequests     DiningTableServiceRequest[]
+  diningSessionPayments          DiningSessionPayment[]
+  orderItemCancellations         OrderItemCancellation[]
   posDrafts                      PosDraft[]
   posTerminals                   StorePosTerminal[]
   posShortcuts                   StorePosShortcut[]
@@ -852,6 +878,8 @@ model Store {
   diningTables                   StoreDiningTable[]
   diningTableSessions            DiningTableSession[]
   diningTableServiceRequests     DiningTableServiceRequest[]
+  diningSessionPayments          DiningSessionPayment[]
+  orderItemCancellations         OrderItemCancellation[]
   posDrafts                      PosDraft[]
   printSettings                  StorePrintSettings?
   posTerminals                   StorePosTerminal[]
@@ -938,6 +966,13 @@ model StoreSettings {
   pixRecipient    String?
   pixBank         String?
   pixInstructions String?
+
+  // Atendimento nas mesas
+  /// Desligado: o garçom só envia a conta para o caixa.
+  waiterCanReceivePayments Boolean @default(false)
+  serviceFeeEnabled        Boolean @default(false)
+  /// 1000 = 10%.
+  serviceFeeBasisPoints    Int     @default(1000)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1349,10 +1384,33 @@ model DiningTableSession {
   createdAt     DateTime                 @default(now())
   updatedAt     DateTime                 @updatedAt
 
+  guestCount            Int?
+  openedById            String?
+  /// Garçom responsável: quem abriu ou assumiu a mesa.
+  waiterId              String?
+  /// Por quantas pessoas a conta está dividida.
+  splitCount            Int?
+  /// Taxa congelada quando a conta começa a ser fechada; nulo = configuração da loja.
+  serviceFeeBasisPoints Int?
+  serviceFeeWaivedAt    DateTime?
+  serviceFeeWaivedById  String?
+  /// Taxa cobrada, gravada ao fechar. Fica fora do faturamento.
+  serviceFeeCents       Int?
+  /// Valor de pedidos quitados por `payments`, para não somar duas vezes.
+  splitSettledCents     Int       @default(0)
+  /// Mesa juntada: a conta está no atendimento principal.
+  mergedIntoSessionId   String?
+
   tenant          Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   store           Store                       @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
   diningTable     StoreDiningTable            @relation(fields: [diningTableId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
   closedBy        User?                       @relation("DiningTableSessionClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  openedBy        User?                       @relation("DiningTableSessionOpenedBy", fields: [openedById], references: [id], onDelete: SetNull)
+  waiter          User?                       @relation("DiningTableSessionWaiter", fields: [waiterId], references: [id], onDelete: SetNull)
+  feeWaivedBy     User?                       @relation("DiningTableSessionFeeWaivedBy", fields: [serviceFeeWaivedById], references: [id], onDelete: SetNull)
+  mergedInto      DiningTableSession?         @relation("DiningTableSessionMerge", fields: [mergedIntoSessionId], references: [id], onDelete: SetNull)
+  mergedSessions  DiningTableSession[]        @relation("DiningTableSessionMerge")
+  payments        DiningSessionPayment[]
   orders          Order[]
   serviceRequests DiningTableServiceRequest[]
 
@@ -1360,7 +1418,45 @@ model DiningTableSession {
   @@index([tenantId, storeId, status, openedAt, id])
   @@index([tenantId, storeId, diningTableId, status])
   @@index([closedById])
+  @@index([openedById])
+  @@index([waiterId, openedAt])
+  @@index([mergedIntoSessionId])
   @@map("dining_table_sessions")
+}
+
+/// Pagamento de uma pessoa na conta da mesa. Quando a soma quita a conta, os
+/// pedidos viram pagos na mesma transação.
+model DiningSessionPayment {
+  id                   String                     @id @default(uuid())
+  tenantId             String
+  storeId              String
+  diningTableSessionId String
+  personNumber         Int
+  method               PaymentMethodType
+  amountCents          Int
+  status               DiningSessionPaymentStatus
+  idempotencyKey       String                     @db.VarChar(80)
+  createdById          String?
+  confirmedById        String?
+  confirmedAt          DateTime?
+  cancelledById        String?
+  cancelledAt          DateTime?
+  createdAt            DateTime                   @default(now())
+  updatedAt            DateTime                   @updatedAt
+
+  tenant             Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store              Store              @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  diningTableSession DiningTableSession @relation(fields: [diningTableSessionId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Cascade)
+  createdBy          User?              @relation("DiningSessionPaymentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  confirmedBy        User?              @relation("DiningSessionPaymentConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull)
+  cancelledBy        User?              @relation("DiningSessionPaymentCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+
+  @@unique([diningTableSessionId, idempotencyKey])
+  @@index([tenantId, storeId, status, createdAt])
+  @@index([createdById])
+  @@index([confirmedById])
+  @@index([cancelledById])
+  @@map("dining_session_payments")
 }
 
 model DiningTableServiceRequest {
@@ -1375,18 +1471,22 @@ model DiningTableServiceRequest {
   createdAt            DateTime                        @default(now())
   resolvedAt           DateTime?
   resolvedById         String?
+  /// Quem da equipe pediu; nulo quando foi o cliente.
+  requestedById        String?
   updatedAt            DateTime                        @updatedAt
 
   tenant             Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   store              Store              @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
   diningTableSession DiningTableSession @relation(fields: [diningTableSessionId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Cascade)
   resolvedBy         User?              @relation("DiningTableServiceRequestResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  requestedBy        User?              @relation("DiningTableServiceRequestRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
 
   @@unique([id, tenantId, storeId])
   @@unique([diningTableSessionId, idempotencyKey])
   @@index([tenantId, storeId, status, createdAt, id])
   @@index([diningTableSessionId, status, createdAt, id])
   @@index([resolvedById])
+  @@index([requestedById])
   @@map("dining_table_service_requests")
 }
 
@@ -2505,6 +2605,7 @@ model Order {
   posTerminal        StorePosTerminal?   @relation(fields: [posTerminalId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
 
   items                          OrderItem[]
+  itemCancellations              OrderItemCancellation[]
   offerGroups                    OrderOfferGroup[]
   priceAdjustments               OrderPriceAdjustment[]
   statusHistory                  OrderStatusHistory[]
@@ -2953,6 +3054,11 @@ model OrderItem {
   imageUrl     String? // Snapshot da URL legada no momento da compra
   imageAssetId String? // Snapshot do StoreAsset no momento da compra
 
+  /// Entrega na mesa, item a item.
+  servedAt   DateTime?
+  servedById String?
+
+  servedBy         User?                  @relation("OrderItemServedBy", fields: [servedById], references: [id], onDelete: SetNull)
   order            Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
   offerGroup       OrderOfferGroup?       @relation(fields: [offerGroupId, orderId], references: [id, orderId], onDelete: Restrict)
   options          OrderItemOption[]
@@ -2964,6 +3070,39 @@ model OrderItem {
   @@index([productId])
   @@index([imageAssetId])
   @@map("order_items")
+}
+
+/// Item de mesa cancelado depois de ir para a cozinha. O item sai do pedido e a
+/// cópia completa fica aqui, com quem cancelou e o motivo.
+model OrderItemCancellation {
+  id             String    @id @default(uuid())
+  tenantId       String
+  storeId        String
+  orderId        String
+  orderItemId    String    @unique
+  productId      String
+  productName    String
+  quantity       Int
+  unitPrice      Int
+  itemTotal      Int
+  notes          String?
+  /// Opções escolhidas, como estavam no pedido.
+  options        Json
+  reason         String    @db.VarChar(200)
+  cancelledById  String?
+  cancelledAt    DateTime  @default(now())
+  /// Reservado pelo computador que imprime, para sair uma vez só.
+  printClaimedAt DateTime?
+
+  tenant      Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store       Store  @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  order       Order  @relation(fields: [orderId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Cascade)
+  cancelledBy User?  @relation("OrderItemCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([tenantId, storeId, printClaimedAt, cancelledAt])
+  @@index([cancelledById])
+  @@map("order_item_cancellations")
 }
 
 model OrderOfferGroup {

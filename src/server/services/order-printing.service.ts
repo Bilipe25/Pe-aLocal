@@ -282,6 +282,59 @@ async function findCancellationsToPrint(
   });
 }
 
+/**
+ * Item de mesa cancelado depois de impresso: a cozinha recebe um papel só com ele.
+ * A reserva é a própria marca no cancelamento, então cada item sai uma vez.
+ */
+async function claimCancelledItems(
+  context: OrderTicketContext,
+  settings: StorePrintSettings,
+  now: Date,
+) {
+  if (!settings.autoPrintSince || !settings.kitchenCopy) return null;
+  const windowStart = minutesBefore(now, AUTO_PRINT_BACKLOG_MINUTES);
+  const pending = await getDb().orderItemCancellation.findMany({
+    where: {
+      tenantId: context.tenantId,
+      storeId: context.storeId,
+      printClaimedAt: null,
+      cancelledAt: {
+        gte: settings.autoPrintSince > windowStart ? settings.autoPrintSince : windowStart,
+      },
+      order: {
+        // Pedido inteiro cancelado já tem o próprio aviso.
+        status: { not: 'CANCELLED' },
+        printJobs: { some: { copy: 'KITCHEN', printCount: { gt: 0 } } },
+      },
+    },
+    orderBy: [{ cancelledAt: 'asc' }, { id: 'asc' }],
+    take: CANDIDATE_LIMIT,
+  });
+  const first = pending[0];
+  if (!first) return null;
+  const claimed = await getDb().orderItemCancellation.updateManyAndReturn({
+    where: {
+      id: { in: pending.filter((item) => item.orderId === first.orderId).map((item) => item.id) },
+      printClaimedAt: null,
+    },
+    data: { printClaimedAt: now },
+    select: { id: true, productName: true, quantity: true, notes: true },
+  });
+  if (!claimed.length) return null;
+  return {
+    ...(await getOrderTicket(context, first.orderId)),
+    partialCancellation: true as const,
+    items: claimed.map((item) => ({
+      id: item.id,
+      name: item.productName,
+      quantity: item.quantity,
+      notes: item.notes,
+      combo: null,
+      options: [],
+    })),
+  };
+}
+
 /** Reserva vias. A chave única (pedido + via) garante que só um consegue cada uma. */
 async function reserveCopies(
   scope: StoreScope,
@@ -366,6 +419,16 @@ export async function claimNextPrint(
     });
   }
   if (!settings.autoPrintEnabled) return { state: 'PAUSED' };
+
+  const cancelledItems = await claimCancelledItems(context, settings, now);
+  if (cancelledItems) {
+    return {
+      state: 'PRINT',
+      copies: ['CANCELLATION'],
+      paperWidth: paperWidth(settings),
+      ticket: cancelledItems,
+    };
+  }
 
   const [cancellations, orders] = await Promise.all([
     findCancellationsToPrint(context, settings, now, AUTO_PRINT_BACKLOG_MINUTES),

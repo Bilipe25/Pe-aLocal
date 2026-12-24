@@ -41,7 +41,7 @@ const sessionId = '11111111-1111-4111-8111-111111111111';
 const first = '22222222-2222-4222-8222-222222222222';
 const second = '33333333-3333-4333-8333-333333333333';
 
-function database(status = 'OPEN') {
+function database(status = 'OPEN', payments: Array<{ id: string }> = []) {
   const order = (id: string, total: number) => ({
     id,
     orderNumber: 1,
@@ -57,6 +57,7 @@ function database(status = 'OPEN') {
         status,
         diningTableId: 'table-a',
         orders: [order(first, 2_000), order(second, 3_500)],
+        payments,
       }),
       update: vi.fn().mockResolvedValue({ version: 4 }),
     },
@@ -123,6 +124,14 @@ describe('receber a conta da mesa', () => {
       receiveDiningBill('store-a', { sessionId, orders: [{ orderId: first, expectedVersion: 3 }] }),
     ).rejects.toThrow('versão antiga');
     expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('não mistura com a conta que já está sendo paga por pessoa', async () => {
+    database('OPEN', [{ id: 'payment-a' }]);
+    await expect(
+      receiveDiningBill('store-a', { sessionId, orders: [{ orderId: first, expectedVersion: 3 }] }),
+    ).rejects.toThrow('por pessoa');
+    expect(mocks.confirm).not.toHaveBeenCalled();
   });
 
   it('recusa pedido de outra mesa, pedido repetido e atendimento encerrado', async () => {

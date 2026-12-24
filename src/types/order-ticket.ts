@@ -2,6 +2,8 @@ import type { OrderModality, OrderStatus, PaymentMethodType, PaymentStatus } fro
 
 /** Só o que sai no papel da cozinha e do entregador. */
 export interface OrderTicketDTO {
+  /** Aviso de cancelado que vale só para os itens listados; o resto do pedido continua. */
+  partialCancellation?: true;
   id: string;
   orderNumber: number;
   storeName: string;

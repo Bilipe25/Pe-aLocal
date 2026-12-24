@@ -6,6 +6,7 @@ import {
   Clock,
   CreditCard,
   Eye,
+  HandPlatter,
   ListChecks,
   MapPin,
   Palette,
@@ -91,6 +92,12 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
               ? '1 mesa ativa'
               : operations.activeTables + ' mesas ativas',
           visible: capabilities.viewDiningTables,
+        },
+        {
+          title: 'Atendimento nas mesas',
+          href: `${basePath}/waiter`,
+          icon: HandPlatter,
+          visible: capabilities.viewPayments && capabilities.viewDiningTables,
         },
         {
           title: 'Impressão de comandas',

@@ -2,13 +2,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { buildTableBill } from '@/domain/table-bill';
 import { DiningRoomWorkspace } from '@/features/dining-room/dining-room-workspace';
 import type { DiningRoomSnapshotDto, DiningSessionDetailDto } from '@/types/dining-room';
+import type { TableBillDto } from '@/types/table-bill';
 
 const mocks = vi.hoisted(() => ({
   accept: vi.fn(),
   close: vi.fn(),
   complete: vi.fn(),
+  confirmPix: vi.fn(),
   detail: vi.fn(),
   receive: vi.fn(),
   snapshot: vi.fn(),
@@ -25,6 +28,12 @@ vi.mock('@/features/dining-room/actions', () => ({
 vi.mock('@/features/orders/admin-actions', () => ({
   acceptOrderAction: mocks.accept,
   completeOrderAction: mocks.complete,
+}));
+vi.mock('@/features/table-bill/actions', () => ({
+  cancelTablePaymentAction: vi.fn(),
+  confirmTablePaymentAction: mocks.confirmPix,
+  registerTablePaymentAction: vi.fn(),
+  updateTableBillAction: vi.fn(),
 }));
 vi.mock('@/hooks/use-order-realtime', () => ({ useOrderRealtime: () => 'unavailable' }));
 
@@ -49,6 +58,8 @@ const snapshot: DiningRoomSnapshotDto = {
       orderCount: 3,
       totalConsideredCents: 9_190,
       pendingCents: 4_990,
+      waitingPixCents: 0,
+      mergedIntoLabel: null,
       newOrderCount: 0,
       preparingOrderCount: 0,
       readyOrderCount: 0,
@@ -70,6 +81,8 @@ const snapshot: DiningRoomSnapshotDto = {
       orderCount: 1,
       totalConsideredCents: 2_000,
       pendingCents: 2_000,
+      waitingPixCents: 0,
+      mergedIntoLabel: null,
       newOrderCount: 0,
       preparingOrderCount: 0,
       readyOrderCount: 0,
@@ -96,6 +109,8 @@ const snapshot: DiningRoomSnapshotDto = {
       orderCount: 0,
       totalConsideredCents: 0,
       pendingCents: 0,
+      waitingPixCents: 0,
+      mergedIntoLabel: null,
       newOrderCount: 0,
       preparingOrderCount: 0,
       readyOrderCount: 0,
@@ -148,6 +163,8 @@ describe('visão operacional do salão', () => {
       canLaunchOrder: false,
       isStale: true,
       table: { id: 'table-02', label: 'Mesa 02', isActive: true },
+      mergedIntoLabel: null,
+      bill: null,
       orders: [],
       financialSummary: {
         orderCount: 1,
@@ -242,6 +259,8 @@ describe('visão operacional do salão', () => {
       canLaunchOrder: true,
       isStale: false,
       table: { id: 'table-04', label: 'Mesa 04', isActive: true },
+      mergedIntoLabel: null,
+      bill: null,
       orders: [
         {
           ...billOrder,
@@ -328,5 +347,86 @@ describe('visão operacional do salão', () => {
         orders: [{ orderId: 'order-b', expectedVersion: 5 }],
       }),
     );
+  });
+
+  it('mostra o Pix confirmado sem esperar a mesa ser lida de novo', async () => {
+    const billWith = (status: 'PENDING' | 'CONFIRMED'): TableBillDto => ({
+      ...buildTableBill({
+        orders: [{ id: 'order', status: 'DELIVERED', paymentStatus: 'PENDING', total: 3_000 }],
+        splitSettledCents: 0,
+        serviceFeeBasisPoints: 0,
+        payments: [{ id: 'pix', personNumber: 1, method: 'PIX', amountCents: 3_000, status }],
+        people: 1,
+      }),
+      sessionId: 'session-02',
+      version: 2,
+      tableLabel: 'Mesa 02',
+      mergedLabels: [],
+      guestCount: 1,
+      itemCount: 1,
+      serviceFee: null,
+      methods: ['PIX'],
+      pix: null,
+      sentToCashier: true,
+      canReceive: true,
+      canConfirmPix: true,
+      receiveBlockedReason: null,
+      closeBlockedReason: null,
+    });
+    const detail: DiningSessionDetailDto = {
+      sessionId: 'session-02',
+      version: 2,
+      status: 'OPEN',
+      openedAt: '2026-08-20T17:30:00.000Z',
+      closedAt: null,
+      storeName: 'Loja teste',
+      needsPresenceCheck: false,
+      canLaunchOrder: true,
+      isStale: false,
+      table: { id: 'table-02', label: 'Mesa 02', isActive: true },
+      mergedIntoLabel: null,
+      bill: billWith('PENDING'),
+      orders: [],
+      financialSummary: {
+        orderCount: 1,
+        consideredOrderCount: 1,
+        cancelledOrderCount: 0,
+        totalConsideredCents: 3_000,
+        paidCents: 0,
+        pendingCents: 3_000,
+        refundedCents: 0,
+        paymentsRequiringAction: 1,
+      },
+      closeEvaluation: {
+        canClose: false,
+        activeOrderCount: 0,
+        paymentsRequiringAction: 1,
+        openRequestCount: 0,
+        message: 'Falta o caixa confirmar.',
+      },
+      requests: [],
+      transferDestinations: [],
+    };
+    mocks.snapshot.mockResolvedValue({ success: true, data: snapshot });
+    // A segunda leitura nunca volta: só a resposta da confirmação pode mudar a tela.
+    mocks.detail
+      .mockReset()
+      .mockResolvedValueOnce({ success: true, data: detail })
+      .mockReturnValue(new Promise(() => {}));
+    mocks.confirmPix.mockResolvedValue({ success: true, data: billWith('CONFIRMED') });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DiningRoomWorkspace
+          storeId="store-a"
+          authorizationScope="user:ATTENDANT"
+          initialSnapshot={snapshot}
+        />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir Mesa 02' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Confirmar Pix de/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirmar Pix' }));
+    expect(await screen.findByText('Conta paga')).toBeInTheDocument();
   });
 });

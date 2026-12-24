@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => {
     paymentStatusHistory: { create: vi.fn() },
     auditLog: { create: vi.fn() },
     orderOutboxEvent: { create: vi.fn() },
+    diningSessionPayment: { findFirst: vi.fn() },
   };
   return {
     tx,
@@ -55,6 +56,7 @@ function pendingOrder() {
 describe('OrderPaymentService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.tx.diningSessionPayment.findFirst.mockResolvedValue(null);
     mocks.tx.order.findFirst.mockResolvedValue(pendingOrder());
     mocks.tx.order.findUnique.mockResolvedValue(pendingOrder());
     mocks.tx.order.updateMany.mockResolvedValue({ count: 1 });
@@ -62,6 +64,14 @@ describe('OrderPaymentService', () => {
     mocks.tx.paymentStatusHistory.create.mockResolvedValue({ id: 'payment-history-a' });
     mocks.tx.auditLog.create.mockResolvedValue({ id: 'audit-a' });
     mocks.tx.orderOutboxEvent.create.mockResolvedValue({ id: 'outbox-a' });
+  });
+
+  it('recusa pedido de mesa que já está sendo paga por pessoa', async () => {
+    mocks.tx.diningSessionPayment.findFirst.mockResolvedValue({ id: 'share-a' });
+    await expect(
+      confirmManualPayment(context, { orderId: 'order-a', expectedVersion: 4 }),
+    ).rejects.toThrow('por pessoa');
+    expect(mocks.tx.order.updateMany).not.toHaveBeenCalled();
   });
 
   it('confirma Order e Payment com a mesma versão e auditoria atômica', async () => {

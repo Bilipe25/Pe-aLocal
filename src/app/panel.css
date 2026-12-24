@@ -10,8 +10,8 @@
 .kds-dashboard-shell {
   background: #f6f1eb;
 }
-/* A tela da cozinha já traz a própria barra. */
-.single-screen-shell:has(> .kds-workspace) > .single-screen-header {
+/* A cozinha e o garçom já trazem a própria barra. */
+.single-screen-shell:has(> :is(.kds-workspace, .waiter-workspace)) > .single-screen-header {
   display: none;
 }
 @media (min-width: 48rem) {

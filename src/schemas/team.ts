@@ -4,8 +4,8 @@ import { isEasyPin, PIN_ROLES } from '@/domain/team/pin-access';
 import { validateBrazilianPhone } from '@/lib/brazil';
 import { PROVISIONABLE_ROLES } from '@/schemas/admin-provisioning';
 
-/** Cozinha e Entregador entram só por convite, então não estão no cadastro com e-mail. */
-export const TEAM_ROLES = [...PROVISIONABLE_ROLES, 'KITCHEN', 'COURIER'] as const;
+/** Garçom, Cozinha e Entregador entram só por convite, então não estão no cadastro com e-mail. */
+export const TEAM_ROLES = [...PROVISIONABLE_ROLES, 'WAITER', 'KITCHEN', 'COURIER'] as const;
 
 export const teamPermissionsSchema = z
   .strictObject({
