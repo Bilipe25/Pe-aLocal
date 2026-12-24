@@ -61,6 +61,9 @@ const envSchema = z
     RESEND_FROM_EMAIL: optionalFromEmailSchema,
     CONSUMER_VERIFICATION_OTP_SECRET: optionalOtpSecretSchema,
 
+    // Chave que protege o PIN da equipe. Sem ela, convites por link ficam desligados.
+    TEAM_PIN_SECRET: optionalOtpSecretSchema,
+
     STORAGE_PROVIDER: z.enum(['local', 'vercel-blob', 'supabase', 's3', 'r2']).default('local'),
     STORAGE_TOKEN: z.string().optional().default(''),
 

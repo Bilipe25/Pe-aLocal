@@ -14,8 +14,7 @@ const mocks = vi.hoisted(() => ({
   requireAuthenticatedUser: vi.fn(),
   requireStoreBrandingAccess: vi.fn(),
   uploadStoreAsset: vi.fn(),
-  getMerchantPushDeviceCookie: vi.fn(),
-  disableStoreStaffPushSubscriptionsForLogout: vi.fn(),
+  releaseMerchantPushDevice: vi.fn(),
   clearMerchantPushDeviceCookie: vi.fn(),
 }));
 
@@ -34,8 +33,7 @@ vi.mock('@/server/services/store-asset.service', () => ({
 }));
 
 vi.mock('@/server/services/store-staff-push-subscription.service', () => ({
-  getMerchantPushDeviceCookie: mocks.getMerchantPushDeviceCookie,
-  disableStoreStaffPushSubscriptionsForLogout: mocks.disableStoreStaffPushSubscriptionsForLogout,
+  releaseMerchantPushDevice: mocks.releaseMerchantPushDevice,
   clearMerchantPushDeviceCookie: mocks.clearMerchantPushDeviceCookie,
 }));
 
@@ -170,32 +168,24 @@ describe('API routes', () => {
   });
 
   it('desabilita alertas administrativos do dispositivo antes do logout', async () => {
-    const deviceId = '00000000-0000-4000-8000-000000000001';
     mocks.requireAuthenticatedUser.mockResolvedValue({ userId: 'user-1' });
-    mocks.getMerchantPushDeviceCookie.mockResolvedValue(deviceId);
-    mocks.disableStoreStaffPushSubscriptionsForLogout.mockResolvedValue(undefined);
-    mocks.clearMerchantPushDeviceCookie.mockResolvedValue(undefined);
+    mocks.releaseMerchantPushDevice.mockResolvedValue(undefined);
     mocks.logout.mockResolvedValue(undefined);
 
     const response = await postLogout(
       new Request('https://example.test/api/auth/logout', { method: 'POST' }),
     );
 
-    expect(mocks.disableStoreStaffPushSubscriptionsForLogout).toHaveBeenCalledWith(
-      'user-1',
-      deviceId,
+    expect(mocks.releaseMerchantPushDevice).toHaveBeenCalledWith('user-1');
+    expect(mocks.releaseMerchantPushDevice.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.logout.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER,
     );
-    expect(
-      mocks.disableStoreStaffPushSubscriptionsForLogout.mock.invocationCallOrder[0],
-    ).toBeLessThan(mocks.logout.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER);
-    expect(mocks.clearMerchantPushDeviceCookie).toHaveBeenCalledOnce();
     expect(response.status).toBe(200);
   });
 
   it('não encerra a sessão quando a desabilitação de segurança falha', async () => {
     mocks.requireAuthenticatedUser.mockResolvedValue({ userId: 'user-1' });
-    mocks.getMerchantPushDeviceCookie.mockResolvedValue('00000000-0000-4000-8000-000000000001');
-    mocks.disableStoreStaffPushSubscriptionsForLogout.mockRejectedValue(new Error('database'));
+    mocks.releaseMerchantPushDevice.mockRejectedValue(new Error('database'));
 
     const response = await postLogout(
       new Request('https://example.test/api/auth/logout', { method: 'POST' }),
@@ -212,6 +202,7 @@ describe('API routes', () => {
       name: 'Dono Demo',
       platformRole: 'USER',
       tenantRole: 'OWNER',
+      permissionOverrides: {},
       tenantId: 'tenant-1',
       storeId: 'store-1',
     });

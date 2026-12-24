@@ -85,6 +85,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
 const ENTITY_LABELS: Record<string, string> = {
   Tenant: 'Estabelecimento',
   TenantMember: 'Acesso da equipe',
+  TeamInvite: 'Convite da equipe',
   User: 'Usuário',
   Store: 'Loja',
   StoreEntitlement: 'Recursos da loja',

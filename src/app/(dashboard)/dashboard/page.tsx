@@ -14,7 +14,13 @@ import {
 import { buildSetupSteps, setupAssistantHref } from '@/features/stores/setup-steps';
 import { getStorefrontUrl } from '@/lib/storefront/urls';
 import { getStoreLocalDate } from '@/lib/time/store-time';
-import { hasTenantPermission, Permission } from '@/server/permissions';
+import { requireTenantMember } from '@/server/auth';
+import {
+  hasTenantPermission,
+  Permission,
+  tenantAccessScope,
+  singleScreenHome,
+} from '@/server/permissions';
 import { isAiAvailable } from '@/server/services/ai-assistant.service';
 import { readSavedDailySummary } from '@/server/services/ai-insights.service';
 import { getActiveStoreContext } from '@/server/services/store-context.service';
@@ -33,6 +39,10 @@ export default async function DashboardPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  const { tenantRole } = await requireTenantMember();
+  const ownScreen = singleScreenHome(tenantRole);
+  if (ownScreen) redirect(ownScreen);
+
   const activeStore = await getActiveStoreContext();
   if (!activeStore) redirect('/dashboard/stores');
   const overview = await getStoreOverview(activeStore.store.id).catch(() => null);
@@ -56,7 +66,7 @@ async function DashboardContent({
   const { store, session } = activeStore;
   const now = new Date();
   const localDate = getStoreLocalDate(now, store.timeZone);
-  const can = (permission: Permission) => hasTenantPermission(session.tenantRole, permission);
+  const can = (permission: Permission) => hasTenantPermission(session, permission);
   const canReply = can(Permission.VIEW_BASIC_REPORTS);
   const aiEnabled = canReply && isAiAvailable();
   const advanced = Boolean(
@@ -170,7 +180,7 @@ async function DashboardContent({
           timeZone: store.timeZone,
         }}
         initialNow={now.toISOString()}
-        authorizationScope={`${session.userId}:${session.tenantRole}`}
+        authorizationScope={tenantAccessScope(session.userId, session)}
         availability={overview?.availability ?? null}
         storeStatus={
           overview
@@ -195,8 +205,7 @@ async function DashboardContent({
         )}
         canViewKds={Boolean(
           (store.entitlement?.kdsEnabled || session.tenantRole === 'OWNER') &&
-          can(Permission.VIEW_ORDERS) &&
-          can(Permission.UPDATE_ORDER_STATUS),
+          can(Permission.OPERATE_KITCHEN),
         )}
         canViewReports={
           advanced || (session.tenantRole === 'OWNER' && can(Permission.VIEW_REPORTS))

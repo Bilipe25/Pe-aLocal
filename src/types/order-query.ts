@@ -153,6 +153,8 @@ export interface OrderAllowedActionsDTO {
   startPreparation: boolean;
   markReady: boolean;
   dispatch: boolean;
+  /** Escolher ou trocar o entregador de um pedido que já saiu. */
+  assignCourier?: boolean;
   complete: boolean;
   cancel: boolean;
   /** Pago pelo Pix automático: reembolsa no Mercado Pago e cancela. */
@@ -216,6 +218,8 @@ export interface OrderDetailsDTO {
   orderNumber: number;
   origin?: OrderOrigin | null;
   createdBy?: { id: string; name: string } | null;
+  /** Quem está levando ou levou o pedido. */
+  courier?: { id: string; name: string } | null;
   customer: {
     name: string;
     phone: string | null;

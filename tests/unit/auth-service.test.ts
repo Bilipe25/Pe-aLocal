@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   findUserByEmail: vi.fn(),
   linkAuthIdentity: vi.fn(),
   findFirstActiveMembership: vi.fn(),
+  touchLastAccess: vi.fn(),
   createAuditLog: vi.fn(),
   rateLimitCheck: vi.fn(),
   rateLimitReset: vi.fn(),
@@ -30,6 +31,10 @@ vi.mock('@/lib/supabase/server', () => ({
     },
   }),
 }));
+vi.mock('@/server/services/team-pin.service', () => ({
+  readPinSession: async () => null,
+  closePinSession: async () => undefined,
+}));
 vi.mock('@/server/repositories/user.repository', () => ({
   findUserByAuthUserId: mocks.findUserByAuthUserId,
   findUserByEmail: mocks.findUserByEmail,
@@ -37,6 +42,7 @@ vi.mock('@/server/repositories/user.repository', () => ({
 }));
 vi.mock('@/server/repositories/tenant-member.repository', () => ({
   findFirstActiveMembership: mocks.findFirstActiveMembership,
+  touchLastAccess: mocks.touchLastAccess,
 }));
 vi.mock('@/server/repositories/audit-log.repository', () => ({
   createAuditLog: mocks.createAuditLog,
@@ -166,6 +172,7 @@ describe('AuthService com Supabase Auth', () => {
       name: 'Dono Demo',
       platformRole: 'USER',
       tenantRole: 'MANAGER',
+      permissionOverrides: {},
       tenantId: 'tenant-1',
       storeId: null,
     });

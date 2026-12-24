@@ -31,7 +31,7 @@ export default async function DeliveryPage() {
     }),
   ]);
   const address = feeSettings?.address ?? null;
-  const canEdit = hasTenantPermission(session.tenantRole, Permission.MANAGE_DELIVERY);
+  const canEdit = hasTenantPermission(session, Permission.MANAGE_DELIVERY);
 
   return (
     <div>

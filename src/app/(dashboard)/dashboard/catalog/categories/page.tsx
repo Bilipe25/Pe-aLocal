@@ -14,8 +14,8 @@ export const metadata = { title: 'Categorias' };
 export default async function CategoriesPage() {
   const { session, store } = await requireActiveStoreContext(Permission.VIEW_CATALOG);
   const categories = await categoryRepo.listCategories(session.tenantId, store.id);
-  const canManageCatalog = hasTenantPermission(session.tenantRole, Permission.MANAGE_CATALOG);
-  const canReorderCatalog = hasTenantPermission(session.tenantRole, Permission.REORDER_CATALOG);
+  const canManageCatalog = hasTenantPermission(session, Permission.MANAGE_CATALOG);
+  const canReorderCatalog = hasTenantPermission(session, Permission.REORDER_CATALOG);
 
   if (categories.length === 0) {
     return (

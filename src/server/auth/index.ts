@@ -11,6 +11,7 @@ import {
   hasTenantPermission,
   isTenantRoleAtLeast,
   type Permission,
+  type PermissionOverrides,
   type TenantRole,
 } from '@/server/permissions';
 import { validateCurrentSession } from '@/server/services/auth.service';
@@ -22,11 +23,14 @@ import { AuthenticationError, AuthorizationError, TenantAccessError } from '@/se
  */
 export interface SessionContext {
   userId: string;
-  authUserId: string;
+  /** Nulo para quem entrou com PIN, sem conta de e-mail. */
+  authUserId: string | null;
   email: string;
   name: string;
   platformRole: PlatformRole;
   tenantRole: TenantRole | null;
+  /** Ajustes da pessoa sobre o padrão do papel. */
+  permissionOverrides: PermissionOverrides;
   tenantId: string | null;
   storeId: string | null;
 }
@@ -138,6 +142,32 @@ export async function requireStoreBrandingAccess(
   return { session: tenantSession, tenantId, storeId, store };
 }
 
+export interface TeamAccessContext {
+  userId: string;
+  tenantId: string;
+  /** De onde vem a mudança; fica registrado na auditoria. */
+  origin: 'PLATFORM_ADMIN' | 'STORE_OWNER';
+}
+
+/**
+ * Autoriza a gestão da equipe de um estabelecimento: o super admin da
+ * plataforma ou o proprietário do próprio estabelecimento. O tenant informado
+ * precisa ser o mesmo da sessão do proprietário.
+ */
+export async function requireTeamAccess(tenantId: string): Promise<TeamAccessContext> {
+  const session = await requireAuthenticatedUser();
+  if (!tenantId) throw new TenantAccessError('Estabelecimento inválido.');
+  if (session.platformRole === PlatformRole.SUPER_ADMIN) {
+    return { userId: session.userId, tenantId, origin: 'PLATFORM_ADMIN' };
+  }
+
+  const tenantSession = await requirePermission(PermissionName.MANAGE_TEAM);
+  if (tenantSession.tenantId !== tenantId) {
+    throw new TenantAccessError('Você só pode gerenciar a equipe do seu estabelecimento.');
+  }
+  return { userId: tenantSession.userId, tenantId, origin: 'STORE_OWNER' };
+}
+
 /**
  * Verifica se o usuário é membro de algum tenant ativo.
  *
@@ -156,7 +186,7 @@ export async function requireTenantMember(): Promise<TenantContext> {
 
 export async function requirePermission(permission: Permission): Promise<TenantContext> {
   const session = await requireTenantMember();
-  if (!hasTenantPermission(session.tenantRole, permission)) {
+  if (!hasTenantPermission(session, permission)) {
     throw new AuthorizationError('Seu perfil não possui permissão para esta ação.');
   }
   return session;

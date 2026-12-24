@@ -80,6 +80,7 @@ describe('ações administrativas de pedidos', () => {
       session: {
         tenantId: 'tenant-a',
         tenantRole: 'MANAGER',
+        permissionOverrides: {},
         userId: 'user-a',
         name: 'Gerente',
       },

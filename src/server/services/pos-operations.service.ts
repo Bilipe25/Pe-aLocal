@@ -23,7 +23,7 @@ function normalizeTerminalName(name: string) {
 }
 
 function assertPermission(context: PosContext, permission: Permission, message: string) {
-  if (!hasTenantPermission(context.session.tenantRole, permission)) {
+  if (!hasTenantPermission(context.session, permission)) {
     throw new AuthorizationError(message);
   }
 }
@@ -326,7 +326,7 @@ export async function getPosOperationalOverview(providedContext?: PosContext) {
   const [terminals, shortcuts, recentOrders, topProducts] = await Promise.all([
     listPosTerminals(context),
     listPosShortcuts(context),
-    hasTenantPermission(context.session.tenantRole, Permission.VIEW_ORDER_HISTORY)
+    hasTenantPermission(context.session, Permission.VIEW_ORDER_HISTORY)
       ? getRecentPosOrders(context)
       : Promise.resolve([]),
     getTopPosProducts(context),

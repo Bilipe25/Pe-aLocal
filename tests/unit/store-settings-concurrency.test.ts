@@ -84,6 +84,7 @@ const context = {
     userId: 'user-owner',
     tenantId: 'tenant-a',
     tenantRole: 'OWNER',
+    permissionOverrides: {},
   },
   store: {
     id: 'store-a',

@@ -34,6 +34,20 @@ export const orderStatusInputSchema = orderVersionInputSchema.extend({
   expectedStoreId: z.string().max(64).optional(),
 });
 
+const courierId = z.string().min(1).max(64).nullable();
+
+/** Quem vai levar; nulo ou ausente despacha sem entregador. */
+export const dispatchOrderInputSchema = orderStatusInputSchema.extend({
+  courierId: courierId.optional(),
+});
+
+export const assignCourierInputSchema = z.strictObject({
+  orderId: z.string().uuid('O pedido informado é inválido.'),
+  courierId,
+});
+
+export type DispatchOrderInput = Omit<z.infer<typeof dispatchOrderInputSchema>, 'expectedStoreId'>;
+
 export const cancelOrderInputSchema = orderVersionInputSchema
   .extend({
     reasonCode: z.enum(cancellationReasonCodes),

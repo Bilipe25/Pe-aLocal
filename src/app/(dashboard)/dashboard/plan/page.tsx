@@ -12,7 +12,10 @@ import {
   planUpgradeWhatsappHref,
   upgradeOptions,
 } from '@/domain/entitlements/plan-upgrade';
+import { loadStorePageData } from '@/features/stores/page-access';
 import { formatCurrency } from '@/lib/utils';
+import { requirePermission } from '@/server/auth';
+import { Permission } from '@/server/permissions';
 import { getActiveStorePlanOverview } from '@/server/services/store-feature-gate';
 import { getStoreSubscriptionOverview } from '@/server/services/store-subscription.service';
 
@@ -55,6 +58,7 @@ function describeSubscription(state: SubscriptionState) {
 }
 
 export default async function StorePlanPage() {
+  await loadStorePageData(() => requirePermission(Permission.VIEW_STORE_PLAN));
   const overview = await getActiveStorePlanOverview();
   if (!overview) redirect('/dashboard/stores');
   const subscription = await getStoreSubscriptionOverview(overview.tenantId, overview.storeId);

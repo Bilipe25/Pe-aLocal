@@ -3,12 +3,8 @@ import { errorToResponse } from '@/server/errors';
 import { requireAuthenticatedUser } from '@/server/auth';
 import {
   clearMerchantPushDeviceCookie,
-  disableStoreStaffPushSubscriptionsForLogout,
-  getMerchantPushDeviceCookie,
+  releaseMerchantPushDevice,
 } from '@/server/services/store-staff-push-subscription.service';
-import { z } from 'zod';
-
-const deviceIdSchema = z.string().uuid();
 
 /**
  * POST /api/auth/logout
@@ -23,14 +19,8 @@ export async function POST(request: Request) {
     } catch {
       // O logout continua idempotente quando a sessÃ£o jÃ¡ expirou.
     }
-    const rawDeviceId = session ? await getMerchantPushDeviceCookie() : null;
-    const deviceId = deviceIdSchema.safeParse(rawDeviceId);
-    if (session && deviceId.success) {
-      await disableStoreStaffPushSubscriptionsForLogout(session.userId, deviceId.data);
-    }
-    if (rawDeviceId) {
-      await clearMerchantPushDeviceCookie();
-    }
+    if (session) await releaseMerchantPushDevice(session.userId);
+    else await clearMerchantPushDeviceCookie();
     await logout();
 
     if (request.headers.get('accept')?.includes('text/html')) {

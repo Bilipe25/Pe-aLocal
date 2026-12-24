@@ -33,3 +33,7 @@ WEB_PUSH_VAPID_SUBJECT="mailto:operacoes@example.com"
 
 # Hyperdrive local lê esta variável sem colocar a URL no wrangler.jsonc.
 CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="postgresql://USER:PASSWORD@HOST:5432/postgres?sslmode=require"
+
+# Equipe: protege o PIN de quatro números. Aleatório, com no mínimo 32 caracteres.
+# Sem ele os convites por link ficam desligados. Trocar o valor invalida todos os PINs.
+TEAM_PIN_SECRET=""

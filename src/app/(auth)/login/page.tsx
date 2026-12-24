@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 
@@ -6,6 +7,7 @@ import {
   resolvePostLoginDestination,
   validateCurrentSession,
 } from '@/server/services/auth.service';
+import { hasPinDevice } from '@/server/services/team-pin.service';
 import { LoginForm } from './login-form';
 
 export const metadata = {
@@ -16,9 +18,9 @@ export const metadata = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ redirect?: string | string[] }>;
+  searchParams: Promise<{ redirect?: string | string[]; com?: string | string[] }>;
 }) {
-  const requestedRedirect = (await searchParams).redirect;
+  const { redirect: requestedRedirect, com } = await searchParams;
   const session = await validateCurrentSession();
   if (session) {
     redirect(
@@ -26,6 +28,16 @@ export default async function LoginPage({
         session,
         typeof requestedRedirect === 'string' ? requestedRedirect : null,
       ),
+    );
+  }
+
+  const hasPin = await hasPinDevice();
+  // Aparelho de quem usa PIN abre direto nele; `com=email` é a volta para esta tela.
+  if (hasPin && com !== 'email') {
+    redirect(
+      typeof requestedRedirect === 'string'
+        ? `/login/pin?redirect=${encodeURIComponent(requestedRedirect)}`
+        : '/login/pin',
     );
   }
 
@@ -59,6 +71,14 @@ export default async function LoginPage({
               }
             />
           </Suspense>
+          {hasPin ? (
+            <Link
+              className="text-brand-700 mt-2 flex min-h-11 items-center justify-center text-sm underline-offset-4 hover:underline"
+              href="/login/pin"
+            >
+              Entrar com PIN
+            </Link>
+          ) : null}
         </CardContent>
       </Card>
     </div>

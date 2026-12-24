@@ -27,7 +27,7 @@ describe('deep link de pedido operacional', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireTenantStoreAccess.mockResolvedValue({
-      session: { tenantId: 'tenant-1', tenantRole: 'OWNER' },
+      session: { tenantId: 'tenant-1', tenantRole: 'OWNER', permissionOverrides: {} },
       store: { id: storeId },
     });
     mocks.findOrder.mockResolvedValue({ id: orderId });

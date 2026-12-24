@@ -98,6 +98,27 @@ export async function updateMemberRole(id: string, role: TenantRole) {
   });
 }
 
+const LAST_ACCESS_INTERVAL_MS = 5 * 60 * 1000;
+
+/**
+ * Registra que a pessoa usou o painel agora. Grava no máximo uma vez a cada
+ * cinco minutos, para não repetir a escrita a cada requisição.
+ */
+export async function touchLastAccess(member: { id: string; lastAccessAt: Date | null }) {
+  const now = new Date();
+  const threshold = new Date(now.getTime() - LAST_ACCESS_INTERVAL_MS);
+  if (member.lastAccessAt && member.lastAccessAt > threshold) return;
+  await getDb().tenantMember.updateMany({
+    where: { id: member.id, OR: [{ lastAccessAt: null }, { lastAccessAt: { lte: threshold } }] },
+    data: { lastAccessAt: now },
+  });
+}
+
+/** Quantas pessoas estão na equipe, sem contar as removidas. */
+export async function countTeamMembers(tenantId: string) {
+  return getDb().tenantMember.count({ where: { tenantId, removedAt: null } });
+}
+
 /**
  * Vínculo mais antigo do usuário, ativo ou não. Explica por que alguém
  * autenticado ficou sem acesso ao painel (estabelecimento suspenso ou acesso
@@ -106,7 +127,8 @@ export async function updateMemberRole(id: string, role: TenantRole) {
 export async function findOldestMembershipWithTenant(userId: string) {
   return getDb().tenantMember.findFirst({
     where: { userId },
-    orderBy: { createdAt: 'asc' },
+    // Quem saiu de uma equipe e entrou em outra vê o motivo da atual.
+    orderBy: [{ removedAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
     select: {
       isActive: true,
       tenant: { select: { name: true, status: true } },

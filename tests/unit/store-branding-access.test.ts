@@ -26,6 +26,7 @@ function session(overrides: Record<string, unknown> = {}) {
     name: 'Dono',
     platformRole: 'USER',
     tenantRole: 'OWNER',
+    permissionOverrides: {},
     tenantId: TENANT,
     storeId: STORE,
     ...overrides,
@@ -37,7 +38,9 @@ describe('requireStoreBrandingAccess', () => {
     mocks.validateCurrentSession.mockReset();
     mocks.findStoreScopeById.mockReset();
     mocks.findStoreScopeById.mockImplementation(async (storeId: string, tenantId: string) =>
-      storeId === STORE && tenantId === TENANT ? { id: STORE, tenantId: TENANT, slug: 'loja' } : null,
+      storeId === STORE && tenantId === TENANT
+        ? { id: STORE, tenantId: TENANT, slug: 'loja' }
+        : null,
     );
   });
 

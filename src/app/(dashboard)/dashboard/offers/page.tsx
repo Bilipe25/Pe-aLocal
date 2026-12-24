@@ -41,7 +41,7 @@ export default async function OffersPage({
     getOfferConflictsForActiveStore(),
   ]);
   if (data.page > data.totalPages) redirect(`/dashboard/offers?page=${data.totalPages}`);
-  const canEdit = hasTenantPermission(data.session.tenantRole, Permission.MANAGE_OFFERS);
+  const canEdit = hasTenantPermission(data.session, Permission.MANAGE_OFFERS);
   const performanceByOfferId = new Map(
     insights.offerMetrics.map((metrics) => [metrics.offerId, metrics]),
   );
@@ -113,8 +113,7 @@ export default async function OffersPage({
               </h2>
               <p className="text-text-secondary text-sm">
                 Quando isso acontece, nenhuma das duas é aplicada e o cliente paga o preço normal.
-                Pause uma delas ou mude a agenda ou a modalidade para que não valham ao mesmo
-                tempo.
+                Pause uma delas ou mude a agenda ou a modalidade para que não valham ao mesmo tempo.
               </p>
               <ul className="space-y-1.5 text-sm">
                 {conflicts.map((conflict) => (

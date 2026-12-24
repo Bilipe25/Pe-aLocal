@@ -34,15 +34,12 @@ export default async function CategoryPage({
   }
 
   const products = await productRepo.listProductsByCategory(category.id, session.tenantId);
-  const canReorderCatalog = hasTenantPermission(session.tenantRole, Permission.REORDER_CATALOG);
+  const canReorderCatalog = hasTenantPermission(session, Permission.REORDER_CATALOG);
   const canManageAvailability = hasTenantPermission(
-    session.tenantRole,
+    session,
     Permission.MANAGE_PRODUCT_AVAILABILITY,
   );
-  const canArchiveCatalog = hasTenantPermission(
-    session.tenantRole,
-    Permission.ARCHIVE_CATALOG_ITEMS,
-  );
+  const canArchiveCatalog = hasTenantPermission(session, Permission.ARCHIVE_CATALOG_ITEMS);
   const requestedTab = TABS[Array.isArray(aba) ? (aba[0] ?? '') : (aba ?? '')];
 
   return (

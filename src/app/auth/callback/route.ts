@@ -1,13 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { safeInternalPath } from '@/lib/safe-internal-path';
 import { createClient } from '@/lib/supabase/server';
-
-function safeNextPath(value: string | null) {
-  return value?.startsWith('/') && !value.startsWith('//') ? value : '/dashboard';
-}
 
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get('code');
-  const next = safeNextPath(request.nextUrl.searchParams.get('next'));
+  const next = safeInternalPath(request.nextUrl.searchParams.get('next')) ?? '/dashboard';
 
   if (code) {
     const supabase = await createClient();

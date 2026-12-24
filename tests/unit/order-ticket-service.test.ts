@@ -14,6 +14,7 @@ const context = {
   storeName: 'Lanchonete',
   timeZone: 'America/Fortaleza',
   tenantRole: 'ATTENDANT' as const,
+  permissionOverrides: {},
 };
 const row = {
   id: 'order-1',

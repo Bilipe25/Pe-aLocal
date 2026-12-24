@@ -9,6 +9,7 @@ import {
   type StoreFeatureKey,
 } from '@/domain/entitlements/store-features';
 import { getDb } from '@/server/database/client';
+import { hasTenantPermission, Permission } from '@/server/permissions';
 import { getEntitlementEnvironmentAvailability } from '@/server/services/entitlement-availability';
 import { getActiveStoreContext } from '@/server/services/store-context.service';
 
@@ -80,6 +81,8 @@ export async function getActiveStorePlanOverview() {
     tenantId: context.session.tenantId,
     storeId: context.store.id,
     storeName: context.store.name,
+    /** Atendentes não veem plano nem valores. */
+    canViewPlan: hasTenantPermission(context.session, Permission.VIEW_STORE_PLAN),
     /** Só o proprietário pode pedir a troca de plano. */
     canChangePlan: context.session.tenantRole === 'OWNER',
     planLabel: storePlanLabel(entitlement, unavailableEntitlementFields(availability)),

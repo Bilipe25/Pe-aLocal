@@ -76,7 +76,7 @@ describe('StoreReadinessService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireTenantStoreAccess.mockResolvedValue({
-      session: { tenantId: 'tenant-a', tenantRole: 'OWNER' },
+      session: { tenantId: 'tenant-a', tenantRole: 'OWNER', permissionOverrides: {} },
       store: { id: 'store-a' },
     });
   });

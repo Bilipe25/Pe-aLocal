@@ -95,7 +95,7 @@ function rewardSnapshot(input: {
 }
 
 export async function getLoyaltyDashboard() {
-  const context = await requireLoyaltyContext(Permission.VIEW_STORE_OPERATIONS);
+  const context = await requireLoyaltyContext(Permission.VIEW_LOYALTY);
   await expireAvailableLoyaltyRewards(getDb(), {
     tenantId: context.session.tenantId,
     storeId: context.store.id,

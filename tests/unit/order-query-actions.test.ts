@@ -45,6 +45,7 @@ const context = {
   session: {
     tenantId: 'tenant-a',
     tenantRole: 'MANAGER',
+    permissionOverrides: {},
     userId: 'user-a',
   },
   store: {

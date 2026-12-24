@@ -1,12 +1,12 @@
 import type { EmailOtpType } from '@supabase/supabase-js';
 import { NextResponse, type NextRequest } from 'next/server';
+import { safeInternalPath } from '@/lib/safe-internal-path';
 import { createClient } from '@/lib/supabase/server';
 
 export async function GET(request: NextRequest) {
   const tokenHash = request.nextUrl.searchParams.get('token_hash');
   const type = request.nextUrl.searchParams.get('type') as EmailOtpType | null;
-  const nextValue = request.nextUrl.searchParams.get('next');
-  const next = nextValue?.startsWith('/') && !nextValue.startsWith('//') ? nextValue : '/dashboard';
+  const next = safeInternalPath(request.nextUrl.searchParams.get('next')) ?? '/dashboard';
 
   if (tokenHash && type) {
     const supabase = await createClient();

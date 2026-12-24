@@ -15,6 +15,8 @@ export const TenantRole = {
   OWNER: 'OWNER',
   MANAGER: 'MANAGER',
   ATTENDANT: 'ATTENDANT',
+  KITCHEN: 'KITCHEN',
+  COURIER: 'COURIER',
 } as const;
 
 export type TenantRole = (typeof TenantRole)[keyof typeof TenantRole];
@@ -66,6 +68,8 @@ export const Permission = {
   REFUND_PAYMENT: 'REFUND_PAYMENT',
   MANAGE_DELIVERY: 'MANAGE_DELIVERY',
   CONFIGURE_DELIVERY_ZONES: 'CONFIGURE_DELIVERY_ZONES',
+  OPERATE_KITCHEN: 'OPERATE_KITCHEN',
+  DELIVER_ORDERS: 'DELIVER_ORDERS',
   VIEW_DINING_TABLES: 'VIEW_DINING_TABLES',
   MANAGE_DINING_TABLES: 'MANAGE_DINING_TABLES',
   VIEW_DINING_ROOM: 'VIEW_DINING_ROOM',
@@ -80,6 +84,9 @@ export const Permission = {
   MANAGE_OFFERS: 'MANAGE_OFFERS',
   VIEW_REPORTS: 'VIEW_REPORTS',
   VIEW_BASIC_REPORTS: 'VIEW_BASIC_REPORTS',
+  VIEW_LOYALTY: 'VIEW_LOYALTY',
+  VIEW_CUSTOMERS: 'VIEW_CUSTOMERS',
+  VIEW_STORE_PLAN: 'VIEW_STORE_PLAN',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
@@ -142,6 +149,7 @@ const TENANT_PERMISSIONS: Record<TenantRole, Set<Permission>> = {
     Permission.MANAGE_DINING_TABLES,
     Permission.VIEW_DINING_ROOM,
     Permission.OPERATE_DINING_ROOM,
+    Permission.OPERATE_KITCHEN,
     Permission.OPERATE_POS,
     Permission.MANAGE_POS_SHORTCUTS,
     Permission.MANAGE_POS_TERMINALS,
@@ -152,6 +160,9 @@ const TENANT_PERMISSIONS: Record<TenantRole, Set<Permission>> = {
     Permission.MANAGE_OFFERS,
     Permission.VIEW_REPORTS,
     Permission.VIEW_BASIC_REPORTS,
+    Permission.VIEW_LOYALTY,
+    Permission.VIEW_CUSTOMERS,
+    Permission.VIEW_STORE_PLAN,
   ]),
   [TenantRole.MANAGER]: new Set([
     Permission.VIEW_STORE_OVERVIEW,
@@ -187,6 +198,7 @@ const TENANT_PERMISSIONS: Record<TenantRole, Set<Permission>> = {
     Permission.MANAGE_DINING_TABLES,
     Permission.VIEW_DINING_ROOM,
     Permission.OPERATE_DINING_ROOM,
+    Permission.OPERATE_KITCHEN,
     Permission.OPERATE_POS,
     Permission.MANAGE_POS_SHORTCUTS,
     Permission.MANAGE_POS_TERMINALS,
@@ -196,6 +208,9 @@ const TENANT_PERMISSIONS: Record<TenantRole, Set<Permission>> = {
     Permission.VIEW_OFFERS,
     Permission.MANAGE_OFFERS,
     Permission.VIEW_BASIC_REPORTS,
+    Permission.VIEW_LOYALTY,
+    Permission.VIEW_CUSTOMERS,
+    Permission.VIEW_STORE_PLAN,
   ]),
   [TenantRole.ATTENDANT]: new Set([
     Permission.VIEW_STORE_OVERVIEW,
@@ -213,28 +228,241 @@ const TENANT_PERMISSIONS: Record<TenantRole, Set<Permission>> = {
     Permission.CONFIRM_MANUAL_PAYMENT,
     Permission.VIEW_DINING_ROOM,
     Permission.OPERATE_DINING_ROOM,
+    Permission.OPERATE_KITCHEN,
     Permission.OPERATE_POS,
   ]),
+  // Uma tela só, sem ver a loja nem os outros pedidos (`singleScreenHome`).
+  [TenantRole.KITCHEN]: new Set([Permission.OPERATE_KITCHEN]),
+  [TenantRole.COURIER]: new Set([Permission.DELIVER_ORDERS]),
 };
+
+const SINGLE_SCREEN_HOME: Partial<Record<TenantRole, string>> = {
+  [TenantRole.KITCHEN]: '/dashboard/kds',
+  [TenantRole.COURIER]: '/dashboard/deliveries',
+};
+
+/**
+ * Cozinha e Entregador têm uma tela só e acesso fixo: ajustes por pessoa não
+ * valem para eles. Quem precisa de mais recebe outro papel.
+ */
+export function singleScreenHome(tenantRole: TenantRole): string | null {
+  return SINGLE_SCREEN_HOME[tenantRole] ?? null;
+}
 
 export function hasPlatformPermission(role: PlatformRole, permission: Permission): boolean {
   return PLATFORM_PERMISSIONS[role].has(permission);
 }
 
-export function hasTenantPermission(role: TenantRole, permission: Permission): boolean {
-  return TENANT_PERMISSIONS[role].has(permission);
+/** O que o dono pode ligar ou desligar para cada pessoa da equipe. */
+export type TeamPermissionArea = 'orders' | 'pos' | 'cancelOrders' | 'catalog' | 'reports';
+
+/** `true` libera, `false` retira; ausente ou nulo mantém o padrão do papel. */
+export type PermissionOverrides = Partial<Record<TeamPermissionArea, boolean | null>>;
+
+/** Acesso de uma pessoa: o papel mais os ajustes dela. O papel sozinho não basta. */
+export interface TenantAccess {
+  tenantRole: TenantRole;
+  permissionOverrides: PermissionOverrides;
+}
+
+/** O PDV também precisa destas, então ficam enquanto ele estiver liberado. */
+const SHARED_WITH_POS: Permission[] = [
+  Permission.CONFIRM_MANUAL_PAYMENT,
+  Permission.VIEW_CUSTOMER_CONTACT,
+];
+
+const ATTENDANT_ORDER_PERMISSIONS: Permission[] = [
+  Permission.VIEW_ORDERS,
+  Permission.ACCEPT_ORDERS,
+  Permission.UPDATE_ORDER_STATUS,
+  Permission.VIEW_ORDER_DETAILS,
+  Permission.COMPLETE_ORDERS,
+  Permission.VIEW_ORDER_HISTORY,
+  Permission.ADD_INTERNAL_ORDER_NOTE,
+  Permission.VIEW_DINING_ROOM,
+  Permission.OPERATE_DINING_ROOM,
+  Permission.OPERATE_KITCHEN,
+  ...SHARED_WITH_POS,
+];
+
+const CATALOG_EDIT_PERMISSIONS: Permission[] = [
+  Permission.MANAGE_CATALOG,
+  Permission.MANAGE_PRODUCT_PRICING,
+  Permission.MANAGE_PRODUCT_IMAGES,
+  Permission.REORDER_CATALOG,
+  Permission.ARCHIVE_CATALOG_ITEMS,
+];
+
+const REPORT_PERMISSIONS: Permission[] = [Permission.VIEW_REPORTS, Permission.VIEW_BASIC_REPORTS];
+
+/**
+ * Permissões que cada ajuste dá e tira. Um ajuste nunca alcança equipe,
+ * pagamentos, dados da loja nem estorno.
+ */
+const TEAM_PERMISSION_AREAS: Record<
+  TeamPermissionArea,
+  { grants: Permission[]; revokes: Permission[] }
+> = {
+  orders: {
+    grants: ATTENDANT_ORDER_PERMISSIONS,
+    // Quem não vê pedidos também não cancela, não estorna nem vê valores deles.
+    revokes: [
+      ...ATTENDANT_ORDER_PERMISSIONS,
+      Permission.MANAGE_ORDERS,
+      Permission.VIEW_ORDER_PAYMENT_DETAILS,
+      Permission.CANCEL_ORDERS,
+      Permission.REFUND_PAYMENT,
+    ],
+  },
+  pos: {
+    grants: [Permission.OPERATE_POS, Permission.VIEW_CATALOG, ...SHARED_WITH_POS],
+    revokes: [Permission.OPERATE_POS],
+  },
+  cancelOrders: {
+    grants: [Permission.CANCEL_ORDERS],
+    revokes: [Permission.CANCEL_ORDERS],
+  },
+  catalog: {
+    grants: [
+      Permission.VIEW_CATALOG,
+      Permission.MANAGE_PRODUCT_AVAILABILITY,
+      ...CATALOG_EDIT_PERMISSIONS,
+    ],
+    // Ver o cardápio e marcar esgotado continuam com o papel.
+    revokes: CATALOG_EDIT_PERMISSIONS,
+  },
+  reports: { grants: REPORT_PERMISSIONS, revokes: REPORT_PERMISSIONS },
+};
+
+const TEAM_AREA_KEYS = Object.keys(TEAM_PERMISSION_AREAS) as TeamPermissionArea[];
+
+function resolvePermissions({ tenantRole, permissionOverrides }: TenantAccess): Set<Permission> {
+  // O acesso do dono é sempre completo: nenhum ajuste o reduz.
+  if (tenantRole === TenantRole.OWNER) return TENANT_PERMISSIONS.OWNER;
+  if (singleScreenHome(tenantRole)) return TENANT_PERMISSIONS[tenantRole];
+
+  const granted = new Set(TENANT_PERMISSIONS[tenantRole]);
+  for (const area of TEAM_AREA_KEYS) {
+    if (permissionOverrides[area] === true) {
+      TEAM_PERMISSION_AREAS[area].grants.forEach((permission) => granted.add(permission));
+    }
+  }
+  const result = new Set(granted);
+  for (const area of TEAM_AREA_KEYS) {
+    if (permissionOverrides[area] === false) {
+      TEAM_PERMISSION_AREAS[area].revokes.forEach((permission) => result.delete(permission));
+    }
+  }
+  if (result.has(Permission.OPERATE_POS)) {
+    for (const permission of SHARED_WITH_POS) {
+      if (granted.has(permission)) result.add(permission);
+    }
+  }
+  return result;
+}
+
+export function hasTenantPermission(access: TenantAccess, permission: Permission): boolean {
+  return resolvePermissions(access).has(permission);
+}
+
+/** Acesso padrão de um papel, sem nenhum ajuste. */
+export function defaultTenantAccess(tenantRole: TenantRole): TenantAccess {
+  return { tenantRole, permissionOverrides: {} };
+}
+
+export interface MemberAccessColumns {
+  role: TenantRole;
+  canManageOrders: boolean | null;
+  canUsePos: boolean | null;
+  canCancelOrders: boolean | null;
+  canManageCatalog: boolean | null;
+  canViewReports: boolean | null;
+}
+
+/** Lê o acesso de uma linha de `tenant_members`. */
+export function memberTenantAccess(member: MemberAccessColumns): TenantAccess {
+  return {
+    tenantRole: member.role,
+    permissionOverrides: {
+      orders: member.canManageOrders,
+      pos: member.canUsePos,
+      cancelOrders: member.canCancelOrders,
+      catalog: member.canManageCatalog,
+      reports: member.canViewReports,
+    },
+  };
+}
+
+/** Permissão que mostra se cada área está liberada para a pessoa. */
+const TEAM_AREA_INDICATOR: Record<TeamPermissionArea, Permission> = {
+  orders: Permission.VIEW_ORDERS,
+  pos: Permission.OPERATE_POS,
+  cancelOrders: Permission.CANCEL_ORDERS,
+  catalog: Permission.MANAGE_CATALOG,
+  reports: Permission.VIEW_BASIC_REPORTS,
+};
+
+/** O que está de fato liberado em cada área, já com papel e ajustes somados. */
+export function teamPermissionState(access: TenantAccess): Record<TeamPermissionArea, boolean> {
+  const permissions = resolvePermissions(access);
+  return {
+    orders: permissions.has(TEAM_AREA_INDICATOR.orders),
+    pos: permissions.has(TEAM_AREA_INDICATOR.pos),
+    cancelOrders: permissions.has(TEAM_AREA_INDICATOR.cancelOrders),
+    catalog: permissions.has(TEAM_AREA_INDICATOR.catalog),
+    reports: permissions.has(TEAM_AREA_INDICATOR.reports),
+  };
+}
+
+/**
+ * Guarda só o que difere do padrão do papel. Assim, religar algo que o papel já
+ * tinha volta ao padrão exato, sem dar mais do que a pessoa tinha antes.
+ */
+export function overridesForRole(
+  tenantRole: TenantRole,
+  overrides: PermissionOverrides,
+): PermissionOverrides {
+  if (tenantRole === TenantRole.OWNER || singleScreenHome(tenantRole)) return {};
+  const defaults = teamPermissionState(defaultTenantAccess(tenantRole));
+  const result: PermissionOverrides = {};
+  for (const area of TEAM_AREA_KEYS) {
+    const value = overrides[area];
+    if (typeof value === 'boolean' && value !== defaults[area]) result[area] = value;
+  }
+  return result;
+}
+
+/** Ajustes no formato das colunas de `tenant_members`; ausente vira nulo. */
+export function overridesToMemberColumns(
+  overrides: PermissionOverrides,
+): Omit<MemberAccessColumns, 'role'> {
+  return {
+    canManageOrders: overrides.orders ?? null,
+    canUsePos: overrides.pos ?? null,
+    canCancelOrders: overrides.cancelOrders ?? null,
+    canManageCatalog: overrides.catalog ?? null,
+    canViewReports: overrides.reports ?? null,
+  };
+}
+
+/**
+ * Identifica o acesso em chaves de cache do navegador: quando o papel ou um
+ * ajuste muda, os dados guardados com o acesso anterior deixam de ser usados.
+ */
+export function tenantAccessScope(userId: string, access: TenantAccess): string {
+  const overrides = TEAM_AREA_KEYS.flatMap((area) => {
+    const value = access.permissionOverrides[area];
+    return typeof value === 'boolean' ? [`${area}=${value ? 1 : 0}`] : [];
+  });
+  return [userId, access.tenantRole, ...overrides].join(':');
 }
 
 export function getPlatformPermissions(role: PlatformRole): Permission[] {
   return [...PLATFORM_PERMISSIONS[role]];
 }
 
-export function getTenantPermissions(role: TenantRole): Permission[] {
-  return [...TENANT_PERMISSIONS[role]];
-}
-
-export function isTenantAdmin(role: TenantRole): boolean {
-  return role === TenantRole.OWNER || role === TenantRole.MANAGER;
+export function getTenantPermissions(access: TenantAccess): Permission[] {
+  return [...resolvePermissions(access)];
 }
 
 export function isSuperAdmin(role: PlatformRole): boolean {
@@ -245,6 +473,8 @@ const TENANT_ROLE_HIERARCHY: Record<TenantRole, number> = {
   [TenantRole.OWNER]: 80,
   [TenantRole.MANAGER]: 60,
   [TenantRole.ATTENDANT]: 40,
+  [TenantRole.KITCHEN]: 20,
+  [TenantRole.COURIER]: 20,
 };
 
 export function isTenantRoleAtLeast(role: TenantRole, minimumRole: TenantRole): boolean {

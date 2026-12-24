@@ -36,6 +36,7 @@ const scope = {
   storeName: 'Loja',
   timeZone: 'America/Fortaleza',
   tenantRole: 'ATTENDANT' as const,
+  permissionOverrides: {},
   autoPrintIncluded: true,
 };
 const settings = {

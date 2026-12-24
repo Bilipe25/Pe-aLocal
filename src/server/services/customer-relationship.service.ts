@@ -8,7 +8,7 @@ import {
   RELATIONSHIP_DAY_MS,
 } from '@/domain/customers/relationship';
 import { getDb } from '@/server/database/client';
-import { isTenantAdmin, Permission } from '@/server/permissions';
+import { hasTenantPermission, Permission } from '@/server/permissions';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
 
 type RelationshipTx = Prisma.TransactionClient;
@@ -415,9 +415,9 @@ export async function refreshCustomerRelationshipSegments(input: {
 }
 
 export async function getCustomerRelationshipHomeInsights() {
-  const context = await requireActiveStoreContext(Permission.VIEW_CUSTOMER_CONTACT);
+  const context = await requireActiveStoreContext();
   if (
-    !isTenantAdmin(context.session.tenantRole) ||
+    !hasTenantPermission(context.session, Permission.VIEW_CUSTOMERS) ||
     !context.store.entitlement?.customerRelationshipEnabled ||
     !context.store.entitlement.consumerIdentityEnabled
   ) {

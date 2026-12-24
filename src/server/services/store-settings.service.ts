@@ -23,9 +23,10 @@ import {
   TenantAccessError,
   ValidationError,
 } from '@/server/errors';
-import { hasTenantPermission, Permission, type TenantRole } from '@/server/permissions';
+import { hasTenantPermission, Permission, type TenantAccess } from '@/server/permissions';
 import * as auditRepo from '@/server/repositories/audit-log.repository';
 import * as storeRepo from '@/server/repositories/store.repository';
+import * as memberRepo from '@/server/repositories/tenant-member.repository';
 import { getStoreAvailabilityStateForTenant } from '@/server/services/store-availability.service';
 import { getStoreReadinessStateForTenant } from '@/server/services/store-readiness.service';
 
@@ -42,6 +43,7 @@ export interface StoreConfigurationMutationResult {
 }
 
 export interface StorePageCapabilities {
+  viewPlan: boolean;
   viewGeneral: boolean;
   editGeneral: boolean;
   viewAddress: boolean;
@@ -55,27 +57,30 @@ export interface StorePageCapabilities {
   viewPayments: boolean;
   editPayments: boolean;
   viewDiningTables: boolean;
+  manageTeam: boolean;
   managePrinting: boolean;
   changeStatus: boolean;
 }
 
-export function getStorePageCapabilities(role: TenantRole): StorePageCapabilities {
+export function getStorePageCapabilities(access: TenantAccess): StorePageCapabilities {
   return {
-    viewGeneral: hasTenantPermission(role, Permission.VIEW_STORE_GENERAL),
-    editGeneral: hasTenantPermission(role, Permission.EDIT_STORE_GENERAL),
-    viewAddress: hasTenantPermission(role, Permission.VIEW_STORE_ADDRESS),
-    editAddress: hasTenantPermission(role, Permission.EDIT_STORE_ADDRESS),
-    viewHours: hasTenantPermission(role, Permission.VIEW_STORE_HOURS),
-    editHours: hasTenantPermission(role, Permission.EDIT_STORE_HOURS),
-    viewOperations: hasTenantPermission(role, Permission.VIEW_STORE_OPERATIONS),
-    editOperations: hasTenantPermission(role, Permission.EDIT_STORE_OPERATIONS),
-    viewDisplay: hasTenantPermission(role, Permission.VIEW_STOREFRONT_DISPLAY),
-    editDisplay: hasTenantPermission(role, Permission.EDIT_STOREFRONT_DISPLAY),
-    viewPayments: hasTenantPermission(role, Permission.VIEW_PAYMENT_SETTINGS),
-    editPayments: hasTenantPermission(role, Permission.EDIT_PAYMENT_SETTINGS),
-    viewDiningTables: hasTenantPermission(role, Permission.VIEW_DINING_TABLES),
-    managePrinting: hasTenantPermission(role, Permission.MANAGE_ORDER_PRINTING),
-    changeStatus: hasTenantPermission(role, Permission.CHANGE_STORE_STATUS),
+    viewPlan: hasTenantPermission(access, Permission.VIEW_STORE_PLAN),
+    viewGeneral: hasTenantPermission(access, Permission.VIEW_STORE_GENERAL),
+    editGeneral: hasTenantPermission(access, Permission.EDIT_STORE_GENERAL),
+    viewAddress: hasTenantPermission(access, Permission.VIEW_STORE_ADDRESS),
+    editAddress: hasTenantPermission(access, Permission.EDIT_STORE_ADDRESS),
+    viewHours: hasTenantPermission(access, Permission.VIEW_STORE_HOURS),
+    editHours: hasTenantPermission(access, Permission.EDIT_STORE_HOURS),
+    viewOperations: hasTenantPermission(access, Permission.VIEW_STORE_OPERATIONS),
+    editOperations: hasTenantPermission(access, Permission.EDIT_STORE_OPERATIONS),
+    viewDisplay: hasTenantPermission(access, Permission.VIEW_STOREFRONT_DISPLAY),
+    editDisplay: hasTenantPermission(access, Permission.EDIT_STOREFRONT_DISPLAY),
+    viewPayments: hasTenantPermission(access, Permission.VIEW_PAYMENT_SETTINGS),
+    editPayments: hasTenantPermission(access, Permission.EDIT_PAYMENT_SETTINGS),
+    viewDiningTables: hasTenantPermission(access, Permission.VIEW_DINING_TABLES),
+    manageTeam: hasTenantPermission(access, Permission.MANAGE_TEAM),
+    managePrinting: hasTenantPermission(access, Permission.MANAGE_ORDER_PRINTING),
+    changeStatus: hasTenantPermission(access, Permission.CHANGE_STORE_STATUS),
   };
 }
 
@@ -176,7 +181,7 @@ async function writeStoreAudit(
 /** Somente a primeira opção disponível e o preço base para o ensaio local. */
 export async function getSetupSample(storeId: string) {
   const { session } = await requireTenantStoreAccess(storeId, Permission.VIEW_STORE_OVERVIEW);
-  if (!hasTenantPermission(session.tenantRole, Permission.VIEW_CATALOG)) return null;
+  if (!hasTenantPermission(session, Permission.VIEW_CATALOG)) return null;
   return getDb().product.findFirst({
     where: {
       tenantId: session.tenantId,
@@ -192,20 +197,22 @@ export async function getSetupSample(storeId: string) {
 }
 export async function getStoreOverview(storeId: string) {
   const { session } = await requireTenantStoreAccess(storeId, Permission.VIEW_STORE_OVERVIEW);
-  const [storeRecord, state] = await Promise.all([
+  const capabilities = getStorePageCapabilities(session);
+  const [storeRecord, state, teamSize] = await Promise.all([
     storeRepo.findStoreOverviewById(storeId, session.tenantId),
     getStoreAvailabilityStateForTenant(session.tenantId, storeId),
+    capabilities.manageTeam ? memberRepo.countTeamMembers(session.tenantId) : undefined,
   ]);
   if (!storeRecord) missingStore();
 
   const { _count, customization, ...store } = storeRecord;
   const settings = state.snapshot?.settings;
-  const capabilities = getStorePageCapabilities(session.tenantRole);
 
   return {
     store,
     operations: {
       activeTables: capabilities.viewDiningTables ? _count.diningTables : undefined,
+      teamSize,
       hasDraft: capabilities.editDisplay && !!customization?.draftOrigin,
       fulfillment:
         capabilities.viewOperations && settings
@@ -245,7 +252,7 @@ export async function getStoreGeneralSettings(storeId: string) {
 
   return {
     store,
-    canEdit: hasTenantPermission(session.tenantRole, Permission.EDIT_STORE_GENERAL),
+    canEdit: hasTenantPermission(session, Permission.EDIT_STORE_GENERAL),
   };
 }
 
@@ -256,8 +263,8 @@ export async function getStoreAddressSettings(storeId: string) {
 
   return {
     store,
-    canViewDisplay: hasTenantPermission(session.tenantRole, Permission.VIEW_STOREFRONT_DISPLAY),
-    canEdit: hasTenantPermission(session.tenantRole, Permission.EDIT_STORE_ADDRESS),
+    canViewDisplay: hasTenantPermission(session, Permission.VIEW_STOREFRONT_DISPLAY),
+    canEdit: hasTenantPermission(session, Permission.EDIT_STORE_ADDRESS),
   };
 }
 
@@ -271,7 +278,7 @@ export async function getStoreHoursSettings(storeId: string) {
 
   return {
     store,
-    canEdit: hasTenantPermission(session.tenantRole, Permission.EDIT_STORE_HOURS),
+    canEdit: hasTenantPermission(session, Permission.EDIT_STORE_HOURS),
     canEditTimeZone: session.tenantRole === 'OWNER',
     availability: availabilityState.availability,
   };
@@ -319,8 +326,8 @@ export async function getStoreOperationalSettings(storeId: string) {
       hasActiveDeliveryZone: store.deliveryZones.length > 0,
       paymentSummary,
     },
-    canEdit: hasTenantPermission(session.tenantRole, Permission.EDIT_STORE_OPERATIONS),
-    canViewPayments: hasTenantPermission(session.tenantRole, Permission.VIEW_PAYMENT_SETTINGS),
+    canEdit: hasTenantPermission(session, Permission.EDIT_STORE_OPERATIONS),
+    canViewPayments: hasTenantPermission(session, Permission.VIEW_PAYMENT_SETTINGS),
   };
 }
 
@@ -331,8 +338,8 @@ export async function getStorefrontDisplaySettings(storeId: string) {
 
   return {
     store,
-    canViewAddress: hasTenantPermission(session.tenantRole, Permission.VIEW_STORE_ADDRESS),
-    canEdit: hasTenantPermission(session.tenantRole, Permission.EDIT_STOREFRONT_DISPLAY),
+    canViewAddress: hasTenantPermission(session, Permission.VIEW_STORE_ADDRESS),
+    canEdit: hasTenantPermission(session, Permission.EDIT_STOREFRONT_DISPLAY),
   };
 }
 
@@ -361,7 +368,7 @@ export async function getStorePaymentSettings(storeId: string) {
           })()
         : null,
     },
-    canEdit: hasTenantPermission(session.tenantRole, Permission.EDIT_PAYMENT_SETTINGS),
+    canEdit: hasTenantPermission(session, Permission.EDIT_PAYMENT_SETTINGS),
   };
 }
 

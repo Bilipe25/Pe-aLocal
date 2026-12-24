@@ -1,9 +1,8 @@
 'use client';
 
-import type { TenantRole } from '@prisma/client';
 import { KeyRound, Pencil, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useId, useState, useTransition } from 'react';
+import { useId, useState } from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -19,9 +18,10 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   sendTenantMemberPasswordResetAction,
   setStoreActiveAction,
-  updateTenantMemberAccessAction,
   updateTenantProfileAction,
 } from '@/features/admin/actions';
+import { TeamDirectory } from '@/features/team/components/team-directory';
+import type { Team } from '@/server/services/team.service';
 
 // =============================================================================
 // Dados do estabelecimento
@@ -113,56 +113,43 @@ export function EditTenantProfileForm({
 // Acessos da equipe
 // =============================================================================
 
-const ROLE_OPTIONS: { value: TenantRole; label: string }[] = [
-  { value: 'OWNER', label: 'Proprietário' },
-  { value: 'MANAGER', label: 'Gerente' },
-  { value: 'ATTENDANT', label: 'Atendente' },
-];
+/** Equipe do estabelecimento: a mesma lista do dono, com o envio de nova senha. */
+export function TenantTeam({
+  tenantId,
+  team,
+  now,
+  timeZone,
+}: {
+  tenantId: string;
+  team: Team;
+  now: Date;
+  timeZone: string;
+}) {
+  return (
+    <TeamDirectory
+      compact
+      tenantId={tenantId}
+      team={team}
+      now={now}
+      timeZone={timeZone}
+      renderExtraActions={(member) =>
+        member.status === 'ACTIVE' && member.email ? (
+          <PasswordResetAction tenantId={tenantId} memberId={member.id} memberName={member.name} />
+        ) : null
+      }
+    />
+  );
+}
 
-export function TenantMemberActions({
+function PasswordResetAction({
   tenantId,
   memberId,
   memberName,
-  role,
-  isActive,
 }: {
   tenantId: string;
   memberId: string;
   memberName: string;
-  role: TenantRole;
-  isActive: boolean;
 }) {
-  const router = useRouter();
-  const [isPending, startTransition] = useTransition();
-
-  function changeRole(nextRole: TenantRole) {
-    startTransition(async () => {
-      const result = await updateTenantMemberAccessAction(tenantId, memberId, { role: nextRole });
-      if (!result.success) {
-        toast.error(result.error.message);
-        router.refresh();
-        return;
-      }
-      toast.success(`Papel de ${memberName} atualizado.`);
-      router.refresh();
-    });
-  }
-
-  async function toggleActive() {
-    const result = await updateTenantMemberAccessAction(tenantId, memberId, {
-      isActive: !isActive,
-    });
-    if (!result.success) {
-      toast.error(result.error.message);
-      return false;
-    }
-    toast.success(
-      isActive ? `Acesso de ${memberName} desativado.` : `Acesso de ${memberName} reativado.`,
-    );
-    router.refresh();
-    return true;
-  }
-
   async function sendReset() {
     const result = await sendTenantMemberPasswordResetAction(tenantId, memberId);
     if (!result.success) {
@@ -174,56 +161,18 @@ export function TenantMemberActions({
   }
 
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2">
-      <label className="sr-only" htmlFor={`role-${memberId}`}>
-        Papel de {memberName}
-      </label>
-      <select
-        id={`role-${memberId}`}
-        value={role}
-        disabled={isPending || !isActive}
-        onChange={(event) => changeRole(event.target.value as TenantRole)}
-        className="border-border bg-surface text-text-primary min-h-11 rounded-md border px-3 text-sm disabled:opacity-60"
-      >
-        {ROLE_OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      {isActive ? (
-        <ConfirmDialog
-          title={`Enviar link de nova senha para ${memberName}?`}
-          description="A pessoa recebe por e-mail um link para definir uma nova senha. A senha atual continua valendo até ela trocar."
-          confirmLabel="Enviar link"
-          pendingLabel="Enviando…"
-          onConfirm={sendReset}
-          trigger={
-            <Button type="button" variant="outline" size="sm">
-              <KeyRound aria-hidden="true" /> Nova senha
-            </Button>
-          }
-        />
-      ) : null}
-      <ConfirmDialog
-        title={
-          isActive ? `Desativar o acesso de ${memberName}?` : `Reativar o acesso de ${memberName}?`
-        }
-        description={
-          isActive
-            ? 'A pessoa deixa de entrar no painel na próxima página que abrir. O cadastro e o histórico são mantidos e o acesso pode ser reativado.'
-            : 'A pessoa volta a entrar no painel com o mesmo papel e a mesma senha.'
-        }
-        confirmLabel={isActive ? 'Desativar acesso' : 'Reativar acesso'}
-        destructive={isActive}
-        onConfirm={toggleActive}
-        trigger={
-          <Button type="button" variant={isActive ? 'ghost' : 'outline'} size="sm">
-            {isActive ? 'Desativar' : 'Reativar'}
-          </Button>
-        }
-      />
-    </div>
+    <ConfirmDialog
+      title={`Enviar link de nova senha para ${memberName}?`}
+      description="A pessoa recebe por e-mail um link para definir uma nova senha. A senha atual continua valendo até ela trocar."
+      confirmLabel="Enviar link"
+      pendingLabel="Enviando…"
+      onConfirm={sendReset}
+      trigger={
+        <Button type="button" variant="outline" className="h-11 w-full">
+          <KeyRound aria-hidden="true" /> Enviar nova senha
+        </Button>
+      }
+    />
   );
 }
 

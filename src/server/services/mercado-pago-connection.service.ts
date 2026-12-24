@@ -324,6 +324,8 @@ export async function completeMercadoPagoOAuth(state: string, code: string) {
   ) {
     throw new BusinessRuleError('Esta tentativa de conexão expirou ou já foi utilizada.');
   }
+  // O papel pode ter mudado entre iniciar a conexão e voltar do Mercado Pago.
+  await requireTenantStoreAccess(attempt.storeId, Permission.EDIT_PAYMENT_SETTINGS);
   assertOnlinePaymentsEnabled(attempt.store.entitlement);
 
   const verifier = await decryptCredential(

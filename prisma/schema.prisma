@@ -28,6 +28,8 @@ enum TenantRole {
   OWNER
   MANAGER
   ATTENDANT
+  KITCHEN
+  COURIER
 }
 
 enum TenantStatus {
@@ -586,6 +588,7 @@ model User {
   scheduleExceptionsCreated StoreScheduleException[]      @relation("StoreScheduleExceptionCreatedBy")
   slugRedirectsCreated      StoreSlugRedirect[]           @relation("StoreSlugRedirectCreatedBy")
   ordersCancelled           Order[]                       @relation("OrderCancelledBy")
+  deliveredOrders           Order[]                       @relation("OrderCourier")
   ordersCreated             Order[]                       @relation("OrderCreatedBy")
   orderStatusChanges        OrderStatusHistory[]          @relation("OrderStatusChangedBy")
   orderInternalNotes        OrderInternalNote[]           @relation("OrderInternalNoteAuthor")
@@ -598,6 +601,7 @@ model User {
   posDiscountsAuthorized    PosManualDiscountLedger[]     @relation("PosManualDiscountAuthorizedBy")
   loyaltyProgramsCreated    LoyaltyProgram[]              @relation("LoyaltyProgramCreatedBy")
   returnCampaignsCreated    CustomerReturnCampaign[]      @relation("CustomerReturnCampaignCreatedBy")
+  teamInvitesCreated        TeamInvite[]                  @relation("TeamInviteCreatedBy")
 
   @@index([email])
   @@map("users")
@@ -632,6 +636,7 @@ model Tenant {
   updatedAt DateTime     @updatedAt
 
   members                        TenantMember[]
+  teamInvites                    TeamInvite[]
   stores                         Store[]
   categories                     Category[]
   products                       Product[]
@@ -698,14 +703,70 @@ model TenantMember {
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
 
+  // Ajustes do dono sobre o padrão do papel; nulo = padrão do papel.
+  canManageOrders  Boolean?
+  canUsePos        Boolean?
+  canCancelOrders  Boolean?
+  canManageCatalog Boolean?
+  canViewReports   Boolean?
+
+  phone        String?
+  lastAccessAt DateTime?
+  /// Preenchido só com isActive = false (garantido por CHECK no banco).
+  removedAt    DateTime?
+
   tenant                      Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user                        User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
   storeStaffPushSubscriptions StoreStaffPushSubscription[]
+  pinDevice                   TeamPinDevice?
+  invites                     TeamInvite[]
 
   @@unique([tenantId, userId])
   @@index([tenantId])
   @@index([userId])
   @@map("tenant_members")
+}
+
+/// Link para criar o PIN. Só o hash do código é guardado: o link aparece uma vez,
+/// para quem o gerou. Sem `memberId`, é o convite de alguém que ainda não entrou.
+model TeamInvite {
+  id          String     @id @default(uuid())
+  tenantId    String
+  memberId    String?
+  name        String
+  phone       String?
+  role        TenantRole
+  tokenHash   String     @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  canceledAt  DateTime?
+  createdById String?
+  createdAt   DateTime   @default(now())
+
+  tenant    Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member    TenantMember? @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  createdBy User?         @relation("TeamInviteCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([memberId])
+  @@index([createdById])
+  @@map("team_invites")
+}
+
+/// Aparelho liberado para entrar com PIN: um por pessoa. Um link novo substitui o anterior.
+model TeamPinDevice {
+  id               String    @id @default(uuid())
+  memberId         String    @unique
+  deviceHash       String    @unique
+  pinHash          String
+  failedAttempts   Int       @default(0)
+  sessionHash      String?   @unique
+  sessionExpiresAt DateTime?
+  createdAt        DateTime  @default(now())
+
+  member TenantMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@map("team_pin_devices")
 }
 
 // =============================================================================
@@ -2261,6 +2322,9 @@ model Order {
   deliveredAt  DateTime?
   cancelledAt  DateTime?
 
+  /// Quem está levando ou levou o pedido (só entrega).
+  courierId String?
+
   cancelledById                      String?
   cancellationReasonCode             OrderCancellationReasonCode?
   cancellationNote                   String?                      @db.VarChar(500)
@@ -2281,6 +2345,7 @@ model Order {
   store              Store               @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
   customer           Customer?           @relation(fields: [customerId, tenantId], references: [id, tenantId], onDelete: Restrict)
   createdBy          User?               @relation("OrderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  courier            User?               @relation("OrderCourier", fields: [courierId], references: [id], onDelete: SetNull)
   cancelledBy        User?               @relation("OrderCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
   diningTable        StoreDiningTable?   @relation(fields: [diningTableId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
   diningTableSession DiningTableSession? @relation(fields: [diningTableSessionId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
@@ -2331,6 +2396,7 @@ model Order {
   @@index([tenantId, storeId, diningTableSessionId, createdAt, id])
   @@index([tenantId, storeId, diningTableId, createdAt, id])
   @@index([cancelledById])
+  @@index([courierId, status, dispatchedAt])
   @@index([publicToken])
   @@index([publicTokenExpiresAt])
   @@index([tenantId, storeId, createdAt, id])

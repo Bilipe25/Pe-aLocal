@@ -41,6 +41,7 @@ const session = {
   name: 'Owner',
   platformRole: 'USER',
   tenantRole: 'OWNER',
+  permissionOverrides: {},
   tenantId: 'tenant-a',
   storeId: null,
 };

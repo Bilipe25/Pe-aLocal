@@ -1,13 +1,14 @@
 import 'server-only';
 
 import { cookies } from 'next/headers';
+import { z } from 'zod';
 import { Prisma, type PrismaClient } from '@prisma/client';
 
 import { sha256Hex } from '@/lib/web-push/base64url';
 import type { WebPushSubscriptionInput } from '@/schemas/web-push';
 import { getDb } from '@/server/database/client';
 import { AuthorizationError } from '@/server/errors';
-import { hasTenantPermission, Permission, type TenantRole } from '@/server/permissions';
+import { hasTenantPermission, Permission, type TenantAccess } from '@/server/permissions';
 import { createAuditLog } from '@/server/repositories/audit-log.repository';
 import { isAllowedWebPushOrigin } from '@/server/services/web-push-subscription.service';
 import {
@@ -18,15 +19,14 @@ import {
 
 export const MERCHANT_PUSH_DEVICE_COOKIE = 'pedidolocal-merchant-push-device';
 
-export interface StoreStaffPushContext {
+export interface StoreStaffPushContext extends TenantAccess {
   userId: string;
   tenantId: string;
-  tenantRole: TenantRole;
   storeId: string;
 }
 
-function assertPermissions(role: TenantRole) {
-  if (!hasStoreStaffPushPermission(role)) {
+function assertPermissions(access: TenantAccess) {
+  if (!hasStoreStaffPushPermission(access)) {
     throw new AuthorizationError('Seu perfil não possui permissão para alertas de pedidos.');
   }
 }
@@ -43,7 +43,7 @@ export async function getStoreStaffPushSubscriptionState(
   context: StoreStaffPushContext,
   endpointHash: string,
 ) {
-  assertPermissions(context.tenantRole);
+  assertPermissions(context);
   const db = getDb();
   const subscription = await db.webPushSubscription.findUnique({
     where: { endpointHash },
@@ -75,7 +75,7 @@ export async function getStoreStaffPushAssociationForTest(
   context: StoreStaffPushContext,
   endpointHash: string,
 ) {
-  assertPermissions(context.tenantRole);
+  assertPermissions(context);
   const db = getDb();
   const association = await db.storeStaffPushSubscription.findFirst({
     where: {
@@ -103,7 +103,7 @@ export async function enableStoreStaffPushSubscription(input: {
   ipAddress?: string | null;
   userAgent?: string | null;
 }) {
-  assertPermissions(input.context.tenantRole);
+  assertPermissions(input.context);
   if (
     !(await isAllowedWebPushOrigin(input.origin, input.context.tenantId, input.context.storeId))
   ) {
@@ -207,7 +207,7 @@ export async function disableStoreStaffPushSubscription(input: {
   endpointHash: string;
   reason?: string;
 }) {
-  assertPermissions(input.context.tenantRole);
+  assertPermissions(input.context);
   const db = getDb();
   const subscription = await db.webPushSubscription.findUnique({
     where: { endpointHash: input.endpointHash },
@@ -265,15 +265,21 @@ export async function disableStoreStaffPushSubscription(input: {
   return { enabled: false, remaining: result };
 }
 
-export async function disableStoreStaffPushSubscriptionsForLogout(
-  userId: string,
-  webPushSubscriptionId: string,
-) {
+/** Para os avisos neste aparelho: os de uma pessoa ou, sem `userId`, os de todas. */
+export async function releaseMerchantPushDevice(userId?: string) {
+  const rawDeviceId = await getMerchantPushDeviceCookie();
+  if (!rawDeviceId) return;
+  const deviceId = z.string().uuid().safeParse(rawDeviceId);
+  if (deviceId.success) await disableStoreStaffPushSubscriptions(deviceId.data, userId);
+  await clearMerchantPushDeviceCookie();
+}
+
+async function disableStoreStaffPushSubscriptions(webPushSubscriptionId: string, userId?: string) {
   const db = getDb();
   const now = new Date();
   const associations = await db.storeStaffPushSubscription.findMany({
-    where: { userId, webPushSubscriptionId, disabledAt: null },
-    select: { id: true, tenantId: true, storeId: true },
+    where: { webPushSubscriptionId, disabledAt: null, ...(userId ? { userId } : {}) },
+    select: { id: true, tenantId: true, storeId: true, userId: true },
   });
   if (!associations.length) return;
   await db.$transaction(async (tx) => {
@@ -286,7 +292,7 @@ export async function disableStoreStaffPushSubscriptionsForLogout(
         {
           tenantId: association.tenantId,
           storeId: association.storeId,
-          userId,
+          userId: association.userId,
           action: 'UPDATE',
           entity: 'StoreStaffPushSubscription',
           entityId: association.id,
@@ -322,9 +328,9 @@ export async function getMerchantPushDeviceCookie() {
   return (await cookies()).get(MERCHANT_PUSH_DEVICE_COOKIE)?.value ?? null;
 }
 
-export function canUseStoreStaffPush(role: TenantRole) {
+export function canUseStoreStaffPush(access: TenantAccess) {
   return (
-    hasTenantPermission(role, Permission.VIEW_ORDERS) &&
-    hasTenantPermission(role, Permission.VIEW_ORDER_DETAILS)
+    hasTenantPermission(access, Permission.VIEW_ORDERS) &&
+    hasTenantPermission(access, Permission.VIEW_ORDER_DETAILS)
   );
 }

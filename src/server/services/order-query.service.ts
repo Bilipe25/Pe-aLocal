@@ -39,7 +39,7 @@ import { SCHEDULED_ORDER_RELEASE_LEAD_MINUTES } from '@/features/stores/scheduli
 import { getDb } from '@/server/database/client';
 import { getStaffCustomerProfiles } from '@/server/services/customer-block.service';
 import { NotFoundError, OrderPaymentConsistencyError } from '@/server/errors';
-import type { TenantRole } from '@/server/permissions';
+import type { TenantAccess } from '@/server/permissions';
 import { hasTenantPermission, Permission } from '@/server/permissions';
 import type {
   ActiveOrderCountsDTO,
@@ -181,12 +181,11 @@ export interface OrderBoardTemporalSummaryDTO {
   operationalSla: OrderOperationalSlaConfigDTO;
 }
 
-export interface OrderQueryContext {
+export interface OrderQueryContext extends TenantAccess {
   tenantId: string;
   storeId: string;
   timeZone: string;
   userId: string;
-  tenantRole: TenantRole;
   estimatedTimeMaxMinutes?: number;
   operationalSlaEnabled?: boolean;
   operationalSlaEnabledAt?: Date | null;
@@ -493,7 +492,7 @@ function nextActionLabel(
   },
 ) {
   if (order.status === 'AWAITING_PAYMENT') return null;
-  const capabilities = getOrderCapabilities(context.tenantRole);
+  const capabilities = getOrderCapabilities(context);
   const action = getNextOperationalAction(order);
   const canConfirmCurrentPayment = canTransitionPayment(
     {
@@ -1168,7 +1167,7 @@ function allowedActions(
     createdAt: Date;
   } | null,
 ): OrderAllowedActionsDTO {
-  const capabilities = getOrderCapabilities(context.tenantRole);
+  const capabilities = getOrderCapabilities(context);
   const workflowContext = order;
   const canMove = (status: OrderStatus) => canTransitionOrder(workflowContext, status);
   const undoRecent = latestHistory
@@ -1190,6 +1189,10 @@ function allowedActions(
     startPreparation: capabilities.canStartPreparation && canMove('PREPARING'),
     markReady: capabilities.canMarkReady && canMove('READY'),
     dispatch: capabilities.canDispatch && canMove('OUT_FOR_DELIVERY'),
+    assignCourier:
+      capabilities.canDispatch &&
+      order.modality === 'DELIVERY' &&
+      order.status === 'OUT_FOR_DELIVERY',
     complete: capabilities.canComplete && completionPaymentAllowed && canMove('DELIVERED'),
     cancel: capabilities.canCancel && order.paymentStatus !== 'PAID' && canMove('CANCELLED'),
     refundOnlineAndCancel:
@@ -1229,7 +1232,7 @@ export async function getOrderDetails(
   orderId: string,
 ): Promise<OrderDetailsDTO> {
   return measured('getOrderDetails', context, async () => {
-    const capabilities = getOrderCapabilities(context.tenantRole);
+    const capabilities = getOrderCapabilities(context);
     const database = getDb();
     const order = await database.order.findFirst({
       where: { id: orderId, tenantId: context.tenantId, storeId: context.storeId },
@@ -1240,6 +1243,7 @@ export async function getOrderDetails(
         customerName: true,
         origin: true,
         createdBy: { select: { id: true, name: true } },
+        courier: { select: { id: true, name: true } },
         customerPhone: true,
         modality: true,
         diningTableLabelSnapshot: true,
@@ -1404,6 +1408,7 @@ export async function getOrderDetails(
       orderNumber: order.orderNumber,
       origin: order.origin,
       createdBy: order.createdBy,
+      courier: order.courier,
       customer: {
         name: order.customerName ?? 'Cliente não informado',
         phone: capabilities.canViewCustomerContact ? order.customerPhone : null,
@@ -1617,10 +1622,7 @@ export async function getDailyOrderMetrics(
 ): Promise<DailyOrderMetricsDTO> {
   return measured('getDailyOrderMetrics', context, async () => {
     const range = getStoreDayRangeUtc(localDate, context.timeZone);
-    const financialMetricsVisible = hasTenantPermission(
-      context.tenantRole,
-      Permission.VIEW_BASIC_REPORTS,
-    );
+    const financialMetricsVisible = hasTenantPermission(context, Permission.VIEW_BASIC_REPORTS);
     const scope = {
       tenantId: context.tenantId,
       storeId: context.storeId,

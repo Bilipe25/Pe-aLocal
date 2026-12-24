@@ -12,7 +12,7 @@ import { getStoreLocalDate } from '@/lib/time/store-time';
 import { normalizeMemoryText } from '@/domain/ai/store-memory';
 import { formatCurrency } from '@/lib/utils';
 import { getDb } from '@/server/database/client';
-import { hasTenantPermission, Permission, type TenantRole } from '@/server/permissions';
+import { hasTenantPermission, Permission, type TenantAccess } from '@/server/permissions';
 import { readCachedAnswer } from '@/server/services/ai-answer-cache.service';
 import type { AiTaskContext } from '@/server/services/ai-assistant.service';
 import { getCachedStoreFacts } from '@/server/services/ai-store-facts.service';
@@ -43,11 +43,11 @@ export async function loadInsightContext(
     operationalSlaEnabled: Boolean(store.entitlement?.operationalSlaEnabled),
     advanced: Boolean(
       store.entitlement?.advancedReportsEnabled &&
-      hasTenantPermission(session.tenantRole, Permission.VIEW_REPORTS),
+      hasTenantPermission(session, Permission.VIEW_REPORTS),
     ),
   };
   const facts = await getCachedStoreFacts(factsContext, fresh);
-  const allowed = actionPermissions(session.tenantRole, store.entitlement);
+  const allowed = actionPermissions(session, store.entitlement);
   return { task, facts, allowed, factsContext };
 }
 
@@ -62,19 +62,19 @@ export type ActionPermissions = {
 };
 
 export function actionPermissions(
-  role: TenantRole,
+  access: TenantAccess,
   entitlement: { combosPromotionsEnabled?: boolean | null } | null | undefined,
 ): ActionPermissions {
   return {
-    availability: hasTenantPermission(role, Permission.MANAGE_PRODUCT_AVAILABILITY),
-    catalog: hasTenantPermission(role, Permission.MANAGE_CATALOG),
+    availability: hasTenantPermission(access, Permission.MANAGE_PRODUCT_AVAILABILITY),
+    catalog: hasTenantPermission(access, Permission.MANAGE_CATALOG),
     promotions: Boolean(
-      entitlement?.combosPromotionsEnabled && hasTenantPermission(role, Permission.MANAGE_OFFERS),
+      entitlement?.combosPromotionsEnabled && hasTenantPermission(access, Permission.MANAGE_OFFERS),
     ),
-    storeStatus: hasTenantPermission(role, Permission.CHANGE_STORE_STATUS),
-    operations: hasTenantPermission(role, Permission.EDIT_STORE_OPERATIONS),
-    coupons: hasTenantPermission(role, Permission.MANAGE_COUPONS),
-    memory: hasTenantPermission(role, Permission.EDIT_STORE_GENERAL),
+    storeStatus: hasTenantPermission(access, Permission.CHANGE_STORE_STATUS),
+    operations: hasTenantPermission(access, Permission.EDIT_STORE_OPERATIONS),
+    coupons: hasTenantPermission(access, Permission.MANAGE_COUPONS),
+    memory: hasTenantPermission(access, Permission.EDIT_STORE_GENERAL),
   };
 }
 

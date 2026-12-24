@@ -13,7 +13,11 @@ import type {
 
 import { assertOrderTransition } from '@/domain/orders/order-workflow';
 import { assertPaymentTransition } from '@/domain/orders/payment-workflow';
-import type { CancelOrderInput, OrderVersionInput } from '@/features/orders/schemas';
+import type {
+  CancelOrderInput,
+  DispatchOrderInput,
+  OrderVersionInput,
+} from '@/features/orders/schemas';
 import { getDb } from '@/server/database/client';
 import {
   AuthorizationError,
@@ -23,6 +27,7 @@ import {
   OrderPaymentConsistencyError,
   OrderUndoNotAllowedError,
 } from '@/server/errors';
+import { requireActiveCourier } from './courier.service';
 import * as orderAudit from './order-audit.service';
 import { appendOrderOutboxEvent } from './order-outbox.service';
 import { appendPaymentStatusHistory } from './order-payment-history.service';
@@ -48,6 +53,7 @@ interface OrderSnapshot {
   modality: OrderModality;
   version: number;
   total: number;
+  courierId: string | null;
   payment: {
     id: string;
     status: PaymentStatus;
@@ -63,6 +69,10 @@ interface OrderSnapshot {
 
 function conflict(): never {
   throw new ConflictError(ORDER_CONFLICT_MESSAGE);
+}
+
+function affectedCourier(context: OrderMutationContext, courierId: string | null) {
+  return courierId ? { tenantId: context.tenantId, userId: courierId } : undefined;
 }
 
 function assertExpectedVersion(order: OrderSnapshot, expectedVersion: number): void {
@@ -90,6 +100,7 @@ async function getOrderSnapshot(
       id: orderId,
       tenantId: context.tenantId,
       storeId: context.storeId,
+      ...(context.onlyCourierId ? { courierId: context.onlyCourierId } : {}),
     },
     select: {
       id: true,
@@ -101,6 +112,7 @@ async function getOrderSnapshot(
       modality: true,
       version: true,
       total: true,
+      courierId: true,
       payment: {
         select: {
           id: true,
@@ -225,10 +237,12 @@ export async function transitionOrderInTransaction(
   context: OrderMutationContext,
   input: OrderVersionInput,
   targetStatus: OrderStatus,
+  courierId: string | null = null,
 ): Promise<OrderStatusMutationResult> {
   const order = await getOrderSnapshot(tx, context, input.orderId);
   assertExpectedVersion(order, input.expectedVersion);
   assertOrderTransition(order, targetStatus);
+  const courier = courierId ? await requireActiveCourier(tx, context.tenantId, courierId) : null;
 
   const changedAt = new Date();
   const confirmPaymentOnCompletion =
@@ -261,6 +275,7 @@ export async function transitionOrderInTransaction(
       status: order.status,
       paymentStatus: order.paymentStatus,
       version: input.expectedVersion,
+      ...(context.onlyCourierId ? { courierId: context.onlyCourierId } : {}),
     },
     data: {
       status: targetStatus,
@@ -268,6 +283,7 @@ export async function transitionOrderInTransaction(
       statusChangedAt: changedAt,
       version: { increment: 1 },
       ...statusTimestampData(targetStatus, changedAt),
+      ...(courier ? { courierId: courier.id } : {}),
     },
   });
   if (updated.count !== 1) conflict();
@@ -316,7 +332,9 @@ export async function transitionOrderInTransaction(
     toStatus: targetStatus,
     note: confirmPaymentOnCompletion
       ? 'Pagamento confirmado durante a conclusão do pedido'
-      : undefined,
+      : courier
+        ? `Entregador: ${courier.name}`
+        : undefined,
     versionFrom: input.expectedVersion,
     versionTo: input.expectedVersion + 1,
   });
@@ -377,6 +395,7 @@ export async function transitionOrderInTransaction(
     statusChangedAt: changedAt,
     paymentUpdated: confirmPaymentOnCompletion,
     outboxEventIds,
+    courier: affectedCourier(context, courier?.id ?? order.courierId),
   };
 }
 
@@ -384,9 +403,10 @@ async function transitionOrder(
   context: OrderMutationContext,
   input: OrderVersionInput,
   targetStatus: OrderStatus,
+  courierId?: string | null,
 ): Promise<OrderStatusMutationResult> {
   return getDb().$transaction((tx) =>
-    transitionOrderInTransaction(tx, context, input, targetStatus),
+    transitionOrderInTransaction(tx, context, input, targetStatus, courierId),
   );
 }
 
@@ -421,9 +441,9 @@ export function markOrderReady(
 
 export function dispatchOrder(
   context: OrderMutationContext,
-  input: OrderVersionInput,
+  input: DispatchOrderInput,
 ): Promise<OrderStatusMutationResult> {
-  return transitionOrder(context, input, 'OUT_FOR_DELIVERY');
+  return transitionOrder(context, input, 'OUT_FOR_DELIVERY', input.courierId);
 }
 
 export function completeOrder(
@@ -620,6 +640,7 @@ export async function cancelOrder(
       statusChangedAt: changedAt,
       paymentUpdated: cancelPayment,
       outboxEventIds,
+      courier: affectedCourier(context, order.courierId),
     };
   });
 }
@@ -631,7 +652,7 @@ const REVERSIBLE_TRANSITIONS: Partial<Record<OrderStatus, OrderStatus>> = {
   OUT_FOR_DELIVERY: 'READY',
 };
 
-function revertedTimestampData(status: OrderStatus): Prisma.OrderUpdateManyMutationInput {
+function revertedTimestampData(status: OrderStatus): Prisma.OrderUncheckedUpdateManyInput {
   switch (status) {
     case 'CONFIRMED':
       return { acceptedAt: null };
@@ -640,7 +661,7 @@ function revertedTimestampData(status: OrderStatus): Prisma.OrderUpdateManyMutat
     case 'READY':
       return { readyAt: null };
     case 'OUT_FOR_DELIVERY':
-      return { dispatchedAt: null };
+      return { dispatchedAt: null, courierId: null };
     case 'PENDING':
     case 'AWAITING_PAYMENT':
     case 'DELIVERED':
@@ -741,6 +762,7 @@ export async function undoLastOrderTransition(
       statusChangedAt: changedAt,
       paymentUpdated: false,
       outboxEventIds: [orderEvent.id],
+      courier: affectedCourier(context, order.courierId),
     };
   });
 }

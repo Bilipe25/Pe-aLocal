@@ -13,6 +13,8 @@ import type {
 const mocks = vi.hoisted(() => ({
   accept: vi.fn(),
   complete: vi.fn(),
+  dispatch: vi.fn(),
+  couriers: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -21,11 +23,13 @@ vi.mock('@/features/orders/admin-actions', () => ({
   acceptOrderAction: mocks.accept,
   completeOrderAction: mocks.complete,
   confirmPaymentAction: vi.fn(),
-  dispatchOrderAction: vi.fn(),
+  dispatchOrderAction: mocks.dispatch,
   markOrderReadyAction: vi.fn(),
   startOrderPreparationAction: vi.fn(),
   undoLastOrderTransitionAction: vi.fn(),
 }));
+
+vi.mock('@/features/orders/query-client', () => ({ runOrderQuery: mocks.couriers }));
 
 vi.mock('sonner', () => ({
   toast: {
@@ -231,5 +235,62 @@ describe('ação operacional direta do card', () => {
         'Receba R$ 39,90 em dinheiro. O cliente paga com R$ 50,00: troco de R$ 10,10. Ao concluir, o pagamento fica registrado como recebido.',
       ),
     ).toBeInTheDocument();
+  });
+
+  describe('despacho', () => {
+    const ready: OrderQueueItemDTO = {
+      ...pendingOrder,
+      modality: 'DELIVERY',
+      paymentMethod: 'CASH',
+      status: 'READY',
+      nextActionLabel: 'Despachar',
+    };
+    const input = { orderId: ready.id, expectedVersion: 4 };
+
+    function renderReady() {
+      mocks.dispatch.mockResolvedValue({
+        success: true,
+        data: {
+          orderId: ready.id,
+          status: 'OUT_FOR_DELIVERY',
+          paymentStatus: 'PENDING',
+          version: 5,
+          notificationPending: false,
+        },
+      });
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <OrderCardPrimaryAction order={ready} storeId="store-a" authorizationScope="u" />
+        </QueryClientProvider>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: /despachar/i }));
+    }
+
+    it('sem entregadores na equipe, despacha direto como antes', async () => {
+      mocks.couriers.mockResolvedValue({ success: true, data: [] });
+      renderReady();
+      await waitFor(() => expect(mocks.dispatch).toHaveBeenCalledWith(input));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('se a lista de entregadores falhar, o despacho não trava', async () => {
+      mocks.couriers.mockResolvedValue({ success: false, error: { code: 'X', message: 'x' } });
+      renderReady();
+      await waitFor(() => expect(mocks.dispatch).toHaveBeenCalledWith(input), { timeout: 4000 });
+    });
+
+    it('com entregadores, pergunta quem leva', async () => {
+      mocks.couriers.mockResolvedValue({
+        success: true,
+        data: [{ id: 'bia', name: 'Bia', openDeliveries: 2 }],
+      });
+      renderReady();
+      const dialog = await screen.findByRole('dialog', { name: 'Quem vai levar o #1042?' });
+      expect(mocks.dispatch).not.toHaveBeenCalled();
+      fireEvent.click(within(dialog).getByRole('button', { name: /Bia/ }));
+      await waitFor(() =>
+        expect(mocks.dispatch).toHaveBeenCalledWith({ ...input, courierId: 'bia' }),
+      );
+    });
   });
 });

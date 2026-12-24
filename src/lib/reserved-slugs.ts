@@ -13,6 +13,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   'auth',
   'dashboard',
   'login',
+  'convite',
   'logout',
   'q',
   'offline',

@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 
 import { paymentAlertCopy } from '@/features/stores/payment-alert-copy';
 import { buildMerchantPaymentAlertNotification } from '@/lib/web-push/merchant-notification';
+import { hasTenantPermission, Permission, memberTenantAccess } from '@/server/permissions';
 import { isStoreStaffPushAssociationAuthorized } from '@/server/services/store-staff-push-access';
 import { revokeWebPushSubscription } from '@/server/services/web-push-revocation.service';
 import {
@@ -14,11 +15,12 @@ import {
 const PAYMENT_ALERT_PUSH_WINDOW_MS = 24 * 60 * 60_000;
 
 /**
- * Avisa por push os aparelhos da equipe da loja (os mesmos que recebem novos
- * pedidos) quando surge um alerta crítico de pagamento online: conta
- * desconectada, renovação falhando, Pix pago que precisa de ação, estorno ou
- * contestação. Cada alerta avisa uma vez; a marcação vem antes do envio para
- * que duas execuções ao mesmo tempo não mandem duas vezes.
+ * Avisa por push os aparelhos de quem pode resolver problemas de pagamento
+ * (proprietário e gerente, pela permissão de estorno) quando surge um alerta
+ * crítico de pagamento online: conta desconectada, renovação falhando, Pix pago
+ * que precisa de ação, estorno ou contestação. Cada alerta avisa uma vez; a
+ * marcação vem antes do envio para que duas execuções ao mesmo tempo não mandem
+ * duas vezes.
  */
 export async function notifyStoresAboutPaymentAlerts(
   db: PrismaClient,
@@ -60,7 +62,14 @@ export async function notifyStoresAboutPaymentAlerts(
     });
     const byDevice = new Map(
       associations
-        .filter((association) => isStoreStaffPushAssociationAuthorized(association))
+        .filter(
+          (association) =>
+            isStoreStaffPushAssociationAuthorized(association) &&
+            hasTenantPermission(
+              memberTenantAccess(association.membership),
+              Permission.REFUND_PAYMENT,
+            ),
+        )
         .map((association) => [association.webPushSubscriptionId, association]),
     );
     const copy = paymentAlertCopy(alert.code);

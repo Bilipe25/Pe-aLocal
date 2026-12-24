@@ -12,6 +12,7 @@ const GLOBAL_SEGMENTS = new Set([
   'dashboard',
   'admin',
   'login',
+  'convite',
   'forgot-password',
   'reset-password',
   'access-help',

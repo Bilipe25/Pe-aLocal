@@ -5,11 +5,19 @@ import { PANEL_APPS, panelAppMetadata } from '@/lib/pwa/manifest';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { requireAuthenticatedUser } from '@/server/auth';
-import { hasTenantPermission, Permission, PlatformRole } from '@/server/permissions';
+import {
+  hasTenantPermission,
+  Permission,
+  PlatformRole,
+  singleScreenHome,
+  tenantAccessScope,
+} from '@/server/permissions';
 import { QueryProvider } from '@/providers/query-provider';
 import { DashboardShell } from '@/components/dashboard/dashboard-shell';
+import { SingleScreenShell } from '@/components/dashboard/single-screen-shell';
 import { DashboardOperationsProvider } from '@/components/dashboard/dashboard-operations-context';
 import { SubscriptionNotice } from '@/features/billing/components/subscription-notice';
+import { AccessWatcher } from '@/features/team/components/access-watcher';
 import { AutoPrintAgent } from '@/features/printing/auto-print-agent';
 import { SetupStepBar } from '@/features/stores/components/setup-step-bar';
 import { getStorefrontUrl } from '@/lib/storefront/urls';
@@ -82,6 +90,25 @@ export default async function DashboardLayout({ children }: { children: React.Re
     redirect('/access-pending');
   }
 
+  const access = {
+    tenantRole: session.tenantRole,
+    permissionOverrides: session.permissionOverrides,
+  };
+  if (singleScreenHome(session.tenantRole)) {
+    return (
+      <DashboardOperationsProvider>
+        <AccessWatcher
+          tenantId={session.tenantId}
+          userId={session.userId}
+          scope={tenantAccessScope(session.userId, access)}
+        />
+        <SingleScreenShell userName={session.name}>
+          <QueryProvider>{children}</QueryProvider>
+        </SingleScreenShell>
+      </DashboardOperationsProvider>
+    );
+  }
+
   const [storesPage, activeContext] = await Promise.all([
     listAccessibleStores({ pageSize: 100 }),
     getActiveStoreContext(),
@@ -115,11 +142,15 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <DashboardOperationsProvider>
+      <AccessWatcher
+        tenantId={session.tenantId}
+        userId={session.userId}
+        scope={tenantAccessScope(session.userId, access)}
+      />
       <AiScopeProvider
         key={[
-          session.userId,
+          tenantAccessScope(session.userId, access),
           activeStore?.id,
-          session.tenantRole,
           activeContext?.store.entitlement?.advancedReportsEnabled,
         ].join(':')}
         value={{
@@ -130,7 +161,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           photo: Boolean(provider && !provider.model.includes('gpt-oss')),
           advanced: Boolean(
             activeContext?.store.entitlement?.advancedReportsEnabled &&
-            hasTenantPermission(session.tenantRole, Permission.VIEW_REPORTS),
+            hasTenantPermission(access, Permission.VIEW_REPORTS),
           ),
         }}
       >
@@ -151,10 +182,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
                   state: availability.state,
                   schedulingEnabled: availability.schedulingEnabled,
                   reason: availability.reason,
-                  canChange: hasTenantPermission(
-                    session.tenantRole,
-                    Permission.CHANGE_STORE_STATUS,
-                  ),
+                  canChange: hasTenantPermission(access, Permission.CHANGE_STORE_STATUS),
                 }
               : null
           }
@@ -164,56 +192,48 @@ export default async function DashboardLayout({ children }: { children: React.Re
               : undefined
           }
           canViewOrders={Boolean(
-            activeStore && hasTenantPermission(session.tenantRole, Permission.VIEW_ORDERS),
+            activeStore && hasTenantPermission(access, Permission.VIEW_ORDERS),
           )}
-          canViewCoupons={hasTenantPermission(session.tenantRole, Permission.VIEW_COUPONS)}
+          canViewCoupons={hasTenantPermission(access, Permission.VIEW_COUPONS)}
           canOperatePos={Boolean(
             activeContext?.store.entitlement?.posEnabled &&
-            hasTenantPermission(session.tenantRole, Permission.OPERATE_POS),
+            hasTenantPermission(access, Permission.OPERATE_POS),
           )}
           canViewOffers={Boolean(
             activeContext?.store.entitlement?.combosPromotionsEnabled &&
-            hasTenantPermission(session.tenantRole, Permission.VIEW_OFFERS),
+            hasTenantPermission(access, Permission.VIEW_OFFERS),
           )}
           canViewKds={Boolean(
             activeContext?.store.entitlement?.kdsEnabled &&
-            hasTenantPermission(session.tenantRole, Permission.VIEW_ORDERS) &&
-            hasTenantPermission(session.tenantRole, Permission.UPDATE_ORDER_STATUS),
+            hasTenantPermission(access, Permission.OPERATE_KITCHEN),
           )}
           canViewDiningRoom={
-            diningRoomIncluded &&
-            hasTenantPermission(session.tenantRole, Permission.VIEW_DINING_ROOM)
+            diningRoomIncluded && hasTenantPermission(access, Permission.VIEW_DINING_ROOM)
           }
           canViewReports={Boolean(
             activeContext?.store.entitlement?.advancedReportsEnabled &&
-            hasTenantPermission(session.tenantRole, Permission.VIEW_REPORTS),
+            hasTenantPermission(access, Permission.VIEW_REPORTS),
           )}
           canUseAssistant={Boolean(
             activeStore &&
-            hasTenantPermission(session.tenantRole, Permission.VIEW_BASIC_REPORTS) &&
+            hasTenantPermission(access, Permission.VIEW_BASIC_REPORTS) &&
             isAiAvailable(),
           )}
           canViewCustomers={Boolean(
             activeContext &&
             isCustomerListIncluded(activeContext.store.entitlement ?? {}) &&
-            activeContext?.session.tenantRole &&
-            (activeContext.session.tenantRole === 'OWNER' ||
-              activeContext.session.tenantRole === 'MANAGER') &&
-            hasTenantPermission(activeContext.session.tenantRole, Permission.VIEW_CUSTOMER_CONTACT),
+            hasTenantPermission(access, Permission.VIEW_CUSTOMERS),
           )}
           canViewLoyalty={Boolean(
             activeContext?.store.entitlement?.loyaltyEnabled &&
-            activeContext?.session.tenantRole &&
-            (activeContext.session.tenantRole === 'OWNER' ||
-              activeContext.session.tenantRole === 'MANAGER') &&
-            hasTenantPermission(activeContext.session.tenantRole, Permission.VIEW_STORE_OPERATIONS),
+            hasTenantPermission(access, Permission.VIEW_LOYALTY),
           )}
           merchantPush={
             activeStore &&
             String(process.env.MERCHANT_WEB_PUSH_ENABLED) === 'true' &&
             process.env.WEB_PUSH_VAPID_PUBLIC_KEY &&
-            hasTenantPermission(session.tenantRole, Permission.VIEW_ORDERS) &&
-            hasTenantPermission(session.tenantRole, Permission.VIEW_ORDER_DETAILS)
+            hasTenantPermission(access, Permission.VIEW_ORDERS) &&
+            hasTenantPermission(access, Permission.VIEW_ORDER_DETAILS)
               ? {
                   publicVapidKey: process.env.WEB_PUSH_VAPID_PUBLIC_KEY,
                   storeId: activeStore.id,
@@ -229,12 +249,13 @@ export default async function DashboardLayout({ children }: { children: React.Re
                   tenantId={session.tenantId}
                   storeId={activeStore.id}
                   storeName={activeStore.name}
+                  canViewPlan={hasTenantPermission(access, Permission.VIEW_STORE_PLAN)}
                 />
               </Suspense>
             ) : null}
             {activeStore &&
             isStoreFeatureAvailable(activeContext?.store.entitlement ?? {}, 'orderPrinting') &&
-            hasTenantPermission(session.tenantRole, Permission.VIEW_ORDER_DETAILS) ? (
+            hasTenantPermission(access, Permission.VIEW_ORDER_DETAILS) ? (
               <AutoPrintAgent key={activeStore.id} storeId={activeStore.id} />
             ) : null}
             <Suspense fallback={null}>

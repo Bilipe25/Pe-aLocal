@@ -1,20 +1,25 @@
-import type { PrismaClient, TenantRole } from '@prisma/client';
+import type { PrismaClient } from '@prisma/client';
 
-import { hasTenantPermission, Permission } from '@/server/permissions';
+import {
+  hasTenantPermission,
+  memberTenantAccess,
+  Permission,
+  type MemberAccessColumns,
+  type TenantAccess,
+} from '@/server/permissions';
 
-export function hasStoreStaffPushPermission(role: TenantRole): boolean {
+export function hasStoreStaffPushPermission(access: TenantAccess): boolean {
   return (
-    hasTenantPermission(role, Permission.VIEW_ORDERS) &&
-    hasTenantPermission(role, Permission.VIEW_ORDER_DETAILS)
+    hasTenantPermission(access, Permission.VIEW_ORDERS) &&
+    hasTenantPermission(access, Permission.VIEW_ORDER_DETAILS)
   );
 }
 
 export function isStoreStaffPushAssociationAuthorized(
   input: {
     disabledAt: Date | null;
-    membership: {
+    membership: MemberAccessColumns & {
       isActive: boolean;
-      role: TenantRole;
       tenant: { status: string };
       user: { isActive: boolean };
     };
@@ -31,7 +36,7 @@ export function isStoreStaffPushAssociationAuthorized(
     input.store.isActive &&
     !input.subscription.revokedAt &&
     (!input.subscription.expirationTime || input.subscription.expirationTime > now) &&
-    hasStoreStaffPushPermission(input.membership.role),
+    hasStoreStaffPushPermission(memberTenantAccess(input.membership)),
   );
 }
 
