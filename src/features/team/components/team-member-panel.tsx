@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Switch } from '@/components/ui/switch';
@@ -303,7 +304,7 @@ function MemberDetails({
           <p className="bg-surface-secondary text-text-secondary rounded-lg px-3 py-2.5 text-sm">
             {member.isSelf
               ? 'Este é o seu acesso. Ninguém muda o próprio acesso.'
-              : 'Só o suporte do PedidoLocal muda o acesso de um proprietário.'}
+              : `Só o suporte do ${MERCHANT_BRAND_NAME} muda o acesso de um proprietário.`}
           </p>
         )}
       </div>
@@ -362,7 +363,7 @@ function RoleSection({
         <p role="status" className="text-text-secondary mt-2 text-sm">
           {canGoBack
             ? 'As permissões voltaram ao padrão do novo papel.'
-            : `As permissões voltaram ao padrão do novo papel. Depois de salvar, só o suporte do PedidoLocal pode devolver o papel de ${ROLE_PRESENTATION[member.role].label.toLocaleLowerCase('pt-BR')}.`}
+            : `As permissões voltaram ao padrão do novo papel. Depois de salvar, só o suporte do ${MERCHANT_BRAND_NAME} pode devolver o papel de ${ROLE_PRESENTATION[member.role].label.toLocaleLowerCase('pt-BR')}.`}
         </p>
       ) : null}
     </div>

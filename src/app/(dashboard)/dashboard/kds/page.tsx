@@ -18,7 +18,7 @@ import {
 } from '@/server/services/store-context.service';
 
 export const metadata: Metadata = {
-  title: 'Tela da cozinha - PedidoLocal',
+  title: 'Tela da cozinha',
   // A cozinha é instalada como app próprio, separado do painel.
   ...panelAppMetadata('cozinha'),
 };

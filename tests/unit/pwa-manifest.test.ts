@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { MERCHANT_ICONS } from '@/lib/brand/merchant-brand';
 import { createDefaultCustomization } from '@/features/customization/domain';
 import {
   buildGlobalManifest,
@@ -126,8 +127,9 @@ describe('manifests PWA', () => {
       const icons = buildPanelManifest(app).icons ?? [];
       expect(icons.some((icon) => icon.purpose === 'maskable')).toBe(true);
       for (const icon of icons) expect(pngSize(icon.src)).toBe(icon.sizes);
-      expect(pngSize(`/pwa/${app}-apple-touch-v1-180.png`)).toBe('180x180');
     }
+    expect(pngSize(MERCHANT_ICONS.apple180)).toBe('180x180');
+    expect(pngSize(MERCHANT_ICONS.favicon32)).toBe('32x32');
     expect(pngSize(PEDIDOLOCAL_NOTIFICATION_BADGE)).toBe('96x96');
   });
 
@@ -136,7 +138,7 @@ describe('manifests PWA', () => {
       params: Promise.resolve({ app: 'cozinha' }),
     });
     expect(response.headers.get('content-type')).toContain('application/manifest+json');
-    expect(await response.json()).toMatchObject({ name: 'Cozinha PedidoLocal' });
+    expect(await response.json()).toMatchObject({ name: 'Cozinha Pratoca' });
 
     const missing = await panelManifestRoute(new Request('http://localhost/'), {
       params: Promise.resolve({ app: 'loja' }),

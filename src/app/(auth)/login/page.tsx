@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   resolvePostLoginDestination,
@@ -12,7 +13,7 @@ import { LoginForm } from './login-form';
 
 export const metadata = {
   title: 'Entrar',
-  description: 'Acesso ao painel dos estabelecimentos no PedidoLocal.',
+  description: `Acesso ao painel dos estabelecimentos no ${MERCHANT_BRAND_NAME}.`,
 };
 
 export default async function LoginPage({

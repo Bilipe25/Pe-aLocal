@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { ArrowUpRight, CircleCheck, CircleMinus, Clock } from 'lucide-react';
 
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { PageHeader } from '@/components/shared/page-header';
 import { formatPlanPrice } from '@/domain/billing/site-offer';
 import {
@@ -105,7 +106,8 @@ export default async function StorePlanPage() {
         <section className="border-brand-200 bg-brand-50 mt-4 rounded-xl border p-5">
           <h2 className="text-text-primary text-base font-semibold">Mudar de plano</h2>
           <p className="text-text-secondary mt-1 text-sm">
-            O botão abre o WhatsApp do suporte PedidoLocal com o pedido de troca já escrito.
+            O botão abre o WhatsApp do suporte {MERCHANT_BRAND_NAME} com o pedido de troca já
+            escrito.
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             {upgrades.map((plan) => (

@@ -8,7 +8,7 @@ import { FeatureNotIncluded } from '@/components/dashboard/feature-not-included'
 import { isActiveStoreFeatureIncluded } from '@/server/services/store-feature-gate';
 
 export const metadata = {
-  title: 'Relatórios — PedidoLocal',
+  title: 'Relatórios',
   description: 'Entenda o que mudou no movimento, nos produtos e na operação da loja.',
 };
 

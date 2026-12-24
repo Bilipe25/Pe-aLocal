@@ -33,6 +33,6 @@ export function assertCustomizationEntitlement(
     !config.platformBranding.showPedidoLocalBranding &&
     !entitlement.platformBrandingRemovalEnabled
   ) {
-    throw new ValidationError('A remoção da marca PedidoLocal não está habilitada para esta loja.');
+    throw new ValidationError('A remoção da nossa marca não está habilitada para esta loja.');
   }
 }

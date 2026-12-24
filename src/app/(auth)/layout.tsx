@@ -1,9 +1,10 @@
-import Image from 'next/image';
 import Link from 'next/link';
 
-export const metadata = {
-  title: 'Entrar',
-};
+import { PratocaLogo } from '@/components/brand/pratoca-logo';
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
+import { merchantSiteMetadata } from '@/lib/brand/merchant-metadata';
+
+export const metadata = merchantSiteMetadata('Entrar');
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -11,20 +12,11 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       <section className="lg:bg-garrafa-900 flex px-4 pt-6 sm:px-8 sm:pt-8 lg:min-h-dvh lg:flex-col lg:justify-between lg:p-12 lg:text-white xl:p-16">
         <Link
           href="/"
-          aria-label="Ir para a página inicial do PedidoLocal"
-          className="text-text-primary focus-visible:ring-brand-600 mx-auto flex min-h-11 w-fit items-center gap-2.5 rounded-md text-xl font-bold tracking-[-0.03em] focus-visible:ring-2 focus-visible:outline-none lg:mx-0 lg:text-white lg:focus-visible:ring-white/80"
+          aria-label={`Ir para a página inicial do ${MERCHANT_BRAND_NAME}`}
+          className="focus-visible:ring-brand-600 mx-auto flex min-h-11 w-fit items-center rounded-md focus-visible:ring-2 focus-visible:outline-none lg:mx-0 lg:focus-visible:ring-white/80"
         >
-          <Image
-            src="/pwa/pedidolocal-icon-v1-192.png"
-            alt=""
-            width={40}
-            height={40}
-            className="size-10 shrink-0 object-contain"
-            priority
-          />
-          <span>
-            Pedido<span className="text-brand-600 lg:text-brand-300">Local</span>
-          </span>
+          <PratocaLogo alt="" className="h-9 lg:hidden" />
+          <PratocaLogo tone="dark" alt="" className="hidden h-10 lg:block" />
         </Link>
 
         <div className="hidden max-w-xl lg:block">

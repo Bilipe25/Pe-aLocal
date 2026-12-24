@@ -1,5 +1,6 @@
 import { ArrowUpRight, Plus } from 'lucide-react';
 
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { PageHeader } from '@/components/shared/page-header';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -71,7 +72,7 @@ export default async function AdminSettingsPage() {
     <div className="mx-auto max-w-2xl">
       <PageHeader
         title="Configurações"
-        description="Preços, teste grátis e Pix da mensalidade que as lojas pagam ao PedidoLocal."
+        description={`Preços, teste grátis e Pix da mensalidade que as lojas pagam ao ${MERCHANT_BRAND_NAME}.`}
       />
 
       <section aria-labelledby="site-plans" className="bg-surface shadow-card rounded-xl p-5">
@@ -214,7 +215,7 @@ export default async function AdminSettingsPage() {
             },
             {
               name: 'pixKey',
-              label: 'Chave Pix do PedidoLocal',
+              label: `Chave Pix do ${MERCHANT_BRAND_NAME}`,
               defaultValue: settings.pixKey ?? '',
               maxLength: 100,
               hint: 'É a chave que as lojas usam para pagar a mensalidade.',

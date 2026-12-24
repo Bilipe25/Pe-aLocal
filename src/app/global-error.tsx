@@ -1,8 +1,15 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
 import './globals.css';
+
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
+
+const MERCHANT_PATH =
+  /^\/(?:dashboard|admin|login|convite|forgot-password|reset-password|access-help|access-denied|access-pending)(?:\/|$)/;
+
+const subscribe = () => () => undefined;
 
 /**
  * Último recurso: substitui o layout raiz quando ele próprio falha.
@@ -15,6 +22,13 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  // O cardápio do cliente continua com o nome antigo; só a área do lojista usa o novo.
+  const merchantArea = useSyncExternalStore(
+    subscribe,
+    () => MERCHANT_PATH.test(window.location.pathname),
+    () => false,
+  );
+
   useEffect(() => {
     console.error('[GLOBAL_ERROR]', { digest: error.digest ?? 'unavailable' });
   }, [error.digest]);
@@ -27,7 +41,9 @@ export default function GlobalError({
             role="alert"
             className="bg-surface shadow-card w-full max-w-xl rounded-2xl p-6 sm:p-8"
           >
-            <h1 className="text-xl font-semibold">O PedidoLocal não carregou</h1>
+            <h1 className="text-xl font-semibold">
+              O {merchantArea ? MERCHANT_BRAND_NAME : 'PedidoLocal'} não carregou
+            </h1>
             <p className="text-text-secondary mt-2 text-sm">
               Algo falhou do nosso lado e nada foi alterado. Tente novamente em instantes.
             </p>

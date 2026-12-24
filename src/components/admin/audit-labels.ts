@@ -39,7 +39,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   DOMAIN_REQUESTED: 'Domínio solicitado',
   DOMAIN_STATUS_CHANGED: 'Status do domínio alterado',
   ENTITLEMENT_UPDATED: 'Recursos da loja alterados',
-  BRANDING_VISIBILITY_CHANGED: 'Marca PedidoLocal mostrada/ocultada',
+  BRANDING_VISIBILITY_CHANGED: 'Nossa marca mostrada/ocultada',
   STOREFRONT_DISPLAY_UPDATED: 'Exibição do cardápio alterada',
   CATEGORY_CREATED: 'Categoria criada',
   CATEGORY_UPDATED: 'Categoria alterada',

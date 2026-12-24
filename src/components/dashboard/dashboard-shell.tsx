@@ -1,5 +1,8 @@
 'use client';
 
+import { PratocaLogo } from '@/components/brand/pratoca-logo';
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
+import { PANEL_APPS } from '@/lib/pwa/manifest';
 import {
   useEffect,
   useRef,
@@ -7,7 +10,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -115,27 +117,13 @@ function Brand({ inverse = false }: { inverse?: boolean }) {
   return (
     <Link
       href="/dashboard"
-      aria-label="PedidoLocal — ir para a visão geral"
+      aria-label={`${MERCHANT_BRAND_NAME} — ir para a visão geral`}
       className={cn(
-        'flex min-h-11 items-center gap-2.5 rounded-md px-1 text-[1.125rem] font-bold tracking-[-0.035em] focus-visible:ring-2 focus-visible:outline-none',
-        inverse
-          ? 'text-white focus-visible:ring-white/80'
-          : 'text-text-primary focus-visible:ring-brand-500',
+        'flex min-h-11 w-fit items-center rounded-md px-1 focus-visible:ring-2 focus-visible:outline-none',
+        inverse ? 'focus-visible:ring-white/80' : 'focus-visible:ring-brand-500',
       )}
     >
-      <Image
-        unoptimized
-        src="/pwa/pedidolocal-icon-v1-192.png"
-        alt=""
-        width={40}
-        height={40}
-        className="h-10 w-10 shrink-0 object-contain"
-        priority
-      />
-      <span>
-        Pedido
-        <span className={inverse ? 'text-brand-300' : 'text-brand-600'}>Local</span>
-      </span>
+      <PratocaLogo tone={inverse ? 'dark' : 'light'} alt="" className="h-8" />
     </Link>
   );
 }
@@ -829,7 +817,11 @@ export function DashboardShell({
             appearance="dark"
           />
         </div>
-        <InstallAppButton appName="Painel" appearance="dark" className="mb-2 w-full" />
+        <InstallAppButton
+          appName={PANEL_APPS.painel.shortName}
+          appearance="dark"
+          className="mb-2 w-full"
+        />
         {merchantPush && (
           <div className="mb-2">
             <StorePushSubscription storeName={merchantPush.storeName} />
@@ -850,11 +842,11 @@ export function DashboardShell({
         )}
         <div className="mt-2 flex items-center gap-2 border-t border-white/10 px-3 pt-3">
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 text-[0.6875rem] font-bold text-white/80">
-            {activeStore ? getInitials(activeStore.name) : 'PL'}
+            {activeStore ? getInitials(activeStore.name) : 'P'}
           </span>
           <span className="min-w-0">
             <span className="block truncate text-xs font-semibold text-white/80">
-              {activeStore?.name ?? 'PedidoLocal'}
+              {activeStore?.name ?? MERCHANT_BRAND_NAME}
             </span>
             <span className="block text-[0.6875rem] text-white/45">Painel do estabelecimento</span>
           </span>
@@ -867,17 +859,14 @@ export function DashboardShell({
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
               <Link
                 href="/dashboard"
-                aria-label="PedidoLocal — ir para a visão geral"
+                aria-label={`${MERCHANT_BRAND_NAME} — ir para a visão geral`}
                 className="focus-visible:ring-brand-500 shrink-0 rounded-md focus-visible:ring-2 focus-visible:outline-none"
               >
-                <Image
-                  unoptimized
-                  src="/pwa/pedidolocal-icon-v1-192.png"
+                <PratocaLogo
+                  variant="symbol"
+                  tone={isOverview && theme === 'dark' ? 'dark' : 'light'}
                   alt=""
-                  width={36}
-                  height={36}
-                  className="h-9 w-9 object-contain"
-                  priority
+                  className="size-9"
                 />
               </Link>
               <button
@@ -894,7 +883,7 @@ export function DashboardShell({
             </div>
           ) : (
             <div className="min-w-0 flex-1">
-              <Brand />
+              <Brand inverse={isOverview && theme === 'dark'} />
             </div>
           )}
           <div className="flex shrink-0 items-center gap-1">
@@ -1124,7 +1113,10 @@ export function DashboardShell({
                       lockedNav={lockedNav}
                       onNavigate={() => setMenuOpen(false)}
                     />
-                    <InstallAppButton appName="Painel" className="mt-5 w-full" />
+                    <InstallAppButton
+                      appName={PANEL_APPS.painel.shortName}
+                      className="mt-5 w-full"
+                    />
                     {merchantPush && (
                       <div className="mt-5 border-t pt-5">
                         <StorePushSubscription

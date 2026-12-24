@@ -19,7 +19,6 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { unstable_isUnrecognizedActionError as isUnrecognizedActionError } from 'next/navigation';
 import { onlineManager, useQueryClient } from '@tanstack/react-query';
@@ -41,6 +40,8 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { PratocaLogo } from '@/components/brand/pratoca-logo';
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { SignOutButton } from '@/components/dashboard/sign-out-button';
 import { KdsCancelledCard } from '@/components/kds/kds-cancelled-card';
 import { KdsClockProvider, useCreateKdsClock } from '@/components/kds/kds-clock';
@@ -103,9 +104,9 @@ const TABS_QUERY = '(max-width: 47.9375rem)';
 function KdsBrand() {
   return (
     <>
-      <Image src="/pwa/cozinha-icon-v1-192.png" alt="" width={40} height={40} priority />
+      <PratocaLogo variant="symbol" tone="dark" alt="" />
       <span>
-        <strong>PedidoLocal</strong>
+        <strong>{MERCHANT_BRAND_NAME}</strong>
         <span>Tela da cozinha</span>
       </span>
     </>
@@ -427,7 +428,7 @@ export function KdsBoard({
             <Link
               href="/dashboard"
               className="kds-brand"
-              aria-label="PedidoLocal — voltar ao painel"
+              aria-label={`${MERCHANT_BRAND_NAME} — voltar ao painel`}
             >
               <KdsBrand />
             </Link>

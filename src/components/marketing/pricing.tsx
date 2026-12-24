@@ -1,4 +1,5 @@
 'use client';
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { useInteractive } from '@/components/shared/use-interactive';
 import { Check, Plus } from 'lucide-react';
 import Link from 'next/link';
@@ -90,7 +91,8 @@ export function Pricing() {
             Sem cartão. Depois, {formatPlanPrice(plan.monthlyPriceCents)}/mês.
           </p>
           <p className="text-text-secondary mt-5 text-sm">
-            No Pix automático, o Mercado Pago cobra uma taxa. O PedidoLocal não cobra comissão.
+            No Pix automático, o Mercado Pago cobra uma taxa. O {MERCHANT_BRAND_NAME} não cobra
+            comissão.
           </p>
         </div>
       </Container>

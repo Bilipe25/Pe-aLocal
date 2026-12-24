@@ -1,5 +1,10 @@
 import type { MetadataRoute } from 'next';
 
+import {
+  MERCHANT_ICONS,
+  MERCHANT_BRAND_NAME,
+  MERCHANT_METADATA_ICONS,
+} from '@/lib/brand/merchant-brand';
 import type { StoreCustomizationConfig } from '@/schemas/customization';
 import { storePwaIconUrl } from '@/features/assets/urls';
 
@@ -36,8 +41,8 @@ export const PEDIDOLOCAL_NOTIFICATION_BADGE = '/pwa/pedidolocal-badge-mono-v1-96
  */
 export const PANEL_APPS = {
   painel: {
-    name: 'Painel PedidoLocal',
-    shortName: 'Painel',
+    name: `Painel ${MERCHANT_BRAND_NAME}`,
+    shortName: MERCHANT_BRAND_NAME,
     description: 'Pedidos, cardápio e operação da sua loja.',
     startUrl: '/dashboard',
     themeColor: PEDIDOLOCAL_PWA_COLORS.theme,
@@ -55,7 +60,7 @@ export const PANEL_APPS = {
     ],
   },
   cozinha: {
-    name: 'Cozinha PedidoLocal',
+    name: `Cozinha ${MERCHANT_BRAND_NAME}`,
     shortName: 'Cozinha',
     description: 'Fila de preparo da cozinha em tempo real.',
     startUrl: '/dashboard/kds',
@@ -69,9 +74,9 @@ export const PANEL_APPS = {
     ],
   },
   admin: {
-    name: 'Admin PedidoLocal',
+    name: `Admin ${MERCHANT_BRAND_NAME}`,
     shortName: 'Admin',
-    description: 'Administração geral da plataforma PedidoLocal.',
+    description: `Administração geral da plataforma ${MERCHANT_BRAND_NAME}.`,
     startUrl: '/admin',
     themeColor: '#312E81',
     backgroundColor: '#F7F7F8',
@@ -109,16 +114,31 @@ export function isPanelApp(value: string): value is PanelApp {
 export const PANEL_SCREENSHOT_SIZES = { narrow: '780x1688', wide: '1920x1080' } as const;
 
 export function panelScreenshotUrl(file: string): string {
-  return `/pwa/screenshots/${file}-v1.webp`;
+  return `/pwa/screenshots/${file}-v2.webp`;
 }
 
 export function panelManifestUrl(app: PanelApp): string {
   return `/pwa/apps/${app}/manifest.webmanifest`;
 }
 
-export function panelIconUrl(app: PanelApp, variant: 'icon-192' | 'icon-512' | 'apple'): string {
-  if (variant === 'apple') return `/pwa/${app}-apple-touch-v1-180.png`;
-  return `/pwa/${app}-icon-v1-${variant === 'icon-192' ? 192 : 512}.png`;
+const MERCHANT_MANIFEST_ICONS: NonNullable<MetadataRoute.Manifest['icons']> = [
+  { src: MERCHANT_ICONS.any192, sizes: '192x192', type: 'image/png' },
+  { src: MERCHANT_ICONS.any512, sizes: '512x512', type: 'image/png' },
+  { src: MERCHANT_ICONS.maskable512, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+];
+
+/**
+ * Site e login do lojista. Mantém id, endereço e escopo do manifesto geral, que
+ * continua servindo as páginas do cliente com o nome antigo.
+ */
+export function buildMerchantSiteManifest(): MetadataRoute.Manifest {
+  return {
+    ...buildGlobalManifest(),
+    name: MERCHANT_BRAND_NAME,
+    short_name: MERCHANT_BRAND_NAME,
+    description: 'Cardápio digital e pedidos sem comissão para restaurantes.',
+    icons: MERCHANT_MANIFEST_ICONS,
+  };
 }
 
 export function buildPanelManifest(app: PanelApp): MetadataRoute.Manifest {
@@ -145,7 +165,7 @@ export function buildPanelManifest(app: PanelApp): MetadataRoute.Manifest {
             name: shortcut.name,
             short_name: shortcut.shortName,
             url: shortcut.url,
-            icons: [{ src: panelIconUrl(app, 'icon-192'), sizes: '192x192', type: 'image/png' }],
+            icons: [{ src: MERCHANT_ICONS.any192, sizes: '192x192', type: 'image/png' }],
           })),
         }
       : {}),
@@ -160,16 +180,7 @@ export function buildPanelManifest(app: PanelApp): MetadataRoute.Manifest {
           })),
         }
       : {}),
-    icons: [
-      { src: panelIconUrl(app, 'icon-192'), sizes: '192x192', type: 'image/png' },
-      { src: panelIconUrl(app, 'icon-512'), sizes: '512x512', type: 'image/png' },
-      {
-        src: `/pwa/${app}-maskable-v1-512.png`,
-        sizes: '512x512',
-        type: 'image/png',
-        purpose: 'maskable',
-      },
-    ],
+    icons: MERCHANT_MANIFEST_ICONS,
   };
 }
 
@@ -178,13 +189,7 @@ export function panelAppMetadata(app: PanelApp) {
   const config = PANEL_APPS[app];
   return {
     manifest: panelManifestUrl(app),
-    icons: {
-      icon: [
-        { url: panelIconUrl(app, 'icon-192'), sizes: '192x192', type: 'image/png' },
-        { url: panelIconUrl(app, 'icon-512'), sizes: '512x512', type: 'image/png' },
-      ],
-      apple: [{ url: panelIconUrl(app, 'apple'), sizes: '180x180', type: 'image/png' }],
-    },
+    icons: MERCHANT_METADATA_ICONS,
     appleWebApp: { capable: true, title: config.shortName, statusBarStyle: 'default' as const },
   };
 }

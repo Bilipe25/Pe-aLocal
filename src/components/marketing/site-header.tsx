@@ -1,5 +1,7 @@
 import Link from 'next/link';
 
+import { PratocaLogo } from '@/components/brand/pratoca-logo';
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { Container } from './primitives';
 
 const NAV_ITEMS = [
@@ -11,23 +13,7 @@ const NAV_ITEMS = [
 ] as const;
 
 export function BrandMark({ tone = 'light' }: { tone?: 'light' | 'dark' }) {
-  return (
-    <span className="flex items-center gap-2">
-      {/* eslint-disable-next-line @next/next/no-img-element -- ícone estático já otimizado */}
-      <img
-        src="/pwa/pedidolocal-icon-v1-192.png"
-        alt=""
-        width={36}
-        height={36}
-        className="h-8 w-8 sm:h-9 sm:w-9"
-      />
-      <span
-        className={`font-display text-lg font-bold tracking-tight sm:text-xl ${tone === 'dark' ? 'text-papel' : 'text-text-primary'}`}
-      >
-        Pedido<span className={tone === 'dark' ? 'text-brand-400' : 'text-brand-600'}>Local</span>
-      </span>
-    </span>
-  );
+  return <PratocaLogo tone={tone === 'dark' ? 'dark' : 'light'} alt="" className="h-8 sm:h-9" />;
 }
 
 export function SiteHeader({ signup = false }: { signup?: boolean }) {
@@ -36,7 +22,7 @@ export function SiteHeader({ signup = false }: { signup?: boolean }) {
       <Container className="flex min-h-16 max-w-7xl items-center justify-between gap-2 max-[360px]:px-3 lg:min-h-20">
         <Link
           href="/"
-          aria-label="PedidoLocal, página inicial"
+          aria-label={`${MERCHANT_BRAND_NAME}, página inicial`}
           className="flex min-h-11 items-center"
         >
           <BrandMark />

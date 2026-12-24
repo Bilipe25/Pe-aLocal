@@ -1,5 +1,6 @@
 'use client';
 
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import {
   LAYOUT_LABELS,
   LAYOUT_DESCRIPTIONS,
@@ -942,7 +943,7 @@ export function CustomizationEditor({
               <p className="text-text-muted text-xs">
                 {mode === 'admin'
                   ? 'A remoção só é aceita pelo servidor quando o entitlement estiver habilitado.'
-                  : 'Remover a marca PedidoLocal depende do seu plano.'}
+                  : 'Remover essa marca depende do seu plano.'}
               </p>
             </div>
           </section>
@@ -957,8 +958,8 @@ export function CustomizationEditor({
             />
           ) : (
             <p className="border-border bg-surface text-text-secondary rounded-xl border p-5 text-sm shadow-sm">
-              Quer usar um domínio próprio (ex.: pedidos.sualoja.com.br)? Fale com o suporte do
-              PedidoLocal para configurar.
+              Quer usar um domínio próprio (ex.: pedidos.sualoja.com.br)? Fale com o suporte do{' '}
+              {MERCHANT_BRAND_NAME} para configurar.
             </p>
           )}
         </CustomizationGroup>

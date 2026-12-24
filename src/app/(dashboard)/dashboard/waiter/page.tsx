@@ -11,7 +11,7 @@ import {
 } from '@/server/services/store-context.service';
 import { getWaiterSnapshot, requireWaiter } from '@/server/services/waiter.service';
 
-export const metadata: Metadata = { title: 'Mesas - PedidoLocal' };
+export const metadata: Metadata = { title: 'Mesas' };
 
 export default async function WaiterPage({
   searchParams,

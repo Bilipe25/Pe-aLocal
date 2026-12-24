@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { ASSISTANT_ACTION_RULES } from '@/domain/ai/assistant-actions';
 import type { WeekdayForecast } from '@/domain/ai/forecast';
 import type { AdvancedReportsDTO, ReportMetricComparison } from '@/types/reports';
@@ -199,7 +200,7 @@ export const DAILY_SUMMARY_LABELS = ['Movimento', 'Destaque', 'Para hoje'] as co
 
 export function buildDailySummaryPrompt(facts: string): StoreInsightPrompt {
   return {
-    system: `Você é o assistente do painel do PedidoLocal e ajuda o dono de um delivery.\n${SHARED_RULES}`,
+    system: `Você é o assistente do painel do ${MERCHANT_BRAND_NAME} e ajuda o dono de um delivery.\n${SHARED_RULES}`,
     messages: [
       {
         role: 'user',
@@ -252,7 +253,7 @@ export function buildAskPrompt(
   }));
   return {
     system:
-      `Você é o assistente do painel do PedidoLocal e responde perguntas do dono sobre a loja dele.\n` +
+      `Você é o assistente do painel do ${MERCHANT_BRAND_NAME} e responde perguntas do dono sobre a loja dele.\n` +
       `${SHARED_RULES}\nResponda em no máximo 6 linhas. Quando fizer sentido, termine com uma sugestão prática.\n` +
       (options.actions ? `${ASSISTANT_ACTION_RULES}\n` : '') +
       (options.toolRules ? `${options.toolRules}\n` : '') +

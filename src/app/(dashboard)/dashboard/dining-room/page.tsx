@@ -7,7 +7,7 @@ import { Permission, tenantAccessScope } from '@/server/permissions';
 import { getDiningRoomSnapshotForStore } from '@/server/services/dining-table-session.service';
 import { getActiveStoreContext } from '@/server/services/store-context.service';
 
-export const metadata = { title: 'Salão — PedidoLocal' };
+export const metadata = { title: 'Salão' };
 
 export default async function DiningRoomPage({
   searchParams,

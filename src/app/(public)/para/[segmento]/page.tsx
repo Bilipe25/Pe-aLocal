@@ -3,6 +3,7 @@ import { Check } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { DemoLink } from '@/components/marketing/hero';
 import { MarketingAnalytics } from '@/components/marketing/marketing-analytics';
 import { PlanSelection } from '@/components/marketing/plan-selection';
@@ -38,11 +39,11 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
     openGraph: {
       type: 'website',
       locale: 'pt_BR',
-      siteName: 'PedidoLocal',
+      siteName: MERCHANT_BRAND_NAME,
       title: segment.title,
       description,
       url,
-      images: [{ url: '/marketing/og-pedidolocal-2.jpg', width: 1200, height: 630 }],
+      images: [{ url: '/marketing/og-pratoca-1.jpg', width: 1200, height: 630 }],
     },
   };
 }
@@ -73,7 +74,7 @@ export default async function SegmentPage({ params }: { params: Params }) {
           <section aria-labelledby="segmento-titulo">
             <Container className="py-12 sm:py-20">
               <p className="text-brand-600 text-sm font-semibold">
-                PedidoLocal para {segment.plural}
+                {MERCHANT_BRAND_NAME} para {segment.plural}
               </p>
               <h1
                 id="segmento-titulo"

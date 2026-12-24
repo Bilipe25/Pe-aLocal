@@ -1,5 +1,6 @@
 import type { AuditAction, Prisma } from '@prisma/client';
 
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { isPinOnlyEmail, isPinRole, MAX_PIN_ATTEMPTS, PIN_ROLES } from '@/domain/team/pin-access';
 import { notifyTeamAccessChanged } from '@/lib/pusher/server';
 import { formatCurrency } from '@/lib/utils';
@@ -125,7 +126,7 @@ export async function lockManageableMember(
   }
   if (!canManageMember(actor, member)) {
     throw new AuthorizationError(
-      'O acesso de um proprietário só pode ser alterado pelo suporte do PedidoLocal.',
+      `O acesso de um proprietário só pode ser alterado pelo suporte do ${MERCHANT_BRAND_NAME}.`,
     );
   }
   return member;

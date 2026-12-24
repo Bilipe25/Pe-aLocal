@@ -1,3 +1,4 @@
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { PageHeader } from '@/components/shared/page-header';
 import { formatBillingMonth, toBillingFilter } from '@/domain/billing/store-billing-status';
 import {
@@ -37,7 +38,7 @@ export default async function AdminBillingPage({
       <div className={cn('min-w-0', detail && 'hidden lg:block')}>
         <PageHeader
           title="Cobranças"
-          description={`${month[0]!.toUpperCase()}${month.slice(1)}. Mensalidades das lojas no PedidoLocal.`}
+          description={`${month[0]!.toUpperCase()}${month.slice(1)}. Mensalidades das lojas no ${MERCHANT_BRAND_NAME}.`}
         />
         <MissingSetupNotice missing={board.missingSetup} />
         <BillingTotals totals={board.totals} />
