@@ -3,7 +3,8 @@ import { useInteractive } from '@/components/shared/use-interactive';
 
 import { MessageCircle } from 'lucide-react';
 import { useSelection } from './plan-selection';
-import { DEFAULT_PLAN, MARKETING_PLANS, formatBRL, findMarketingPlan } from '@/content/marketing';
+import { formatBRL, type MarketingPlan } from '@/content/marketing';
+import { formatPlanPrice } from '@/domain/billing/site-offer';
 import { useId, useRef, useState } from 'react';
 
 import { trackMarketingEvent } from '@/lib/marketing/analytics';
@@ -12,7 +13,7 @@ export function calculateSavings(
   orders: number,
   ticket: number,
   ratePercent: number,
-  monthlyPrice = DEFAULT_PLAN.monthlyPrice,
+  monthlyPrice: number,
   extraCosts = 0,
 ) {
   const monthlyRevenue = orders * ticket;
@@ -65,13 +66,14 @@ function RangeField({
 
 export function SavingsCalculator() {
   const interactive = useInteractive();
-  const { plan, select } = useSelection();
+  const { plan, plans, select } = useSelection();
+  const monthlyPrice = plan.monthlyPriceCents / 100;
   const [orders, setOrders] = useState(60),
     [ticket, setTicket] = useState(50),
     [rate, setRate] = useState(15),
     [extra, setExtra] = useState(0);
   const used = useRef(false);
-  const result = calculateSavings(orders, ticket, rate, plan.monthlyPrice, extra);
+  const result = calculateSavings(orders, ticket, rate, monthlyPrice, extra);
   const kind = result.monthlySavings < 0 ? 'Custo adicional estimado' : 'Economia estimada';
   const period = (amount: number) => formatBRL(Math.abs(amount));
   const share = [
@@ -81,7 +83,7 @@ export function SavingsCalculator() {
       rate.toLocaleString('pt-BR') +
       '%): ' +
       formatBRL(result.monthlyCommission),
-    'Mensalidade: ' + formatBRL(plan.monthlyPrice),
+    'Mensalidade: ' + formatBRL(monthlyPrice),
     'Custos extras por mês: ' + formatBRL(extra),
     kind +
       ': ' +
@@ -145,14 +147,11 @@ export function SavingsCalculator() {
           <select
             className="bg-papel mt-2 block min-h-11 w-full rounded-lg p-2 text-base"
             value={plan.slug}
-            onChange={(e) => {
-              const next = findMarketingPlan(e.target.value);
-              if (next) select(next);
-            }}
+            onChange={(e) => select(e.target.value as MarketingPlan['slug'])}
           >
-            {MARKETING_PLANS.map((p) => (
+            {plans.map((p) => (
               <option key={p.slug} value={p.slug}>
-                {p.name} · R$ {p.monthlyPrice}/mês
+                {p.name} · {formatPlanPrice(p.monthlyPriceCents)}/mês
               </option>
             ))}
           </select>
@@ -166,7 +165,7 @@ export function SavingsCalculator() {
         <dl className="space-y-4 border-b border-dashed border-white/40 pb-6">
           {[
             ['Taxas evitadas', result.monthlyCommission],
-            ['Mensalidade', plan.monthlyPrice],
+            ['Mensalidade', monthlyPrice],
             ['Custos extras', extra],
           ].map(([label, value]) => (
             <div key={label} className="flex flex-wrap justify-between gap-1">

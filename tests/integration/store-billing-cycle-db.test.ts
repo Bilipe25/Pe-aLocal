@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { STORE_PLANS } from '@/domain/entitlements/plans';
 import { SIGNUP_METADATA_KEY } from '@/schemas/self-signup';
 
 import { resolveTestDatabaseUrl } from '../support/local-database';
@@ -20,6 +21,7 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/server/services/auth.service', () => ({
   validateCurrentSession: async () => mocks.session,
 }));
+vi.mock('next/cache', () => ({ unstable_cache: <T>(read: T) => read }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }));
 vi.mock('@/server/services/web-push-sender', () => ({
@@ -59,6 +61,8 @@ describe.skipIf(!databaseUrl)('ciclo da cobrança', { timeout: 20_000 }, async (
     await import('@/server/services/store-billing-situation.service');
   const invoices = await import('@/server/services/store-invoice.service');
   const settings = await import('@/server/services/platform-billing-settings.service');
+  const { setSitePlanPrice, savePlatformPlan } = settings;
+  const { getSiteOffer } = await import('@/server/queries/site-offer');
   const availability = await import('@/server/services/store-availability.service');
   const owner = await import('@/server/services/owner-billing.service');
   const { createOrder } = await import('@/server/repositories/order.repository');
@@ -257,6 +261,7 @@ describe.skipIf(!databaseUrl)('ciclo da cobrança', { timeout: 20_000 }, async (
     scope = await createStore();
     asAdmin();
     await db.platformPlan.update({ where: { id: 'monthly' }, data: { monthlyPriceCents: 4990 } });
+    await setSitePlanPrice('PROFESSIONAL', { monthlyPriceCents: 4490 });
     await db.platformBillingSettings.update({
       where: { id: 'default' },
       data: {
@@ -568,7 +573,7 @@ describe.skipIf(!databaseUrl)('ciclo da cobrança', { timeout: 20_000 }, async (
     const created = await subscription();
     expect(created).toMatchObject({
       billingSituation: 'TRIAL',
-      planId: 'monthly',
+      planId: 'site-professional',
       billingDay: 7,
       planKey: 'PROFESSIONAL',
     });
@@ -585,7 +590,7 @@ describe.skipIf(!databaseUrl)('ciclo da cobrança', { timeout: 20_000 }, async (
     await cycle('2027-01-03');
     expect(await storeInvoices()).toEqual([]);
     await cycle('2027-01-04');
-    expect(await storeInvoices()).toMatchObject([{ dueOn: '2027-01-07', amountCents: 4990 }]);
+    expect(await storeInvoices()).toMatchObject([{ dueOn: '2027-01-07', amountCents: 4490 }]);
 
     await invoices.reportInvoicePayment((await invoice()).id, at('2027-01-06'));
     asAdmin();
@@ -611,19 +616,72 @@ describe.skipIf(!databaseUrl)('ciclo da cobrança', { timeout: 20_000 }, async (
     ]);
   });
 
-  it('o prazo do teste vem das Configurações, e o cadastro não falha sem plano padrão', async () => {
+  it('preço e prazo salvos no Super Admin são os do site, do cadastro e da fatura', async () => {
+    await setSitePlanPrice('PROFESSIONAL', { monthlyPriceCents: 5490 });
     await db.platformBillingSettings.updateMany({ data: { trialDays: 15 } });
-    await db.platformPlan.updateMany({ data: { isDefault: false } });
     try {
+      const offer = await getSiteOffer();
+      expect(offer).toMatchObject({ trialDays: 15, prices: { PROFESSIONAL: 5490 } });
       await signUp('2026-12-05');
       expect(dayOf((await subscription()).trialEndsOn)).toBe('2026-12-20');
-      expect((await subscription()).planId).toBeNull();
-      await cycle('2026-12-23');
-      expect(await storeInvoices()).toEqual([]);
+      await cycle('2026-12-20');
+      expect((await storeInvoices())[0].amountCents).toBe(offer.prices.PROFESSIONAL);
+
+      // Mudar depois não altera a fatura que já existe.
+      await setSitePlanPrice('PROFESSIONAL', { monthlyPriceCents: 5990 });
+      expect((await getSiteOffer()).prices.PROFESSIONAL).toBe(5990);
+      expect((await storeInvoices())[0].amountCents).toBe(5490);
+      expect(await db.auditLog.findMany({ where: { userId: adminId } })).toContainEqual(
+        expect.objectContaining({
+          entityId: 'site-professional',
+          metadata: expect.objectContaining({ previousPriceCents: 5490, monthlyPriceCents: 5990 }),
+        }),
+      );
     } finally {
       await db.platformBillingSettings.updateMany({ data: { trialDays: 30 } });
-      await db.platformPlan.update({ where: { id: 'monthly' }, data: { isDefault: true } });
     }
+  });
+
+  it('plano sem valor salvo: o cadastro segue, o site mantém o preço e a fatura espera', async () => {
+    await signUp('2026-12-05');
+    await db.platformPlan.update({
+      where: { id: 'site-professional' },
+      data: { monthlyPriceCents: null },
+    });
+    expect((await getSiteOffer()).prices.PROFESSIONAL).toBe(4000);
+    await cycle('2027-01-05');
+    expect(await storeInvoices()).toEqual([]);
+    await setSitePlanPrice('PROFESSIONAL', { monthlyPriceCents: 4000 });
+    await cycle('2027-01-05');
+    expect(await storeInvoices()).toMatchObject([{ amountCents: 4000 }]);
+  });
+
+  it('só o Super Admin muda o preço do site, e ele não fica vazio', async () => {
+    for (const monthlyPriceCents of [null, 0, -1, 49.9]) {
+      await expect(setSitePlanPrice('ESSENTIAL', { monthlyPriceCents })).rejects.toThrow('Revise');
+    }
+    await expect(setSitePlanPrice('toString' as never, { monthlyPriceCents: 1 })).rejects.toThrow();
+    await expect(
+      savePlatformPlan('site-professional', {
+        name: 'Outro',
+        monthlyPriceCents: null,
+        isActive: false,
+      }),
+    ).rejects.toThrow('Plano');
+    asOwner();
+    await expect(setSitePlanPrice('ESSENTIAL', { monthlyPriceCents: 1 })).rejects.toMatchObject({
+      statusCode: 403,
+    });
+  });
+
+  it('loja antiga que passa a ser cobrada usa o plano do site com os recursos dela', async () => {
+    const plan = STORE_PLANS.PROFESSIONAL.entitlement;
+    await db.storeEntitlement.update({
+      where: { storeId: scope.storeId },
+      data: plan as never,
+    });
+    await charge('2027-01-07', '2027-01-01');
+    expect((await subscription()).planId).toBe('site-professional');
   });
 
   it('loja criada no Super Admin nasce em teste ou isenta, e só ele cria', async () => {

@@ -10,13 +10,17 @@ import { ArrowCta, Container, SectionHeading } from '@/components/marketing/prim
 import { FinalCta } from '@/components/marketing/sections';
 import { SiteFooter } from '@/components/marketing/site-footer';
 import { SiteHeader } from '@/components/marketing/site-header';
-import { DEFAULT_PLAN, FAQ_ITEMS, TRIAL_LABEL, findMarketingPlan } from '@/content/marketing';
+import { faqItems, findMarketingPlan, trialLabel } from '@/content/marketing';
 import { MARKETING_SEGMENTS, findMarketingSegment } from '@/content/segments';
+import { formatPlanPrice, formatTrialDays } from '@/domain/billing/site-offer';
 import { getSiteUrl } from '@/lib/storefront/urls';
+import { getSiteOffer } from '@/server/queries/site-offer';
 
 type Params = Promise<{ segmento: string }>;
 
 export const dynamicParams = false;
+/** Salvar em Configurações expira a página na hora; isto só limita a idade dela. */
+export const revalidate = 300;
 
 export function generateStaticParams() {
   return MARKETING_SEGMENTS.map((segment) => ({ segmento: segment.slug }));
@@ -25,19 +29,20 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const segment = findMarketingSegment((await params).segmento);
   if (!segment) return {};
+  const description = segment.description.replace('{teste}', trialLabel(await getSiteOffer()));
   const url = new URL(`/para/${segment.slug}`, getSiteUrl()).toString();
   return {
     title: segment.title,
-    description: segment.description,
+    description,
     alternates: { canonical: url },
     openGraph: {
       type: 'website',
       locale: 'pt_BR',
       siteName: 'PedidoLocal',
       title: segment.title,
-      description: segment.description,
+      description,
       url,
-      images: [{ url: '/marketing/og-pedidolocal.jpg', width: 1200, height: 630 }],
+      images: [{ url: '/marketing/og-pedidolocal-2.jpg', width: 1200, height: 630 }],
     },
   };
 }
@@ -46,9 +51,10 @@ export default async function SegmentPage({ params }: { params: Params }) {
   const segment = findMarketingSegment((await params).segmento);
   if (!segment) notFound();
 
-  const plan = findMarketingPlan(segment.recommendedPlan) ?? DEFAULT_PLAN;
-  // Dúvidas do segmento primeiro, depois as gerais sobre preço e mês grátis.
-  const faq = [...segment.faq, ...FAQ_ITEMS.slice(0, 2)];
+  const offer = await getSiteOffer();
+  const plan = findMarketingPlan(segment.recommendedPlan, offer.prices);
+  // Dúvidas do segmento primeiro, depois as gerais sobre preço e teste grátis.
+  const faq = [...segment.faq, ...faqItems(offer.trialDays).slice(0, 2)];
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
@@ -61,7 +67,7 @@ export default async function SegmentPage({ params }: { params: Params }) {
 
   return (
     <div className="text-text-primary flex min-h-screen flex-col bg-[#fffaf2]">
-      <PlanSelection initialPlan={plan}>
+      <PlanSelection offer={offer} initialPlan={plan.slug}>
         <SiteHeader />
         <main id="conteudo" className="flex-1">
           <section aria-labelledby="segmento-titulo">
@@ -83,12 +89,12 @@ export default async function SegmentPage({ params }: { params: Params }) {
                   href={`/comecar?plano=${plan.slug}&segmento=${segment.slug}`}
                   trackLocation={`segmento_${segment.slug}`}
                 >
-                  Começar meu mês grátis
+                  Começar meu teste grátis
                 </ArrowCta>
                 <DemoLink location={`segmento_${segment.slug}`} />
               </div>
               <p className="text-text-secondary mt-4 text-sm">
-                {TRIAL_LABEL} · sem cartão · sem comissão por pedido
+                {trialLabel(offer)} · sem cartão · sem comissão por pedido
               </p>
             </Container>
           </section>
@@ -102,7 +108,7 @@ export default async function SegmentPage({ params }: { params: Params }) {
               />
               <ul className="mt-10 grid gap-4 sm:grid-cols-2">
                 {segment.highlights.map((item) => {
-                  const itemPlan = findMarketingPlan(item.plan);
+                  const itemPlan = findMarketingPlan(item.plan, offer.prices);
                   return (
                     <li
                       key={item.title}
@@ -110,13 +116,11 @@ export default async function SegmentPage({ params }: { params: Params }) {
                     >
                       <div className="flex items-start justify-between gap-3">
                         <h3 className="text-lg font-semibold">{item.title}</h3>
-                        {itemPlan ? (
-                          <span className="bg-brand-50 text-brand-700 shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold">
-                            {item.plan === 'essencial'
-                              ? 'Todos os planos'
-                              : `A partir do ${itemPlan.name}`}
-                          </span>
-                        ) : null}
+                        <span className="bg-brand-50 text-brand-700 shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold">
+                          {item.plan === 'essencial'
+                            ? 'Todos os planos'
+                            : `A partir do ${itemPlan.name}`}
+                        </span>
                       </div>
                       <p className="text-text-secondary mt-2 leading-7">{item.text}</p>
                     </li>
@@ -131,8 +135,8 @@ export default async function SegmentPage({ params }: { params: Params }) {
               <SectionHeading
                 id="segmento-plano"
                 eyebrow="Plano sugerido"
-                title={`${plan.name}: R$ ${plan.monthlyPrice} por mês`}
-                description={`${plan.audience} Teste por 30 dias sem pagar e troque de plano quando quiser.`}
+                title={`${plan.name}: ${formatPlanPrice(plan.monthlyPriceCents)} por mês`}
+                description={`${plan.audience} Teste por ${formatTrialDays(offer.trialDays)} sem pagar e troque de plano quando quiser.`}
               />
               <ul className="mt-6 grid gap-2 sm:grid-cols-2">
                 {plan.features.map((feature) => (
@@ -180,7 +184,7 @@ export default async function SegmentPage({ params }: { params: Params }) {
       <MarketingAnalytics />
       <script
         type="application/ld+json"
-        // JSON-LD gerado a partir de conteúdo estático do próprio site.
+        // JSON-LD gerado a partir de conteúdo do próprio site.
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
       />
     </div>

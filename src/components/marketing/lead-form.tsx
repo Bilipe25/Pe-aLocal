@@ -6,12 +6,14 @@ import { useId, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
-  MARKETING_PLANS,
-  TRIAL_LABEL,
+  findMarketingPlan,
   formatBRL,
+  trialLabel,
   whatsappLink,
   type MarketingPlan,
 } from '@/content/marketing';
+import { DEFAULT_SITE_OFFER, formatPlanPrice, type SiteOffer } from '@/domain/billing/site-offer';
+import { useSelection } from './plan-selection';
 import { formatAttribution, readAttribution, trackMarketingEvent } from '@/lib/marketing/analytics';
 
 const SEGMENT_OPTIONS = [
@@ -45,10 +47,11 @@ export function buildLeadMessage(
   values: LeadFormValues,
   monthlySavings?: number | null,
   origin?: string | null,
+  offer: SiteOffer = DEFAULT_SITE_OFFER,
 ) {
-  const plan = MARKETING_PLANS.find((item) => item.slug === values.plan);
+  const plan = findMarketingPlan(values.plan, offer.prices);
   const lines = [
-    `Olá! Quero minha loja no PedidoLocal e começar com ${TRIAL_LABEL.toLowerCase()}.`,
+    `Olá! Quero minha loja no PedidoLocal e começar com ${trialLabel(offer)}.`,
     '',
     `Nome: ${values.name.trim()}`,
     `Estabelecimento: ${values.storeName.trim()}`,
@@ -56,7 +59,7 @@ export function buildLeadMessage(
     `Tipo: ${values.segment}`,
   ];
   if (values.channels.length > 0) lines.push(`Vendo hoje: ${values.channels.join(', ')}`);
-  if (plan) lines.push(`Plano de interesse: ${plan.name} (${formatBRL(plan.monthlyPrice)}/mês)`);
+  lines.push(`Plano de interesse: ${plan.name} (${formatPlanPrice(plan.monthlyPriceCents)}/mês)`);
   if (monthlySavings && monthlySavings > 0) {
     lines.push(
       `Economia estimada na calculadora: ${formatBRL(monthlySavings, { cents: false })}/mês`,
@@ -76,6 +79,7 @@ export function LeadForm({
   defaultPlan: MarketingPlan['slug'];
   monthlySavings?: number | null;
 }) {
+  const { plans, offer } = useSelection();
   const ids = {
     name: useId(),
     storeName: useId(),
@@ -109,7 +113,7 @@ export function LeadForm({
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const origin = formatAttribution(readAttribution());
-    const link = whatsappLink(buildLeadMessage(values, monthlySavings, origin));
+    const link = whatsappLink(buildLeadMessage(values, monthlySavings, origin, offer));
     trackMarketingEvent('lead_whatsapp', { plan: values.plan, segment: values.segment });
     setSentLink(link);
     window.open(link, '_blank', 'noopener,noreferrer');
@@ -236,9 +240,9 @@ export function LeadForm({
           value={values.plan}
           onChange={(event) => update('plan', event.target.value as MarketingPlan['slug'])}
         >
-          {MARKETING_PLANS.map((plan) => (
+          {plans.map((plan) => (
             <option key={plan.slug} value={plan.slug}>
-              {plan.name} · {formatBRL(plan.monthlyPrice)}/mês
+              {plan.name} · {formatPlanPrice(plan.monthlyPriceCents)}/mês
             </option>
           ))}
         </select>

@@ -8,6 +8,7 @@ import type { StorePlanKey } from '@/domain/entitlements/plans';
 // maior entre o fim do teste e o fim do período pago. O fim do período é só
 // informativo: a loja continua recebendo pedidos.
 
+/** Valores iniciais; quem manda é a tela de Configurações do Super Admin. */
 export const STORE_TRIAL_DAYS = 30;
 
 export const STORE_PLAN_MONTHLY_PRICE_CENTS: Record<StorePlanKey, number> = {

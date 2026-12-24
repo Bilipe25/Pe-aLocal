@@ -45,8 +45,10 @@ export function MissingSetupNotice({ missing }: { missing: string[] }) {
       <div className="flex gap-3">
         <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
         <p className="text-sm">
-          <strong className="block">Nenhuma fatura será gerada ainda</strong>
-          <span className="text-text-primary">Falta preencher {joinWithAnd(missing)}.</span>
+          <strong className="block">Falta configurar a cobrança</strong>
+          <span className="text-text-primary">
+            Falta preencher {joinWithAnd(missing)}. Sem isso, a fatura não é gerada.
+          </span>
         </p>
       </div>
       <Link href="/admin/settings" className={buttonVariants({ variant: 'outline', size: 'sm' })}>

@@ -1,9 +1,10 @@
-import { Plus } from 'lucide-react';
+import { ArrowUpRight, Plus } from 'lucide-react';
 
 import { PageHeader } from '@/components/shared/page-header';
 import { Badge } from '@/components/ui/badge';
 import {
   savePlatformPlanAction,
+  setSitePlanPriceAction,
   updateBillingSettingsAction,
 } from '@/features/billing/admin-actions';
 import { AutoPauseSwitch } from '@/features/billing/components/auto-pause-switch';
@@ -12,6 +13,7 @@ import {
   BillingForm,
   type BillingField,
 } from '@/features/billing/components/billing-action-form';
+import { formatPlanPrice } from '@/domain/billing/site-offer';
 import { billingToday } from '@/domain/billing/invoice-dates';
 import { formatBillingDay } from '@/domain/billing/store-billing-status';
 import { PIX_KEY_KIND_LABELS } from '@/lib/brazil';
@@ -19,6 +21,14 @@ import { formatCurrency } from '@/lib/utils';
 import { getPlatformBillingSettings } from '@/server/services/platform-billing-settings.service';
 
 export const metadata = { title: 'Configurações' };
+
+function moneyValue(cents: number) {
+  return (cents / 100).toFixed(2).replace('.', ',');
+}
+
+function storeCount(count: number) {
+  return `${count} ${count === 1 ? 'loja' : 'lojas'}`;
+}
 
 type Plan = Awaited<ReturnType<typeof getPlatformBillingSettings>>['plans'][number];
 
@@ -36,10 +46,7 @@ function planFields(plan?: Plan): BillingField[] {
       label: 'Valor por mês (R$)',
       type: 'money',
       hint: 'Sem valor, nenhuma fatura é gerada.',
-      defaultValue:
-        plan?.monthlyPriceCents == null
-          ? ''
-          : (plan.monthlyPriceCents / 100).toFixed(2).replace('.', ','),
+      defaultValue: plan?.monthlyPriceCents == null ? '' : moneyValue(plan.monthlyPriceCents),
     },
     ...(plan && !plan.isDefault
       ? [
@@ -59,20 +66,79 @@ function planFields(plan?: Plan): BillingField[] {
 }
 
 export default async function AdminSettingsPage() {
-  const { settings, plans, pausing } = await getPlatformBillingSettings();
+  const { settings, sitePlans, plans, pausing } = await getPlatformBillingSettings();
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader
         title="Configurações"
-        description="Planos, Pix e prazos da mensalidade que as lojas pagam ao PedidoLocal."
+        description="Preços, teste grátis e Pix da mensalidade que as lojas pagam ao PedidoLocal."
       />
 
-      <section aria-labelledby="plans" className="bg-surface shadow-card rounded-xl p-5">
+      <section aria-labelledby="site-plans" className="bg-surface shadow-card rounded-xl p-5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="site-plans" className="text-text-primary text-heading font-semibold">
+            Planos do site
+          </h2>
+          <a
+            href="/#precos"
+            target="_blank"
+            rel="noreferrer"
+            className="text-brand-700 inline-flex min-h-11 items-center gap-1 text-sm font-semibold underline-offset-4 hover:underline"
+          >
+            Ver no site
+            <ArrowUpRight className="size-4" aria-hidden="true" />
+          </a>
+        </div>
+        <p className="text-text-secondary text-sm">
+          O mesmo valor aparece no site, no cadastro e na fatura. As faturas já criadas não mudam.
+        </p>
+        <ul className="divide-border mt-3 divide-y">
+          {sitePlans.map((plan) => (
+            <li key={plan.key} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div className="min-w-0 flex-1 basis-40">
+                <div className="text-text-primary flex flex-wrap items-center gap-2 text-sm font-semibold">
+                  {plan.label}
+                  {plan.monthlyPriceCents === null ? (
+                    <Badge variant="warning">Confirme o valor</Badge>
+                  ) : null}
+                </div>
+                <p className="text-text-secondary text-sm">
+                  {plan.monthlyPriceCents === null
+                    ? `O site mostra ${formatPlanPrice(plan.advertisedPriceCents)}, mas a fatura só sai depois de salvar.`
+                    : `${formatCurrency(plan.monthlyPriceCents)} por mês · ${storeCount(plan.stores)}`}
+                </p>
+              </div>
+              <BillingActionButton
+                label={plan.monthlyPriceCents === null ? 'Definir valor' : 'Editar'}
+                size="sm"
+                action={setSitePlanPriceAction.bind(null, plan.key)}
+                submitLabel="Salvar valor"
+                success="Valor salvo. O site já mostra o novo preço."
+                fields={[
+                  {
+                    name: 'monthlyPriceCents',
+                    label: `Valor do ${plan.label} por mês (R$)`,
+                    type: 'money',
+                    defaultValue: moneyValue(plan.advertisedPriceCents),
+                    hint:
+                      plan.stores > 0
+                        ? `Muda o site agora e as próximas faturas de ${storeCount(plan.stores)}, menos as que têm valor combinado.`
+                        : 'Muda o site agora e vale para quem escolher este plano.',
+                    required: true,
+                  },
+                ]}
+              />
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section aria-labelledby="plans" className="bg-surface shadow-card mt-4 rounded-xl p-5">
         <h2 id="plans" className="text-text-primary text-heading font-semibold">
-          Planos
+          Outros planos
         </h2>
         <p className="text-text-secondary mt-1 text-sm">
-          Mudar o valor vale para as próximas faturas. As já criadas não mudam.
+          Não aparecem no site. O plano padrão vale para lojas com recursos personalizados.
         </p>
         <ul className="divide-border mt-3 divide-y">
           {plans.map((plan) => (
@@ -88,7 +154,7 @@ export default async function AdminSettingsPage() {
                     ? 'Sem valor definido'
                     : `${formatCurrency(plan.monthlyPriceCents)} por mês`}
                   {' · '}
-                  {plan._count.subscriptions} {plan._count.subscriptions === 1 ? 'loja' : 'lojas'}
+                  {storeCount(plan._count.subscriptions)}
                 </p>
               </div>
               <BillingActionButton
@@ -118,14 +184,24 @@ export default async function AdminSettingsPage() {
 
       <section aria-labelledby="payment" className="bg-surface shadow-card mt-4 rounded-xl p-5">
         <h2 id="payment" className="text-text-primary text-heading mb-3 font-semibold">
-          Pix e prazos
+          Teste grátis, Pix e prazos
         </h2>
         <BillingForm
-          label="Pix e prazos"
+          label="Teste grátis, Pix e prazos"
           action={updateBillingSettingsAction}
           submitLabel="Salvar"
           success="Configurações salvas."
           fields={[
+            {
+              name: 'trialDays',
+              label: 'Dias de teste grátis',
+              type: 'number',
+              defaultValue: String(settings.trialDays),
+              min: '1',
+              max: '365',
+              hint: 'O site mostra este prazo. Vale para lojas novas: quem já está em teste não muda.',
+              required: true,
+            },
             {
               name: 'pixKeyType',
               label: 'Tipo da chave Pix',
@@ -149,16 +225,6 @@ export default async function AdminSettingsPage() {
               defaultValue: settings.pixRecipientName ?? '',
               maxLength: 120,
               hint: 'Como aparece no banco de quem paga.',
-            },
-            {
-              name: 'trialDays',
-              label: 'Dias de teste grátis',
-              type: 'number',
-              defaultValue: String(settings.trialDays),
-              min: '1',
-              max: '365',
-              hint: 'Vale para lojas novas.',
-              required: true,
             },
             {
               name: 'firstInvoiceDays',

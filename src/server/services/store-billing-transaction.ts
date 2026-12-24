@@ -13,8 +13,9 @@ import {
   type BillingDay,
 } from '@/domain/billing/invoice-dates';
 import type { BillingNoticeKind } from '@/domain/billing/billing-notices';
+import { sitePlanId } from '@/domain/billing/site-offer';
 import { STORE_PLAN_MONTHLY_PRICE_CENTS, trialEndsAtFrom } from '@/domain/billing/subscription';
-import type { StorePlanKey } from '@/domain/entitlements/plans';
+import { STORE_PLANS, type StorePlanKey } from '@/domain/entitlements/plans';
 import { validationDetails } from '@/schemas/admin-provisioning';
 import { getDb } from '@/server/database/client';
 import { NotFoundError, ValidationError } from '@/server/errors';
@@ -87,12 +88,22 @@ export async function recordBillingEvent(
   });
 }
 
+/** Plano do site para estes recursos. Nasce sem valor até o Super Admin definir. */
+export async function ensureSitePlan(tx: BillingTx, key: StorePlanKey) {
+  const id = sitePlanId(key);
+  await tx.platformPlan.createMany({
+    data: { id, name: STORE_PLANS[key].label, featurePlanKey: key },
+    skipDuplicates: true,
+  });
+  return id;
+}
+
 /** Situação de uma loja nova. A cobrada só existe depois do teste. */
 export type InitialBillingSituation = 'TRIAL' | 'EXEMPT';
 
 /**
- * Começo da cobrança de uma loja nova, na mesma transação que cria a loja. Sem
- * plano padrão o cadastro segue: só a fatura espera o plano e o valor.
+ * Começo da cobrança de uma loja nova, na mesma transação que cria a loja. A
+ * mensalidade é a do plano escolhido, a mesma que o site mostra.
  */
 export async function startStoreBilling(
   tx: BillingTx,
@@ -116,15 +127,12 @@ export async function startStoreBilling(
   }
   const settings = await getBillingSettings(tx);
   const trial = startTrial(billingToday(data.now), settings);
-  const plan = await tx.platformPlan.findFirst({
-    where: { isDefault: true, isActive: true },
-    select: { id: true },
-  });
+  const planId = await ensureSitePlan(tx, data.plan);
   await tx.storeSubscription.create({
     data: {
       ...legacy,
       billingSituation: 'TRIAL',
-      planId: plan?.id ?? null,
+      planId,
       trialStartsOn: billingDayToDate(trial.trialStartsOn),
       trialEndsOn: billingDayToDate(trial.trialEndsOn),
       nextDueOn: billingDayToDate(trial.nextDueOn),

@@ -2,36 +2,78 @@ import { describe, expect, it } from 'vitest';
 
 import { buildLeadMessage } from '@/components/marketing/lead-form';
 import { calculateSavings } from '@/components/marketing/savings-calculator';
-import { FAQ_ITEMS, MARKETING_PLANS, findMarketingPlan, whatsappLink } from '@/content/marketing';
+import {
+  DEFAULT_PLAN_SLUG,
+  faqItems,
+  findMarketingPlan,
+  marketingPlans,
+  trialLabel,
+  whatsappLink,
+} from '@/content/marketing';
+import { MARKETING_SEGMENTS } from '@/content/segments';
+import { DEFAULT_SITE_OFFER, formatPlanPrice } from '@/domain/billing/site-offer';
 import { STORE_PLANS } from '@/domain/entitlements/plans';
 import { formatAttribution, parseAttribution } from '@/lib/marketing/analytics';
 import { isReservedSlug } from '@/lib/reserved-slugs';
 
+const prices = { ESSENTIAL: 3490, PROFESSIONAL: 5000, COMPLETE: 7990 };
+
 describe('conteúdo da página de vendas', () => {
-  it('publica os três planos com os preços decididos e os nomes do domínio', () => {
-    expect(MARKETING_PLANS.map((plan) => [plan.key, plan.monthlyPrice])).toEqual([
-      ['ESSENTIAL', 30],
-      ['PROFESSIONAL', 40],
-      ['COMPLETE', 50],
+  it('publica os três planos com os preços das Configurações e os nomes do domínio', () => {
+    const plans = marketingPlans(prices);
+    expect(plans.map((plan) => [plan.key, plan.monthlyPriceCents])).toEqual([
+      ['ESSENTIAL', 3490],
+      ['PROFESSIONAL', 5000],
+      ['COMPLETE', 7990],
     ]);
-    for (const plan of MARKETING_PLANS) expect(plan.name).toBe(STORE_PLANS[plan.key].label);
-    expect(MARKETING_PLANS.filter((plan) => plan.highlight).map((plan) => plan.slug)).toEqual([
-      'essencial',
+    expect(plans.map((plan) => formatPlanPrice(plan.monthlyPriceCents))).toEqual([
+      'R$ 34,90',
+      'R$ 50',
+      'R$ 79,90',
     ]);
+    for (const plan of plans) expect(plan.name).toBe(STORE_PLANS[plan.key].label);
+    expect(plans.filter((plan) => plan.highlight).map((plan) => plan.slug)).toEqual(['essencial']);
+  });
+
+  it('o prazo do teste vem das Configurações, sem prazo ou preço fixo nos textos', () => {
+    expect(trialLabel({ trialDays: 15 })).toBe('15 dias grátis');
+    expect(trialLabel({ trialDays: 1 })).toBe('1 dia grátis');
+    expect(
+      faqItems(15)
+        .map((item) => item.answer)
+        .join(' '),
+    ).toContain('por 15 dias sem pagar');
+    const fixed = [
+      ...marketingPlans(prices).flatMap((plan) => [plan.audience, ...plan.features]),
+      ...faqItems(15).flatMap((item) => [item.question, item.answer]),
+      ...MARKETING_SEGMENTS.flatMap((segment) => [
+        segment.title,
+        segment.description,
+        segment.intro,
+        ...segment.faq.flatMap((item) => [item.question, item.answer]),
+      ]),
+    ].join(' ');
+    expect(fixed).not.toMatch(/30 dias|m[eê]s gr[aá]tis|R\$/i);
+    expect(MARKETING_SEGMENTS.every((segment) => segment.description.includes('{teste}'))).toBe(
+      true,
+    );
   });
 
   it('não anuncia impressão de pedidos, que não está em nenhum plano', () => {
     const texts = [
-      ...MARKETING_PLANS.flatMap((plan) => plan.features),
-      ...FAQ_ITEMS.flatMap((item) => [item.question, item.answer]),
+      ...marketingPlans(prices).flatMap((plan) => plan.features),
+      ...faqItems(30).flatMap((item) => [item.question, item.answer]),
     ].join(' ');
     expect(texts).not.toMatch(/impress/i);
   });
 
   it('resolve o plano pelo slug da URL', () => {
-    expect(findMarketingPlan('completo')?.key).toBe('COMPLETE');
-    expect(findMarketingPlan('inexistente')).toBeNull();
-    expect(findMarketingPlan(undefined)).toBeNull();
+    expect(findMarketingPlan('completo', prices)).toMatchObject({
+      key: 'COMPLETE',
+      monthlyPriceCents: 7990,
+    });
+    expect(findMarketingPlan('inexistente', prices).slug).toBe(DEFAULT_PLAN_SLUG);
+    expect(findMarketingPlan(undefined, prices).slug).toBe(DEFAULT_PLAN_SLUG);
   });
 
   it('monta o link do WhatsApp comercial com a mensagem codificada', () => {
@@ -54,7 +96,7 @@ describe('calculadora de economia', () => {
   });
 
   it('mostra custos maiores que a comissão sem truncar a diferença', () => {
-    expect(calculateSavings(1, 10, 15).monthlySavings).toBe(-28.5);
+    expect(calculateSavings(1, 10, 15, 30).monthlySavings).toBe(-28.5);
     expect(calculateSavings(60, 50, 15, 30, 100).monthlySavings).toBe(320);
   });
 });
@@ -71,12 +113,14 @@ describe('mensagem do formulário "Quero minha loja"', () => {
         plan: 'completo',
       },
       1800,
+      null,
+      { ...DEFAULT_SITE_OFFER, trialDays: 15, prices },
     );
     expect(message).toContain('Nome: Ana\n');
     expect(message).toContain('Estabelecimento: Burger da Ana');
     expect(message).toContain('Vendo hoje: Pelo WhatsApp');
-    expect(message).toContain('Plano de interesse: Completo (R$');
-    expect(message).toContain('1 mês grátis');
+    expect(message).toContain('Plano de interesse: Completo (R$ 79,90/mês)');
+    expect(message).toContain('15 dias grátis');
     expect(message).toMatch(/Economia estimada na calculadora: R\$\s?1\.800\/mês/);
   });
 

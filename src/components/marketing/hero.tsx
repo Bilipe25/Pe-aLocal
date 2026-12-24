@@ -2,7 +2,8 @@
 import { useSelection } from './plan-selection';
 import { CircleCheck, ArrowUpRight } from 'lucide-react';
 import Link from 'next/link';
-import { DEMO_STORE_PATH, DEFAULT_PLAN, formatBRL, TRIAL_DAYS } from '@/content/marketing';
+import { DEMO_STORE_PATH } from '@/content/marketing';
+import { formatPlanPrice, formatTrialDays } from '@/domain/billing/site-offer';
 import { ArrowCta, Container } from './primitives';
 
 export function DemoLink({ location }: { location: string }) {
@@ -19,7 +20,8 @@ export function DemoLink({ location }: { location: string }) {
   );
 }
 export function Hero() {
-  const { plan } = useSelection();
+  const { plan, plans, trialDays } = useSelection();
+  const isLowest = plans.every((item) => plan.monthlyPriceCents <= item.monthlyPriceCents);
   return (
     <section aria-labelledby="hero-title">
       <Container className="grid max-w-7xl items-center pt-7 pb-3 lg:grid-cols-[1.1fr_1fr] lg:gap-8 lg:py-14">
@@ -43,7 +45,7 @@ export function Hero() {
               trackLocation="hero"
               className="min-h-13 w-full px-3 shadow-none lg:min-h-14 lg:w-auto lg:px-6"
             >
-              Testar grátis por {TRIAL_DAYS} dias
+              Testar grátis por {formatTrialDays(trialDays)}
             </ArrowCta>
             <div className="hidden lg:block">
               <DemoLink location="hero" />
@@ -52,8 +54,8 @@ export function Hero() {
           <p className="text-text-secondary mt-3 text-center text-sm tracking-tight lg:text-left lg:text-base">
             Sem cartão. Depois,{' '}
             <a className="font-semibold underline underline-offset-4" href="#precos">
-              {plan.slug === DEFAULT_PLAN.slug ? 'a partir de ' : plan.name + ' por '}
-              {formatBRL(plan.monthlyPrice, { cents: false })}/mês
+              {isLowest ? 'a partir de ' : plan.name + ' por '}
+              {formatPlanPrice(plan.monthlyPriceCents)}/mês
             </a>
             .
           </p>

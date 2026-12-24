@@ -13,6 +13,7 @@ export interface MarketingSegment {
   /** Nome no singular, usado em cards e no rodapé ("Hamburgueria"). */
   name: string;
   title: string;
+  /** `{teste}` vira o prazo atual ("30 dias grátis"). */
   description: string;
   intro: string;
   /** Plano sugerido para esse tipo de operação. */
@@ -28,7 +29,7 @@ export const MARKETING_SEGMENTS: readonly MarketingSegment[] = [
     plural: 'hamburguerias',
     title: 'Cardápio digital para hamburgueria, sem comissão por pedido',
     description:
-      'Receba pedidos de hambúrguer pelo celular com adicionais, combos, Pix e entrega por bairro. Mensalidade fixa e 1 mês grátis.',
+      'Receba pedidos de hambúrguer pelo celular com adicionais, combos, Pix e entrega por bairro. Mensalidade fixa e {teste}.',
     intro:
       'Ponto da carne, bacon extra, combo com fritas e refri: o cliente monta o lanche no celular e o pedido chega certinho no seu painel.',
     recommendedPlan: 'profissional',
@@ -73,7 +74,7 @@ export const MARKETING_SEGMENTS: readonly MarketingSegment[] = [
     plural: 'pizzarias',
     title: 'Cardápio digital para pizzaria, sem comissão por pedido',
     description:
-      'Pedidos de pizza pelo celular com tamanhos, bordas e adicionais, Pix, entrega por bairro e pedidos agendados. Teste 1 mês grátis.',
+      'Pedidos de pizza pelo celular com tamanhos, bordas e adicionais, Pix, entrega por bairro e pedidos agendados. Teste {teste}.',
     intro:
       'Tamanho, borda recheada, sabor e bebida: o cliente escolhe tudo no celular e você recebe o pedido completo, sem ditado no telefone.',
     recommendedPlan: 'profissional',
@@ -118,7 +119,7 @@ export const MARKETING_SEGMENTS: readonly MarketingSegment[] = [
     plural: 'açaiterias e sorveterias',
     title: 'Cardápio digital para açaí e sorvete, sem comissão por pedido',
     description:
-      'O cliente monta o copo de açaí no celular, com complementos e coberturas, e paga no Pix. Mensalidade fixa e 1 mês grátis.',
+      'O cliente monta o copo de açaí no celular, com complementos e coberturas, e paga no Pix. Mensalidade fixa e {teste}.',
     intro:
       'Tamanho do copo, complementos grátis, adicionais pagos e cobertura: o cliente monta o açaí sozinho e você recebe tudo anotado.',
     recommendedPlan: 'essencial',
@@ -162,7 +163,7 @@ export const MARKETING_SEGMENTS: readonly MarketingSegment[] = [
     plural: 'marmitarias e restaurantes',
     title: 'Cardápio digital para marmitaria e restaurante, sem comissão',
     description:
-      'Pedidos de marmita e almoço pelo celular, com pedidos agendados, mesas com QR Code e PDV de balcão. Teste 1 mês grátis.',
+      'Pedidos de marmita e almoço pelo celular, com pedidos agendados, mesas com QR Code e PDV de balcão. Teste {teste}.',
     intro:
       'Almoço tem hora certa. Receba os pedidos antes do meio-dia, organize a produção e atenda salão e entrega no mesmo painel.',
     recommendedPlan: 'profissional',
@@ -207,7 +208,7 @@ export const MARKETING_SEGMENTS: readonly MarketingSegment[] = [
     plural: 'lanchonetes e padarias',
     title: 'Cardápio digital para lanchonete e padaria, sem comissão',
     description:
-      'Encomendas e pedidos pelo celular, com retirada no balcão, Pix e pedidos agendados. Mensalidade fixa e 1 mês grátis.',
+      'Encomendas e pedidos pelo celular, com retirada no balcão, Pix e pedidos agendados. Mensalidade fixa e {teste}.',
     intro:
       'Do café da manhã à encomenda de salgados: o cliente pede pelo link, escolhe a hora de retirar e paga no Pix.',
     recommendedPlan: 'essencial',
@@ -251,7 +252,7 @@ export const MARKETING_SEGMENTS: readonly MarketingSegment[] = [
     plural: 'bares e petiscarias',
     title: 'Cardápio digital para bar e petiscaria, com pedido na mesa',
     description:
-      'Cardápio com QR Code na mesa, pedidos de petiscos para entrega e tela da cozinha. Sem comissão e com 1 mês grátis.',
+      'Cardápio com QR Code na mesa, pedidos de petiscos para entrega e tela da cozinha. Sem comissão e com {teste}.',
     intro:
       'O cliente pede a próxima porção pelo QR Code da mesa, sem esperar o garçom, e a cozinha recebe na hora.',
     recommendedPlan: 'profissional',

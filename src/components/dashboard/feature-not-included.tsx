@@ -2,7 +2,6 @@ import Link from 'next/link';
 import { ArrowUpRight, LockKeyhole } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-import { STORE_PLAN_MONTHLY_PRICE_CENTS } from '@/domain/billing/subscription';
 import {
   featurePlanHint,
   minimumPlanForFeature,
@@ -12,6 +11,7 @@ import {
   STORE_FEATURE_DEFINITIONS,
   type StoreFeatureKey,
 } from '@/domain/entitlements/store-features';
+import { getSiteOffer } from '@/server/queries/site-offer';
 import { getActiveStorePlanOverview } from '@/server/services/store-feature-gate';
 
 /**
@@ -30,9 +30,16 @@ export async function FeatureNotIncluded({
   const definition = STORE_FEATURE_DEFINITIONS[feature];
   const overview = await getActiveStorePlanOverview().catch(() => null);
   const target = minimumPlanForFeature(feature);
-  const currentPrice = overview?.planKey ? STORE_PLAN_MONTHLY_PRICE_CENTS[overview.planKey] : null;
   const canViewPlan = overview?.canViewPlan === true;
-  const hint = canViewPlan ? featurePlanHint(feature, currentPrice) : null;
+  // Sem os preços a tela continua explicando o recurso.
+  const prices = canViewPlan
+    ? await getSiteOffer().then(
+        (offer) => offer.prices,
+        () => null,
+      )
+    : null;
+  const currentPrice = prices && overview?.planKey ? prices[overview.planKey] : null;
+  const hint = prices ? featurePlanHint(feature, currentPrice, prices) : null;
   return (
     <section
       aria-labelledby="feature-not-included-title"

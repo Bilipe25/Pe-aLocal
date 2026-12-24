@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  STORE_PLAN_MONTHLY_PRICE_CENTS,
-  subscriptionAccessEndsAt,
-  trialEndsAtFrom,
-} from '@/domain/billing/subscription';
-import { MARKETING_PLANS } from '@/content/marketing';
+import { subscriptionAccessEndsAt, trialEndsAtFrom } from '@/domain/billing/subscription';
 import {
   evaluateEffectiveStoreAvailability,
   toPublicStoreAvailabilityInput,
@@ -27,17 +22,6 @@ describe('mensalidade da loja', () => {
     expect(trialEndsAt).toEqual(day(30));
     expect(subscriptionAccessEndsAt({ trialEndsAt, paidThrough: null })).toEqual(day(30));
     expect(subscriptionAccessEndsAt({ trialEndsAt, paidThrough: day(60) })).toEqual(day(60));
-  });
-
-  it('preços batem com a página de vendas', () => {
-    const byKey = {
-      essencial: STORE_PLAN_MONTHLY_PRICE_CENTS.ESSENTIAL,
-      profissional: STORE_PLAN_MONTHLY_PRICE_CENTS.PROFESSIONAL,
-      completo: STORE_PLAN_MONTHLY_PRICE_CENTS.COMPLETE,
-    };
-    for (const plan of MARKETING_PLANS) {
-      expect(byKey[plan.slug as keyof typeof byKey]).toBe(plan.monthlyPrice * 100);
-    }
   });
 });
 

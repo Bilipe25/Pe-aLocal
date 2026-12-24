@@ -8,8 +8,10 @@ import {
 } from '@/domain/entitlements/plan-upgrade';
 import { STORE_FEATURE_DEFINITIONS } from '@/domain/entitlements/store-features';
 
+const prices = { ESSENTIAL: 3000, PROFESSIONAL: 4000, COMPLETE: 5000 };
+
 describe('troca de plano pelo lojista', () => {
-  it('aponta o plano mais barato que libera cada recurso', () => {
+  it('aponta o primeiro plano que libera cada recurso', () => {
     expect(minimumPlanForFeature('kds')?.key).toBe('PROFESSIONAL');
     expect(minimumPlanForFeature('pos')?.key).toBe('PROFESSIONAL');
     expect(minimumPlanForFeature('loyalty')?.key).toBe('COMPLETE');
@@ -18,10 +20,10 @@ describe('troca de plano pelo lojista', () => {
   });
 
   it('mostra plano e diferença de preço', () => {
-    expect(featurePlanHint('kds', 3000)).toBe('no Profissional · +R$ 10/mês');
-    expect(featurePlanHint('loyalty', 3000)).toBe('no Completo · +R$ 20/mês');
+    expect(featurePlanHint('kds', 3000, prices)).toBe('no Profissional · +R$ 10/mês');
+    expect(featurePlanHint('loyalty', 3000, prices)).toBe('no Completo · +R$ 20/mês');
     // Plano atual desconhecido (personalizado): mostra o preço cheio.
-    expect(featurePlanHint('kds', null)).toBe('no Profissional · R$ 40/mês');
+    expect(featurePlanHint('kds', null, prices)).toBe('no Profissional · R$ 40/mês');
   });
 
   it('oferece só os planos acima do atual', () => {

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SignupForm } from '@/components/marketing/signup-form';
+import { marketingPlans } from '@/content/marketing';
 import { StoreWelcome } from '@/features/stores/components/store-welcome';
 import { buildSetupSteps } from '@/features/stores/setup-steps';
 import { OrderSimulation } from '@/components/shared/order-simulation';
@@ -13,7 +14,15 @@ describe('primeiros passos do lojista', () => {
     vi.stubGlobal('requestAnimationFrame', () => 1);
     const send = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
     vi.stubGlobal('fetch', send);
-    render(<SignupForm defaultPlan="essencial" />);
+    render(
+      <SignupForm
+        plans={marketingPlans({ ESSENTIAL: 3490, PROFESSIONAL: 5000, COMPLETE: 7990 })}
+        trialDays={15}
+        defaultPlan="essencial"
+      />,
+    );
+    expect(screen.getByText('15 dias grátis, sem cartão')).toBeVisible();
+    expect(screen.getByRole('option', { name: 'Essencial: R$ 34,90/mês' })).toBeVisible();
     const type = (name: string, value: string) =>
       fireEvent.change(screen.getByLabelText(name), { target: { value } });
     const click = (text: RegExp) => fireEvent.click(screen.getByRole('button', { name: text }));
@@ -24,6 +33,7 @@ describe('primeiros passos do lojista', () => {
     type('Plano e preço após o teste', 'completo');
     type('Qual é o seu tipo de negócio?', 'lanchonete-e-padaria');
     click(/Continuar/);
+    expect(screen.getByText('Completo · R$ 79,90/mês após o teste')).toBeVisible();
     type('Seu nome', 'Ana Alves');
     click(/Voltar/);
     expect(screen.getByLabelText('Nome da loja')).toHaveValue('Padaria da Ana');

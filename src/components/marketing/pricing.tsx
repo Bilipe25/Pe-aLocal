@@ -2,12 +2,8 @@
 import { useInteractive } from '@/components/shared/use-interactive';
 import { Check, Plus } from 'lucide-react';
 import Link from 'next/link';
-import {
-  FAQ_ITEMS,
-  MARKETING_PLANS,
-  whatsappLink,
-  WHATSAPP_DEFAULT_MESSAGE,
-} from '@/content/marketing';
+import { faqItems, whatsappLink, WHATSAPP_DEFAULT_MESSAGE } from '@/content/marketing';
+import { formatPlanPrice, formatTrialDays } from '@/domain/billing/site-offer';
 import { useSelection } from './plan-selection';
 import { Container, SectionHeading } from './primitives';
 import { trackMarketingEvent } from '@/lib/marketing/analytics';
@@ -15,18 +11,18 @@ import { SavingsCalculator } from './savings-calculator';
 
 export function Pricing() {
   const interactive = useInteractive();
-  const { plan, select } = useSelection();
+  const { plan, plans, trialDays, select } = useSelection();
   return (
     <section id="precos" className="scroll-mt-20 py-10 lg:py-16" aria-labelledby="precos-title">
       <Container className="max-w-6xl">
         <SectionHeading
           id="precos-title"
           title="Qual plano combina com a sua loja?"
-          description="Teste o plano escolhido por 30 dias. Você só paga se decidir continuar."
+          description={`Teste o plano escolhido por ${formatTrialDays(trialDays)}. Você só paga se decidir continuar.`}
         />
         <fieldset disabled={!interactive} className="mt-6 grid gap-2 lg:grid-cols-3 lg:gap-5">
           <legend className="sr-only">Escolha seu plano</legend>
-          {MARKETING_PLANS.map((p) => (
+          {plans.map((p) => (
             <label
               key={p.slug}
               className="border-border bg-surface has-checked:border-brand-600 has-checked:ring-brand-600 flex cursor-pointer items-start gap-3 rounded-xl border p-4 has-checked:bg-[#fcf0df] has-checked:ring-1 has-focus-visible:outline-2 has-focus-visible:outline-offset-4 lg:p-6"
@@ -37,7 +33,7 @@ export function Pricing() {
                 value={p.slug}
                 checked={p.slug === plan.slug}
                 onChange={() => {
-                  select(p);
+                  select(p.slug);
                   trackMarketingEvent('plan_selected', { plan: p.slug });
                 }}
                 className="accent-brand-600 mt-1 size-5 shrink-0"
@@ -46,7 +42,7 @@ export function Pricing() {
                 <span className="flex flex-wrap items-center justify-between gap-x-2">
                   <strong className="font-display text-xl lg:text-2xl">{p.name}</strong>
                   <span>
-                    <b className="font-mono text-lg">R$ {p.monthlyPrice}</b>
+                    <b className="font-mono text-lg">{formatPlanPrice(p.monthlyPriceCents)}</b>
                     <span className="text-sm">/mês</span>
                   </span>
                 </span>
@@ -62,7 +58,7 @@ export function Pricing() {
             Comparar todos os recursos
           </summary>
           <div className="mb-6 grid gap-6 lg:grid-cols-3">
-            {MARKETING_PLANS.map((p) => (
+            {plans.map((p) => (
               <div key={p.slug}>
                 <h3 className="font-display text-xl font-bold">{p.name}</h3>
                 <p className="my-2 text-sm font-semibold">
@@ -91,7 +87,7 @@ export function Pricing() {
             Testar o {plan.name} grátis →
           </Link>
           <p className="mt-3 text-sm" aria-live="polite">
-            Sem cartão. Depois, R$ {plan.monthlyPrice}/mês.
+            Sem cartão. Depois, {formatPlanPrice(plan.monthlyPriceCents)}/mês.
           </p>
           <p className="text-text-secondary mt-5 text-sm">
             No Pix automático, o Mercado Pago cobra uma taxa. O PedidoLocal não cobra comissão.
@@ -124,6 +120,7 @@ export function Savings() {
 }
 
 export function Faq() {
+  const { trialDays } = useSelection();
   return (
     <section id="duvidas" aria-labelledby="duvidas-title" className="scroll-mt-20 py-10 sm:py-16">
       <Container className="grid gap-6 lg:grid-cols-[0.8fr_1.2fr]">
@@ -143,7 +140,7 @@ export function Faq() {
           }
         />
         <div className="mk-reveal divide-border border-border bg-surface divide-y rounded-2xl border">
-          {FAQ_ITEMS.map((item) => (
+          {faqItems(trialDays).map((item) => (
             <details key={item.question} className="mk-faq group">
               <summary className="hover:bg-surface-secondary/60 flex min-h-14 cursor-pointer items-center justify-between gap-4 px-5 py-4 font-semibold transition-colors focus-visible:outline-offset-[-2px]">
                 {item.question}

@@ -1,10 +1,11 @@
 'use client';
 import Link from 'next/link';
 import { DEMO_STORE_PATH } from '@/content/marketing';
+import { formatPlanPrice, formatTrialDays } from '@/domain/billing/site-offer';
 import { ArrowCta } from './primitives';
 import { useSelection } from './plan-selection';
 export function FinalCta() {
-  const { plan } = useSelection();
+  const { plan, trialDays } = useSelection();
   return (
     <section aria-labelledby="cta-final-title" className="px-5 py-10 sm:px-6 sm:py-16">
       <div className="bg-tinta text-papel relative mx-auto max-w-6xl overflow-hidden rounded-2xl px-6 py-16 text-center sm:px-12 sm:py-20">
@@ -20,8 +21,8 @@ export function FinalCta() {
             Vamos colocar seu cardápio no ar?
           </h2>
           <p className="text-papel/75 mx-auto mt-5 max-w-xl text-lg leading-8">
-            Confirme seu e-mail para testar o {plan.name} por 30 dias, sem cartão. Depois, R${' '}
-            {plan.monthlyPrice}/mês se quiser continuar.
+            Confirme seu e-mail para testar o {plan.name} por {formatTrialDays(trialDays)}, sem
+            cartão. Depois, {formatPlanPrice(plan.monthlyPriceCents)}/mês se quiser continuar.
           </p>
           <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
             <ArrowCta href={`/comecar?plano=${plan.slug}`} trackLocation="cta_final">
