@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   exchangeCodeForSession: vi.fn(),
   ownerBilling: vi.fn(),
   planOverview: vi.fn(),
+  siteOffer: vi.fn(),
   loyaltyFind: vi.fn(),
   redirect: vi.fn((path: string) => {
     throw new Error(`REDIRECT ${path}`);
@@ -61,6 +62,7 @@ vi.mock('@/server/services/store-feature-gate', () => ({
 vi.mock('@/server/services/owner-billing.service', () => ({
   getOwnerBilling: mocks.ownerBilling,
 }));
+vi.mock('@/server/queries/site-offer', () => ({ getSiteOffer: mocks.siteOffer }));
 vi.mock('@/server/database/client', () => ({
   getDb: () => ({ loyaltyProgram: { findFirst: mocks.loyaltyFind } }),
 }));
@@ -88,6 +90,10 @@ beforeEach(() => {
   mocks.role = 'ATTENDANT';
   mocks.verifyOtp.mockResolvedValue({ error: null });
   mocks.exchangeCodeForSession.mockResolvedValue({ error: null });
+  mocks.siteOffer.mockResolvedValue({
+    trialDays: 30,
+    prices: { ESSENTIAL: 3300, PROFESSIONAL: 4400, COMPLETE: 5500 },
+  });
   mocks.login.mockResolvedValue({ user: { id: 'user-1' }, destination: '/dashboard' });
 });
 
@@ -146,7 +152,22 @@ describe('plano nos avisos do painel', () => {
     });
     const { container } = render(await FeatureNotIncluded({ feature: 'kds' }));
     expect(Boolean(screen.queryByRole('link', { name: 'Comparar planos' }))).toBe(canViewPlan);
+    // O valor é o salvo no Super Admin, não um preço fixo no código.
+    expect(/R\$\s44\/mês/.test(container.textContent ?? '')).toBe(canViewPlan);
     expect(/R\$/.test(container.textContent ?? '')).toBe(canViewPlan);
+  });
+
+  it('sem conseguir ler os preços, ainda explica o recurso e não mostra valor', async () => {
+    mocks.siteOffer.mockRejectedValue(new Error('banco fora do ar'));
+    mocks.planOverview.mockResolvedValue({
+      canViewPlan: true,
+      canChangePlan: false,
+      planKey: null,
+      storeName: 'Pizzaria',
+    });
+    const { container } = render(await FeatureNotIncluded({ feature: 'kds' }));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('não está no plano');
+    expect(container.textContent).not.toContain('R$');
   });
 });
 
