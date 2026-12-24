@@ -193,13 +193,17 @@ function OperationHero({
     ? 'Recebendo pedidos'
     : availability?.state === 'PAUSED'
       ? 'Pedidos pausados'
-      : 'Loja fechada';
+      : availability?.state === 'ON_HOLD'
+        ? 'Loja pausada'
+        : 'Loja fechada';
   const statusDetail = open
     ? nextTransition
       ? `fecha ${formatTransition(new Date(nextTransition), store.timeZone)}`
       : null
     : blocked
-      ? availability?.reason
+      ? availability?.state === 'ON_HOLD'
+        ? 'o proprietário vê aqui como voltar'
+        : availability?.reason
       : 'clientes veem o cardápio, mas não pedem';
 
   async function openStore() {

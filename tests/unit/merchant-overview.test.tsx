@@ -188,6 +188,22 @@ describe('visão geral operacional', () => {
     await waitFor(() => expect(mocks.open).toHaveBeenCalledWith('store-1', 2, 'OPEN'));
   });
 
+  it('loja pausada por atraso: a equipe vê um aviso neutro e não consegue abrir', () => {
+    mount({
+      availability: {
+        acceptingOrders: false,
+        state: 'ON_HOLD',
+        reason: 'Loja fechada no momento.',
+        nextTransitionAt: null,
+      },
+      storeStatus: { ...openData.storeStatus!, state: 'ON_HOLD', canChange: false },
+    });
+    expect(screen.getByText('Loja pausada')).toBeInTheDocument();
+    expect(screen.getByText(/o proprietário vê aqui como voltar/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Abrir a loja|Retomar/ })).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/fatura|mensalidade/i);
+  });
+
   it('atualiza a fila pelo mesmo evento da central de pedidos', async () => {
     mount();
     mocks.query.mockImplementation(async (name) => ({

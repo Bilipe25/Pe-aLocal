@@ -2,19 +2,42 @@ import 'server-only';
 
 import type { Prisma } from '@prisma/client';
 
-import { subscriptionAccessEndsAt } from '@/domain/billing/subscription';
-
+import {
+  BILLING_TIME_ZONE,
+  dateToBillingDay,
+  storePauseStartsOn,
+} from '@/domain/billing/invoice-dates';
 import {
   evaluateEffectiveStoreAvailability,
+  storeWallTimeAsUtc,
   toPublicStoreAvailabilityInput,
   type EffectiveStoreAvailability,
   type PublicStoreAvailabilityInput,
   type StoreAvailabilityInput,
 } from '@/features/stores/availability';
 import { schedulingSettingsFromRow } from '@/features/stores/scheduling';
+import { getDb } from '@/server/database/client';
+import { toAutoPause } from '@/server/services/store-billing-transaction';
 import { getStoreReadinessStateForTenant } from '@/server/services/store-readiness.service';
 
-type AvailabilityClient = Pick<Prisma.TransactionClient, 'store'>;
+type AvailabilityClient = Pick<Prisma.TransactionClient, 'store' | 'platformBillingSettings'>;
+
+/**
+ * Início da pausa por mensalidade atrasada. Lido a cada pedido, dentro da mesma
+ * transação: não depende da tarefa agendada nem de cache. Loja sem atraso não
+ * paga consulta a mais.
+ */
+async function getOnHoldFrom(pausesOn: Date | null | undefined, client?: AvailabilityClient) {
+  if (!pausesOn) return null;
+  const settings = await (client ?? getDb()).platformBillingSettings.findUnique({
+    where: { id: 'default' },
+    select: { autoPauseEnabled: true, autoPauseEnabledOn: true },
+  });
+  const startsOn = settings
+    ? storePauseStartsOn(dateToBillingDay(pausesOn), toAutoPause(settings))
+    : null;
+  return startsOn ? storeWallTimeAsUtc(startsOn, '00:00', BILLING_TIME_ZONE).toISOString() : null;
+}
 
 export async function getEffectiveStoreAvailabilityForTenant(
   tenantId: string,
@@ -38,7 +61,7 @@ export async function getStoreAvailabilityStateForTenant(
 
   const input: StoreAvailabilityInput = {
     tenantStatus: snapshot.tenant.status,
-    billingLockedAt: subscriptionAccessEndsAt(snapshot.subscription ?? null)?.toISOString() ?? null,
+    onHoldFrom: await getOnHoldFrom(snapshot.subscription?.pausesOn, options.client),
     storeStatus: snapshot.status,
     isActive: snapshot.isActive,
     isReady: readiness.isReady,

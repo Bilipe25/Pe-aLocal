@@ -69,6 +69,17 @@ describe('StoreClosedBanner', () => {
     expect(screen.getByText('Fechada agora')).toBeVisible();
   });
 
+  it('loja pausada por atraso aparece só como fechada para o cliente', () => {
+    render(
+      <StoreClosedBanner availability={availability('ON_HOLD', 'Loja fechada no momento.')} />,
+    );
+
+    expect(screen.getByText('Loja fechada no momento.')).toBeVisible();
+    expect(screen.getByRole('status')).not.toHaveTextContent(
+      /fatura|mensalidade|pagamento|pausad/i,
+    );
+  });
+
   it('renderiza aviso para tenant ou loja inativa', () => {
     render(
       <StoreClosedBanner

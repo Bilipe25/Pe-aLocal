@@ -207,6 +207,48 @@ export function buildMerchantDiningRequestNotification(input: {
   } as const;
 }
 
+/**
+ * Aviso da mensalidade do PedidoLocal para o dono. Abre a fatura, que vale para
+ * qualquer loja dele; o teste, sem fatura, abre "Plano e cobrança".
+ */
+export function buildMerchantBillingNotification(input: {
+  origin: string;
+  storeId: string;
+  storeName: string;
+  invoiceId: string | null;
+  title: string;
+  body: string;
+}) {
+  const relativeUrl = input.invoiceId
+    ? `/dashboard/plan/invoices/${input.invoiceId}`
+    : '/dashboard/plan';
+  const tag = `pedidolocal-billing-${input.storeId}`;
+  return {
+    topic: `pl-billing-${input.storeId.slice(0, 18)}`,
+    payload: {
+      web_push: 8030,
+      notification: {
+        title: input.title.slice(0, 120),
+        body: `${input.storeName} • ${input.body}`.slice(0, 200),
+        navigate: new URL(relativeUrl, input.origin).toString(),
+        icon: new URL('/pwa/painel-icon-v1-192.png', input.origin).toString(),
+        tag,
+        lang: 'pt-BR',
+        dir: 'ltr',
+        renotify: true,
+        requireInteraction: false,
+      },
+      pedidolocal: {
+        schemaVersion: 1,
+        audience: 'merchant',
+        type: 'billing',
+        relativeUrl,
+        tag,
+      },
+    },
+  } as const;
+}
+
 /** Aviso de alerta de pagamento online; abre a tela de Pagamentos da loja. */
 export function buildMerchantPrintingStoppedNotification(input: {
   origin: string;

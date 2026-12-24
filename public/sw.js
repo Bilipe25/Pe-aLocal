@@ -78,6 +78,13 @@ function validPaymentAlertPath(target) {
   return Boolean(match && validUuid(match[1]) && !target.search);
 }
 
+function validBillingTarget(target) {
+  if (target.search) return false;
+  if (target.pathname === '/dashboard/plan') return true;
+  const match = /^\/dashboard\/plan\/invoices\/([^/]+)$/.exec(target.pathname);
+  return Boolean(match && validUuid(match[1]));
+}
+
 function validDiningRoomTarget(target) {
   return (
     target.pathname === '/dashboard/dining-room/open' &&
@@ -91,6 +98,7 @@ function validMerchantTarget(target, type) {
     return target.pathname === '/dashboard/orders' && !target.search;
   }
   if (type === 'payment-alert') return validPaymentAlertPath(target);
+  if (type === 'billing') return validBillingTarget(target);
   if (type === 'dining-request') return validDiningRoomTarget(target);
   if (type !== 'new-order' || target.pathname !== '/dashboard/orders/open') return false;
   return (
@@ -209,7 +217,9 @@ self.addEventListener('notificationclick', (event) => {
                   ? 'payment-alert'
                   : validDiningRoomTarget(target)
                     ? 'dining-request'
-                    : 'test',
+                    : validBillingTarget(target)
+                      ? 'billing'
+                      : 'test',
             )
           : target.pathname === '/' || validTrackingPath(target.pathname);
       if (target.origin !== self.location.origin || !validTarget) return;

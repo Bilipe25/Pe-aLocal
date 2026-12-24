@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { copyText } from '@/lib/copy-text';
 import { downloadBlob, downloadQrPng, qrSvg, safeFilename } from '@/lib/qr/qr-download';
 import { cn } from '@/lib/utils';
 
@@ -15,30 +16,6 @@ interface StoreShareCardProps {
   /** `compact`: só os botões, para o menu do celular. */
   variant?: 'settings' | 'card' | 'compact' | 'overview';
   className?: string;
-}
-
-async function copyText(value: string) {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(value);
-      return;
-    } catch {
-      // A permissão de clipboard pode estar indisponível neste navegador.
-    }
-  }
-  // Navegadores sem Clipboard API (ou fora de https).
-  const textarea = document.createElement('textarea');
-  textarea.value = value;
-  textarea.setAttribute('readonly', '');
-  textarea.style.position = 'fixed';
-  textarea.style.opacity = '0';
-  document.body.appendChild(textarea);
-  textarea.select();
-  try {
-    if (!document.execCommand('copy')) throw new Error('Clipboard indisponível');
-  } finally {
-    textarea.remove();
-  }
 }
 
 /** Link público do cardápio com copiar, abrir e QR Code para imprimir. */

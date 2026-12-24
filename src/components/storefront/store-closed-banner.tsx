@@ -13,7 +13,7 @@ const STATUS_TITLE: Record<
   MANUALLY_CLOSED: { label: 'Fechada agora', icon: AlertTriangle, tone: 'warning' },
   PAUSED: { label: 'Pedidos pausados', icon: PauseCircle, tone: 'warning' },
   TENANT_SUSPENDED: { label: 'Temporariamente indisponível', icon: AlertTriangle, tone: 'warning' },
-  BILLING_LOCKED: { label: 'Temporariamente indisponível', icon: AlertTriangle, tone: 'warning' },
+  ON_HOLD: { label: 'Fechada agora', icon: AlertTriangle, tone: 'warning' },
   STORE_INACTIVE: { label: 'Temporariamente indisponível', icon: AlertTriangle, tone: 'warning' },
   NOT_READY: { label: 'Em preparação', icon: Info, tone: 'info' },
 };

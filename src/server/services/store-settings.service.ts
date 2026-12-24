@@ -44,6 +44,8 @@ export interface StoreConfigurationMutationResult {
 
 export interface StorePageCapabilities {
   viewPlan: boolean;
+  /** Faturas do PedidoLocal: só o proprietário. */
+  viewBilling: boolean;
   viewGeneral: boolean;
   editGeneral: boolean;
   viewAddress: boolean;
@@ -65,6 +67,7 @@ export interface StorePageCapabilities {
 export function getStorePageCapabilities(access: TenantAccess): StorePageCapabilities {
   return {
     viewPlan: hasTenantPermission(access, Permission.VIEW_STORE_PLAN),
+    viewBilling: access.tenantRole === 'OWNER',
     viewGeneral: hasTenantPermission(access, Permission.VIEW_STORE_GENERAL),
     editGeneral: hasTenantPermission(access, Permission.EDIT_STORE_GENERAL),
     viewAddress: hasTenantPermission(access, Permission.VIEW_STORE_ADDRESS),

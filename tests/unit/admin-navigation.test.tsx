@@ -36,4 +36,11 @@ describe('AdminNavigation', () => {
     );
     expect(screen.getByRole('link', { name: 'Visão geral' })).not.toHaveAttribute('aria-current');
   });
+
+  it('mostra quantas faturas esperam conferência', () => {
+    const { rerender } = render(<AdminNavigation toReview={2} />);
+    expect(screen.getByRole('link', { name: /Cobranças\s*, 2 para conferir/ })).toBeInTheDocument();
+    rerender(<AdminNavigation toReview={0} />);
+    expect(screen.getByRole('link', { name: 'Cobranças' })).toBeInTheDocument();
+  });
 });

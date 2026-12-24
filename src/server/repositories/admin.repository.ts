@@ -70,7 +70,13 @@ export async function countTrialOutcomes(now = new Date()) {
   const since = new Date(now.getTime() - 90 * 86400000);
   const trials = { createdAt: { gte: since, lte: now }, trialEndsAt: { not: null } };
   const ended = { ...trials, trialEndsAt: { lte: now } };
-  const paid = { lastPaymentAt: { not: null } };
+  // `lastPaymentAt` é do registro anterior às faturas.
+  const paid = {
+    OR: [
+      { lastPaymentAt: { not: null } },
+      { store: { invoices: { some: { status: 'PAID' as const } } } },
+    ],
+  };
   const [started, delivered, paying, finished, converted] = await Promise.all([
     db.storeSubscription.count({ where: trials }),
     db.storeSubscription.count({
@@ -172,11 +178,8 @@ export async function getTenantSupportDetails(tenantId: string) {
           entitlement: true,
           subscription: {
             select: {
-              planKey: true,
-              monthlyPriceCents: true,
-              trialEndsAt: true,
-              paidThrough: true,
-              lastPaymentAt: true,
+              billingSituation: true,
+              trialEndsOn: true,
             },
           },
         },

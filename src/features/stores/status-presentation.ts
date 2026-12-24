@@ -6,7 +6,7 @@ const EFFECTIVE_STATUS_MAP = {
   MANUALLY_CLOSED: { label: 'Fechada manualmente' },
   PAUSED: { label: 'Pedidos pausados' },
   TENANT_SUSPENDED: { label: 'Indisponível' },
-  BILLING_LOCKED: { label: 'Mensalidade vencida' },
+  ON_HOLD: { label: 'Loja pausada' },
   STORE_INACTIVE: { label: 'Unidade inativa' },
   NOT_READY: { label: 'Configuração incompleta' },
 };

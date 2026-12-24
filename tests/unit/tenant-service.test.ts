@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   settingsCreate: vi.fn(),
   entitlementCreate: vi.fn(),
   auditCreate: vi.fn(),
+  subscriptionCreate: vi.fn(),
+  billingEventCreate: vi.fn(),
 }));
 
 vi.mock('@/server/auth', () => ({ requireSuperAdmin: mocks.requireSuperAdmin }));
@@ -43,6 +45,12 @@ vi.mock('@/server/database/client', () => {
     storeSettings: { create: mocks.settingsCreate },
     storeEntitlement: { create: mocks.entitlementCreate },
     auditLog: { create: mocks.auditCreate },
+    storeSubscription: { create: mocks.subscriptionCreate },
+    storeBillingEvent: { create: mocks.billingEventCreate },
+    platformBillingSettings: {
+      findUniqueOrThrow: async () => ({ trialDays: 30, firstInvoiceDays: 3 }),
+    },
+    platformPlan: { findFirst: async () => ({ id: 'monthly' }) },
     $queryRaw: mocks.queryRaw,
   };
   return {
@@ -60,6 +68,7 @@ const validTenant = {
   ownerPassword: 'SenhaInicial123',
   storeName: 'Burger do Zé Centro',
   storeSlug: 'burger-do-ze-centro',
+  billingSituation: 'TRIAL',
 };
 
 function uniqueViolation(target: string[]) {
@@ -100,7 +109,7 @@ describe('cadastro administrativo de estabelecimentos', () => {
 
     await expect(createTenantWithOwner(validTenant)).rejects.toBeInstanceOf(AuthorizationError);
     await expect(
-      createStoreForTenant('tenant-1', { name: 'Loja', slug: 'loja' }),
+      createStoreForTenant('tenant-1', { name: 'Loja', slug: 'loja', billingSituation: 'TRIAL' }),
     ).rejects.toThrow();
     await expect(
       addTenantMember('tenant-1', { name: 'Ana', email: 'ana@x.com', role: 'MANAGER' }),
@@ -200,11 +209,19 @@ describe('cadastro administrativo de estabelecimentos', () => {
   it('cria loja adicional somente para estabelecimento existente', async () => {
     mocks.tenantFindUnique.mockResolvedValueOnce(null);
     await expect(
-      createStoreForTenant('tenant-404', { name: 'Filial', slug: 'filial' }),
+      createStoreForTenant('tenant-404', {
+        name: 'Filial',
+        slug: 'filial',
+        billingSituation: 'EXEMPT',
+      }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
     await expect(
-      createStoreForTenant('tenant-1', { name: 'Filial Norte', slug: 'Filial-Norte' }),
+      createStoreForTenant('tenant-1', {
+        name: 'Filial Norte',
+        slug: 'Filial-Norte',
+        billingSituation: 'EXEMPT',
+      }),
     ).resolves.toEqual({ storeId: 'store-1' });
     expect(mocks.storeCreate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -212,6 +229,10 @@ describe('cadastro administrativo de estabelecimentos', () => {
       }),
     );
     expect(auditEntities()).toEqual(['Store']);
+    expect(mocks.subscriptionCreate.mock.calls[0]![0].data).toMatchObject({
+      storeId: 'store-1',
+      billingSituation: 'EXEMPT',
+    });
   });
 });
 

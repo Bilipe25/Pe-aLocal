@@ -41,6 +41,9 @@ export function getClosedNotice(
   if (availability.state === 'PAUSED') {
     return 'Os pedidos estão pausados. Volte em alguns minutos.';
   }
+  if (availability.state === 'ON_HOLD') {
+    return 'Loja fechada no momento. Você pode ver o cardápio.';
+  }
   return 'A loja não está recebendo pedidos agora. Você pode ver o cardápio.';
 }
 

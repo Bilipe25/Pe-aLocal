@@ -18,6 +18,10 @@ import { unavailableEntitlementFields } from '@/domain/entitlements/availability
 import { resolveStorePlanEntitlement, type StorePlanKey } from '@/domain/entitlements/plans';
 import { getEntitlementEnvironmentAvailability } from '@/server/services/entitlement-availability';
 import { overridesToMemberColumns } from '@/server/permissions';
+import {
+  startStoreBilling,
+  type InitialBillingSituation,
+} from '@/server/services/store-billing-transaction';
 import { lockTeam } from '@/server/services/team.service';
 
 // =============================================================================
@@ -148,7 +152,9 @@ export async function createStoreRecords(
     slug: string;
     actorUserId: string;
     plan: StorePlanKey;
+    billingSituation: InitialBillingSituation;
     origin?: ProvisioningOrigin;
+    now?: Date;
   },
 ) {
   await assertSlugAvailable(tx, data.slug);
@@ -196,6 +202,16 @@ export async function createStoreRecords(
       },
     },
   });
+  await startStoreBilling(
+    tx,
+    { tenantId: data.tenantId, storeId: store.id },
+    {
+      situation: data.billingSituation,
+      plan: data.plan,
+      actorId: data.actorUserId,
+      now: data.now ?? new Date(),
+    },
+  );
 
   return store;
 }
@@ -328,6 +344,7 @@ export async function createTenantWithOwner(input: unknown) {
           name: data.storeName,
           slug: data.storeSlug,
           plan: data.storePlan,
+          billingSituation: data.billingSituation,
           actorUserId: session.userId,
         });
 
@@ -354,6 +371,7 @@ export async function createStoreForTenant(tenantId: string, input: unknown) {
         name: data.name,
         slug: data.slug,
         plan: data.plan,
+        billingSituation: data.billingSituation,
         actorUserId: session.userId,
       });
       return { storeId: store.id };

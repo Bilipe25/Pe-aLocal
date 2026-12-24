@@ -6,6 +6,7 @@ import { Suspense } from 'react';
 import { DashboardOverview } from '@/components/dashboard/dashboard-overview';
 import { MerchantOverview } from '@/components/dashboard/merchant-overview';
 import { OverviewSkeleton } from '@/components/dashboard/overview-skeleton';
+import { StorePausedScreen } from '@/features/billing/components/store-paused-screen';
 import { StoreWelcome } from '@/features/stores/components/store-welcome';
 import {
   getActiveOrderCountsAction,
@@ -24,6 +25,7 @@ import {
 import { isAiAvailable } from '@/server/services/ai-assistant.service';
 import { readSavedDailySummary } from '@/server/services/ai-insights.service';
 import { getActiveStoreContext } from '@/server/services/store-context.service';
+import { getOwnerBillingNotice } from '@/server/services/owner-billing.service';
 import { getStoreOverview } from '@/server/services/store-settings.service';
 import { getDashboardReviewSummary } from '@/server/services/order-review.service';
 import { countOpenStorePaymentAlerts } from '@/server/services/payment-provider-alert-query.service';
@@ -46,6 +48,20 @@ export default async function DashboardPage({
   const activeStore = await getActiveStoreContext();
   if (!activeStore) redirect('/dashboard/stores');
   const overview = await getStoreOverview(activeStore.store.id).catch(() => null);
+  // Pausada por fatura atrasada: o dono vê como pagar; o resto do painel continua
+  // acessível pelo menu, para terminar os pedidos já recebidos.
+  if (overview?.availability.state === 'ON_HOLD' && tenantRole === 'OWNER') {
+    const notice = await getOwnerBillingNotice(activeStore.store.id);
+    if (notice?.kind === 'PAUSED' && notice.invoice) {
+      return (
+        <StorePausedScreen
+          storeName={notice.storeName}
+          invoice={notice.invoice}
+          today={notice.today}
+        />
+      );
+    }
+  }
   const firstVisit = (await searchParams)['boas-vindas'] === '1';
   return (
     <Suspense fallback={<OverviewSkeleton availability={overview?.availability} />}>
