@@ -1,6 +1,7 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
+import { useStops } from '@/features/deliveries/components/courier-office';
 import { Bike } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -16,6 +17,7 @@ import type { OrderDetailsDTO } from '@/types/order-query';
 export function OrderCourierRow({ order, storeId }: { order: OrderDetailsDTO; storeId: string }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const stop = useStops(storeId).data?.find((s) => s.orderId === order.id);
   const canAssign = Boolean(order.allowedActions.assignCourier);
   const { couriers } = useCouriers(storeId, canAssign);
   const courier = order.courier ?? null;
@@ -55,6 +57,17 @@ export function OrderCourierRow({ order, storeId }: { order: OrderDetailsDTO; st
         <p className="text-text-primary mt-0.5 font-medium wrap-anywhere">
           {courier?.name ?? 'Sem entregador'}
         </p>
+        {stop && (
+          <p>
+            Desde {new Date(stop.assignedAt).toLocaleString('pt-BR')}{' '}
+            {stop.dueAt ? '· Confirmando entrega' : ''}
+          </p>
+        )}
+        {stop?.issue && (
+          <p role="alert" className="text-destructive font-bold">
+            Problema na entrega · {stop.issue} {stop.note}
+          </p>
+        )}
       </div>
       {canChoose || (canAssign && courier) ? (
         <>

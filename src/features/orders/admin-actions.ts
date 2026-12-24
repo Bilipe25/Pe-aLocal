@@ -42,7 +42,7 @@ import type {
   OrderMutationContext,
   OrderStatusMutationResult,
 } from '@/server/services/order-mutation.types';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { dispatchCommittedOrderEvents } from '@/server/services/order-event-dispatch.service';
 import { addOrderInternalNote } from '@/server/services/order-internal-note.service';
 
@@ -98,6 +98,12 @@ async function publishMutation(
   publishOrder: boolean,
   notifyCustomer = true,
 ): Promise<boolean> {
+  if (result.status === 'READY') {
+    const shifts = await getDb().courierShift.findMany({
+      where: { storeId: result.storeId, closedAt: null, requestedAt: null },
+    });
+    await Promise.allSettled(shifts.map((s) => notifyCourierDeliveries(s.tenantId, s.userId)));
+  }
   if (result.courier) {
     await notifyCourierDeliveries(result.courier.tenantId, result.courier.userId);
   }
@@ -246,7 +252,7 @@ export async function completeOrderAction(
     input,
     Permission.COMPLETE_ORDERS,
     workflowService.completeOrder,
-    orderStatusInputSchema,
+    orderStatusInputSchema.extend({ cashHolder: z.enum(['store', 'courier']).optional() }),
   );
 }
 

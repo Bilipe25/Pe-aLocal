@@ -1,3 +1,4 @@
+import { IncidentAlerts } from '@/features/deliveries/components/courier-office';
 import { redirect } from 'next/navigation';
 import { dehydrate, HydrationBoundary, QueryClient } from '@tanstack/react-query';
 
@@ -45,6 +46,7 @@ export default async function OrdersPage() {
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
+      <IncidentAlerts storeId={context.store.id} />
       <OrdersPanel
         storeId={context.store.id}
         storeName={context.store.name}

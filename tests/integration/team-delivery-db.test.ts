@@ -318,4 +318,226 @@ describe.skipIf(!databaseUrl)('cozinha e entregas no banco', { timeout: 15_000 }
     }
     await expect(listAccessibleStores()).rejects.toMatchObject({ statusCode: 403 });
   });
+  const { operate } = await import('@/server/services/courier-operation');
+  const { finalizeDue } = await import('@/server/services/courier-completion');
+  const { courierView } = await import('@/server/services/courier-view');
+  const scope = (userId = bia.id) => ({ ...shop, userId });
+  const act = (
+    body: import('@/features/deliveries/commands').Command,
+    userId = bia.id,
+    id = randomUUID(),
+  ) => operate(db, scope(userId), 'Teste', { body, id, storeId: shop.storeId });
+  async function pilot() {
+    await act(
+      { kind: 'configure', enabled: true, members: [bia.id, leo.id], fee: 500 },
+      attendant.id,
+    );
+    await Promise.all([bia, leo].map((w) => act({ kind: 'open', initial: 10000 }, w.id)));
+  }
+  async function take(method: PaymentMethodType = 'CASH', status: PaymentStatus = 'PENDING') {
+    const o = await readyOrder({ method, status });
+    await act({ kind: 'take', orders: [o] });
+    const card = (await courierView(db, scope())).route.find((r) => r.id === o.id)!;
+    return { orderId: o.id, assignedAt: card.assignedAt, version: card.version };
+  }
+  async function expire(orderId: string) {
+    await db.courierStop.update({
+      where: { orderId },
+      data: { dueAt: new Date(Date.now() - 1000) },
+    });
+    await Promise.all([finalizeDue(db, scope()), finalizeDue(db, scope())]);
+  }
+  it('disputa real, sem retirada parcial, e isolamento de loja e entregador', async () => {
+    await pilot();
+    const o = await readyOrder();
+    const attempts = await Promise.allSettled(
+      [bia, leo].map((w) => act({ kind: 'take', orders: [o] }, w.id)),
+    );
+    expect(attempts.filter((a) => a.status === 'fulfilled')).toHaveLength(1);
+    expect(String(attempts.find((a) => a.status === 'rejected')?.reason)).toContain(
+      'Outro entregador',
+    );
+    const owner = (await reload(o.id)).courierId!;
+    const rival = owner === bia.id ? leo.id : bia.id;
+    expect((await courierView(db, scope(rival))).route).toHaveLength(0);
+    const other = await createShop();
+    await expect(courierView(db, { ...other, userId: owner })).rejects.toThrow();
+    const second = await readyOrder();
+    await expect(act({ kind: 'take', orders: [second, o] }, rival)).rejects.toThrow();
+    expect((await reload(second.id)).status).toBe('READY');
+  });
+  it.each([
+    ['CASH', 6000, 5000],
+    ['CASH', 5000, 5000],
+    ['CARD_ON_DELIVERY', null, 0],
+    ['PIX', null, 0],
+    [null, null, 0],
+  ] as const)('recebe %s com %s, desfaz e reenvia sem duplicar', async (method, tendered, cash) => {
+    await pilot();
+    const target = await take('CASH', method ? 'PENDING' : 'PAID');
+    const body = { ...target, kind: 'deliver' as const, method, tendered, total: 5000 };
+    if (method === 'CASH') await expect(act({ ...body, tendered: 100 })).rejects.toThrow();
+    const first = randomUUID();
+    await act(body, bia.id, first);
+    expect((await reload(target.orderId)).status).toBe('OUT_FOR_DELIVERY');
+    await act({ kind: 'undo', orderId: target.orderId, pendingId: first });
+    const id = randomUUID();
+    await Promise.all([act(body, bia.id, id), act(body, bia.id, id)]);
+    await expire(target.orderId);
+    const saved = await reload(target.orderId);
+    expect(saved.status).toBe('DELIVERED');
+    expect(saved.paymentStatus).toBe('PAID');
+    if (method) expect(saved.payment?.confirmedBy).toBe(bia.id);
+    const view = await courierView(db, scope());
+    expect(view.done).toHaveLength(1);
+    expect(view.done[0]).toMatchObject({ cash, fee: 500, method });
+    expect(JSON.stringify(view)).not.toContain('Rua das Flores');
+    expect(
+      (await db.courierReceipt.findUniqueOrThrow({ where: { orderId: target.orderId } })).returned,
+    ).toBe(tendered === null ? null : tendered - 5000);
+  });
+  it('ocorrência, nova tentativa, troca, cancelamento e reenvio atrasado', async () => {
+    await pilot();
+    const target = await take();
+    const body = {
+      ...target,
+      kind: 'issue' as const,
+      reason: 'Ninguém atendeu' as const,
+      note: 'Portão fechado',
+    };
+    await act(body);
+    expect((await reload(target.orderId)).status).toBe('OUT_FOR_DELIVERY');
+    await act({ ...target, kind: 'resolve', choice: 'retry' }, attendant.id);
+    await expect(act(body)).rejects.toThrow();
+    expect(
+      (await actions.assignCourierAction({ orderId: target.orderId, courierId: leo.id })).success,
+    ).toBe(true);
+    expect((await courierView(db, scope())).route).toHaveLength(0);
+    as(await person('Dono', 'OWNER'));
+    const result = await actions.cancelOrderAction({
+      orderId: target.orderId,
+      expectedVersion: 2,
+      reasonCode: 'OTHER',
+      note: 'Pedido cancelado pelo cliente',
+    });
+    expect(result.success).toBe(true);
+    expect((await courierView(db, scope(leo.id))).route).toHaveLength(0);
+  });
+  it.each([10000, 9700])('acerto imutável após meia-noite com %i', async (amount) => {
+    await pilot();
+    const shiftId = (await courierView(db, scope())).shift!.id;
+    await db.courierShift.update({
+      where: { id: shiftId },
+      data: { startedAt: new Date(Date.now() - 86400000) },
+    });
+    await act({ kind: 'close', shiftId });
+    const body = { kind: 'settle' as const, shiftId, amount, note: '' };
+    if (amount !== 10000) await expect(act(body, attendant.id)).rejects.toThrow();
+    await act({ ...body, note: 'Conferência da loja' }, attendant.id);
+    await expect(act(body, attendant.id)).rejects.toThrow();
+    await expect(
+      db.courierSettlement.updateMany({ where: { shiftId }, data: { amount: 0 } }),
+    ).rejects.toThrow();
+    await act({ kind: 'adjust', shiftId, amount: 100, note: 'Correção' }, attendant.id);
+  });
+  it.each(['store', 'courier'] as const)(
+    'a loja precisa identificar onde ficou o dinheiro (%s)',
+    async (cashHolder) => {
+      await pilot();
+      const target = await take();
+      const input = { orderId: target.orderId, expectedVersion: 1 };
+      expect((await actions.completeOrderAction(input)).success).toBe(false);
+      expect((await actions.completeOrderAction({ ...input, cashHolder })).success).toBe(true);
+      const view = await courierView(db, scope());
+      expect(view.done[0]?.cash).toBe(cashHolder === 'store' ? 0 : 5000);
+    },
+  );
+  it('pausa remove acesso, libera os pedidos e preserva acerto', async () => {
+    await pilot();
+    const target = await take();
+    const { updateTeamMember } = await import('@/server/services/team.service');
+    const member = await db.tenantMember.findFirstOrThrow({ where: { userId: bia.id } });
+    as(await person('Dono', 'OWNER'));
+    await updateTeamMember(shop.tenantId, member.id, { isActive: false });
+    await expect(courierView(db, scope())).rejects.toThrow();
+    expect((await reload(target.orderId)).courierId).toBeNull();
+    expect(
+      await db.courierShift.count({ where: { userId: bia.id, requestedAt: { not: null } } }),
+    ).toBe(1);
+  });
+  it('mantém privacidade na cozinha, bloqueia Pix online e turno com entrega aberta', async () => {
+    await pilot();
+    const kitchen = await readyOrder();
+    await db.order.update({ where: { id: kitchen.id }, data: { status: 'PREPARING' } });
+    const target = await take('PIX');
+    await db.payment.update({
+      where: { orderId: target.orderId },
+      data: { provider: 'MERCADO_PAGO' },
+    });
+    const view = await courierView(db, scope());
+    expect(Object.keys(view.kitchen[0]!).sort()).toEqual(['number', 'region', 'since']);
+    await expect(
+      act({ ...target, kind: 'deliver', tendered: null, total: 5000, method: 'PIX' }),
+    ).rejects.toThrow();
+    await expect(act({ kind: 'close', shiftId: view.shift!.id })).rejects.toThrow();
+  });
+  it('retirada da loja, reordenação, retorno e guarda da outra entrega', async () => {
+    await pilot();
+    const first = await take();
+    const second = await take();
+    await act({ kind: 'sort', orders: [second.orderId, first.orderId] });
+    expect((await courierView(db, scope())).route[0]?.id).toBe(second.orderId);
+    await act({ ...first, kind: 'issue', reason: 'Não achei o endereço', note: '' });
+    await act({ ...first, kind: 'resolve', choice: 'return' }, attendant.id);
+    const stopped = (await courierView(db, scope())).route.find((a) => a.id === first.orderId)!;
+    await act(
+      { ...first, assignedAt: stopped.assignedAt, kind: 'resolve', choice: 'received' },
+      attendant.id,
+    );
+    expect((await courierView(db, scope())).route).toHaveLength(1);
+    expect((await reload(first.orderId)).courierId).toBeNull();
+  });
+  it('isola lojas do mesmo dono e permite só um turno por usuário', async () => {
+    await pilot();
+    const { tenantId } = shop;
+    const other = await db.store.create({
+      data: { tenantId, name: 'Outra unidade', slug: 'u-' + randomUUID() },
+    });
+    const otherScope = { tenantId, storeId: other.id, userId: bia.id };
+    await expect(courierView(db, otherScope)).rejects.toThrow();
+    const order = await readyOrder({ in: { tenantId, storeId: other.id } });
+    const { transitionOrderInTransaction } =
+      await import('@/server/services/order-workflow.service');
+    await expect(
+      db.$transaction((tx) =>
+        transitionOrderInTransaction(
+          tx,
+          {
+            ...otherScope,
+            userId: attendant.id,
+            userName: 'Ana',
+            canConfirmPayment: false,
+            canRefundPayment: false,
+          },
+          { orderId: order.id, expectedVersion: 0 },
+          'OUT_FOR_DELIVERY',
+          bia.id,
+        ),
+      ),
+    ).rejects.toThrow('outra loja');
+    await operate(db, { ...otherScope, userId: attendant.id }, 'Ana', {
+      storeId: other.id,
+      id: randomUUID(),
+      body: { kind: 'configure', enabled: true, fee: null, members: [bia.id] },
+    });
+    await expect(
+      operate(db, otherScope, 'Bia', {
+        storeId: other.id,
+        id: randomUUID(),
+        body: { kind: 'open', initial: 0 },
+      }),
+    ).rejects.toThrow('turno aberto');
+    expect((await courierView(db, otherScope)).ready).toEqual([]);
+    await expect(act({ kind: 'take', orders: [order] })).rejects.toThrow();
+  });
 });

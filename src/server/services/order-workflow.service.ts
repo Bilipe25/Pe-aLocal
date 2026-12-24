@@ -28,7 +28,13 @@ import {
   OrderPaymentConsistencyError,
   OrderUndoNotAllowedError,
 } from '@/server/errors';
-import { requireActiveCourier } from './courier.service';
+import {
+  activeMember as requireActiveCourier,
+  assignStop,
+  recordDelivery,
+  lockStore,
+  program,
+} from './courier-ledger';
 import * as orderAudit from './order-audit.service';
 import { appendOrderOutboxEvent } from './order-outbox.service';
 import { appendPaymentStatusHistory } from './order-payment-history.service';
@@ -245,6 +251,11 @@ export async function transitionOrderInTransaction(
   assertOrderTransition(order, targetStatus);
   const courier = courierId ? await requireActiveCourier(tx, context.tenantId, courierId) : null;
 
+  if (order.modality === 'DELIVERY') {
+    if (targetStatus === 'OUT_FOR_DELIVERY' && courier)
+      await assignStop(tx, context, order.id, courier.id);
+    if (targetStatus === 'DELIVERED') await recordDelivery(tx, context, order);
+  }
   const changedAt = new Date();
   const confirmPaymentOnCompletion =
     targetStatus === 'DELIVERED' &&
@@ -456,9 +467,16 @@ export function dispatchOrder(
 
 export function completeOrder(
   context: OrderMutationContext,
-  input: OrderVersionInput,
+  input: OrderVersionInput & Pick<OrderMutationContext, 'cashHolder'>,
 ): Promise<OrderStatusMutationResult> {
-  return transitionOrder(context, input, 'DELIVERED');
+  return transitionOrder(
+    {
+      ...context,
+      cashHolder: input.cashHolder,
+    },
+    input,
+    'DELIVERED',
+  );
 }
 
 export function cancelOrder(
@@ -476,6 +494,10 @@ export async function cancelOrderInTransaction(
   const order = await getOrderSnapshot(tx, context, input.orderId);
   assertExpectedVersion(order, input.expectedVersion);
   assertOrderTransition(order, 'CANCELLED');
+  if (order.modality === 'DELIVERY' && order.courierId && (await program(tx, context))) {
+    await lockStore(tx, context);
+    await tx.courierStop.deleteMany({ where: { orderId: order.id } });
+  }
 
   if (order.paymentStatus === 'PAID') {
     throw new BusinessRuleError('Um pedido pago precisa ser reembolsado antes do cancelamento.');
@@ -696,6 +718,8 @@ export async function undoLastOrderTransition(
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
     const previousStatus = REVERSIBLE_TRANSITIONS[order.status];
+    if (order.status === 'OUT_FOR_DELIVERY' && order.courierId)
+      await assignStop(tx, context, order.id, null);
     const isRecent = latestChange
       ? Date.now() - latestChange.createdAt.getTime() <= UNDO_WINDOW_MS
       : false;

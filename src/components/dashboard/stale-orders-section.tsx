@@ -1,5 +1,6 @@
 'use client';
 
+import { useCashHolder } from '@/features/deliveries/components/cash-holder';
 import { useState } from 'react';
 import { Archive, ChevronDown } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -58,6 +59,7 @@ export function StaleOrdersSection({
   expanded?: boolean;
 }) {
   const queryClient = useQueryClient();
+  const cash = useCashHolder();
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const completable = completableStaleOrders(stale.items);
 
@@ -70,7 +72,9 @@ export function StaleOrdersSection({
       // Um por vez: cada conclusão confere a versão do pedido no servidor.
       for (const order of targets) {
         try {
-          const result = await completeOrderAction({
+          const result = await (
+            order.modality === 'DELIVERY' ? cash.complete : completeOrderAction
+          )({
             orderId: order.id,
             expectedVersion: order.version,
           });
@@ -143,6 +147,7 @@ export function StaleOrdersSection({
       <div className="border-border border-t p-3">
         {completable.length > 0 ? (
           <div className="mb-3 flex flex-wrap items-center gap-2">
+            {cash.dialog}
             <ConfirmDialog
               title={`Concluir ${pedidos(completable.length)} antigos?`}
               description={`Os pedidos prontos ou em entrega com pagamento resolvido saem do quadro como entregues. Dinheiro e cartão na entrega ficam registrados como recebidos. As vendas continuam contadas no dia em que cada pedido foi feito.`}

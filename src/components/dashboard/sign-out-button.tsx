@@ -1,5 +1,6 @@
 'use client';
 
+import { clearCourierDevice } from '@/features/deliveries/device';
 import { LogOut } from 'lucide-react';
 import { useRef, type ReactNode } from 'react';
 
@@ -18,6 +19,7 @@ export function SignOutButton({ trigger }: { trigger?: ReactNode }) {
         confirmLabel="Sair"
         pendingLabel="Saindo…"
         onConfirm={() => {
+          clearCourierDevice();
           formRef.current?.submit();
           // Mantém o diálogo até a página de entrada abrir.
           return new Promise<boolean>(() => undefined);

@@ -1,3 +1,4 @@
+import { releaseCourier } from './courier-ledger';
 import type { AuditAction, Prisma } from '@prisma/client';
 
 import { isPinOnlyEmail, isPinRole, MAX_PIN_ATTEMPTS, PIN_ROLES } from '@/domain/team/pin-access';
@@ -247,6 +248,8 @@ export async function updateTeamMember(tenantId: string, memberId: string, input
       select: { id: true, role: true, isActive: true },
     });
 
+    if (member.role === 'COURIER' && (!nextActive || nextRole !== 'COURIER'))
+      await releaseCourier(tx, tenantId, member.userId, actor.userId);
     if (!isPinRole(nextRole)) {
       await revokePinAccess(tx, member.id);
     } else if (!nextActive) {
@@ -308,6 +311,7 @@ export async function removeTeamMember(tenantId: string, memberId: string) {
       data: { isActive: false, removedAt: new Date() },
       select: { id: true },
     });
+    if (member.role === 'COURIER') await releaseCourier(tx, tenantId, member.userId, actor.userId);
     await revokePinAccess(tx, member.id);
     await tx.auditLog.create({
       data: {
