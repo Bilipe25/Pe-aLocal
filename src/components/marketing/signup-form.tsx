@@ -7,12 +7,13 @@ import { useId, useRef, useState } from 'react';
 
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { MARKETING_PLANS, formatBRL, type MarketingPlan } from '@/content/marketing';
+import { trialLabel, type MarketingPlan } from '@/content/marketing';
 import {
   STARTER_SEGMENTS,
   STARTER_SEGMENT_LABELS,
   type StarterSegment,
 } from '@/content/starter-menus';
+import { formatPlanPrice } from '@/domain/billing/site-offer';
 import { trackMarketingEvent } from '@/lib/marketing/analytics';
 import { getTurnstileToken } from '@/lib/turnstile-client';
 import {
@@ -42,9 +43,13 @@ function readApiError(body: ApiErrorBody | null) {
 }
 
 export function SignupForm({
+  plans,
+  trialDays,
   defaultPlan,
   defaultSegment,
 }: {
+  plans: readonly MarketingPlan[];
+  trialDays: number;
   defaultPlan: MarketingPlan['slug'];
   defaultSegment?: StarterSegment;
 }) {
@@ -63,7 +68,7 @@ export function SignupForm({
   const [shop, setShop] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   const [plan, setPlan] = useState<MarketingPlan['slug']>(defaultPlan);
-  const selected = MARKETING_PLANS.find((item) => item.slug === plan)!;
+  const selected = plans.find((item) => item.slug === plan)!;
 
   const turnstileRef = useRef<HTMLDivElement>(null);
   const started = useRef(false);
@@ -162,7 +167,7 @@ export function SignupForm({
         </h1>
         <p className="text-text-secondary mt-3 leading-7">
           Enviamos um link para <strong className="text-text-primary break-all">{sentTo}</strong>.
-          Confirme para criar sua loja e iniciar os 30 dias grátis.
+          Confirme para criar sua loja e iniciar o teste de {trialLabel({ trialDays })}.
         </p>
         <p className="text-text-secondary mt-4 text-sm">
           Depois, o painel vai mostrar como cadastrar o primeiro produto e configurar o recebimento
@@ -217,7 +222,7 @@ export function SignupForm({
         ) : (
           <span className="flex items-center gap-1.5 text-[#285b40]">
             <Check size={17} />
-            30 dias grátis, sem cartão
+            {trialLabel({ trialDays })}, sem cartão
           </span>
         )}
         <span className="text-text-secondary">Etapa {account ? 2 : 1} de 2</span>
@@ -248,8 +253,7 @@ export function SignupForm({
           <div className="min-w-0">
             <strong className="font-display block text-xl break-words">{shop.trim()}</strong>
             <p className="text-sm">
-              {selected.name} · {formatBRL(selected.monthlyPrice, { cents: false })}/mês após o
-              teste
+              {selected.name} · {formatPlanPrice(selected.monthlyPriceCents)}/mês após o teste
             </p>
           </div>
         </div>
@@ -265,9 +269,9 @@ export function SignupForm({
             onChange={(event) => setPlan(event.target.value as MarketingPlan['slug'])}
             className={`${selectClass} mt-1.5`}
           >
-            {MARKETING_PLANS.map((item) => (
+            {plans.map((item) => (
               <option key={item.slug} value={item.slug}>
-                {item.name}: {formatBRL(item.monthlyPrice)}/mês
+                {item.name}: {formatPlanPrice(item.monthlyPriceCents)}/mês
               </option>
             ))}
           </select>

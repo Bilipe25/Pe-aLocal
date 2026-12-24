@@ -15,6 +15,8 @@ import {
   resolveStoreBillingStatus,
   type BillingFilter,
 } from '@/domain/billing/store-billing-status';
+import { sitePlanId } from '@/domain/billing/site-offer';
+import { STORE_PLANS } from '@/domain/entitlements/plans';
 import { requireSuperAdmin } from '@/server/auth';
 import { getDb } from '@/server/database/client';
 import {
@@ -43,13 +45,34 @@ const subscriptionSelect = {
   plan: { select: { name: true, monthlyPriceCents: true } },
 } as const;
 
+const SITE_PLANS = Object.values(STORE_PLANS).map(({ key, label }) => ({
+  id: sitePlanId(key),
+  name: label,
+}));
+
 /** O que ainda impede de cobrar; vazio = pronto. */
 async function listMissingSetup() {
   const db = getDb();
   const settings = await db.platformBillingSettings.findUnique({ where: { id: 'default' } });
-  const plan = await db.platformPlan.findFirst({ where: { isDefault: true } });
+  const priced = await db.platformPlan.findMany({
+    where: { id: { in: SITE_PLANS.map(({ id }) => id) }, monthlyPriceCents: { not: null } },
+    select: { id: true },
+  });
+  // Plano fora do site só faz falta quando alguma loja cobrada depende dele.
+  const others = await db.platformPlan.findMany({
+    where: {
+      featurePlanKey: null,
+      monthlyPriceCents: null,
+      subscriptions: { some: { billingSituation: { not: 'EXEMPT' }, agreedPriceCents: null } },
+    },
+    select: { name: true },
+  });
+  const unpriced = [
+    ...SITE_PLANS.filter(({ id }) => !priced.some((plan) => plan.id === id)),
+    ...others,
+  ].map(({ name }) => name);
   return [
-    plan?.monthlyPriceCents ? null : `o valor do plano ${plan?.name ?? 'padrão'}`,
+    unpriced.length ? `o valor de ${unpriced.map((name) => `“${name}”`).join(', ')}` : null,
     settings?.pixKey ? null : 'a chave Pix',
     settings?.pixRecipientName ? null : 'o nome do recebedor',
   ].filter((item) => item !== null);

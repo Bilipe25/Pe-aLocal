@@ -1,5 +1,5 @@
 import { MARKETING_WHATSAPP_NUMBER } from '@/content/marketing';
-import { STORE_PLAN_MONTHLY_PRICE_CENTS } from '@/domain/billing/subscription';
+import { formatPlanPrice, type SitePlanPrices } from '@/domain/billing/site-offer';
 import { STORE_PLANS, type StorePlanKey } from '@/domain/entitlements/plans';
 import {
   STORE_FEATURE_DEFINITIONS,
@@ -18,18 +18,13 @@ export const PLAN_ORDER: readonly StorePlanKey[] = ['ESSENTIAL', 'PROFESSIONAL',
 export interface PlanOffer {
   key: StorePlanKey;
   label: string;
-  monthlyPriceCents: number;
 }
 
 export function planOffer(key: StorePlanKey): PlanOffer {
-  return {
-    key,
-    label: STORE_PLANS[key].label,
-    monthlyPriceCents: STORE_PLAN_MONTHLY_PRICE_CENTS[key],
-  };
+  return { key, label: STORE_PLANS[key].label };
 }
 
-/** Primeiro plano (o mais barato) que inclui o recurso. */
+/** Primeiro plano, na ordem dos recursos, que inclui o recurso. */
 export function minimumPlanForFeature(feature: StoreFeatureKey): PlanOffer | null {
   const field = STORE_FEATURE_DEFINITIONS[feature].entitlementField;
   const key = PLAN_ORDER.find((plan) => STORE_PLANS[plan].entitlement[field] === true);
@@ -53,15 +48,6 @@ export function upgradeOptions(
   ).map(planOffer);
 }
 
-/** "R$ 40" ou "R$ 39,90": preço de plano sem centavos quando redondo. */
-export function formatPlanPrice(cents: number) {
-  const value = cents / 100;
-  return `R$ ${value.toLocaleString('pt-BR', {
-    minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
-    maximumFractionDigits: 2,
-  })}`;
-}
-
 /**
  * "no Profissional · +R$ 10/mês" (com o plano atual conhecido) ou
  * "no Profissional · R$ 40/mês".
@@ -69,13 +55,15 @@ export function formatPlanPrice(cents: number) {
 export function featurePlanHint(
   feature: StoreFeatureKey,
   currentPriceCents: number | null,
+  prices: SitePlanPrices,
 ): string | null {
   const plan = minimumPlanForFeature(feature);
   if (!plan) return null;
-  if (currentPriceCents !== null && plan.monthlyPriceCents > currentPriceCents) {
-    return `no ${plan.label} · +${formatPlanPrice(plan.monthlyPriceCents - currentPriceCents)}/mês`;
+  const price = prices[plan.key];
+  if (currentPriceCents !== null && price > currentPriceCents) {
+    return `no ${plan.label} · +${formatPlanPrice(price - currentPriceCents)}/mês`;
   }
-  return `no ${plan.label} · ${formatPlanPrice(plan.monthlyPriceCents)}/mês`;
+  return `no ${plan.label} · ${formatPlanPrice(price)}/mês`;
 }
 
 export function planUpgradeWhatsappHref(input: {

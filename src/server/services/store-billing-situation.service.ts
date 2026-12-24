@@ -8,20 +8,43 @@ import {
 } from '@/domain/billing/invoice-dates';
 import { subscriptionAccessEndsAt } from '@/domain/billing/subscription';
 import { billingSituationSchema, storePlanPriceSchema } from '@/schemas/store-billing';
+import { unavailableEntitlementFields } from '@/domain/entitlements/availability';
+import { detectStorePlan } from '@/domain/entitlements/plans';
 import { requireSuperAdmin } from '@/server/auth';
 import { BusinessRuleError, ValidationError } from '@/server/errors';
+import { getEntitlementEnvironmentAvailability } from '@/server/services/entitlement-availability';
 import {
   changeStoreBilling,
+  ensureSitePlan,
   getBillingSettings,
   parseBillingInput,
   recordBillingEvent,
   toBillingDay,
+  type BillingTx,
   type StoreScope,
 } from '@/server/services/store-billing-transaction';
 
 // =============================================================================
 // Situação da loja na cobrança: isenta, em teste ou cobrada (só Super Admin)
 // =============================================================================
+
+/** Plano do site com os recursos da loja; recursos personalizados usam o plano padrão. */
+async function pickPlanId(tx: BillingTx, { storeId }: StoreScope) {
+  const entitlement = await tx.storeEntitlement.findUnique({ where: { storeId } });
+  const key = entitlement
+    ? detectStorePlan(
+        entitlement,
+        unavailableEntitlementFields(getEntitlementEnvironmentAvailability()),
+      )
+    : null;
+  if (key) return ensureSitePlan(tx, key);
+  const plan = await tx.platformPlan.findFirst({
+    where: { isDefault: true, isActive: true },
+    select: { id: true },
+  });
+  if (!plan) throw new BusinessRuleError('Defina um plano padrão antes de cobrar lojas.');
+  return plan.id;
+}
 
 /**
  * Define a situação da loja. Serve também para prolongar o teste (`TRIAL` com
@@ -92,12 +115,7 @@ export async function setStoreBillingSituation(
       }
 
       if (!current.planId) {
-        const plan = await tx.platformPlan.findFirst({
-          where: { isDefault: true, isActive: true },
-          select: { id: true },
-        });
-        if (!plan) throw new BusinessRuleError('Defina um plano padrão antes de cobrar lojas.');
-        data.planId = plan.id;
+        data.planId = await pickPlanId(tx, scope);
       }
     }
 

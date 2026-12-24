@@ -83,6 +83,9 @@ export const billingSettingsSchema = z
     }
   });
 
+/** O site sempre mostra um preço, então o valor não pode ficar vazio. */
+export const sitePlanPriceSchema = z.object({ monthlyPriceCents: amountCentsSchema });
+
 export const platformPlanSchema = z.object({
   name: z.string().trim().min(2, 'Dê um nome ao plano.').max(80, 'Use até 80 caracteres.'),
   /** `null` = sem valor: nenhuma fatura é gerada. */

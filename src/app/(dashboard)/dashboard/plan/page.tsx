@@ -2,10 +2,9 @@ import { redirect } from 'next/navigation';
 import { ArrowUpRight, CircleCheck, CircleMinus, Clock } from 'lucide-react';
 
 import { PageHeader } from '@/components/shared/page-header';
-import { STORE_PLAN_MONTHLY_PRICE_CENTS } from '@/domain/billing/subscription';
+import { formatPlanPrice } from '@/domain/billing/site-offer';
 import {
   featurePlanHint,
-  formatPlanPrice,
   minimumPlanForFeature,
   planUpgradeWhatsappHref,
   upgradeOptions,
@@ -14,6 +13,7 @@ import { OwnerBillingSections } from '@/features/billing/components/owner-billin
 import { loadStorePageData } from '@/features/stores/page-access';
 import { requirePermission } from '@/server/auth';
 import { Permission } from '@/server/permissions';
+import { getSiteOffer } from '@/server/queries/site-offer';
 import { getOwnerBilling } from '@/server/services/owner-billing.service';
 import { getActiveStorePlanOverview } from '@/server/services/store-feature-gate';
 
@@ -44,14 +44,14 @@ export default async function StorePlanPage() {
   if (!overview) redirect('/dashboard/stores');
   // Só o proprietário vê cobrança e valores; o gerente vê os recursos.
   const billing = overview.canChangePlan ? await getOwnerBilling(overview.storeId) : null;
-  // Os preços por recurso são da tabela antiga: quem tem mensalidade vê o valor dela.
-  const showPlanPrices = billing?.situation === 'EXEMPT';
+  const prices = billing ? (await getSiteOffer()).prices : null;
+  const exempt = billing?.situation === 'EXEMPT';
 
   const included = overview.features.filter((feature) => feature.included);
   const notIncluded = overview.features.filter((feature) => !feature.included);
-  const currentPriceCents = overview.planKey
-    ? STORE_PLAN_MONTHLY_PRICE_CENTS[overview.planKey]
-    : null;
+  // Quem tem mensalidade compara com o que paga, inclusive valor combinado.
+  const planPriceCents = prices && overview.planKey ? prices[overview.planKey] : null;
+  const currentPriceCents = exempt ? planPriceCents : (billing?.priceCents ?? planPriceCents);
   const upgrades = upgradeOptions(
     overview.planKey,
     notIncluded.map((feature) => feature.key),
@@ -76,7 +76,7 @@ export default async function StorePlanPage() {
 
       <section className="border-border bg-surface rounded-xl border p-5">
         <p className="text-text-secondary text-sm">
-          {billing && !showPlanPrices ? 'Recursos liberados' : 'Plano atual'}
+          {billing && !exempt ? 'Recursos liberados' : 'Plano atual'}
         </p>
         <p className="text-text-primary mt-1 text-2xl font-bold">{overview.planLabel}</p>
         {overview.limits ? (
@@ -120,7 +120,7 @@ export default async function StorePlanPage() {
                 className="border-border bg-surface text-text-primary hover:bg-surface-secondary focus-visible:ring-brand-600 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border px-2 text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none"
               >
                 Mudar para {plan.label}
-                {showPlanPrices ? ` · ${formatPlanPrice(plan.monthlyPriceCents)}/mês` : ''}
+                {prices ? ` · ${formatPlanPrice(prices[plan.key])}/mês` : ''}
                 <ArrowUpRight className="size-4" aria-hidden="true" />
               </a>
             ))}
@@ -164,8 +164,8 @@ export default async function StorePlanPage() {
                     </span>
                     {!feature.included ? (
                       <span className="text-brand-700 mt-1 block text-xs font-semibold">
-                        {showPlanPrices
-                          ? featurePlanHint(feature.key, currentPriceCents)
+                        {prices
+                          ? featurePlanHint(feature.key, currentPriceCents, prices)
                           : `no ${minimumPlanForFeature(feature.key)?.label ?? 'plano personalizado'}`}
                       </span>
                     ) : null}

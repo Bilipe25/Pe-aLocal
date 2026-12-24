@@ -1,16 +1,15 @@
+import { formatTrialDays, type SiteOffer, type SitePlanPrices } from '@/domain/billing/site-offer';
 import { STORE_PLANS, type StorePlanKey } from '@/domain/entitlements/plans';
 
 // =============================================================================
 // Conteúdo da página de vendas (home) do PedidoLocal
 // =============================================================================
 //
-// Fonte única de textos, preços e contatos da landing. A página, o JSON-LD e a
-// rota /comecar leem daqui, então preço e FAQ nunca divergem entre si.
+// Fonte única de textos e contatos da landing. Preço e dias de teste não ficam
+// aqui: vêm de Configurações (`getSiteOffer`) e entram pelas funções abaixo.
 
 export const MARKETING_WHATSAPP_NUMBER = '5579998601651';
 export const MARKETING_WHATSAPP_DISPLAY = '(79) 99860-1651';
-export const TRIAL_DAYS = 30;
-export const TRIAL_LABEL = '1 mês grátis';
 
 export const DEMO_STORE_SLUG = process.env.NEXT_PUBLIC_DEMO_STORE_SLUG ?? 'burger-do-ze';
 export const DEMO_STORE_PATH = `/${encodeURIComponent(DEMO_STORE_SLUG)}`;
@@ -26,19 +25,18 @@ export interface MarketingPlan {
   key: StorePlanKey;
   slug: 'essencial' | 'profissional' | 'completo';
   name: string;
-  monthlyPrice: number;
+  monthlyPriceCents: number;
   audience: string;
   highlight: boolean;
   includesLabel?: string;
   features: readonly string[];
 }
 
-export const MARKETING_PLANS: readonly MarketingPlan[] = [
+const PLAN_CONTENT: readonly Omit<MarketingPlan, 'monthlyPriceCents'>[] = [
   {
     key: 'ESSENTIAL',
     slug: 'essencial',
     name: STORE_PLANS.ESSENTIAL.label,
-    monthlyPrice: 30,
     audience: 'Entrega, retirada e Pix direto na sua chave.',
     highlight: true,
     features: [
@@ -56,7 +54,6 @@ export const MARKETING_PLANS: readonly MarketingPlan[] = [
     key: 'PROFESSIONAL',
     slug: 'profissional',
     name: STORE_PLANS.PROFESSIONAL.label,
-    monthlyPrice: 40,
     audience: 'Tudo do Essencial, mais mesas com QR Code, tela da cozinha e Pix automático.',
     highlight: false,
     includesLabel: 'Tudo do Essencial, mais:',
@@ -74,7 +71,6 @@ export const MARKETING_PLANS: readonly MarketingPlan[] = [
     key: 'COMPLETE',
     slug: 'completo',
     name: STORE_PLANS.COMPLETE.label,
-    monthlyPrice: 50,
     audience: 'Tudo do Profissional, mais domínio próprio e programa de fidelidade.',
     highlight: false,
     includesLabel: 'Tudo do Profissional, mais:',
@@ -88,11 +84,24 @@ export const MARKETING_PLANS: readonly MarketingPlan[] = [
   },
 ] as const;
 
-export const DEFAULT_PLAN = MARKETING_PLANS.find((plan) => plan.highlight)!;
-export const LOWEST_MONTHLY_PRICE = Math.min(...MARKETING_PLANS.map((plan) => plan.monthlyPrice));
+export const DEFAULT_PLAN_SLUG = PLAN_CONTENT.find((plan) => plan.highlight)!.slug;
 
-export function findMarketingPlan(slug: string | undefined | null) {
-  return MARKETING_PLANS.find((plan) => plan.slug === slug) ?? null;
+export function marketingPlans(prices: SitePlanPrices): MarketingPlan[] {
+  return PLAN_CONTENT.map((plan) => ({ ...plan, monthlyPriceCents: prices[plan.key] }));
+}
+
+/** Plano pelo slug; sem slug ou com um desconhecido, o plano em destaque. */
+export function findMarketingPlan(slug: string | undefined | null, prices: SitePlanPrices) {
+  const plans = marketingPlans(prices);
+  return (
+    plans.find((plan) => plan.slug === slug) ??
+    plans.find((plan) => plan.slug === DEFAULT_PLAN_SLUG)!
+  );
+}
+
+/** "30 dias grátis". */
+export function trialLabel({ trialDays }: Pick<SiteOffer, 'trialDays'>) {
+  return `${formatTrialDays(trialDays)} grátis`;
 }
 
 export function formatBRL(value: number, options: { cents?: boolean } = {}) {
@@ -105,15 +114,15 @@ export function formatBRL(value: number, options: { cents?: boolean } = {}) {
   });
 }
 
-export const FAQ_ITEMS: readonly { question: string; answer: string }[] = [
+export const faqItems = (trialDays: number): readonly { question: string; answer: string }[] => [
   {
     question: 'Vocês cobram comissão ou taxa por pedido?',
     answer:
       'Não. Você paga só a mensalidade do plano, venda 10 ou 1.000 pedidos. Se usar o Pix automático, o Mercado Pago cobra a taxa dele, sem nenhum acréscimo nosso. No Pix direto na sua chave, não há taxa nenhuma.',
   },
   {
-    question: 'Como funciona o mês grátis?',
-    answer: `Você usa o PedidoLocal por ${TRIAL_DAYS} dias sem pagar nada e sem cadastrar cartão. Se gostar, paga a primeira mensalidade e continua. Se não pagar, a loja só para de receber pedidos novos: o cardápio e os dados ficam guardados para quando você voltar.`,
+    question: 'Como funciona o teste grátis?',
+    answer: `Você usa o PedidoLocal por ${formatTrialDays(trialDays)} sem pagar nada e sem cadastrar cartão. Se gostar, paga a primeira mensalidade e continua. Se não pagar, a loja só para de receber pedidos novos: o cardápio e os dados ficam guardados para quando você voltar.`,
   },
   {
     question: 'Meu cliente precisa baixar algum aplicativo?',

@@ -98,6 +98,9 @@ export function allStoreCacheTags(storeId: string): string[] {
   ];
 }
 
+/** Preços e dias de teste anunciados no site (não depende de loja). */
+export const SITE_OFFER_CACHE_TAG = 'site-offer';
+
 /**
  * Objeto de conveniência para uso nas Server Actions.
  */

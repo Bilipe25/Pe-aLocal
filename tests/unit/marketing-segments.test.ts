@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { findMarketingPlan } from '@/content/marketing';
+import { marketingPlans } from '@/content/marketing';
+import { DEFAULT_SITE_OFFER } from '@/domain/billing/site-offer';
 import { MARKETING_SEGMENTS, findMarketingSegment } from '@/content/segments';
 import { isReservedSlug } from '@/lib/reserved-slugs';
 
@@ -16,13 +17,15 @@ describe('páginas por segmento', () => {
   });
 
   it('aponta só para planos que existem e cabem no limite de SEO', () => {
+    const slugs = marketingPlans(DEFAULT_SITE_OFFER.prices).map((plan) => plan.slug);
     for (const segment of MARKETING_SEGMENTS) {
-      expect(findMarketingPlan(segment.recommendedPlan), segment.slug).not.toBeNull();
+      expect(slugs, segment.slug).toContain(segment.recommendedPlan);
       for (const item of segment.highlights) {
-        expect(findMarketingPlan(item.plan), item.title).not.toBeNull();
+        expect(slugs, item.title).toContain(item.plan);
       }
       expect(segment.title.length, segment.slug).toBeLessThanOrEqual(70);
-      expect(segment.description.length, segment.slug).toBeLessThanOrEqual(160);
+      const description = segment.description.replace('{teste}', '365 dias grátis');
+      expect(description.length, segment.slug).toBeLessThanOrEqual(160);
       expect(segment.faq.length).toBeGreaterThan(0);
     }
   });

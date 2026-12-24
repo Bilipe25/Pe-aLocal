@@ -1,14 +1,17 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, updateTag } from 'next/cache';
 
+import type { StorePlanKey } from '@/domain/entitlements/plans';
 import { invalidateStorefront } from '@/features/admin/invalidate-storefront';
 import { runStoreBillingChange } from '@/features/billing/after-billing-change';
 import { parseChangeForCents } from '@/lib/storefront/checkout-change';
+import { SITE_OFFER_CACHE_TAG } from '@/server/cache';
 import { actionError, actionSuccess, ValidationError, type ActionResult } from '@/server/errors';
 import {
   savePlatformPlan,
   setAutoPause,
+  setSitePlanPrice,
   updatePlatformBillingSettings,
 } from '@/server/services/platform-billing-settings.service';
 import {
@@ -140,16 +143,31 @@ export async function setAutoPauseAction(enabled: boolean) {
 }
 
 export async function updateBillingSettingsAction(formData: FormData) {
-  return changeSettings(() =>
-    updatePlatformBillingSettings({
+  return changeSettings(async () => {
+    await updatePlatformBillingSettings({
       pixKeyType: text(formData, 'pixKeyType') || null,
       pixKey: text(formData, 'pixKey'),
       pixRecipientName: text(formData, 'pixRecipientName'),
       trialDays: text(formData, 'trialDays'),
       firstInvoiceDays: text(formData, 'firstInvoiceDays'),
       overdueDaysToPause: text(formData, 'overdueDaysToPause'),
-    }),
-  );
+    });
+    updateTag(SITE_OFFER_CACHE_TAG);
+  });
+}
+
+export async function setSitePlanPriceAction(key: StorePlanKey, formData: FormData) {
+  return changeSettings(async () => {
+    const monthlyPriceCents = money(formData, 'monthlyPriceCents');
+    if (monthlyPriceCents === null) {
+      throw new ValidationError('Revise os campos destacados.', [
+        { field: 'monthlyPriceCents', message: 'Informe o valor: ele aparece no site.' },
+      ]);
+    }
+    await setSitePlanPrice(key, { monthlyPriceCents });
+    updateTag(SITE_OFFER_CACHE_TAG);
+    revalidatePath('/dashboard', 'layout');
+  });
 }
 
 export async function savePlatformPlanAction(planId: string | null, formData: FormData) {

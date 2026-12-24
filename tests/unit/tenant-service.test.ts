@@ -50,7 +50,7 @@ vi.mock('@/server/database/client', () => {
     platformBillingSettings: {
       findUniqueOrThrow: async () => ({ trialDays: 30, firstInvoiceDays: 3 }),
     },
-    platformPlan: { findFirst: async () => ({ id: 'monthly' }) },
+    platformPlan: { createMany: async () => ({ count: 0 }) },
     $queryRaw: mocks.queryRaw,
   };
   return {

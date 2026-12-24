@@ -6,13 +6,20 @@ import {
   billingToday,
   MIN_DAYS_BEFORE_PAUSE,
 } from '@/domain/billing/invoice-dates';
+import { DEFAULT_SITE_OFFER, sitePlanId } from '@/domain/billing/site-offer';
+import { STORE_PLANS, type StorePlanKey } from '@/domain/entitlements/plans';
 import { normalizePixKey } from '@/lib/brazil';
-import { billingSettingsSchema, platformPlanSchema } from '@/schemas/store-billing';
+import {
+  billingSettingsSchema,
+  platformPlanSchema,
+  sitePlanPriceSchema,
+} from '@/schemas/store-billing';
 import { requireSuperAdmin } from '@/server/auth';
 import { getDb } from '@/server/database/client';
 import { BusinessRuleError, NotFoundError, ValidationError } from '@/server/errors';
 import {
   changeStoreBilling,
+  ensureSitePlan,
   getBillingSettings,
   parseBillingInput,
 } from '@/server/services/store-billing-transaction';
@@ -31,7 +38,24 @@ export async function getPlatformBillingSettings(now = new Date()) {
     orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
     include: { _count: { select: { subscriptions: true } } },
   });
-  return { settings, plans, pausing: await listStoresPausingSoon(now) };
+  // O plano do site aparece mesmo antes de existir no banco: ele nasce ao ser usado.
+  const sitePlans = Object.values(STORE_PLANS).map(({ key, label }) => {
+    const plan = plans.find(({ id }) => id === sitePlanId(key));
+    return {
+      key,
+      label,
+      monthlyPriceCents: plan?.monthlyPriceCents ?? null,
+      /** O que o site mostra enquanto o valor não é salvo. */
+      advertisedPriceCents: plan?.monthlyPriceCents ?? DEFAULT_SITE_OFFER.prices[key],
+      stores: plan?._count.subscriptions ?? 0,
+    };
+  });
+  return {
+    settings,
+    sitePlans,
+    plans: plans.filter(({ featurePlanKey }) => !featurePlanKey),
+    pausing: await listStoresPausingSoon(now),
+  };
 }
 
 /** Lojas que param no primeiro dia possível se a chave for ligada (ou já ligada) agora. */
@@ -139,13 +163,40 @@ export async function updatePlatformBillingSettings(input: unknown, now = new Da
   }
 }
 
+/** Preço de um plano do site: vale no site, no cadastro e nas próximas faturas. */
+export async function setSitePlanPrice(key: StorePlanKey, input: unknown) {
+  const session = await requireSuperAdmin();
+  if (!Object.hasOwn(STORE_PLANS, key)) throw new NotFoundError('Plano');
+  const { monthlyPriceCents } = parseBillingInput(sitePlanPriceSchema, input);
+  await getDb().$transaction(async (tx) => {
+    const id = await ensureSitePlan(tx, key);
+    const current = await tx.platformPlan.findUniqueOrThrow({ where: { id } });
+    if (current.monthlyPriceCents === monthlyPriceCents) return;
+    await tx.platformPlan.update({ where: { id }, data: { monthlyPriceCents } });
+    await tx.auditLog.create({
+      data: {
+        userId: session.userId,
+        action: 'UPDATE',
+        entity: 'PlatformPlan',
+        entityId: id,
+        metadata: {
+          name: current.name,
+          previousPriceCents: current.monthlyPriceCents,
+          monthlyPriceCents,
+        },
+      },
+    });
+  });
+}
+
 /** Cria (`planId` nulo) ou altera um plano. Faturas já criadas guardam o valor delas. */
 export async function savePlatformPlan(planId: string | null, input: unknown) {
   const session = await requireSuperAdmin();
   const data = parseBillingInput(platformPlanSchema, input);
   await getDb().$transaction(async (tx) => {
     const current = planId ? await tx.platformPlan.findUnique({ where: { id: planId } }) : null;
-    if (planId && !current) throw new NotFoundError('Plano');
+    // Plano do site muda só por `setSitePlanPrice`: nome e recursos são fixos.
+    if (planId && (!current || current.featurePlanKey)) throw new NotFoundError('Plano');
     if (current?.isDefault && !data.isActive) {
       throw new ValidationError('O plano padrão precisa ficar disponível.');
     }
