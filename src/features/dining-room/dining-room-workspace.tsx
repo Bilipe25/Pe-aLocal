@@ -31,7 +31,11 @@ import {
 } from '@/features/dining-room/actions';
 import { DiningSessionBill } from '@/features/dining-room/dining-session-bill';
 import { acceptOrderAction, completeOrderAction } from '@/features/orders/admin-actions';
-import { useDiningRoom, useDiningSessionDetail } from '@/hooks/use-dining-room';
+import {
+  diningRoomQueryKeys,
+  useDiningRoom,
+  useDiningSessionDetail,
+} from '@/hooks/use-dining-room';
 import { useOrderNotificationSound } from '@/hooks/use-order-notification-sound';
 import { useOrderRealtime } from '@/hooks/use-order-realtime';
 import { invalidateDiningRoomData, invalidateOperationalOrderData } from '@/lib/query/invalidation';
@@ -42,7 +46,7 @@ import type {
   DiningSessionDetailDto,
 } from '@/types/dining-room';
 
-type RoomFilter = 'ALL' | 'OPEN' | 'ATTENTION';
+type RoomFilter = 'ALL' | 'OPEN' | 'ATTENTION' | 'BILL';
 
 function elapsedLabel(start: string | null, nowMs: number) {
   if (!start) return null;
@@ -164,6 +168,11 @@ function RoomTableCard({
       {progress.length ? (
         <p className="text-text-secondary mt-1 text-sm">{progress.join(' · ')}</p>
       ) : null}
+      {table.waitingPixCents > 0 ? (
+        <p className="text-text-primary mt-1 text-sm font-semibold">
+          Confirme {formatCurrency(table.waitingPixCents)} em Pix
+        </p>
+      ) : null}
       {table.needsPresenceCheck ? (
         <p className="text-text-primary mt-1 text-sm">
           Primeiro pedido da mesa: confira se há alguém nela.
@@ -239,9 +248,11 @@ function OpenTableRow({
             .join(' · ')}
         </p>
         <p className="text-text-primary text-sm">
-          {table.pendingCents > 0
-            ? `Falta receber ${formatCurrency(table.pendingCents)}`
-            : `${formatCurrency(table.totalConsideredCents)} pagos`}
+          {table.mergedIntoLabel
+            ? `Junto com ${table.mergedIntoLabel}`
+            : table.pendingCents > 0
+              ? `Falta receber ${formatCurrency(table.pendingCents)}`
+              : `${formatCurrency(table.totalConsideredCents)} pagos`}
         </p>
       </div>
       <Button
@@ -261,13 +272,15 @@ export function DiningRoomWorkspace({
   storeId,
   authorizationScope,
   initialSnapshot,
+  initialFilter = 'ALL',
 }: {
   storeId: string;
   authorizationScope: string;
   initialSnapshot: DiningRoomSnapshotDto;
+  initialFilter?: RoomFilter;
 }) {
   const queryClient = useQueryClient();
-  const [filter, setFilter] = useState<RoomFilter>('ALL');
+  const [filter, setFilter] = useState<RoomFilter>(initialFilter);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.parse(initialSnapshot.generatedAt));
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -317,6 +330,8 @@ export function DiningRoomWorkspace({
     () => snapshot.tables.filter(needsAttention).toSorted(byWaitingTime),
     [snapshot.tables],
   );
+  const listed =
+    filter === 'BILL' ? attention.filter((table) => table.state === 'BILL') : attention;
   const open = useMemo(
     () => snapshot.tables.filter((table) => table.state === 'OPEN' && !needsAttention(table)),
     [snapshot.tables],
@@ -461,7 +476,7 @@ export function DiningRoomWorkspace({
     }
   }
 
-  const showAttention = filter === 'ALL' || filter === 'ATTENTION';
+  const showAttention = filter !== 'OPEN';
   const showOpen = filter === 'ALL' || filter === 'OPEN';
   const showFree = filter === 'ALL';
 
@@ -537,6 +552,7 @@ export function DiningRoomWorkspace({
             ['ALL', 'Todas'],
             ['OPEN', 'Em atendimento'],
             ['ATTENTION', 'Atenção'],
+            ['BILL', 'Contas para receber'],
           ] as const
         ).map(([value, label]) => (
           <Button
@@ -577,13 +593,13 @@ export function DiningRoomWorkspace({
           <div className="mb-3 flex items-center gap-2">
             <Bell className="text-warning h-5 w-5" aria-hidden="true" />
             <h2 id="room-attention-title" className="text-text-primary text-xl font-bold">
-              Precisa de você agora
+              {filter === 'BILL' ? 'Contas para receber' : 'Precisa de você agora'}
             </h2>
-            <Badge variant="warning">{attention.length}</Badge>
+            <Badge variant="warning">{listed.length}</Badge>
           </div>
-          {attention.length ? (
+          {listed.length ? (
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {attention.map((table) => (
+              {listed.map((table) => (
                 <RoomTableCard
                   key={table.tableId}
                   table={table}
@@ -596,7 +612,9 @@ export function DiningRoomWorkspace({
             </div>
           ) : (
             <p className="bg-success-light text-text-primary rounded-xl p-4 text-sm">
-              Nenhuma mesa pediu atenção agora.
+              {filter === 'BILL'
+                ? 'Nenhuma conta para receber agora.'
+                : 'Nenhuma mesa pediu atenção agora.'}
             </p>
           )}
         </section>
@@ -706,6 +724,13 @@ export function DiningRoomWorkspace({
               </div>
             ) : (
               <div className="divide-border divide-y">
+                {detail.data.mergedIntoLabel || detail.data.bill?.mergedLabels.length ? (
+                  <p className="bg-info-light text-text-primary mt-5 rounded-xl p-4 text-sm">
+                    {detail.data.mergedIntoLabel
+                      ? `Mesa junta com ${detail.data.mergedIntoLabel}. A conta e os pedidos estão lá.`
+                      : `Também atende: ${detail.data.bill!.mergedLabels.join(', ')}.`}
+                  </p>
+                ) : null}
                 {openRequests.length ? (
                   <section className="py-6" aria-labelledby="session-requests-title">
                     <h2 id="session-requests-title" className="text-text-primary text-lg font-bold">
@@ -747,10 +772,20 @@ export function DiningRoomWorkspace({
                 ) : null}
                 <DiningSessionBill
                   key={detail.data.sessionId}
+                  storeId={storeId}
                   detail={detail.data}
                   busyId={busyId}
                   onReceive={receiveBill}
                   onOrderAction={(order) => void runOrderAction(order)}
+                  onBillChange={(bill) => {
+                    if (bill) {
+                      queryClient.setQueryData<DiningSessionDetailDto>(
+                        diningRoomQueryKeys.detail(storeId, authorizationScope, selectedSessionId),
+                        (current) => current && { ...current, bill },
+                      );
+                    }
+                    invalidateOperationalData();
+                  }}
                 />
 
                 <section className="py-6" aria-labelledby="session-transfer-title">

@@ -29,6 +29,7 @@ function transactionDouble() {
       create: vi.fn().mockResolvedValue({ id: 'session-new', publicToken: 'S'.repeat(43) }),
       update: vi.fn(),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     diningTableServiceRequest: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-a' }) },
@@ -176,6 +177,14 @@ describe('fechamento da mesa pela equipe', () => {
       openedAt: createdAt,
       orders: [{ id: 'order-a', total: 2_000, createdAt, ...order }],
       serviceRequests: [],
+      mergedInto: null,
+      payments: [],
+      splitCount: null,
+      guestCount: null,
+      splitSettledCents: 0,
+      serviceFeeBasisPoints: null,
+      serviceFeeWaivedAt: null,
+      store: { settings: null },
     });
     mocks.transaction.mockImplementation((operation: (client: unknown) => unknown) =>
       operation(tx),
@@ -188,7 +197,9 @@ describe('fechamento da mesa pela equipe', () => {
     await expect(closeDiningSession('store-a', { sessionId, expectedVersion: 2 })).resolves.toEqual(
       { changed: true },
     );
-    expect(tx.diningTableSession.updateMany).toHaveBeenCalledOnce();
+    expect(tx.diningTableSession.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: sessionId, status: 'OPEN', version: 2 } }),
+    );
   });
 
   it('pedido de conta não impede fechar e é resolvido junto; chamado de garçom impede', async () => {

@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   reserve: vi.fn(),
   record: vi.fn(),
   ticket: vi.fn(),
+  cancelledItems: vi.fn(),
+  claimItems: vi.fn(),
 }));
 vi.mock('@/server/database/client', () => ({
   getDb: () => ({
@@ -16,6 +18,10 @@ vi.mock('@/server/database/client', () => ({
     orderPrintJob: {
       createManyAndReturn: mocks.reserve,
       updateManyAndReturn: mocks.record,
+    },
+    orderItemCancellation: {
+      findMany: mocks.cancelledItems,
+      updateManyAndReturn: mocks.claimItems,
     },
   }),
 }));
@@ -68,6 +74,7 @@ describe('fila de impressão', () => {
     mocks.orders.mockResolvedValue([]);
     mocks.order.mockResolvedValue({ id: 'order-1' });
     mocks.record.mockResolvedValue([]);
+    mocks.cancelledItems.mockResolvedValue([]);
     mocks.ticket.mockImplementation(async (_context, id) => ({ id }));
   });
 
@@ -136,6 +143,24 @@ describe('fila de impressão', () => {
       copies: ['CANCELLATION'],
       ticket: { id: 'order-9' },
     });
+  });
+
+  it('item de mesa cancelado sai uma vez, só com ele no papel', async () => {
+    mocks.cancelledItems.mockResolvedValue([{ id: 'cancel-1', orderId: 'order-3' }]);
+    mocks.claimItems.mockResolvedValueOnce([
+      { id: 'cancel-1', productName: 'X-Bacon', quantity: 1, notes: 'Sem cebola' },
+    ]);
+    expect(await claimNextPrint(scope, 'station-1')).toMatchObject({
+      copies: ['CANCELLATION'],
+      ticket: {
+        id: 'order-3',
+        partialCancellation: true,
+        items: [{ name: 'X-Bacon', quantity: 1, notes: 'Sem cebola' }],
+      },
+    });
+    // Outro computador já pegou o papel: nada sai de novo.
+    mocks.claimItems.mockResolvedValueOnce([]);
+    expect(await claimNextPrint(scope, 'station-1')).not.toHaveProperty('ticket');
   });
 
   it('marca como reimpressão só a via que já tinha saído', async () => {

@@ -2,6 +2,7 @@
 
 import { diningServiceFeeCents, DINING_SERVICE_FEE_PERCENT } from '@/domain/dining-room';
 import { formatPrintDateTime, PrintRow } from '@/features/pos/components/pos-print';
+import { formatFeePercent } from '@/features/table-bill/presentation';
 import { formatCurrency } from '@/lib/utils';
 import type { DiningSessionDetailDto } from '@/types/dining-room';
 
@@ -19,7 +20,12 @@ export function DiningBillPrint({
     (order) => order.status !== 'CANCELLED' && order.paymentStatus !== 'REFUNDED',
   );
   const { totalConsideredCents, paidCents, pendingCents } = detail.financialSummary;
-  const fee = withServiceFee ? diningServiceFeeCents(pendingCents) : 0;
+  // A taxa da loja vale para a mesa toda; sem ela, o caixa pode só mostrar o cálculo.
+  const { bill } = detail;
+  const storeFee = bill?.serviceFee && !bill.serviceFee.waived ? bill.serviceFee : null;
+  const paid = bill ? bill.receivedCents : paidCents;
+  const pending = bill ? bill.remainingCents + bill.waitingCents : pendingCents;
+  const fee = withServiceFee && !storeFee ? diningServiceFeeCents(pending) : 0;
   return (
     <section className="pos-print-sheet" aria-label="Conta da mesa">
       <p className="pos-print-center pos-print-strong">{detail.storeName}</p>
@@ -52,16 +58,29 @@ export function DiningBillPrint({
         </div>
       ))}
       <hr />
-      <PrintRow label="Total" value={formatCurrency(totalConsideredCents)} strong />
-      {paidCents > 0 ? <PrintRow label="Já pago" value={formatCurrency(paidCents)} /> : null}
-      <PrintRow label="Falta pagar" value={formatCurrency(pendingCents)} strong />
+      {bill && storeFee ? (
+        <>
+          <PrintRow label="Consumo" value={formatCurrency(bill.consumptionCents)} />
+          <PrintRow
+            label={`Serviço ${formatFeePercent(storeFee.basisPoints)}% (opcional)`}
+            value={formatCurrency(bill.serviceFeeCents)}
+          />
+        </>
+      ) : null}
+      <PrintRow
+        label="Total"
+        value={formatCurrency(bill?.totalCents ?? totalConsideredCents)}
+        strong
+      />
+      {paid > 0 ? <PrintRow label="Já pago" value={formatCurrency(paid)} /> : null}
+      <PrintRow label="Falta pagar" value={formatCurrency(pending)} strong />
       {fee > 0 ? (
         <>
           <PrintRow
             label={`Serviço ${DINING_SERVICE_FEE_PERCENT}% (opcional)`}
             value={formatCurrency(fee)}
           />
-          <PrintRow label="Com serviço" value={formatCurrency(pendingCents + fee)} strong />
+          <PrintRow label="Com serviço" value={formatCurrency(pending + fee)} strong />
         </>
       ) : null}
       <hr />

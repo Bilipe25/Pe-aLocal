@@ -94,8 +94,12 @@ export function ReprintBanner() {
 export function CancellationTicket({ ticket }: { ticket: OrderTicketDTO }) {
   return (
     <section className="ticket" aria-label="Aviso de cancelamento">
-      <p className="ticket-banner ticket-cancelled">CANCELADO</p>
-      <p className="ticket-center ticket-large">NÃO PREPARAR</p>
+      <p className="ticket-banner ticket-cancelled">
+        {ticket.partialCancellation ? 'ITEM CANCELADO' : 'CANCELADO'}
+      </p>
+      <p className="ticket-center ticket-large">
+        {ticket.partialCancellation ? 'NÃO PREPARAR SÓ ISTO' : 'NÃO PREPARAR'}
+      </p>
       <p className="ticket-number">#{ticket.orderNumber}</p>
       <p className="ticket-center ticket-large">{destinationLabel(ticket)}</p>
       <hr />

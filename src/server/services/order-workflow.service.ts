@@ -22,6 +22,7 @@ import { getDb } from '@/server/database/client';
 import {
   AuthorizationError,
   BusinessRuleError,
+  ConcurrencyError,
   ConflictError,
   NotFoundError,
   OrderPaymentConsistencyError,
@@ -410,11 +411,18 @@ async function transitionOrder(
   );
 }
 
-export function acceptOrderInTransaction(
+export async function acceptOrderInTransaction(
   tx: Prisma.TransactionClient,
   context: OrderMutationContext,
   input: OrderVersionInput,
 ): Promise<OrderStatusMutationResult> {
+  if (context.expectedDiningSessionId) {
+    // Mesa trocada ou fechada enquanto o pedido era gravado: desfaz tudo.
+    const inSession = await tx.order.count({
+      where: { id: input.orderId, diningTableSessionId: context.expectedDiningSessionId },
+    });
+    if (inSession !== 1) throw new ConcurrencyError('O atendimento da mesa');
+  }
   return transitionOrderInTransaction(tx, context, input, 'CONFIRMED');
 }
 
@@ -453,196 +461,202 @@ export function completeOrder(
   return transitionOrder(context, input, 'DELIVERED');
 }
 
-export async function cancelOrder(
+export function cancelOrder(
   context: OrderMutationContext,
   input: CancelOrderInput,
 ): Promise<OrderStatusMutationResult> {
-  return getDb().$transaction(async (tx) => {
-    const order = await getOrderSnapshot(tx, context, input.orderId);
-    assertExpectedVersion(order, input.expectedVersion);
-    assertOrderTransition(order, 'CANCELLED');
+  return getDb().$transaction((tx) => cancelOrderInTransaction(tx, context, input));
+}
 
-    if (order.paymentStatus === 'PAID') {
-      throw new BusinessRuleError('Um pedido pago precisa ser reembolsado antes do cancelamento.');
-    }
+export async function cancelOrderInTransaction(
+  tx: Prisma.TransactionClient,
+  context: OrderMutationContext,
+  input: CancelOrderInput,
+): Promise<OrderStatusMutationResult> {
+  const order = await getOrderSnapshot(tx, context, input.orderId);
+  assertExpectedVersion(order, input.expectedVersion);
+  assertOrderTransition(order, 'CANCELLED');
 
-    // Pagamento online já reembolsado (pelo painel ou no app do provedor) pode
-    // encerrar o pedido; nos demais estados o provedor é a fonte da verdade.
-    if (order.payment?.provider && order.paymentStatus !== 'REFUNDED') {
-      throw new BusinessRuleError(
-        'O pagamento online precisa ser cancelado ou expirar no provedor antes de cancelar o pedido.',
-      );
-    }
+  if (order.paymentStatus === 'PAID') {
+    throw new BusinessRuleError('Um pedido pago precisa ser reembolsado antes do cancelamento.');
+  }
 
-    const changedAt = new Date();
-    const cancelPayment = ['PENDING', 'CUSTOMER_REPORTED_PAID', 'FAILED'].includes(
-      order.paymentStatus,
+  // Pagamento online já reembolsado (pelo painel ou no app do provedor) pode
+  // encerrar o pedido; nos demais estados o provedor é a fonte da verdade.
+  if (order.payment?.provider && order.paymentStatus !== 'REFUNDED') {
+    throw new BusinessRuleError(
+      'O pagamento online precisa ser cancelado ou expirar no provedor antes de cancelar o pedido.',
     );
-    const nextPaymentStatus = cancelPayment ? 'CANCELLED' : order.paymentStatus;
-    if (cancelPayment) {
-      assertPaymentTransition(
-        {
-          status: order.paymentStatus,
-          method: order.paymentMethod,
-          orderStatus: order.status,
-          modality: order.modality,
-        },
-        'CANCEL',
-      );
-    }
+  }
 
-    const updated = await tx.order.updateMany({
-      where: {
-        id: order.id,
-        tenantId: context.tenantId,
-        storeId: context.storeId,
-        status: order.status,
-        paymentStatus: order.paymentStatus,
-        version: input.expectedVersion,
+  const changedAt = new Date();
+  const cancelPayment = ['PENDING', 'CUSTOMER_REPORTED_PAID', 'FAILED'].includes(
+    order.paymentStatus,
+  );
+  const nextPaymentStatus = cancelPayment ? 'CANCELLED' : order.paymentStatus;
+  if (cancelPayment) {
+    assertPaymentTransition(
+      {
+        status: order.paymentStatus,
+        method: order.paymentMethod,
+        orderStatus: order.status,
+        modality: order.modality,
       },
-      data: {
-        status: 'CANCELLED',
-        paymentStatus: nextPaymentStatus,
-        statusChangedAt: changedAt,
-        cancelledAt: changedAt,
-        cancelledById: context.userId,
-        cancellationReasonCode: input.reasonCode,
-        cancellationNote: input.note,
-        cancellationSource: 'DASHBOARD',
-        customerCancellationNoticeRequired: true,
-        version: { increment: 1 },
-      },
-    });
-    if (updated.count !== 1) conflict();
+      'CANCEL',
+    );
+  }
 
-    if (cancelPayment) {
-      await appendPaymentStatusHistory(tx, {
-        tenantId: context.tenantId,
-        storeId: context.storeId,
-        orderId: order.id,
-        paymentId: order.payment!.id,
-        fromStatus: order.paymentStatus,
-        toStatus: 'CANCELLED',
-        changedById: context.userId,
-        actorNameSnapshot: context.userName,
-        source: 'DASHBOARD',
-        reasonCode: input.reasonCode,
-        note: input.note,
-        orderVersionFrom: input.expectedVersion,
-        orderVersionTo: input.expectedVersion + 1,
-        createdAt: changedAt,
-      });
-      const paymentUpdated = await tx.payment.updateMany({
-        where: {
-          orderId: order.id,
-          method: order.paymentMethod,
-          status: order.paymentStatus,
-        },
-        data: { status: 'CANCELLED', cancelledAt: changedAt },
-      });
-      if (paymentUpdated.count !== 1) conflict();
-    }
+  const updated = await tx.order.updateMany({
+    where: {
+      id: order.id,
+      tenantId: context.tenantId,
+      storeId: context.storeId,
+      status: order.status,
+      paymentStatus: order.paymentStatus,
+      version: input.expectedVersion,
+    },
+    data: {
+      status: 'CANCELLED',
+      paymentStatus: nextPaymentStatus,
+      statusChangedAt: changedAt,
+      cancelledAt: changedAt,
+      cancelledById: context.userId,
+      cancellationReasonCode: input.reasonCode,
+      cancellationNote: input.note,
+      cancellationSource: 'DASHBOARD',
+      customerCancellationNoticeRequired: true,
+      version: { increment: 1 },
+    },
+  });
+  if (updated.count !== 1) conflict();
 
-    if (order.couponReservation?.status === 'ACTIVE') {
-      const reservationUpdated = await tx.couponReservation.updateMany({
-        where: {
-          id: order.couponReservation.id,
-          orderId: order.id,
-          status: 'ACTIVE',
-        },
-        data: { status: 'RELEASED', releasedAt: changedAt },
-      });
-      if (reservationUpdated.count !== 1) conflict();
-    }
-    await tx.storeOfferUsage.updateMany({
-      where: { orderId: order.id, status: 'RESERVED' },
-      data: { status: 'RELEASED', releasedAt: changedAt },
-    });
-    // Cupom já contado (pagamento manual ou Pix pago e reembolsado): o pedido
-    // cancelado devolve o uso, senão o limite do cupom esgota com pedidos que não existiram.
-    const consumedCoupons = await tx.couponUsage.findMany({
-      where: { orderId: order.id },
-      select: { id: true, couponId: true },
-    });
-    for (const usage of consumedCoupons) {
-      await tx.couponUsage.delete({ where: { id: usage.id } });
-      await tx.coupon.updateMany({
-        where: { id: usage.couponId, usageCount: { gt: 0 } },
-        data: { usageCount: { decrement: 1 } },
-      });
-    }
-
-    await createStatusHistory(tx, context, {
-      orderId: order.id,
-      fromStatus: order.status,
-      toStatus: 'CANCELLED',
-      reasonCode: input.reasonCode,
-      note: input.note,
-      versionFrom: input.expectedVersion,
-      versionTo: input.expectedVersion + 1,
-    });
-
-    const statusAuditId = await orderAudit.writeOrderStatusAudit(tx, context, {
-      orderId: order.id,
-      action: 'ORDER_CANCELLED',
-      previousStatus: order.status,
-      nextStatus: 'CANCELLED',
-      previousVersion: input.expectedVersion,
-      nextVersion: input.expectedVersion + 1,
-      reasonCode: input.reasonCode,
-      hasNote: Boolean(input.note),
-    });
-    const orderEvent = await appendOrderOutboxEvent(tx, {
+  if (cancelPayment) {
+    await appendPaymentStatusHistory(tx, {
       tenantId: context.tenantId,
       storeId: context.storeId,
       orderId: order.id,
-      auditLogId: statusAuditId,
-      eventType: 'ORDER_CANCELLED',
+      paymentId: order.payment!.id,
+      fromStatus: order.paymentStatus,
+      toStatus: 'CANCELLED',
+      changedById: context.userId,
+      actorNameSnapshot: context.userName,
+      source: 'DASHBOARD',
+      reasonCode: input.reasonCode,
+      note: input.note,
+      orderVersionFrom: input.expectedVersion,
+      orderVersionTo: input.expectedVersion + 1,
+      createdAt: changedAt,
+    });
+    const paymentUpdated = await tx.payment.updateMany({
+      where: {
+        orderId: order.id,
+        method: order.paymentMethod,
+        status: order.paymentStatus,
+      },
+      data: { status: 'CANCELLED', cancelledAt: changedAt },
+    });
+    if (paymentUpdated.count !== 1) conflict();
+  }
+
+  if (order.couponReservation?.status === 'ACTIVE') {
+    const reservationUpdated = await tx.couponReservation.updateMany({
+      where: {
+        id: order.couponReservation.id,
+        orderId: order.id,
+        status: 'ACTIVE',
+      },
+      data: { status: 'RELEASED', releasedAt: changedAt },
+    });
+    if (reservationUpdated.count !== 1) conflict();
+  }
+  await tx.storeOfferUsage.updateMany({
+    where: { orderId: order.id, status: 'RESERVED' },
+    data: { status: 'RELEASED', releasedAt: changedAt },
+  });
+  // Cupom já contado (pagamento manual ou Pix pago e reembolsado): o pedido
+  // cancelado devolve o uso, senão o limite do cupom esgota com pedidos que não existiram.
+  const consumedCoupons = await tx.couponUsage.findMany({
+    where: { orderId: order.id },
+    select: { id: true, couponId: true },
+  });
+  for (const usage of consumedCoupons) {
+    await tx.couponUsage.delete({ where: { id: usage.id } });
+    await tx.coupon.updateMany({
+      where: { id: usage.couponId, usageCount: { gt: 0 } },
+      data: { usageCount: { decrement: 1 } },
+    });
+  }
+
+  await createStatusHistory(tx, context, {
+    orderId: order.id,
+    fromStatus: order.status,
+    toStatus: 'CANCELLED',
+    reasonCode: input.reasonCode,
+    note: input.note,
+    versionFrom: input.expectedVersion,
+    versionTo: input.expectedVersion + 1,
+  });
+
+  const statusAuditId = await orderAudit.writeOrderStatusAudit(tx, context, {
+    orderId: order.id,
+    action: 'ORDER_CANCELLED',
+    previousStatus: order.status,
+    nextStatus: 'CANCELLED',
+    previousVersion: input.expectedVersion,
+    nextVersion: input.expectedVersion + 1,
+    reasonCode: input.reasonCode,
+    hasNote: Boolean(input.note),
+  });
+  const orderEvent = await appendOrderOutboxEvent(tx, {
+    tenantId: context.tenantId,
+    storeId: context.storeId,
+    orderId: order.id,
+    auditLogId: statusAuditId,
+    eventType: 'ORDER_CANCELLED',
+    orderNumber: order.orderNumber,
+    status: 'CANCELLED',
+    paymentStatus: nextPaymentStatus,
+    aggregateVersion: input.expectedVersion + 1,
+    occurredAt: changedAt,
+  });
+  const outboxEventIds = [orderEvent.id];
+
+  if (cancelPayment) {
+    const paymentAuditId = await orderAudit.writePaymentAudit(tx, context, {
+      orderId: order.id,
+      paymentId: order.payment!.id,
+      action: 'PAYMENT_CANCELLED',
+      previousStatus: order.paymentStatus,
+      nextStatus: 'CANCELLED',
+      previousVersion: input.expectedVersion,
+      nextVersion: input.expectedVersion + 1,
+    });
+    const paymentEvent = await appendOrderOutboxEvent(tx, {
+      tenantId: context.tenantId,
+      storeId: context.storeId,
+      orderId: order.id,
+      auditLogId: paymentAuditId,
+      eventType: 'PAYMENT_UPDATED',
       orderNumber: order.orderNumber,
       status: 'CANCELLED',
-      paymentStatus: nextPaymentStatus,
+      paymentStatus: 'CANCELLED',
       aggregateVersion: input.expectedVersion + 1,
       occurredAt: changedAt,
     });
-    const outboxEventIds = [orderEvent.id];
+    outboxEventIds.push(paymentEvent.id);
+  }
 
-    if (cancelPayment) {
-      const paymentAuditId = await orderAudit.writePaymentAudit(tx, context, {
-        orderId: order.id,
-        paymentId: order.payment!.id,
-        action: 'PAYMENT_CANCELLED',
-        previousStatus: order.paymentStatus,
-        nextStatus: 'CANCELLED',
-        previousVersion: input.expectedVersion,
-        nextVersion: input.expectedVersion + 1,
-      });
-      const paymentEvent = await appendOrderOutboxEvent(tx, {
-        tenantId: context.tenantId,
-        storeId: context.storeId,
-        orderId: order.id,
-        auditLogId: paymentAuditId,
-        eventType: 'PAYMENT_UPDATED',
-        orderNumber: order.orderNumber,
-        status: 'CANCELLED',
-        paymentStatus: 'CANCELLED',
-        aggregateVersion: input.expectedVersion + 1,
-        occurredAt: changedAt,
-      });
-      outboxEventIds.push(paymentEvent.id);
-    }
-
-    return {
-      orderId: order.id,
-      storeId: order.storeId,
-      status: 'CANCELLED',
-      paymentStatus: nextPaymentStatus,
-      version: input.expectedVersion + 1,
-      statusChangedAt: changedAt,
-      paymentUpdated: cancelPayment,
-      outboxEventIds,
-      courier: affectedCourier(context, order.courierId),
-    };
-  });
+  return {
+    orderId: order.id,
+    storeId: order.storeId,
+    status: 'CANCELLED',
+    paymentStatus: nextPaymentStatus,
+    version: input.expectedVersion + 1,
+    statusChangedAt: changedAt,
+    paymentUpdated: cancelPayment,
+    outboxEventIds,
+    courier: affectedCourier(context, order.courierId),
+  };
 }
 
 const REVERSIBLE_TRANSITIONS: Partial<Record<OrderStatus, OrderStatus>> = {

@@ -210,7 +210,7 @@ describe('ajustes por pessoa', () => {
     );
   });
 
-  it.each(['MANAGER', 'ATTENDANT', 'KITCHEN', 'COURIER'] as const)(
+  it.each(['MANAGER', 'ATTENDANT', 'WAITER', 'KITCHEN', 'COURIER'] as const)(
     'com tudo ligado, %s não alcança equipe, pagamentos nem dados da loja',
     (role) => {
       const gained = getTenantPermissions(access(role, all(true))).filter(

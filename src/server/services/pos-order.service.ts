@@ -426,23 +426,13 @@ export async function searchPosCustomers(search: string) {
   }));
 }
 
-export async function getPosWorkspace() {
-  const context = await requirePosContext();
-  const [
-    categories,
-    products,
-    offers,
-    deliveryZones,
-    tables,
-    settings,
-    availability,
-    operations,
-    storeAddress,
-  ] = await Promise.all([
+/** Cardápio para a equipe montar pedidos: inclui o que está esgotado. */
+export async function getStaffCatalog(scope: { tenantId: string; storeId: string }) {
+  const [categories, products] = await Promise.all([
     getDb().category.findMany({
       where: {
-        tenantId: context.session.tenantId,
-        storeId: context.store.id,
+        tenantId: scope.tenantId,
+        storeId: scope.storeId,
         isActive: true,
         archivedAt: null,
       },
@@ -451,8 +441,8 @@ export async function getPosWorkspace() {
     }),
     getDb().product.findMany({
       where: {
-        tenantId: context.session.tenantId,
-        storeId: context.store.id,
+        tenantId: scope.tenantId,
+        storeId: scope.storeId,
         archivedAt: null,
       },
       orderBy: [{ category: { sortOrder: 'asc' } }, { sortOrder: 'asc' }, { name: 'asc' }],
@@ -495,49 +485,64 @@ export async function getPosWorkspace() {
         },
       },
     }),
-    getPublicOffers(context.store.id, context.session.tenantId, context.store.timeZone),
-    getPublicDeliveryZones(context.store.id),
-    context.store.entitlement?.dineInQrEnabled
-      ? getDb().storeDiningTable.findMany({
-          where: {
-            tenantId: context.session.tenantId,
-            storeId: context.store.id,
-            isActive: true,
-          },
-          orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
-          select: {
-            id: true,
-            label: true,
-            sessions: {
-              where: { status: 'OPEN' },
-              take: 1,
-              select: { id: true, openedAt: true },
-            },
-          },
-        })
-      : Promise.resolve([]),
-    getDb().storeSettings.findUnique({
-      where: { storeId: context.store.id },
-      select: {
-        deliveryEnabled: true,
-        pickupEnabled: true,
-        acceptsPix: true,
-        pixKey: true,
-        pixKeyType: true,
-        pixRecipient: true,
-        acceptsCash: true,
-        acceptsCardOnDelivery: true,
-        acceptsCardInPerson: true,
-        deliveryFeeMode: true,
-      },
-    }),
-    getEffectiveStoreAvailabilityForTenant(context.session.tenantId, context.store.id),
-    getPosOperationalOverview(context),
-    getDb().store.findFirst({
-      where: { id: context.store.id, tenantId: context.session.tenantId },
-      select: { address: { select: { city: true } } },
-    }),
   ]);
+  return {
+    categories,
+    products: products.map((product) => ({
+      ...product,
+      imageUrl: product.imageAssetId ? storeAssetUrl(product.imageAssetId, 384) : product.imageUrl,
+    })),
+  };
+}
+
+export async function getPosWorkspace() {
+  const context = await requirePosContext();
+  const [catalog, offers, deliveryZones, tables, settings, availability, operations, storeAddress] =
+    await Promise.all([
+      getStaffCatalog({ tenantId: context.session.tenantId, storeId: context.store.id }),
+      getPublicOffers(context.store.id, context.session.tenantId, context.store.timeZone),
+      getPublicDeliveryZones(context.store.id),
+      context.store.entitlement?.dineInQrEnabled
+        ? getDb().storeDiningTable.findMany({
+            where: {
+              tenantId: context.session.tenantId,
+              storeId: context.store.id,
+              isActive: true,
+            },
+            orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
+            select: {
+              id: true,
+              label: true,
+              sessions: {
+                where: { status: 'OPEN' },
+                take: 1,
+                select: { id: true, openedAt: true },
+              },
+            },
+          })
+        : Promise.resolve([]),
+      getDb().storeSettings.findUnique({
+        where: { storeId: context.store.id },
+        select: {
+          deliveryEnabled: true,
+          pickupEnabled: true,
+          acceptsPix: true,
+          pixKey: true,
+          pixKeyType: true,
+          pixRecipient: true,
+          acceptsCash: true,
+          acceptsCardOnDelivery: true,
+          acceptsCardInPerson: true,
+          deliveryFeeMode: true,
+        },
+      }),
+      getEffectiveStoreAvailabilityForTenant(context.session.tenantId, context.store.id),
+      getPosOperationalOverview(context),
+      getDb().store.findFirst({
+        where: { id: context.store.id, tenantId: context.session.tenantId },
+        select: { address: { select: { city: true } } },
+      }),
+    ]);
 
   return {
     store: {
@@ -568,11 +573,7 @@ export async function getPosWorkspace() {
         availability.state !== 'CLOSED_BY_SCHEDULE' &&
         availability.state !== 'MANUALLY_CLOSED',
     },
-    categories,
-    products: products.map((product) => ({
-      ...product,
-      imageUrl: product.imageAssetId ? storeAssetUrl(product.imageAssetId, 384) : product.imageUrl,
-    })),
+    ...catalog,
     offers,
     deliveryZones,
     tables: tables.map((table) => ({

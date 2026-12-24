@@ -9,6 +9,7 @@ import {
   KeyRound,
   ShoppingBag,
   UtensilsCrossed,
+  HandPlatter,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -38,6 +39,13 @@ export const ROLE_PRESENTATION: Record<
     label: 'Atendente',
     summary: 'Recebe e acompanha pedidos e usa o PDV. Não cancela pedidos nem vê os relatórios.',
     icon: Headset,
+    badge: 'info',
+    avatar: 'bg-info-light text-info',
+  },
+  WAITER: {
+    label: 'Garçom',
+    summary: 'Atende as mesas pelo celular. Não vê os relatórios nem os outros pedidos da loja.',
+    icon: HandPlatter,
     badge: 'info',
     avatar: 'bg-info-light text-info',
   },

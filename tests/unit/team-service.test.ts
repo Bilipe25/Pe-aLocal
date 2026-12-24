@@ -124,26 +124,29 @@ describe('equipe do estabelecimento', () => {
   });
 
   describe('quem pode gerenciar', () => {
-    it.each(['MANAGER', 'ATTENDANT', 'KITCHEN', 'COURIER'])('bloqueia %s', async (role) => {
-      const everything = {
-        orders: true,
-        pos: true,
-        cancelOrders: true,
-        catalog: true,
-        reports: true,
-      };
-      mocks.session.mockResolvedValue(session(role, { permissionOverrides: everything }));
+    it.each(['MANAGER', 'ATTENDANT', 'WAITER', 'KITCHEN', 'COURIER'])(
+      'bloqueia %s',
+      async (role) => {
+        const everything = {
+          orders: true,
+          pos: true,
+          cancelOrders: true,
+          catalog: true,
+          reports: true,
+        };
+        mocks.session.mockResolvedValue(session(role, { permissionOverrides: everything }));
 
-      await expect(listTeam('tenant-1')).rejects.toBeInstanceOf(AuthorizationError);
-      await expect(
-        updateTeamMember('tenant-1', 'member-1', { isActive: false }),
-      ).rejects.toBeInstanceOf(AuthorizationError);
-      await expect(removeTeamMember('tenant-1', 'member-1')).rejects.toBeInstanceOf(
-        AuthorizationError,
-      );
-      expect(mocks.findMany).not.toHaveBeenCalled();
-      expect(mocks.update).not.toHaveBeenCalled();
-    });
+        await expect(listTeam('tenant-1')).rejects.toBeInstanceOf(AuthorizationError);
+        await expect(
+          updateTeamMember('tenant-1', 'member-1', { isActive: false }),
+        ).rejects.toBeInstanceOf(AuthorizationError);
+        await expect(removeTeamMember('tenant-1', 'member-1')).rejects.toBeInstanceOf(
+          AuthorizationError,
+        );
+        expect(mocks.findMany).not.toHaveBeenCalled();
+        expect(mocks.update).not.toHaveBeenCalled();
+      },
+    );
 
     it('bloqueia o dono de outro estabelecimento e quem não entrou', async () => {
       await expect(listTeam('tenant-2')).rejects.toBeInstanceOf(TenantAccessError);
@@ -379,7 +382,7 @@ describe('equipe do estabelecimento', () => {
     expect(mocks.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { tenantId: 'tenant-1', removedAt: null } }),
     );
-    expect(team.assignableRoles).toEqual(['ATTENDANT', 'KITCHEN', 'COURIER']);
+    expect(team.assignableRoles).toEqual(['ATTENDANT', 'WAITER', 'KITCHEN', 'COURIER']);
     expect(
       team.members.map(({ status, canManage, isSelf }) => ({ status, canManage, isSelf })),
     ).toEqual([

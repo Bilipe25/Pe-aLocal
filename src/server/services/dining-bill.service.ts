@@ -47,11 +47,17 @@ export async function receiveDiningBill(storeId: string, rawInput: ReceiveDining
         orders: {
           select: { id: true, orderNumber: true, status: true, paymentStatus: true, total: true },
         },
+        payments: { where: { status: { in: ['PENDING', 'CONFIRMED'] } }, select: { id: true } },
       },
     });
     if (!current) throw new NotFoundError('Atendimento da mesa');
     if (current.status !== 'OPEN')
       throw new BusinessRuleError('Este atendimento já foi encerrado.');
+    if (current.payments.length > 0) {
+      throw new BusinessRuleError(
+        'Esta conta já tem pagamento por pessoa. Termine de receber por pessoa.',
+      );
+    }
 
     const byId = new Map(current.orders.map((order) => [order.id, order]));
     const payments: OrderMutationResult[] = [];

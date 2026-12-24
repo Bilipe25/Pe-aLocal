@@ -29,6 +29,7 @@ function request(channelName: string) {
 describe('Pusher channel authorization', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.requireTenantMember.mockResolvedValue({ tenantRole: 'ATTENDANT' });
     mocks.requireActiveStoreContext.mockResolvedValue({
       store: { id: '4da03571-bffd-45ef-8c44-20686c487838' },
     });
@@ -46,6 +47,13 @@ describe('Pusher channel authorization', () => {
       '123.456',
       'private-store-4da03571-bffd-45ef-8c44-20686c487838',
     );
+  });
+
+  it('garçom escuta a loja com a permissão dele, sem precisar da cozinha', async () => {
+    mocks.requireTenantMember.mockResolvedValue({ tenantRole: 'WAITER' });
+    const response = await POST(request('private-store-4da03571-bffd-45ef-8c44-20686c487838'));
+    expect(response.status).toBe(200);
+    expect(mocks.requireActiveStoreContext).toHaveBeenCalledWith(Permission.SERVE_TABLES);
   });
 
   it('rejeita canal de outra loja', async () => {

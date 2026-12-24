@@ -17,6 +17,7 @@ export const TenantRole = {
   ATTENDANT: 'ATTENDANT',
   KITCHEN: 'KITCHEN',
   COURIER: 'COURIER',
+  WAITER: 'WAITER',
 } as const;
 
 export type TenantRole = (typeof TenantRole)[keyof typeof TenantRole];
@@ -70,6 +71,8 @@ export const Permission = {
   CONFIGURE_DELIVERY_ZONES: 'CONFIGURE_DELIVERY_ZONES',
   OPERATE_KITCHEN: 'OPERATE_KITCHEN',
   DELIVER_ORDERS: 'DELIVER_ORDERS',
+  SERVE_TABLES: 'SERVE_TABLES',
+  CANCEL_TABLE_ITEMS: 'CANCEL_TABLE_ITEMS',
   VIEW_DINING_TABLES: 'VIEW_DINING_TABLES',
   MANAGE_DINING_TABLES: 'MANAGE_DINING_TABLES',
   VIEW_DINING_ROOM: 'VIEW_DINING_ROOM',
@@ -234,16 +237,18 @@ const TENANT_PERMISSIONS: Record<TenantRole, Set<Permission>> = {
   // Uma tela só, sem ver a loja nem os outros pedidos (`singleScreenHome`).
   [TenantRole.KITCHEN]: new Set([Permission.OPERATE_KITCHEN]),
   [TenantRole.COURIER]: new Set([Permission.DELIVER_ORDERS]),
+  [TenantRole.WAITER]: new Set([Permission.SERVE_TABLES]),
 };
 
 const SINGLE_SCREEN_HOME: Partial<Record<TenantRole, string>> = {
   [TenantRole.KITCHEN]: '/dashboard/kds',
   [TenantRole.COURIER]: '/dashboard/deliveries',
+  [TenantRole.WAITER]: '/dashboard/waiter',
 };
 
 /**
- * Cozinha e Entregador têm uma tela só e acesso fixo: ajustes por pessoa não
- * valem para eles. Quem precisa de mais recebe outro papel.
+ * Cozinha, Entregador e Garçom têm uma tela só. O acesso é fixo, a não ser pelo
+ * que `adjustableAreas` permitir. Quem precisa de mais recebe outro papel.
  */
 export function singleScreenHome(tenantRole: TenantRole): string | null {
   return SINGLE_SCREEN_HOME[tenantRole] ?? null;
@@ -336,9 +341,20 @@ const TEAM_PERMISSION_AREAS: Record<
 
 const TEAM_AREA_KEYS = Object.keys(TEAM_PERMISSION_AREAS) as TeamPermissionArea[];
 
+/** O que o dono pode ajustar em cada papel. */
+export function adjustableAreas(tenantRole: TenantRole): readonly TeamPermissionArea[] {
+  if (tenantRole === TenantRole.WAITER) return ['cancelOrders'];
+  if (tenantRole === TenantRole.OWNER || singleScreenHome(tenantRole)) return [];
+  return TEAM_AREA_KEYS;
+}
+
 function resolvePermissions({ tenantRole, permissionOverrides }: TenantAccess): Set<Permission> {
   // O acesso do dono é sempre completo: nenhum ajuste o reduz.
   if (tenantRole === TenantRole.OWNER) return TENANT_PERMISSIONS.OWNER;
+  if (tenantRole === TenantRole.WAITER && permissionOverrides.cancelOrders === true) {
+    // Só itens das mesas: os pedidos de entrega e retirada continuam fora do alcance.
+    return new Set([...TENANT_PERMISSIONS.WAITER, Permission.CANCEL_TABLE_ITEMS]);
+  }
   if (singleScreenHome(tenantRole)) return TENANT_PERMISSIONS[tenantRole];
 
   const granted = new Set(TENANT_PERMISSIONS[tenantRole]);
@@ -408,7 +424,9 @@ export function teamPermissionState(access: TenantAccess): Record<TeamPermission
   return {
     orders: permissions.has(TEAM_AREA_INDICATOR.orders),
     pos: permissions.has(TEAM_AREA_INDICATOR.pos),
-    cancelOrders: permissions.has(TEAM_AREA_INDICATOR.cancelOrders),
+    cancelOrders:
+      permissions.has(TEAM_AREA_INDICATOR.cancelOrders) ||
+      permissions.has(Permission.CANCEL_TABLE_ITEMS),
     catalog: permissions.has(TEAM_AREA_INDICATOR.catalog),
     reports: permissions.has(TEAM_AREA_INDICATOR.reports),
   };
@@ -422,10 +440,9 @@ export function overridesForRole(
   tenantRole: TenantRole,
   overrides: PermissionOverrides,
 ): PermissionOverrides {
-  if (tenantRole === TenantRole.OWNER || singleScreenHome(tenantRole)) return {};
   const defaults = teamPermissionState(defaultTenantAccess(tenantRole));
   const result: PermissionOverrides = {};
-  for (const area of TEAM_AREA_KEYS) {
+  for (const area of adjustableAreas(tenantRole)) {
     const value = overrides[area];
     if (typeof value === 'boolean' && value !== defaults[area]) result[area] = value;
   }
@@ -475,6 +492,7 @@ const TENANT_ROLE_HIERARCHY: Record<TenantRole, number> = {
   [TenantRole.ATTENDANT]: 40,
   [TenantRole.KITCHEN]: 20,
   [TenantRole.COURIER]: 20,
+  [TenantRole.WAITER]: 20,
 };
 
 export function isTenantRoleAtLeast(role: TenantRole, minimumRole: TenantRole): boolean {

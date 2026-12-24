@@ -60,6 +60,24 @@ export async function hasOpenDiningSessions(tenantId: string, storeId: string) {
   return session !== null;
 }
 
+/** Pagamentos por pessoa que valem: os cancelados ficam de fora. */
+export const activePaymentsArgs = {
+  where: { status: { in: ['PENDING', 'CONFIRMED'] } },
+  orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  select: { id: true, personNumber: true, method: true, amountCents: true, status: true },
+} satisfies Prisma.DiningTableSession$paymentsArgs;
+
+const openSessionActivitySelect = {
+  version: true,
+  openedAt: true,
+  lastOrderAt: true,
+  orders: { select: diningSessionOrderSelect },
+  serviceRequests: {
+    where: { status: 'OPEN' },
+    select: { id: true, type: true, createdAt: true },
+  },
+} satisfies Prisma.DiningTableSessionSelect;
+
 export function findOpenSessionForTable(
   client: DiningSessionClient,
   scope: { tenantId: string; storeId: string; diningTableId: string },
@@ -69,12 +87,11 @@ export function findOpenSessionForTable(
     select: {
       id: true,
       publicToken: true,
-      version: true,
-      openedAt: true,
-      orders: { select: diningSessionOrderSelect },
-      serviceRequests: {
-        where: { status: 'OPEN' },
-        select: { id: true, type: true, createdAt: true },
+      ...openSessionActivitySelect,
+      mergedIntoSessionId: true,
+      // Mesa juntada: a conta que vale é a da mesa principal.
+      mergedInto: {
+        select: { id: true, publicToken: true, status: true, ...openSessionActivitySelect },
       },
     },
   });
@@ -95,32 +112,36 @@ export function findPublicSessionBill(sessionId: string) {
   });
 }
 
-export function findPublicSession(publicToken: string) {
-  return getDb().diningTableSession.findUnique({
-    where: { publicToken },
+const publicSessionSelect = {
+  id: true,
+  tenantId: true,
+  storeId: true,
+  publicToken: true,
+  status: true,
+  version: true,
+  diningTable: {
+    select: { id: true, label: true, publicToken: true, isActive: true },
+  },
+  store: {
     select: {
-      id: true,
-      tenantId: true,
-      storeId: true,
-      publicToken: true,
-      status: true,
-      version: true,
-      diningTable: {
-        select: { id: true, label: true, publicToken: true, isActive: true },
-      },
-      store: {
-        select: {
-          name: true,
-          slug: true,
-          entitlement: { select: { dineInQrEnabled: true } },
-        },
-      },
-      serviceRequests: {
-        where: { status: 'OPEN' },
-        select: { type: true },
-      },
+      name: true,
+      slug: true,
+      entitlement: { select: { dineInQrEnabled: true } },
     },
+  },
+  serviceRequests: {
+    where: { status: 'OPEN' },
+    select: { type: true },
+  },
+} satisfies Prisma.DiningTableSessionSelect;
+
+/** O link de uma mesa juntada mostra a conta da mesa principal. */
+export async function findPublicSession(publicToken: string) {
+  const session = await getDb().diningTableSession.findUnique({
+    where: { publicToken },
+    select: { ...publicSessionSelect, mergedInto: { select: publicSessionSelect } },
   });
+  return session?.mergedInto ?? session;
 }
 
 export function listDiningRoomRows(tenantId: string, storeId: string) {
@@ -140,6 +161,11 @@ export function listDiningRoomRows(tenantId: string, storeId: string) {
           version: true,
           openedAt: true,
           lastOrderAt: true,
+          serviceFeeBasisPoints: true,
+          serviceFeeWaivedAt: true,
+          splitSettledCents: true,
+          payments: activePaymentsArgs,
+          mergedInto: { select: { diningTable: { select: { label: true } } } },
           orders: { select: diningSessionOrderSelect },
           serviceRequests: {
             where: { status: 'OPEN' },
@@ -162,6 +188,7 @@ export function findDiningSessionDetail(tenantId: string, storeId: string, sessi
       openedAt: true,
       closedAt: true,
       diningTable: { select: { id: true, label: true, isActive: true } },
+      mergedInto: { select: { diningTable: { select: { label: true } } } },
       orders: {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         select: diningSessionBillOrderSelect,

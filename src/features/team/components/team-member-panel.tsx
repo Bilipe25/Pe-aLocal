@@ -13,7 +13,10 @@ import {
   removeTeamMemberAction,
   updateTeamMemberAction,
 } from '@/features/team/actions';
-import { KitchenNotIncluded } from '@/features/team/components/kitchen-not-included';
+import {
+  KitchenNotIncluded,
+  TablesNotIncluded,
+} from '@/features/team/components/kitchen-not-included';
 import { RolePicker } from '@/features/team/components/role-picker';
 import { TeamPanel } from '@/features/team/components/team-panel';
 import {
@@ -25,7 +28,7 @@ import {
 import { formatPhone } from '@/lib/brazil';
 import { cn, getInitials } from '@/lib/utils';
 import type { UpdateTeamMemberInput } from '@/schemas/team';
-import { singleScreenHome, type TeamPermissionArea, type TenantRole } from '@/server/permissions';
+import { adjustableAreas, type TeamPermissionArea, type TenantRole } from '@/server/permissions';
 import type { TeamPinLink } from '@/server/services/team-invite.service';
 import type { Team, TeamMember, TeamMemberActivity } from '@/server/services/team.service';
 
@@ -111,7 +114,8 @@ function MemberDetails({
 
   const roleChanged = role !== member.role;
   // Proprietário, Cozinha e Entregador têm acesso fixo: não há o que ajustar.
-  const fixedAccess = role === 'OWNER' || singleScreenHome(role) !== null;
+  const areas = adjustableAreas(role);
+  const fixedAccess = areas.length === 0;
   const permissionsChanged = !fixedAccess && !samePermissions(permissions, member.permissions);
   const dirty = member.canManage && (roleChanged || permissionsChanged);
 
@@ -130,7 +134,11 @@ function MemberDetails({
   }
 
   function togglePermission(area: TeamPermissionArea, allowed: boolean) {
-    setPermissions((current) => withDependencies({ ...current, [area]: allowed }));
+    setPermissions((current) => {
+      const next = { ...current, [area]: allowed };
+      // O garçom cancela itens pela comanda, sem ver a Central de pedidos.
+      return areas.includes('orders') ? withDependencies(next) : next;
+    });
   }
 
   async function update(input: UpdateTeamMemberInput, success: string) {
@@ -150,7 +158,9 @@ function MemberDetails({
       await update(
         {
           ...(roleChanged ? { role: role as UpdateTeamMemberInput['role'] } : {}),
-          ...(fixedAccess ? {} : { permissions }),
+          ...(fixedAccess
+            ? {}
+            : { permissions: Object.fromEntries(areas.map((area) => [area, permissions[area]])) }),
         },
         `Acesso de ${member.name} atualizado.`,
       );
@@ -193,6 +203,7 @@ function MemberDetails({
       >
         <RoleSection team={team} member={member} role={role} onChange={chooseRole} />
         {role === 'KITCHEN' && !team.kitchenIncluded ? <KitchenNotIncluded /> : null}
+        {role === 'WAITER' && !team.tablesIncluded ? <TablesNotIncluded /> : null}
 
         <section aria-labelledby="team-member-permissions">
           <h3 id="team-member-permissions" className="text-text-primary font-semibold">
@@ -208,6 +219,8 @@ function MemberDetails({
             </p>
           ) : (
             <PermissionList
+              areas={areas}
+              ownScreen={role === 'WAITER'}
               permissions={permissions}
               disabled={!member.canManage || saving}
               onToggle={togglePermission}
@@ -357,10 +370,15 @@ function RoleSection({
 }
 
 function PermissionList({
+  areas,
+  ownScreen,
   permissions,
   disabled,
   onToggle,
 }: {
+  areas: readonly TeamPermissionArea[];
+  /** O Garçom cancela itens na tela dele, sem ver os outros pedidos. */
+  ownScreen: boolean;
   permissions: Permissions;
   disabled: boolean;
   onToggle: (area: TeamPermissionArea, allowed: boolean) => void;
@@ -368,13 +386,14 @@ function PermissionList({
   const id = useId();
   return (
     <ul className="divide-border mt-1 divide-y">
-      {PERMISSION_AREAS.map(({ area, label, icon: Icon }) => {
-        const needsOrders = area === 'cancelOrders' && !permissions.orders;
+      {PERMISSION_AREAS.filter(({ area }) => areas.includes(area)).map(({ area, label, icon }) => {
+        const Icon = icon;
+        const needsOrders = area === 'cancelOrders' && !permissions.orders && !ownScreen;
         return (
           <li key={area} className="flex min-h-13 items-center gap-3 py-1">
             <Icon className="text-text-secondary size-5 shrink-0" aria-hidden="true" />
             <label htmlFor={`${id}-${area}`} className="text-text-primary min-w-0 flex-1 text-sm">
-              {label}
+              {ownScreen ? 'Cancelar itens já enviados para a cozinha' : label}
               {needsOrders ? (
                 <span className="text-text-secondary block text-xs">
                   Precisa ver e mudar pedidos

@@ -32,7 +32,11 @@ export async function POST(request: Request) {
         throw new TenantAccessError('Este canal pertence a outra pessoa.');
       }
     } else {
-      const { store } = await requireActiveStoreContext(Permission.OPERATE_KITCHEN);
+      // O garçom escuta o mesmo canal: os avisos só trazem ids, e os dados passam pela rota dele.
+      const { tenantRole } = await requireTenantMember();
+      const { store } = await requireActiveStoreContext(
+        tenantRole === 'WAITER' ? Permission.SERVE_TABLES : Permission.OPERATE_KITCHEN,
+      );
       if (channelName !== privateStoreChannel(store.id)) {
         throw new TenantAccessError('Este canal de pedidos não pertence à loja ativa.');
       }
