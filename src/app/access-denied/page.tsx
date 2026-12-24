@@ -1,7 +1,9 @@
 import Link from 'next/link';
 import { LockKeyhole } from 'lucide-react';
 
-export const metadata = { title: 'Acesso negado' };
+import { merchantSiteMetadata } from '@/lib/brand/merchant-metadata';
+
+export const metadata = merchantSiteMetadata('Acesso negado');
 
 export default function AccessDeniedPage() {
   return (

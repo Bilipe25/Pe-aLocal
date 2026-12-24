@@ -1,3 +1,5 @@
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
+
 export const STORE_FEATURE_DEFINITIONS = {
   loyalty: {
     key: 'loyalty',
@@ -39,8 +41,7 @@ export const STORE_FEATURE_DEFINITIONS = {
   pos: {
     key: 'pos',
     label: 'Balcão (PDV)',
-    description:
-      'Permite que a equipe registre pedidos de entrega, retirada e salão diretamente pelo PedidoLocal.',
+    description: `Permite que a equipe registre pedidos de entrega, retirada e salão diretamente pelo ${MERCHANT_BRAND_NAME}.`,
     entitlementField: 'posEnabled',
     implementationStatus: 'AVAILABLE',
   },

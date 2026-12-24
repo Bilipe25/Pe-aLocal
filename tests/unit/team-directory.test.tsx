@@ -172,7 +172,7 @@ describe('lista da equipe', () => {
     renderTeam();
     const panel = await open(/Bía Reis/);
     fireEvent.click(panel.getByRole('radio', { name: 'Atendente' }));
-    expect(panel.getByRole('status')).toHaveTextContent('só o suporte do PedidoLocal');
+    expect(panel.getByRole('status')).toHaveTextContent('só o suporte do Pratoca');
     expect(panel.getByRole('switch', { name: 'Ver vendas e relatórios' })).not.toBeChecked();
 
     fireEvent.click(panel.getByRole('button', { name: 'Salvar' }));

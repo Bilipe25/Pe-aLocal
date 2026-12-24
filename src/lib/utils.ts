@@ -75,7 +75,7 @@ export function sleep(ms: number): Promise<void> {
 /** Iniciais do primeiro e do último nome, para avatares. */
 export function getInitials(name: string) {
   const names = name.trim().split(/\s+/).filter(Boolean);
-  if (names.length === 0) return 'PL';
+  if (names.length === 0) return 'P';
   const first = names[0]?.[0] ?? '';
   const last = names.length > 1 ? (names.at(-1)?.[0] ?? '') : '';
   return `${first}${last}`.toLocaleUpperCase('pt-BR');

@@ -1,6 +1,7 @@
 import { CirclePause, ShoppingBag, Store } from 'lucide-react';
 import Link from 'next/link';
 
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import type { BillingDay } from '@/domain/billing/invoice-dates';
@@ -66,7 +67,7 @@ export function StorePausedScreen({
         <BillingHelpLink
           storeName={storeName}
           about="a pausa da minha loja"
-          label="Falar com o PedidoLocal"
+          label={`Falar com o ${MERCHANT_BRAND_NAME}`}
         />
       </div>
 

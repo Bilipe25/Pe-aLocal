@@ -1,6 +1,7 @@
 import '@/app/panel.css';
 import { Suspense } from 'react';
 import type { Metadata, Viewport } from 'next';
+import { merchantMetadata } from '@/lib/brand/merchant-metadata';
 import { PANEL_APPS, panelAppMetadata } from '@/lib/pwa/manifest';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
@@ -39,7 +40,7 @@ import {
 } from '@/domain/entitlements/store-features';
 
 export const metadata: Metadata = {
-  title: 'Painel',
+  ...merchantMetadata('Painel'),
   ...panelAppMetadata('painel'),
 };
 

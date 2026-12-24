@@ -1,11 +1,12 @@
 import Link from 'next/link';
 
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
 export const metadata = {
   title: 'Ajuda para acessar',
-  description: 'Orientações para acessar o painel do estabelecimento no PedidoLocal.',
+  description: `Orientações para acessar o painel do estabelecimento no ${MERCHANT_BRAND_NAME}.`,
 };
 
 export default function AccessHelpPage() {

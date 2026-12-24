@@ -1,5 +1,6 @@
 import type { OrderModality } from '@prisma/client';
 
+import { MERCHANT_ICONS, MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { storePwaIconUrl } from '@/features/assets/urls';
 import { formatCurrency } from '@/lib/utils';
 import { sha256Topic } from '@/lib/web-push/base64url';
@@ -51,9 +52,7 @@ export async function buildMerchantNewOrderNotification(input: MerchantNewOrderN
   ];
   if (input.includeStoreName) details.unshift(input.storeName);
   const icon = new URL(
-    input.iconAssetId
-      ? storePwaIconUrl(input.iconAssetId, 'any-192')
-      : '/pwa/painel-icon-v1-192.png',
+    input.iconAssetId ? storePwaIconUrl(input.iconAssetId, 'any-192') : MERCHANT_ICONS.any192,
     input.origin,
   ).toString();
 
@@ -100,9 +99,7 @@ export async function buildMerchantOperationalSlaNotification(
       : 'Este pedido ainda não foi aceito. Abra para conferir.';
   const body = input.includeStoreName ? `${input.storeName} • ${baseBody}` : baseBody;
   const icon = new URL(
-    input.iconAssetId
-      ? storePwaIconUrl(input.iconAssetId, 'any-192')
-      : '/pwa/painel-icon-v1-192.png',
+    input.iconAssetId ? storePwaIconUrl(input.iconAssetId, 'any-192') : MERCHANT_ICONS.any192,
     input.origin,
   ).toString();
 
@@ -147,10 +144,10 @@ export function buildMerchantTestNotification(origin: string) {
     payload: {
       web_push: 8030,
       notification: {
-        title: 'PedidoLocal',
+        title: MERCHANT_BRAND_NAME,
         body: 'Notificações funcionando. Este dispositivo está pronto para receber novos pedidos.',
         navigate: new URL(relativeUrl, origin).toString(),
-        icon: new URL('/pwa/painel-icon-v1-192.png', origin).toString(),
+        icon: new URL(MERCHANT_ICONS.any192, origin).toString(),
         tag: 'pedidolocal-merchant-test',
         lang: 'pt-BR',
         dir: 'ltr',
@@ -189,7 +186,7 @@ export function buildMerchantDiningRequestNotification(input: {
         }`.slice(0, 120),
         body: input.storeName.slice(0, 200),
         navigate: new URL(relativeUrl, input.origin).toString(),
-        icon: new URL('/pwa/painel-icon-v1-192.png', input.origin).toString(),
+        icon: new URL(MERCHANT_ICONS.any192, input.origin).toString(),
         tag,
         lang: 'pt-BR',
         dir: 'ltr',
@@ -231,7 +228,7 @@ export function buildMerchantBillingNotification(input: {
         title: input.title.slice(0, 120),
         body: `${input.storeName} • ${input.body}`.slice(0, 200),
         navigate: new URL(relativeUrl, input.origin).toString(),
-        icon: new URL('/pwa/painel-icon-v1-192.png', input.origin).toString(),
+        icon: new URL(MERCHANT_ICONS.any192, input.origin).toString(),
         tag,
         lang: 'pt-BR',
         dir: 'ltr',
@@ -268,7 +265,7 @@ export function buildMerchantPrintingStoppedNotification(input: {
           ? `Há pedido aceito sem comanda. Abra o painel no computador “${input.stationName}”.`
           : 'Há pedido aceito sem comanda. Escolha o computador que imprime em Minha loja.',
         navigate: new URL(relativeUrl, input.origin).toString(),
-        icon: new URL('/pwa/painel-icon-v1-192.png', input.origin).toString(),
+        icon: new URL(MERCHANT_ICONS.any192, input.origin).toString(),
         tag,
         lang: 'pt-BR',
         dir: 'ltr',
@@ -303,7 +300,7 @@ export function buildMerchantPaymentAlertNotification(input: {
         title: `${input.storeName}: atenção ao pagamento online`.slice(0, 120),
         body: input.title.slice(0, 200),
         navigate: new URL(relativeUrl, input.origin).toString(),
-        icon: new URL('/pwa/painel-icon-v1-192.png', input.origin).toString(),
+        icon: new URL(MERCHANT_ICONS.any192, input.origin).toString(),
         tag,
         lang: 'pt-BR',
         dir: 'ltr',

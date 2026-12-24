@@ -1,7 +1,10 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { ShieldAlert, Store } from 'lucide-react';
+import { ShieldAlert } from 'lucide-react';
 
+import { PratocaLogo } from '@/components/brand/pratoca-logo';
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
+import { merchantSiteMetadata } from '@/lib/brand/merchant-metadata';
 import { requireAuthenticatedUser } from '@/server/auth';
 import { PlatformRole } from '@/server/permissions';
 import { getAccessPendingReason, type AccessPendingReason } from '@/server/services/auth.service';
@@ -11,12 +14,12 @@ function describeReason(reason: AccessPendingReason) {
     case 'TENANT_SUSPENDED':
       return {
         title: 'Estabelecimento suspenso',
-        message: `O acesso de ${reason.tenantName} ao PedidoLocal está suspenso no momento, e as lojas não recebem pedidos. Para regularizar, fale com o suporte do PedidoLocal.`,
+        message: `O acesso de ${reason.tenantName} ao ${MERCHANT_BRAND_NAME} está suspenso no momento, e as lojas não recebem pedidos. Para regularizar, fale com o suporte do ${MERCHANT_BRAND_NAME}.`,
       };
     case 'TENANT_PENDING':
       return {
         title: 'Cadastro em liberação',
-        message: `O cadastro de ${reason.tenantName} ainda está sendo liberado pela equipe do PedidoLocal. Você poderá entrar assim que a liberação terminar.`,
+        message: `O cadastro de ${reason.tenantName} ainda está sendo liberado pela equipe do ${MERCHANT_BRAND_NAME}. Você poderá entrar assim que a liberação terminar.`,
       };
     case 'MEMBERSHIP_INACTIVE':
       return {
@@ -32,9 +35,7 @@ function describeReason(reason: AccessPendingReason) {
   }
 }
 
-export const metadata = {
-  title: 'Acesso indisponível',
-};
+export const metadata = merchantSiteMetadata('Acesso indisponível');
 
 export default async function AccessPendingPage() {
   let session;
@@ -56,10 +57,7 @@ export default async function AccessPendingPage() {
   return (
     <main className="from-brand-50 via-surface to-brand-100 flex min-h-screen items-center justify-center bg-gradient-to-br p-4">
       <section className="border-border bg-surface w-full max-w-lg rounded-xl border p-8 text-center shadow-md">
-        <div className="text-brand-500 mb-5 flex items-center justify-center gap-2">
-          <Store className="h-7 w-7" />
-          <span className="text-xl font-bold">PedidoLocal</span>
-        </div>
+        <PratocaLogo className="mx-auto mb-5 h-9" />
         <ShieldAlert className="text-warning mx-auto h-10 w-10" />
         <h1 className="text-text-primary mt-4 text-2xl font-bold">{title}</h1>
         <p className="text-text-secondary mt-3 text-sm leading-6">{message}</p>
