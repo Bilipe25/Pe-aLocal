@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AuthorizationError } from '@/server/errors';
 import { completeMercadoPagoOAuth } from '@/server/services/mercado-pago-connection.service';
 
 const mocks = vi.hoisted(() => ({
   upsert: vi.fn(),
   fetch: vi.fn(),
+  requireStoreAccess: vi.fn(),
+  claim: vi.fn(),
 }));
 
 vi.mock('@/server/auth', () => ({
   requireAuthenticatedUser: async () => ({ tenantId: 'tenant', userId: 'owner' }),
+  requireTenantStoreAccess: mocks.requireStoreAccess,
 }));
 vi.mock('@/lib/mercado-pago/crypto', () => ({
   sha256Hex: async () => 'state-hash',
@@ -30,7 +34,7 @@ vi.mock('@/server/database/client', () => ({
         codeVerifierIv: 'iv',
         store: { entitlement: { onlinePaymentsEnabled: true } },
       }),
-      updateMany: async () => ({ count: 1 }),
+      updateMany: mocks.claim,
     },
     $transaction: (run: (tx: unknown) => unknown) =>
       run({
@@ -61,11 +65,24 @@ describe('reconexão do vendedor Mercado Pago no staging', () => {
     vi.stubEnv('MERCADO_PAGO_CREDENTIAL_ENCRYPTION_KEY', 'key');
     vi.stubGlobal('fetch', mocks.fetch);
     mocks.upsert.mockResolvedValue({ id: 'connection' });
+    mocks.claim.mockResolvedValue({ count: 1 });
+    mocks.requireStoreAccess.mockResolvedValue({});
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+  });
+
+  it('não conclui a conexão de quem perdeu a permissão depois de iniciar', async () => {
+    mocks.requireStoreAccess.mockRejectedValue(new AuthorizationError());
+    await expect(completeMercadoPagoOAuth('state', 'code')).rejects.toBeInstanceOf(
+      AuthorizationError,
+    );
+    expect(mocks.requireStoreAccess).toHaveBeenCalledWith('store', 'EDIT_PAYMENT_SETTINGS');
+    expect(mocks.claim).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.upsert).not.toHaveBeenCalled();
   });
 
   it.each([

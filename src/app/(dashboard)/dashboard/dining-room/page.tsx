@@ -3,7 +3,7 @@ import { dehydrate, HydrationBoundary, QueryClient } from '@tanstack/react-query
 
 import { DiningRoomWorkspace } from '@/features/dining-room/dining-room-workspace';
 import { diningRoomQueryKeys } from '@/lib/query/keys/dining-room';
-import { Permission } from '@/server/permissions';
+import { Permission, tenantAccessScope } from '@/server/permissions';
 import { getDiningRoomSnapshotForStore } from '@/server/services/dining-table-session.service';
 import { getActiveStoreContext } from '@/server/services/store-context.service';
 
@@ -18,7 +18,7 @@ export default async function DiningRoomPage() {
     storeName: context.store.name,
     enabledForNewOrders: context.store.entitlement?.dineInQrEnabled === true,
   });
-  const authorizationScope = `${context.session.userId}:${context.session.tenantRole}`;
+  const authorizationScope = tenantAccessScope(context.session.userId, context.session);
   const queryClient = new QueryClient();
   queryClient.setQueryData(
     diningRoomQueryKeys.snapshot(context.store.id, authorizationScope),

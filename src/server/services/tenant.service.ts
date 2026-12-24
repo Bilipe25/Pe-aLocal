@@ -1,13 +1,13 @@
 import { Prisma, type TenantRole } from '@prisma/client';
 import type { z } from 'zod';
 
+import { isPinOnlyEmail } from '@/domain/team/pin-access';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
   addTenantMemberSchema,
   createStoreSchema,
   createTenantSchema,
   normalizeDocument,
-  updateTenantMemberAccessSchema,
   updateTenantProfileSchema,
   validationDetails,
 } from '@/schemas/admin-provisioning';
@@ -17,6 +17,8 @@ import { BusinessRuleError, ConflictError, NotFoundError, ValidationError } from
 import { unavailableEntitlementFields } from '@/domain/entitlements/availability';
 import { resolveStorePlanEntitlement, type StorePlanKey } from '@/domain/entitlements/plans';
 import { getEntitlementEnvironmentAvailability } from '@/server/services/entitlement-availability';
+import { overridesToMemberColumns } from '@/server/permissions';
+import { lockTeam } from '@/server/services/team.service';
 
 // =============================================================================
 // Cadastro administrativo: estabelecimentos, lojas e acessos da equipe
@@ -231,6 +233,44 @@ export async function createMembershipRecords(
   return membership;
 }
 
+/** Traz de volta quem tinha sido removido, com o papel novo e sem os ajustes antigos. */
+async function restoreMembershipRecords(
+  tx: Tx,
+  memberId: string,
+  data: { tenantId: string; userId: string; role: TenantRole; actorUserId: string },
+) {
+  await lockTeam(tx, data.tenantId);
+  const restored = await tx.tenantMember.updateMany({
+    where: { id: memberId, tenantId: data.tenantId, removedAt: { not: null } },
+    data: {
+      role: data.role,
+      isActive: true,
+      removedAt: null,
+      ...overridesToMemberColumns({}),
+    },
+  });
+  if (restored.count === 0) {
+    throw new ConflictError('Esta pessoa já tem acesso a este estabelecimento.');
+  }
+  await tx.auditLog.create({
+    data: {
+      tenantId: data.tenantId,
+      userId: data.actorUserId,
+      action: 'CREATE',
+      entity: 'TenantMember',
+      entityId: memberId,
+      metadata: {
+        memberUserId: data.userId,
+        role: data.role,
+        createdAccount: false,
+        summary: 'Pessoa voltou para a equipe',
+        origin: 'PLATFORM_ADMIN',
+      },
+    },
+  });
+  return { id: memberId };
+}
+
 /**
  * Cria um estabelecimento ativo com seu proprietário e a primeira loja.
  */
@@ -340,7 +380,7 @@ export async function addTenantMember(tenantId: string, input: unknown) {
     select: {
       id: true,
       platformRole: true,
-      tenantMembers: { select: { tenantId: true } },
+      tenantMembers: { select: { id: true, tenantId: true, removedAt: true } },
     },
   });
 
@@ -348,25 +388,30 @@ export async function addTenantMember(tenantId: string, input: unknown) {
     if (existingUser.platformRole === 'SUPER_ADMIN') {
       throw new ConflictError('Contas de administração da plataforma não entram na equipe.');
     }
-    if (existingUser.tenantMembers.some((member) => member.tenantId === tenantId)) {
+    const currentMemberships = existingUser.tenantMembers.filter((member) => !member.removedAt);
+    if (currentMemberships.some((member) => member.tenantId === tenantId)) {
       throw new ConflictError('Esta pessoa já tem acesso a este estabelecimento.');
     }
-    if (existingUser.tenantMembers.length > 0) {
+    if (currentMemberships.length > 0) {
       // O login resolve um único estabelecimento por conta; um segundo vínculo ficaria inacessível.
       throw new ConflictError(
         'Este e-mail já tem acesso a outro estabelecimento. Use outro e-mail para esta equipe.',
       );
     }
 
+    const removed = existingUser.tenantMembers.find((member) => member.tenantId === tenantId);
+    const membership = {
+      tenantId,
+      userId: existingUser.id,
+      role: data.role,
+      actorUserId: session.userId,
+      createdAccount: false,
+    };
     try {
       await db.$transaction((tx) =>
-        createMembershipRecords(tx, {
-          tenantId,
-          userId: existingUser.id,
-          role: data.role,
-          actorUserId: session.userId,
-          createdAccount: false,
-        }),
+        removed
+          ? restoreMembershipRecords(tx, removed.id, membership)
+          : createMembershipRecords(tx, membership),
       );
     } catch (error) {
       throw mapUniqueViolation(error);
@@ -451,77 +496,6 @@ export async function updateTenantProfile(tenantId: string, input: unknown) {
   });
 }
 
-const ROLE_LABELS: Record<TenantRole, string> = {
-  OWNER: 'proprietário',
-  MANAGER: 'gerente',
-  ATTENDANT: 'atendente',
-};
-
-/**
- * Troca o papel ou ativa/desativa o acesso de uma pessoa da equipe. O
- * estabelecimento nunca fica sem um proprietário ativo.
- */
-export async function updateTenantMemberAccess(tenantId: string, memberId: string, input: unknown) {
-  const session = await requireSuperAdmin();
-  if (!tenantId || !memberId) throw new ValidationError('Acesso inválido.');
-  const data = parseOrThrow(updateTenantMemberAccessSchema, input);
-
-  return getDb().$transaction(async (tx) => {
-    const member = await tx.tenantMember.findFirst({
-      where: { id: memberId, tenantId },
-      select: { id: true, role: true, isActive: true, userId: true },
-    });
-    if (!member) throw new NotFoundError('Acesso', memberId);
-
-    const nextRole = data.role ?? member.role;
-    const nextActive = data.isActive ?? member.isActive;
-    if (nextRole === member.role && nextActive === member.isActive) {
-      return { id: member.id, role: member.role, isActive: member.isActive };
-    }
-
-    const losesOwnerAccess =
-      member.role === 'OWNER' && member.isActive && (nextRole !== 'OWNER' || !nextActive);
-    if (losesOwnerAccess) {
-      const otherOwners = await tx.tenantMember.count({
-        where: { tenantId, role: 'OWNER', isActive: true, id: { not: member.id } },
-      });
-      if (otherOwners === 0) {
-        throw new BusinessRuleError(
-          'O estabelecimento precisa de pelo menos um proprietário ativo. Dê acesso de proprietário a outra pessoa antes.',
-        );
-      }
-    }
-
-    const updated = await tx.tenantMember.update({
-      where: { id: member.id },
-      data: { role: nextRole, isActive: nextActive },
-      select: { id: true, role: true, isActive: true },
-    });
-    await tx.auditLog.create({
-      data: {
-        tenantId,
-        userId: session.userId,
-        action: nextActive === member.isActive ? 'UPDATE' : 'STATUS_CHANGE',
-        entity: 'TenantMember',
-        entityId: member.id,
-        metadata: {
-          memberUserId: member.userId,
-          previous: { role: member.role, isActive: member.isActive },
-          next: { role: nextRole, isActive: nextActive },
-          summary:
-            nextActive !== member.isActive
-              ? nextActive
-                ? 'Acesso reativado'
-                : 'Acesso desativado'
-              : `Papel alterado para ${ROLE_LABELS[nextRole]}`,
-          origin: 'PLATFORM_ADMIN',
-        },
-      },
-    });
-    return updated;
-  });
-}
-
 /** Envia à pessoa o e-mail padrão de "definir nova senha". */
 export async function sendTenantMemberPasswordReset(
   tenantId: string,
@@ -532,7 +506,7 @@ export async function sendTenantMemberPasswordReset(
   if (!tenantId || !memberId) throw new ValidationError('Acesso inválido.');
   const db = getDb();
   const member = await db.tenantMember.findFirst({
-    where: { id: memberId, tenantId },
+    where: { id: memberId, tenantId, removedAt: null },
     select: {
       id: true,
       isActive: true,
@@ -542,6 +516,9 @@ export async function sendTenantMemberPasswordReset(
   if (!member) throw new NotFoundError('Acesso', memberId);
   if (!member.isActive || !member.user.isActive) {
     throw new BusinessRuleError('Reative o acesso antes de enviar o link de nova senha.');
+  }
+  if (isPinOnlyEmail(member.user.email)) {
+    throw new BusinessRuleError('Esta pessoa entra com PIN e não tem senha. Gere um novo PIN.');
   }
 
   const { error } = await createAdminClient().auth.resetPasswordForEmail(member.user.email, {

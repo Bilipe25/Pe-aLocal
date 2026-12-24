@@ -37,6 +37,7 @@ vi.mock('@/server/services/store-readiness.service', () => ({
 const managerSession = {
   tenantId: 'tenant-a',
   tenantRole: 'MANAGER',
+  permissionOverrides: {},
 };
 
 describe('StoreSettingsService', () => {
@@ -151,7 +152,7 @@ describe('StoreSettingsService', () => {
 
   it('nunca devolve a chave Pix completa para a pÃ¡gina de pagamentos', async () => {
     mocks.requireTenantStoreAccess.mockResolvedValueOnce({
-      session: { tenantId: 'tenant-a', tenantRole: 'OWNER' },
+      session: { tenantId: 'tenant-a', tenantRole: 'OWNER', permissionOverrides: {} },
       store: { id: 'store-a' },
     });
     mocks.findStorePaymentSettingsById.mockResolvedValueOnce({

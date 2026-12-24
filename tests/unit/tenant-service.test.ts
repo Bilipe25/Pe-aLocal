@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   tenantCreate: vi.fn(),
   userCreate: vi.fn(),
   memberCreate: vi.fn(),
+  memberUpdateMany: vi.fn(),
+  queryRaw: vi.fn(),
   storeCreate: vi.fn(),
   settingsCreate: vi.fn(),
   entitlementCreate: vi.fn(),
@@ -37,10 +39,11 @@ vi.mock('@/server/database/client', () => {
     store: { findUnique: mocks.storeFindUnique, create: mocks.storeCreate },
     storeSlugRedirect: { findUnique: mocks.redirectFindUnique },
     tenant: { findUnique: mocks.tenantFindUnique, create: mocks.tenantCreate },
-    tenantMember: { create: mocks.memberCreate },
+    tenantMember: { create: mocks.memberCreate, updateMany: mocks.memberUpdateMany },
     storeSettings: { create: mocks.settingsCreate },
     storeEntitlement: { create: mocks.entitlementCreate },
     auditLog: { create: mocks.auditCreate },
+    $queryRaw: mocks.queryRaw,
   };
   return {
     getDb: () => ({
@@ -296,6 +299,39 @@ describe('acessos da equipe', () => {
       addTenantMember('tenant-1', { name: 'Ana', email: 'adm@exemplo.com', role: 'OWNER' }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
     expect(mocks.memberCreate).not.toHaveBeenCalled();
+  });
+
+  it('traz de volta quem foi removido, com o papel novo e sem ajustes antigos', async () => {
+    const removedUser = {
+      id: 'user-9',
+      platformRole: 'USER',
+      tenantMembers: [
+        { id: 'member-9', tenantId: 'tenant-1', removedAt: new Date() },
+        { id: 'member-8', tenantId: 'tenant-outro', removedAt: new Date() },
+      ],
+    };
+    const input = { name: 'Ana', email: 'ana@exemplo.com', role: 'ATTENDANT' };
+    mocks.userFindUnique.mockResolvedValueOnce(removedUser);
+    mocks.memberUpdateMany.mockResolvedValueOnce({ count: 1 });
+
+    await expect(addTenantMember('tenant-1', input)).resolves.toEqual({
+      userId: 'user-9',
+      createdAccount: false,
+    });
+    expect(mocks.memberCreate).not.toHaveBeenCalled();
+    expect(mocks.memberUpdateMany).toHaveBeenCalledWith({
+      where: { id: 'member-9', tenantId: 'tenant-1', removedAt: { not: null } },
+      data: expect.objectContaining({
+        role: 'ATTENDANT',
+        isActive: true,
+        removedAt: null,
+        canCancelOrders: null,
+      }),
+    });
+
+    mocks.userFindUnique.mockResolvedValueOnce(removedUser);
+    mocks.memberUpdateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(addTenantMember('tenant-1', input)).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 
   it('remove a conta nova se o vínculo não puder ser gravado', async () => {

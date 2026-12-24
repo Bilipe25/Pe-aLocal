@@ -14,7 +14,7 @@ import { notFound } from 'next/navigation';
 import {
   EditTenantProfileForm,
   StoreActiveAction,
-  TenantMemberActions,
+  TenantTeam,
 } from '@/components/admin/tenant-management-actions';
 import { TenantStatusAction } from '@/components/admin/tenant-status-action';
 import { AddTenantMemberForm, CreateStoreForm } from '@/components/admin/tenant-provisioning-forms';
@@ -27,8 +27,11 @@ import type { EffectiveStoreAvailabilityState } from '@/features/stores/availabi
 import { cn } from '@/lib/utils';
 import { formatDocument } from '@/schemas/admin-provisioning';
 import { getAdminTenantDetails } from '@/server/services/admin.service';
+import { listTeam } from '@/server/services/team.service';
 
 export const metadata = { title: 'Estabelecimento' };
+
+const ADMIN_TIME_ZONE = 'America/Fortaleza';
 
 function formatShortDate(date: Date) {
   return date.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
@@ -77,13 +80,13 @@ function formatDate(value: Date) {
   return new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'short',
     timeStyle: 'short',
-    timeZone: 'America/Fortaleza',
+    timeZone: ADMIN_TIME_ZONE,
   }).format(value);
 }
 
 export default async function AdminTenantPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const tenant = await getAdminTenantDetails(id);
+  const [tenant, team] = await Promise.all([getAdminTenantDetails(id), listTeam(id)]);
   if (!tenant) notFound();
 
   return (
@@ -136,47 +139,12 @@ export default async function AdminTenantPage({ params }: { params: Promise<{ id
           <div className="border-border border-b px-5 py-3">
             <AddTenantMemberForm tenantId={tenant.id} />
           </div>
-          <ul className="divide-border divide-y">
-            {tenant.members.map((member) => (
-              <li key={member.id} className={cn('px-5 py-4', !member.isActive && 'opacity-75')}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-text-primary font-medium break-words">{member.user.name}</p>
-                    <p className="text-text-secondary text-sm break-all">{member.user.email}</p>
-                  </div>
-                  <span
-                    className={cn(
-                      'shrink-0 rounded-full px-2.5 py-1 text-xs font-medium',
-                      member.isActive && member.user.isActive
-                        ? 'bg-success-light text-success'
-                        : 'bg-error-light text-error',
-                    )}
-                  >
-                    {!member.user.isActive
-                      ? 'Conta bloqueada'
-                      : member.isActive
-                        ? 'Acesso ativo'
-                        : 'Acesso desativado'}
-                  </span>
-                </div>
-                <TenantMemberActions
-                  tenantId={tenant.id}
-                  memberId={member.id}
-                  memberName={member.user.name}
-                  role={member.role}
-                  isActive={member.isActive}
-                />
-              </li>
-            ))}
-            {tenant.members.length === 0 && (
-              <li className="px-5 py-8 text-center">
-                <p className="text-text-primary text-sm font-medium">Nenhum acesso cadastrado</p>
-                <p className="text-text-secondary mt-1 text-xs">
-                  A equipe deste estabelecimento ainda não possui vínculos.
-                </p>
-              </li>
-            )}
-          </ul>
+          <TenantTeam
+            tenantId={tenant.id}
+            team={team}
+            now={new Date()}
+            timeZone={ADMIN_TIME_ZONE}
+          />
         </section>
 
         <section className="border-border bg-surface rounded-xl border shadow-sm">

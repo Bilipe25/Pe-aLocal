@@ -44,7 +44,12 @@ describe('API administrativa de Web Push', () => {
     mutableEnv.MERCHANT_WEB_PUSH_ENABLED = 'true';
     mocks.check.mockResolvedValue({ allowed: true, remaining: 1, resetAt: Date.now() + 60_000 });
     mocks.requireContext.mockResolvedValue({
-      session: { userId: 'user-1', tenantId: 'tenant-1', tenantRole: 'OWNER' },
+      session: {
+        userId: 'user-1',
+        tenantId: 'tenant-1',
+        tenantRole: 'OWNER',
+        permissionOverrides: {},
+      },
       store: { id: 'store-1' },
     });
     mocks.getState.mockResolvedValue({ enabled: true, badgeCount: 2 });
@@ -70,6 +75,7 @@ describe('API administrativa de Web Push', () => {
         userId: 'user-1',
         tenantId: 'tenant-1',
         tenantRole: 'OWNER',
+        permissionOverrides: {},
         storeId: 'store-1',
       },
       endpointHash,
@@ -100,6 +106,7 @@ describe('API administrativa de Web Push', () => {
           userId: 'user-1',
           tenantId: 'tenant-1',
           tenantRole: 'OWNER',
+          permissionOverrides: {},
           storeId: 'store-1',
         },
       }),

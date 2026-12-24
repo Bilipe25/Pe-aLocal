@@ -5,7 +5,7 @@ import { OrdersPanel } from '@/components/dashboard/orders-panel';
 import { ORDER_ACTIVE_STATUSES } from '@/features/orders/query-constants';
 import { getStoreLocalDate } from '@/lib/time/store-time';
 import { orderQueryKeys } from '@/lib/query/keys/orders';
-import { Permission } from '@/server/permissions';
+import { Permission, tenantAccessScope } from '@/server/permissions';
 import { getOrderBoardBootstrap } from '@/server/services/order-query.service';
 import { getActiveStoreContext } from '@/server/services/store-context.service';
 
@@ -23,6 +23,7 @@ export default async function OrdersPage() {
     timeZone: context.store.timeZone,
     userId: context.session.userId,
     tenantRole: context.session.tenantRole,
+    permissionOverrides: context.session.permissionOverrides,
     estimatedTimeMaxMinutes: context.store.settings?.estimatedTimeMaxMinutes ?? 50,
     operationalSlaEnabled: context.store.entitlement?.operationalSlaEnabled ?? false,
     operationalSlaEnabledAt: context.store.entitlement?.operationalSlaEnabledAt ?? null,
@@ -31,7 +32,7 @@ export default async function OrdersPage() {
     localDate: initialLocalDate,
     statuses: ORDER_ACTIVE_STATUSES,
   });
-  const authorizationScope = `${context.session.userId}:${context.session.tenantRole}`;
+  const authorizationScope = tenantAccessScope(context.session.userId, context.session);
   const initialFilters = {
     localDate: initialLocalDate,
     statuses: [...ORDER_ACTIVE_STATUSES],

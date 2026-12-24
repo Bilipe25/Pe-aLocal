@@ -14,6 +14,7 @@ import {
   Route,
   Settings,
   Truck,
+  Users,
 } from 'lucide-react';
 
 import { PageHeader } from '@/components/shared/page-header';
@@ -27,6 +28,8 @@ import { getStorefrontUrl } from '@/lib/storefront/urls';
 import { getStoreOverview } from '@/server/services/store-settings.service';
 
 export const metadata = { title: 'Minha loja' };
+
+const ACCOUNT_SECTION = 'Equipe e conta';
 
 export default async function StorePage({ params }: { params: Promise<{ storeId: string }> }) {
   const { storeId } = await params;
@@ -133,13 +136,20 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
       ],
     },
     {
-      title: 'Conta',
+      title: ACCOUNT_SECTION,
       links: [
+        {
+          title: 'Equipe',
+          href: `${basePath}/team`,
+          icon: Users,
+          detail: operations.teamSize === 1 ? '1 pessoa' : operations.teamSize + ' pessoas',
+          visible: capabilities.manageTeam,
+        },
         {
           title: 'Plano e recursos',
           href: '/dashboard/plan',
           icon: BadgeCheck,
-          visible: true,
+          visible: capabilities.viewPlan,
         },
       ],
     },
@@ -277,7 +287,7 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
                   <ArrowRight className="text-text-muted shrink-0" aria-hidden="true" />
                 </Link>
               ))}
-              {section.title === 'Conta' && !setup.next && (
+              {section.title === ACCOUNT_SECTION && !setup.next && (
                 <Link
                   href={setupAssistantHref(store.id)}
                   className="hover:bg-surface-secondary flex min-h-14 items-center gap-3 px-3 py-2.5 font-semibold transition-colors sm:min-h-16 sm:px-4"

@@ -21,8 +21,9 @@ export interface AccessibleStoresPage {
 
 export async function listAccessibleStores(
   options: { page?: number; pageSize?: number } = {},
+  permission: PermissionType = Permission.VIEW_STORE_OVERVIEW,
 ): Promise<AccessibleStoresPage> {
-  const session = await requirePermission(Permission.VIEW_STORE_OVERVIEW);
+  const session = await requirePermission(permission);
   const page = Math.max(1, Math.trunc(options.page ?? 1));
   const pageSize = Math.min(100, Math.max(1, Math.trunc(options.pageSize ?? 20)));
   const [items, total] = await Promise.all([

@@ -2,7 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 
 import { operationalOutboxQueueMessageSchema } from '@/domain/operational-events';
 import { buildMerchantDiningRequestNotification } from '@/lib/web-push/merchant-notification';
-import { hasTenantPermission, Permission } from '@/server/permissions';
+import { hasTenantPermission, Permission, memberTenantAccess } from '@/server/permissions';
 import { isStoreStaffPushAssociationAuthorized } from '@/server/services/store-staff-push-access';
 import { revokeWebPushSubscription } from '@/server/services/web-push-revocation.service';
 import {
@@ -76,7 +76,10 @@ export async function notifyStaffAboutDiningRequest(
       .filter(
         (association) =>
           isStoreStaffPushAssociationAuthorized(association, now) &&
-          hasTenantPermission(association.membership.role, Permission.VIEW_DINING_ROOM),
+          hasTenantPermission(
+            memberTenantAccess(association.membership),
+            Permission.VIEW_DINING_ROOM,
+          ),
       )
       .map((association) => [association.webPushSubscriptionId, association]),
   );

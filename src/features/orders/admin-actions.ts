@@ -15,11 +15,19 @@ import {
   refundMercadoPagoPaymentForOrder,
   requestCancellationAfterRefund,
 } from '@/server/services/mercado-pago-payment.service';
-import { triggerOrderUpdated, triggerPaymentUpdated } from '@/lib/pusher/server';
+import {
+  notifyCourierDeliveries,
+  triggerOrderUpdated,
+  triggerPaymentUpdated,
+} from '@/lib/pusher/server';
+import { requirePermission } from '@/server/auth';
+import { findOwnDeliveryStoreId, reassignCourier } from '@/server/services/courier.service';
 import type { OrderStatus, PaymentStatus } from '@prisma/client';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
 import {
+  assignCourierInputSchema,
   cancelOrderInputSchema,
+  dispatchOrderInputSchema,
   addInternalOrderNoteInputSchema,
   markPaymentFailedInputSchema,
   orderStatusInputSchema,
@@ -80,11 +88,8 @@ function mutationContext(
     storeId: context.store.id,
     userId: context.session.userId,
     userName: context.session.name,
-    canConfirmPayment: hasTenantPermission(
-      context.session.tenantRole,
-      Permission.CONFIRM_MANUAL_PAYMENT,
-    ),
-    canRefundPayment: hasTenantPermission(context.session.tenantRole, Permission.REFUND_PAYMENT),
+    canConfirmPayment: hasTenantPermission(context.session, Permission.CONFIRM_MANUAL_PAYMENT),
+    canRefundPayment: hasTenantPermission(context.session, Permission.REFUND_PAYMENT),
   };
 }
 
@@ -93,6 +98,9 @@ async function publishMutation(
   publishOrder: boolean,
   notifyCustomer = true,
 ): Promise<boolean> {
+  if (result.courier) {
+    await notifyCourierDeliveries(result.courier.tenantId, result.courier.userId);
+  }
   const dispatch = await dispatchCommittedOrderEvents({
     eventIds: result.outboxEventIds,
     publishDirect: async () => {
@@ -115,16 +123,17 @@ async function publishMutation(
   return dispatch.notificationPending;
 }
 
-async function runStatusAction(
+async function runStatusAction<Input extends OrderVersionInput & { expectedStoreId?: string }>(
   rawInput: unknown,
   permission: Permission,
   operation: (
     context: OrderMutationContext,
-    input: OrderVersionInput,
+    input: Omit<Input, 'expectedStoreId'>,
   ) => Promise<OrderStatusMutationResult>,
+  schema: z.ZodType<Input>,
 ): Promise<ActionResult<OrderStatusActionData>> {
   try {
-    const { expectedStoreId, ...input } = parseActionInput(orderStatusInputSchema, rawInput);
+    const { expectedStoreId, ...input } = parseActionInput(schema, rawInput);
     const context = expectedStoreId
       ? await requireActiveStoreContext(permission, expectedStoreId)
       : await requireActiveStoreContext(permission);
@@ -143,7 +152,12 @@ async function runStatusAction(
 export async function acceptOrderAction(
   input: unknown,
 ): Promise<ActionResult<OrderStatusActionData>> {
-  return runStatusAction(input, Permission.ACCEPT_ORDERS, workflowService.acceptOrder);
+  return runStatusAction(
+    input,
+    Permission.ACCEPT_ORDERS,
+    workflowService.acceptOrder,
+    orderStatusInputSchema,
+  );
 }
 
 export async function startOrderPreparationAction(
@@ -151,27 +165,89 @@ export async function startOrderPreparationAction(
 ): Promise<ActionResult<OrderStatusActionData>> {
   return runStatusAction(
     input,
-    Permission.UPDATE_ORDER_STATUS,
+    Permission.OPERATE_KITCHEN,
     workflowService.startOrderPreparation,
+    orderStatusInputSchema,
   );
 }
 
 export async function markOrderReadyAction(
   input: unknown,
 ): Promise<ActionResult<OrderStatusActionData>> {
-  return runStatusAction(input, Permission.UPDATE_ORDER_STATUS, workflowService.markOrderReady);
+  return runStatusAction(
+    input,
+    Permission.OPERATE_KITCHEN,
+    workflowService.markOrderReady,
+    orderStatusInputSchema,
+  );
 }
 
 export async function dispatchOrderAction(
   input: unknown,
 ): Promise<ActionResult<OrderStatusActionData>> {
-  return runStatusAction(input, Permission.UPDATE_ORDER_STATUS, workflowService.dispatchOrder);
+  return runStatusAction(
+    input,
+    Permission.UPDATE_ORDER_STATUS,
+    workflowService.dispatchOrder,
+    dispatchOrderInputSchema,
+  );
+}
+
+/** Troca o entregador de um pedido que já saiu. */
+export async function assignCourierAction(
+  rawInput: unknown,
+): Promise<ActionResult<{ courier: { id: string; name: string } | null }>> {
+  try {
+    const input = parseActionInput(assignCourierInputSchema, rawInput);
+    const { session, store } = await requireActiveStoreContext(Permission.UPDATE_ORDER_STATUS);
+    const { previousCourierId, courier } = await reassignCourier(
+      { tenantId: session.tenantId, storeId: store.id, userId: session.userId },
+      input,
+    );
+    const affected = new Set([previousCourierId, courier?.id].filter((id) => id != null));
+    await Promise.all([...affected].map((id) => notifyCourierDeliveries(session.tenantId, id)));
+    return actionSuccess({ courier });
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+/** O entregador conclui a própria entrega e confirma o que recebeu na porta. */
+export async function completeOwnDeliveryAction(
+  rawInput: unknown,
+): Promise<ActionResult<{ orderId: string }>> {
+  try {
+    const input = parseActionInput(orderVersionInputSchema, rawInput);
+    const session = await requirePermission(Permission.DELIVER_ORDERS);
+    const result = await workflowService.completeOrder(
+      {
+        tenantId: session.tenantId,
+        storeId: await findOwnDeliveryStoreId(session, input.orderId),
+        userId: session.userId,
+        userName: session.name,
+        // Vale só para este pedido, que o serviço confere estar no nome dele.
+        canConfirmPayment: true,
+        canRefundPayment: false,
+        onlyCourierId: session.userId,
+      },
+      input,
+    );
+    await publishMutation(result, true);
+    return actionSuccess({ orderId: result.orderId });
+  } catch (error) {
+    return actionError(error);
+  }
 }
 
 export async function completeOrderAction(
   input: unknown,
 ): Promise<ActionResult<OrderStatusActionData>> {
-  return runStatusAction(input, Permission.COMPLETE_ORDERS, workflowService.completeOrder);
+  return runStatusAction(
+    input,
+    Permission.COMPLETE_ORDERS,
+    workflowService.completeOrder,
+    orderStatusInputSchema,
+  );
 }
 
 export async function cancelOrderAction(
@@ -202,7 +278,7 @@ export async function refundOnlineAndCancelOrderAction(
   try {
     const input: CancelOrderInput = parseActionInput(cancelOrderInputSchema, rawInput);
     const context = await requireActiveStoreContext(Permission.CANCEL_ORDERS);
-    if (!hasTenantPermission(context.session.tenantRole, Permission.REFUND_PAYMENT)) {
+    if (!hasTenantPermission(context.session, Permission.REFUND_PAYMENT)) {
       throw new ValidationError('Seu perfil não pode reembolsar pagamentos.');
     }
     const scope = {
@@ -284,8 +360,9 @@ export async function undoLastOrderTransitionAction(
 ): Promise<ActionResult<OrderStatusActionData>> {
   return runStatusAction(
     input,
-    Permission.UPDATE_ORDER_STATUS,
+    Permission.OPERATE_KITCHEN,
     workflowService.undoLastOrderTransition,
+    orderStatusInputSchema,
   );
 }
 

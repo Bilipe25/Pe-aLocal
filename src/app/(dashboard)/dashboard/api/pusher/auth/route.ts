@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
-import { privateStoreChannel } from '@/lib/pusher/channels';
+import { privateStoreChannel, privateTeamAccessChannel } from '@/lib/pusher/channels';
 import { authorizePusherChannel, isPusherServerConfigured } from '@/lib/pusher/server';
+import { requireTenantMember } from '@/server/auth';
 import { errorToResponse, TenantAccessError, ValidationError } from '@/server/errors';
 import { Permission } from '@/server/permissions';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
@@ -23,9 +24,18 @@ export async function POST(request: Request) {
     });
     if (!parsed.success) throw new ValidationError('A autorização do canal é inválida.');
 
-    const { store } = await requireActiveStoreContext(Permission.VIEW_ORDERS);
-    if (parsed.data.channelName !== privateStoreChannel(store.id)) {
-      throw new TenantAccessError('Este canal de pedidos não pertence à loja ativa.');
+    const { channelName } = parsed.data;
+    if (channelName.startsWith('private-team-access-')) {
+      // Cada pessoa só escuta o próprio canal, tenha ou não permissão de ver pedidos.
+      const session = await requireTenantMember();
+      if (channelName !== privateTeamAccessChannel(session.tenantId, session.userId)) {
+        throw new TenantAccessError('Este canal pertence a outra pessoa.');
+      }
+    } else {
+      const { store } = await requireActiveStoreContext(Permission.OPERATE_KITCHEN);
+      if (channelName !== privateStoreChannel(store.id)) {
+        throw new TenantAccessError('Este canal de pedidos não pertence à loja ativa.');
+      }
     }
     if (!isPusherServerConfigured()) {
       return Response.json(

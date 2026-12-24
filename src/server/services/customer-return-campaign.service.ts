@@ -14,7 +14,7 @@ import {
   NotFoundError,
   ValidationError,
 } from '@/server/errors';
-import { isTenantAdmin, Permission } from '@/server/permissions';
+import { hasTenantPermission, Permission } from '@/server/permissions';
 import { refreshCustomerRelationshipSegments } from '@/server/services/customer-relationship.service';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
 
@@ -24,7 +24,7 @@ const RETURN_CAMPAIGN_MAX_RECIPIENTS = 250;
 
 async function requireRelationshipContext(permission: Permission) {
   const context = await requireActiveStoreContext(permission);
-  if (!isTenantAdmin(context.session.tenantRole)) {
+  if (!hasTenantPermission(context.session, Permission.VIEW_CUSTOMERS)) {
     throw new AuthorizationError('Relacionamento está disponível para proprietários e gerentes.');
   }
   if (
@@ -247,7 +247,7 @@ export async function createCustomerReturnCampaign(rawInput: CustomerReturnCampa
 }
 
 export async function getCustomerReturnCampaignDashboard() {
-  const context = await requireRelationshipContext(Permission.VIEW_CUSTOMER_CONTACT);
+  const context = await requireRelationshipContext(Permission.VIEW_CUSTOMERS);
   const tenantId = context.session.tenantId;
   const storeId = context.store.id;
   await refreshCustomerRelationshipSegments({ tenantId, storeId });

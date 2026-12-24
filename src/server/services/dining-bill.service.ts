@@ -32,7 +32,7 @@ export async function receiveDiningBill(storeId: string, rawInput: ReceiveDining
     storeId: store.id,
     userId: session.userId,
     userName: session.name,
-    canConfirmPayment: hasTenantPermission(session.tenantRole, Permission.CONFIRM_MANUAL_PAYMENT),
+    canConfirmPayment: hasTenantPermission(session, Permission.CONFIRM_MANUAL_PAYMENT),
     canRefundPayment: false,
   };
 

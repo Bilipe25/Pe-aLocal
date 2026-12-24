@@ -49,6 +49,7 @@ import type { OrderPrintCopy, OrderStatus } from '@prisma/client';
 import type { OrderDetailsDTO, OrderHistoryItemDTO } from '@/types/order-query';
 import { paymentStatusMap, statusMap } from './order-card';
 import { OrderSlaIndicator } from './order-sla-indicator';
+import { OrderCourierRow } from './order-courier-row';
 import { StatusActions } from './status-actions';
 import { InternalOrderNotes } from './internal-order-notes';
 
@@ -617,6 +618,7 @@ function OrderDetails({
                   </Button>
                 ) : null}
               </div>
+              <OrderCourierRow order={order} storeId={storeId} />
             </div>
           </section>
 

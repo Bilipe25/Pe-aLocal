@@ -6,6 +6,7 @@ import {
   STRICT_TRANSPORT_SECURITY,
 } from '@/lib/security/headers';
 import { shouldRefreshStaffSession } from '@/lib/supabase/session-scope';
+import { PIN_SESSION_COOKIE } from '@/lib/team/pin-cookies';
 import {
   CUSTOM_DOMAIN_RESOLVE_PATH,
   customDomainRewritePath,
@@ -101,7 +102,13 @@ export async function middleware(request: NextRequest) {
     });
   }
 
-  if (isProtectedRoute && !isAuthenticated) {
+  // A sessão de PIN só abre o painel da loja, nunca o Super Admin. Aqui basta o cookie
+  // existir: quem a pessoa é e o que pode fazer o servidor confere no banco.
+  const mayHavePinSession =
+    request.cookies.has(PIN_SESSION_COOKIE) &&
+    (pathname.startsWith('/dashboard') || pathname.startsWith('/api/dashboard'));
+
+  if (isProtectedRoute && !isAuthenticated && !mayHavePinSession) {
     if (pathname.startsWith('/api/')) {
       return Response.json(
         {

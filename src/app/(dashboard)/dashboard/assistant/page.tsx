@@ -20,13 +20,13 @@ export default async function AssistantPage() {
   const activeStore = await getActiveStoreContext();
   if (!activeStore) redirect('/dashboard/stores');
   const { session, store } = activeStore;
-  if (!hasTenantPermission(session.tenantRole, Permission.VIEW_BASIC_REPORTS)) {
+  if (!hasTenantPermission(session, Permission.VIEW_BASIC_REPORTS)) {
     redirect('/dashboard');
   }
 
   const available = isAiAvailable();
   const can = (permission: Parameters<typeof hasTenantPermission>[1]) =>
-    hasTenantPermission(session.tenantRole, permission);
+    hasTenantPermission(session, permission);
   const [quota, memories, metrics] = available
     ? await Promise.all([
         getAiQuotaStatus({

@@ -4,7 +4,6 @@ import { AuthorizationError, BusinessRuleError, ConflictError } from '@/server/e
 import {
   sendTenantMemberPasswordReset,
   setStoreActiveForTenant,
-  updateTenantMemberAccess,
   updateTenantProfile,
 } from '@/server/services/tenant.service';
 
@@ -12,8 +11,6 @@ const mocks = vi.hoisted(() => ({
   requireSuperAdmin: vi.fn(),
   resetPasswordForEmail: vi.fn(),
   memberFindFirst: vi.fn(),
-  memberCount: vi.fn(),
-  memberUpdate: vi.fn(),
   storeFindFirst: vi.fn(),
   storeUpdate: vi.fn(),
   tenantFindUnique: vi.fn(),
@@ -28,11 +25,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 }));
 vi.mock('@/server/database/client', () => {
   const client = {
-    tenantMember: {
-      findFirst: mocks.memberFindFirst,
-      count: mocks.memberCount,
-      update: mocks.memberUpdate,
-    },
+    tenantMember: { findFirst: mocks.memberFindFirst },
     store: { findFirst: mocks.storeFindFirst, update: mocks.storeUpdate },
     tenant: { findUnique: mocks.tenantFindUnique, update: mocks.tenantUpdate },
     auditLog: { create: mocks.auditCreate },
@@ -50,16 +43,6 @@ describe('manutenção administrativa de estabelecimentos', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireSuperAdmin.mockResolvedValue({ userId: 'admin-1' });
-    mocks.memberFindFirst.mockResolvedValue({
-      id: 'member-1',
-      role: 'OWNER',
-      isActive: true,
-      userId: 'user-1',
-    });
-    mocks.memberUpdate.mockImplementation(({ data }) =>
-      Promise.resolve({ id: 'member-1', ...data }),
-    );
-    mocks.memberCount.mockResolvedValue(1);
     mocks.storeFindFirst.mockResolvedValue({ id: 'store-1', slug: 'loja', isActive: true });
     mocks.storeUpdate.mockImplementation(({ data }) =>
       Promise.resolve({ id: 'store-1', slug: 'loja', ...data }),
@@ -76,69 +59,12 @@ describe('manutenção administrativa de estabelecimentos', () => {
   it('exige administrador da plataforma antes de alterar qualquer coisa', async () => {
     mocks.requireSuperAdmin.mockRejectedValue(new AuthorizationError('restrito'));
 
-    await expect(
-      updateTenantMemberAccess('tenant-1', 'member-1', { isActive: false }),
-    ).rejects.toBeInstanceOf(AuthorizationError);
-    await expect(setStoreActiveForTenant('tenant-1', 'store-1', false)).rejects.toThrow();
+    await expect(setStoreActiveForTenant('tenant-1', 'store-1', false)).rejects.toBeInstanceOf(
+      AuthorizationError,
+    );
     await expect(updateTenantProfile('tenant-1', { name: 'Novo' })).rejects.toThrow();
-    expect(mocks.memberUpdate).not.toHaveBeenCalled();
     expect(mocks.storeUpdate).not.toHaveBeenCalled();
     expect(mocks.tenantUpdate).not.toHaveBeenCalled();
-  });
-
-  it('não deixa o estabelecimento sem proprietário ativo', async () => {
-    mocks.memberCount.mockResolvedValue(0);
-
-    await expect(
-      updateTenantMemberAccess('tenant-1', 'member-1', { isActive: false }),
-    ).rejects.toBeInstanceOf(BusinessRuleError);
-    await expect(
-      updateTenantMemberAccess('tenant-1', 'member-1', { role: 'MANAGER' }),
-    ).rejects.toBeInstanceOf(BusinessRuleError);
-    expect(mocks.memberUpdate).not.toHaveBeenCalled();
-  });
-
-  it('desativa um acesso quando há outro proprietário e registra na auditoria', async () => {
-    await updateTenantMemberAccess('tenant-1', 'member-1', { isActive: false });
-
-    expect(mocks.memberFindFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: 'member-1', tenantId: 'tenant-1' } }),
-    );
-    expect(mocks.memberUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { role: 'OWNER', isActive: false } }),
-    );
-    expect(mocks.auditCreate).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        action: 'STATUS_CHANGE',
-        entity: 'TenantMember',
-        metadata: expect.objectContaining({
-          previous: { role: 'OWNER', isActive: true },
-          next: { role: 'OWNER', isActive: false },
-        }),
-      }),
-    });
-  });
-
-  it('troca o papel de quem não é proprietário sem contar proprietários', async () => {
-    mocks.memberFindFirst.mockResolvedValue({
-      id: 'member-1',
-      role: 'ATTENDANT',
-      isActive: true,
-      userId: 'user-1',
-    });
-
-    await updateTenantMemberAccess('tenant-1', 'member-1', { role: 'MANAGER' });
-
-    expect(mocks.memberCount).not.toHaveBeenCalled();
-    expect(mocks.auditCreate).toHaveBeenCalledWith({
-      data: expect.objectContaining({ action: 'UPDATE' }),
-    });
-  });
-
-  it('recusa papel inválido', async () => {
-    await expect(
-      updateTenantMemberAccess('tenant-1', 'member-1', { role: 'SUPER_ADMIN' }),
-    ).rejects.toThrow('Revise os campos destacados.');
   });
 
   it('envia o link de nova senha só para acesso ativo', async () => {

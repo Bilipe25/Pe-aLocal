@@ -1,6 +1,7 @@
 import { getKdsSnapshotAction } from '@/features/kds/actions';
 import {
   getActiveOrderCountsAction,
+  getCouriersAction,
   getDailyOrderMetricsAction,
   getNewOrderBadgeCountAction,
   getOrderBoardLaneAction,
@@ -11,6 +12,7 @@ import {
   getOrderInternalNotesAction,
   getOrderNotificationSignalsAction,
   getOrderQueueAction,
+  getOwnDeliveriesAction,
 } from '@/features/orders/query-actions';
 import {
   claimNextPrintAction,
@@ -35,6 +37,7 @@ import { isDeployedRuntime } from '@/server/runtime-environment';
  */
 const QUERIES = {
   activeOrderCounts: () => getActiveOrderCountsAction(),
+  couriers: () => getCouriersAction(),
   dailyOrderMetrics: getDailyOrderMetricsAction,
   kdsSnapshot: getKdsSnapshotAction,
   newOrderBadgeCount: () => getNewOrderBadgeCountAction(),
@@ -46,6 +49,7 @@ const QUERIES = {
   orderInternalNotes: getOrderInternalNotesAction,
   orderNotificationSignals: getOrderNotificationSignalsAction,
   orderQueue: getOrderQueueAction,
+  ownDeliveries: () => getOwnDeliveriesAction(),
   // Fila de impressão: grava, mas roda em segundo plano e não pode segurar as ações da tela.
   printAlerts: () => getPrintAlertsAction(),
   printClaim: claimNextPrintAction,

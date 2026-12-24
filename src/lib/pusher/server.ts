@@ -2,7 +2,12 @@ import 'server-only';
 
 import Pusher from 'pusher';
 
-import { storeEventChannels } from '@/lib/pusher/channels';
+import {
+  COURIER_DELIVERIES_CHANGED_EVENT,
+  privateTeamAccessChannel,
+  storeEventChannels,
+  TEAM_ACCESS_CHANGED_EVENT,
+} from '@/lib/pusher/channels';
 import { privateCustomerOrderChannel } from '@/lib/pusher/customer-channel';
 import { createPusherHttpClient, type PusherHttpClient } from '@/lib/pusher/http-client';
 import { getDb } from '@/server/database/client';
@@ -166,6 +171,35 @@ export async function triggerPaymentUpdated(
     }),
     triggerCustomerTracking(orderId),
   ]);
+}
+
+/**
+ * Pede ao painel aberto da pessoa que confira o acesso. Se o aviso falhar, a
+ * mudança já vale no servidor e o painel percebe sozinho em até um minuto.
+ */
+export function notifyTeamAccessChanged(tenantId: string, userId: string) {
+  return notifyTeamMember(tenantId, userId, TEAM_ACCESS_CHANGED_EVENT);
+}
+
+/** Pede à tela do entregador que recarregue a lista; sem aviso, ela recarrega sozinha. */
+export function notifyCourierDeliveries(tenantId: string, userId: string) {
+  return notifyTeamMember(tenantId, userId, COURIER_DELIVERIES_CHANGED_EVENT);
+}
+
+async function notifyTeamMember(tenantId: string, userId: string, event: string) {
+  if (!isPusherServerConfigured()) return;
+  try {
+    await getPusherHttpClient().trigger(privateTeamAccessChannel(tenantId, userId), event, {
+      schemaVersion: 1,
+      timestamp: Date.now(),
+    });
+  } catch (error) {
+    console.error('[TEAM_ACCESS_NOTIFY_FAILED]', {
+      tenantId,
+      event,
+      message: error instanceof Error ? error.message : 'unknown',
+    });
+  }
 }
 
 export type DiningRoomInvalidationReason =

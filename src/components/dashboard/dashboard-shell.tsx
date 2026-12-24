@@ -48,7 +48,7 @@ import { AiMark } from '@/features/ai/components/ai-mark';
 import { StoreSwitcher, type StoreSwitcherItem } from '@/components/dashboard/store-switcher';
 import { Button } from '@/components/ui/button';
 import { StoreShareCard } from '@/features/stores/components/store-share-card';
-import { cn } from '@/lib/utils';
+import { cn, getInitials } from '@/lib/utils';
 import type { TenantRole } from '@/server/permissions';
 import { useDashboardOperations } from '@/components/dashboard/dashboard-operations-context';
 import {
@@ -106,6 +106,8 @@ const TENANT_ROLE_LABELS: Record<TenantRole, string> = {
   OWNER: 'Proprietário',
   MANAGER: 'Gerente',
   ATTENDANT: 'Atendente',
+  KITCHEN: 'Cozinha',
+  COURIER: 'Entregador',
 };
 
 function Brand({ inverse = false }: { inverse?: boolean }) {
@@ -366,14 +368,6 @@ function Navigation({
       })}
     </nav>
   );
-}
-
-function getInitials(name: string) {
-  const names = name.trim().split(/\s+/).filter(Boolean);
-  if (names.length === 0) return 'PL';
-  const first = names[0]?.[0] ?? '';
-  const last = names.length > 1 ? (names.at(-1)?.[0] ?? '') : '';
-  return `${first}${last}`.toLocaleUpperCase('pt-BR');
 }
 
 function AccountMenu({

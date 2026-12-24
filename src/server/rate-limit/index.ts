@@ -39,6 +39,7 @@ function selectBinding(env: CloudflareEnv, identifier: string): RateLimit {
   if (
     identifier.startsWith('order-ip:') ||
     identifier.startsWith('recognition-ip:') ||
+    identifier.startsWith('team-access-ip:') ||
     identifier.startsWith('consumer-verification-ip:')
   ) {
     return env.ORDER_IP_RATE_LIMITER;
@@ -89,6 +90,8 @@ export function getRateLimiter(): RateLimiter {
 
 export const RATE_LIMITS = {
   login: { maxAttempts: 5, windowInSeconds: 60 },
+  // Várias pessoas da loja usam a mesma internet; o limite de erros do PIN fica no banco.
+  teamAccessByIp: { maxAttempts: 30, windowInSeconds: 60 },
   createOrder: { maxAttempts: 10, windowInSeconds: 60 },
   createOrderByIp: { maxAttempts: 30, windowInSeconds: 60 },
   checkoutQuote: { maxAttempts: 60, windowInSeconds: 60 },

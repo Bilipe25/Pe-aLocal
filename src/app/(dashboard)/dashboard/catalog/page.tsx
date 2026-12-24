@@ -23,15 +23,12 @@ export default async function CatalogPage({
     productRepo.listProducts(session.tenantId, store.id),
     analyzeCatalogReadiness(session.tenantId, store.id),
   ]);
-  const canManageCatalog = hasTenantPermission(session.tenantRole, Permission.MANAGE_CATALOG);
-  const canArchiveCatalog = hasTenantPermission(
-    session.tenantRole,
-    Permission.ARCHIVE_CATALOG_ITEMS,
-  );
+  const canManageCatalog = hasTenantPermission(session, Permission.MANAGE_CATALOG);
+  const canArchiveCatalog = hasTenantPermission(session, Permission.ARCHIVE_CATALOG_ITEMS);
   const aiAvailable = canManageCatalog && isAiAvailable();
-  const canReorderCatalog = hasTenantPermission(session.tenantRole, Permission.REORDER_CATALOG);
+  const canReorderCatalog = hasTenantPermission(session, Permission.REORDER_CATALOG);
   const canManageAvailability = hasTenantPermission(
-    session.tenantRole,
+    session,
     Permission.MANAGE_PRODUCT_AVAILABILITY,
   );
 

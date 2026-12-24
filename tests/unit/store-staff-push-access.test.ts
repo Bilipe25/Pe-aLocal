@@ -4,12 +4,18 @@ import {
   hasStoreStaffPushPermission,
   isStoreStaffPushAssociationAuthorized,
 } from '@/server/services/store-staff-push-access';
+import { defaultTenantAccess } from '@/server/permissions';
 
 const association = {
   disabledAt: null,
   membership: {
     isActive: true,
     role: 'OWNER' as const,
+    canManageOrders: null,
+    canUsePos: null,
+    canCancelOrders: null,
+    canManageCatalog: null,
+    canViewReports: null,
     tenant: { status: 'ACTIVE' },
     user: { isActive: true },
   },
@@ -19,8 +25,8 @@ const association = {
 
 describe('autorizaÃ§Ã£o Merchant Push', () => {
   it('exige simultaneamente visualizaÃ§Ã£o da Central e dos detalhes', () => {
-    expect(hasStoreStaffPushPermission('OWNER')).toBe(true);
-    expect(hasStoreStaffPushPermission('ATTENDANT')).toBe(true);
+    expect(hasStoreStaffPushPermission(defaultTenantAccess('OWNER'))).toBe(true);
+    expect(hasStoreStaffPushPermission(defaultTenantAccess('ATTENDANT'))).toBe(true);
   });
 
   it('revalida usuÃ¡rio, membership, tenant, loja e inscriÃ§Ã£o', () => {

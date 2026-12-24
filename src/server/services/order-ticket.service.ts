@@ -3,15 +3,14 @@ import 'server-only';
 import { getOrderCapabilities } from '@/features/orders/capabilities';
 import { getDb } from '@/server/database/client';
 import { NotFoundError } from '@/server/errors';
-import type { TenantRole } from '@/server/permissions';
+import type { TenantAccess } from '@/server/permissions';
 import type { OrderTicketDTO } from '@/types/order-ticket';
 
-export interface OrderTicketContext {
+export interface OrderTicketContext extends TenantAccess {
   tenantId: string;
   storeId: string;
   storeName: string;
   timeZone: string;
-  tenantRole: TenantRole;
 }
 
 /** Dados da comanda. A loja vem da sessão: pedido de outra loja não é encontrado. */
@@ -66,7 +65,7 @@ export async function getOrderTicket(
   });
   if (!order) throw new NotFoundError('Pedido');
 
-  const contact = getOrderCapabilities(context.tenantRole).canViewCustomerContact;
+  const contact = getOrderCapabilities(context).canViewCustomerContact;
   return {
     id: order.id,
     orderNumber: order.orderNumber,

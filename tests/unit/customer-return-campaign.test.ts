@@ -70,7 +70,12 @@ describe('manual Volta pra cá campaign', () => {
     vi.clearAllMocks();
     mocks.refresh.mockResolvedValue(0);
     mocks.requireContext.mockResolvedValue({
-      session: { tenantId: 'tenant-a', tenantRole: 'OWNER', userId: 'user-a' },
+      session: {
+        tenantId: 'tenant-a',
+        tenantRole: 'OWNER',
+        permissionOverrides: {},
+        userId: 'user-a',
+      },
       store: {
         id: 'store-a',
         entitlement: {

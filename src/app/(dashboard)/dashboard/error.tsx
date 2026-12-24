@@ -1,6 +1,8 @@
 'use client';
 
+import { AccessDeniedState } from '@/components/dashboard/access-denied-state';
 import { AppErrorState } from '@/components/shared/app-error-state';
+import { isAccessDenied } from '@/lib/access-denied';
 
 export default function DashboardError({
   error,
@@ -9,6 +11,7 @@ export default function DashboardError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  if (isAccessDenied(error)) return <AccessDeniedState reset={reset} />;
   return (
     <AppErrorState
       error={error}

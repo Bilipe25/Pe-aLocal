@@ -27,6 +27,7 @@ const baseSession = {
   name: 'User',
   platformRole: 'USER',
   tenantRole: 'OWNER',
+  permissionOverrides: {},
   tenantId: 'tenant-a',
   storeId: 'store-a',
 };

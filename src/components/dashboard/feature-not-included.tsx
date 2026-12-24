@@ -31,7 +31,8 @@ export async function FeatureNotIncluded({
   const overview = await getActiveStorePlanOverview().catch(() => null);
   const target = minimumPlanForFeature(feature);
   const currentPrice = overview?.planKey ? STORE_PLAN_MONTHLY_PRICE_CENTS[overview.planKey] : null;
-  const hint = featurePlanHint(feature, currentPrice);
+  const canViewPlan = overview?.canViewPlan === true;
+  const hint = canViewPlan ? featurePlanHint(feature, currentPrice) : null;
   return (
     <section
       aria-labelledby="feature-not-included-title"
@@ -77,12 +78,14 @@ export async function FeatureNotIncluded({
             <ArrowUpRight className="size-4" aria-hidden="true" />
           </a>
         ) : null}
-        <Link
-          href="/dashboard/plan"
-          className="border-border text-text-primary hover:bg-surface-secondary focus-visible:ring-brand-500 inline-flex min-h-11 items-center justify-center rounded-md border px-4 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none"
-        >
-          Comparar planos
-        </Link>
+        {canViewPlan ? (
+          <Link
+            href="/dashboard/plan"
+            className="border-border text-text-primary hover:bg-surface-secondary focus-visible:ring-brand-500 inline-flex min-h-11 items-center justify-center rounded-md border px-4 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none"
+          >
+            Comparar planos
+          </Link>
+        ) : null}
         <Link
           href="/dashboard"
           className="border-border text-text-primary hover:bg-surface-secondary focus-visible:ring-brand-500 inline-flex min-h-11 items-center justify-center rounded-md border px-4 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none"

@@ -29,9 +29,11 @@ import {
   ChefHat,
   ClipboardList,
   Expand,
+  LogOut,
   Moon,
   RefreshCw,
   Rows3,
+  Store,
   Sun,
   TriangleAlert,
   Volume2,
@@ -39,6 +41,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { SignOutButton } from '@/components/dashboard/sign-out-button';
 import { KdsCancelledCard } from '@/components/kds/kds-cancelled-card';
 import { KdsClockProvider, useCreateKdsClock } from '@/components/kds/kds-clock';
 import { KdsLaneTab } from '@/components/kds/kds-lane-tab';
@@ -97,18 +100,33 @@ const ECHO_TAP_RADIUS_PX = 120;
 /** Mesmo limite do CSS que troca as três colunas por abas. */
 const TABS_QUERY = '(max-width: 47.9375rem)';
 
+function KdsBrand() {
+  return (
+    <>
+      <Image src="/pwa/cozinha-icon-v1-192.png" alt="" width={40} height={40} priority />
+      <span>
+        <strong>PedidoLocal</strong>
+        <span>Tela da cozinha</span>
+      </span>
+    </>
+  );
+}
+
 export function KdsBoard({
   storeId,
   storeName,
   timeZone,
   authorizationScope,
   initialSnapshot,
+  kitchenOnly,
 }: {
   storeId: string;
   storeName: string;
   timeZone: string;
   authorizationScope: string;
   initialSnapshot: KdsSnapshotDTO;
+  /** Quem só tem esta tela: sem volta ao painel, com troca de loja e saída na barra. */
+  kitchenOnly?: { canSwitchStore: boolean };
 }) {
   const queryClient = useQueryClient();
   // A cozinha fica aberta o turno inteiro: a tela não pode apagar sozinha.
@@ -401,13 +419,19 @@ export function KdsBoard({
           {announcement}
         </p>
         <header className="kds-topbar">
-          <Link href="/dashboard" className="kds-brand" aria-label="PedidoLocal — voltar ao painel">
-            <Image src="/pwa/cozinha-icon-v1-192.png" alt="" width={40} height={40} priority />
-            <span>
-              <strong>PedidoLocal</strong>
-              <span>Tela da cozinha</span>
-            </span>
-          </Link>
+          {kitchenOnly ? (
+            <div className="kds-brand">
+              <KdsBrand />
+            </div>
+          ) : (
+            <Link
+              href="/dashboard"
+              className="kds-brand"
+              aria-label="PedidoLocal — voltar ao painel"
+            >
+              <KdsBrand />
+            </Link>
+          )}
 
           <p className="kds-store-name">
             <span>Cozinha de</span> {storeName}
@@ -482,6 +506,26 @@ export function KdsBoard({
               <Expand aria-hidden="true" />
               <span>{fullscreen ? 'Sair da tela cheia' : 'Tela cheia'}</span>
             </button>
+            {kitchenOnly?.canSwitchStore ? (
+              <Link
+                href="/dashboard/kds?loja=escolher"
+                className="kds-icon-action"
+                aria-label="Trocar de loja"
+              >
+                <Store aria-hidden="true" />
+                <span>Trocar loja</span>
+              </Link>
+            ) : null}
+            {kitchenOnly ? (
+              <SignOutButton
+                trigger={
+                  <button type="button" className="kds-icon-action" aria-label="Sair da conta">
+                    <LogOut aria-hidden="true" />
+                    <span>Sair</span>
+                  </button>
+                }
+              />
+            ) : null}
           </div>
         </header>
 

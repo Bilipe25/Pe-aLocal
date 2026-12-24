@@ -58,6 +58,7 @@ const context: OrderQueryContext = {
   timeZone: 'America/Fortaleza',
   userId: 'user-a',
   tenantRole: 'ATTENDANT',
+  permissionOverrides: {},
   estimatedTimeMaxMinutes: 50,
 };
 
@@ -844,7 +845,10 @@ describe('OrderQueryService', () => {
       { averageAcceptanceMinutes: 4.5, averagePreparationMinutes: 22 },
     ]);
 
-    const result = await getDailyOrderMetrics({ ...context, tenantRole: 'MANAGER' }, '2026-07-21');
+    const result = await getDailyOrderMetrics(
+      { ...context, tenantRole: 'MANAGER', permissionOverrides: {} },
+      '2026-07-21',
+    );
 
     expect(result).toEqual({
       financialMetricsVisible: true,

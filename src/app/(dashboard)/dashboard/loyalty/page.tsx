@@ -2,6 +2,9 @@ import { CircleCheck, Clock3, Gift, Sparkles, UsersRound } from 'lucide-react';
 
 import { PageHeader } from '@/components/shared/page-header';
 import { LoyaltyProgramForm } from '@/features/loyalty/components/loyalty-program-form';
+import { loadStorePageData } from '@/features/stores/page-access';
+import { requirePermission } from '@/server/auth';
+import { Permission } from '@/server/permissions';
 import {
   getLoyaltyDashboard,
   getOutstandingLoyaltyRewardsSummary,
@@ -32,6 +35,7 @@ async function outstandingRewardsNote() {
 }
 
 export default async function LoyaltyPage() {
+  await loadStorePageData(() => requirePermission(Permission.VIEW_LOYALTY));
   if (!(await isActiveStoreFeatureIncluded('loyalty'))) {
     return <FeatureNotIncluded feature="loyalty" note={await outstandingRewardsNote()} />;
   }

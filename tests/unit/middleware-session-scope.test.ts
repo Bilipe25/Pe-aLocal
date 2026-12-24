@@ -58,6 +58,23 @@ describe('escopo da sessão da equipe no middleware', () => {
     );
   });
 
+  it.each([
+    ['/dashboard/orders', 200],
+    ['/api/dashboard/orders', 200],
+    ['/admin/tenants', 307],
+    ['/api/admin/tenants', 401],
+  ])('a sessão de PIN abre só o painel da loja (%s → %i)', async (path, status) => {
+    const response = await middleware(request(path, 'pedidolocal_pin_session=qualquer'));
+
+    expect(response.status).toBe(status);
+  });
+
+  it('o aparelho liberado, sozinho, não abre o painel', async () => {
+    const response = await middleware(request('/dashboard', 'pedidolocal_pin_device=qualquer'));
+
+    expect(response.status).toBe(307);
+  });
+
   it('responde 401 na API protegida sem cookie', async () => {
     const response = await middleware(request('/api/dashboard/orders'));
 

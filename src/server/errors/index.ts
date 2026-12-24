@@ -5,6 +5,8 @@
 // Nunca retorne exceções brutas ao cliente — use estes erros tipados.
 // =============================================================================
 
+import { ACCESS_DENIED_DIGEST } from '@/lib/access-denied';
+
 /**
  * Erro base de domínio. Todos os erros específicos estendem esta classe.
  */
@@ -66,6 +68,7 @@ export class AuthenticationError extends DomainError {
 export class AuthorizationError extends DomainError {
   readonly statusCode = 403;
   readonly code = 'AUTHORIZATION_ERROR';
+  readonly digest = ACCESS_DENIED_DIGEST;
 
   constructor(message = 'Você não tem permissão para realizar esta ação.') {
     super(message);

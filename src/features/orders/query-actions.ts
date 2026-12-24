@@ -15,6 +15,7 @@ import {
 import { actionError, actionSuccess, ValidationError } from '@/server/errors';
 import { Permission } from '@/server/permissions';
 import * as queryService from '@/server/services/order-query.service';
+import { getOwnDeliveries, listCouriers } from '@/server/services/courier.service';
 import { getOrderInternalNotes } from '@/server/services/order-internal-note.service';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
 
@@ -41,10 +42,30 @@ function queryContext(
     timeZone: context.store.timeZone,
     userId: context.session.userId,
     tenantRole: context.session.tenantRole,
+    permissionOverrides: context.session.permissionOverrides,
     estimatedTimeMaxMinutes: context.store.settings?.estimatedTimeMaxMinutes ?? 50,
     operationalSlaEnabled: context.store.entitlement?.operationalSlaEnabled ?? false,
     operationalSlaEnabledAt: context.store.entitlement?.operationalSlaEnabledAt ?? null,
   };
+}
+
+/** Entregadores que o atendente pode escolher ao despachar. */
+export async function getCouriersAction() {
+  try {
+    const context = await requireActiveStoreContext(Permission.UPDATE_ORDER_STATUS);
+    return actionSuccess(await listCouriers(context.session.tenantId));
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+/** Entregas de quem está logado; o serviço confere o papel. */
+export async function getOwnDeliveriesAction() {
+  try {
+    return actionSuccess(await getOwnDeliveries());
+  } catch (error) {
+    return actionError(error);
+  }
 }
 
 export async function getOrderQueueAction(rawFilters: unknown) {

@@ -27,7 +27,7 @@ export default async function ReviewsPage({
     page,
     unanswered,
   );
-  const canReply = hasTenantPermission(context.session.tenantRole, Permission.VIEW_BASIC_REPORTS);
+  const canReply = hasTenantPermission(context.session, Permission.VIEW_BASIC_REPORTS);
   const aiEnabled = canReply && isAiAvailable();
   const pageHref = (n: number) =>
     `/dashboard/reviews?page=${n}${unanswered ? '&unanswered=1' : ''}`;

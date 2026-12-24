@@ -7,6 +7,8 @@ export interface OrderMutationContext {
   userName: string;
   canConfirmPayment: boolean;
   canRefundPayment: boolean;
+  /** Limita a mudança aos pedidos que estão no nome deste entregador. */
+  onlyCourierId?: string;
 }
 
 export interface OrderMutationResult {
@@ -17,6 +19,8 @@ export interface OrderMutationResult {
   version: number;
   paymentUpdated: boolean;
   outboxEventIds: string[];
+  /** Entregador cuja lista mudou com esta operação. */
+  courier?: { tenantId: string; userId: string };
 }
 
 export interface OrderStatusMutationResult extends OrderMutationResult {

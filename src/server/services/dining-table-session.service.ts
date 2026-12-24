@@ -326,8 +326,8 @@ export async function getDiningSessionDetail(sessionId: string): Promise<DiningS
     orders: row.orders,
     openRequestCount: countBlockingServiceRequests(openRequests),
   });
-  const capabilities = getOrderCapabilities(session.tenantRole);
-  const operates = hasTenantPermission(session.tenantRole, Permission.OPERATE_DINING_ROOM);
+  const capabilities = getOrderCapabilities(session);
+  const operates = hasTenantPermission(session, Permission.OPERATE_DINING_ROOM);
   return {
     sessionId: row.id,
     storeName: store.name,
@@ -348,7 +348,7 @@ export async function getDiningSessionDetail(sessionId: string): Promise<DiningS
       row.diningTable.isActive &&
       store.entitlement?.posEnabled === true &&
       store.entitlement.dineInQrEnabled &&
-      hasTenantPermission(session.tenantRole, Permission.OPERATE_POS),
+      hasTenantPermission(session, Permission.OPERATE_POS),
     table: row.diningTable,
     orders: row.orders.map((order) => ({
       id: order.id,

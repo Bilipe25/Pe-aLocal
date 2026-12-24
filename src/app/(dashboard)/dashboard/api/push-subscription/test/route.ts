@@ -51,6 +51,7 @@ export async function POST(request: Request) {
       userId: active.session.userId,
       tenantId: active.session.tenantId,
       tenantRole: active.session.tenantRole,
+      permissionOverrides: active.session.permissionOverrides,
       storeId: active.store.id,
     };
     const association = await getStoreStaffPushAssociationForTest(context, body.data.endpointHash);

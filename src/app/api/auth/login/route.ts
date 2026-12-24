@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { login } from '@/server/services/auth.service';
 import { loginSchema } from '@/schemas/auth';
 import { errorToResponse, ValidationError } from '@/server/errors';
+import { getPublicClientAddress } from '@/server/rate-limit/public-identifiers';
 
 /**
  * POST /api/auth/login
@@ -32,10 +33,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Obter IP e user agent
-    const ipAddress =
-      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
-      request.headers.get('x-real-ip') ??
-      'unknown';
+    const ipAddress = getPublicClientAddress(request);
     const userAgent = request.headers.get('user-agent') ?? undefined;
 
     // Login

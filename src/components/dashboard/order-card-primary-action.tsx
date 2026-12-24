@@ -17,6 +17,7 @@ import {
   undoLastOrderTransitionAction,
   type OrderActionData,
 } from '@/features/orders/admin-actions';
+import { useCouriers } from '@/hooks/use-couriers';
 import { invalidateOperationalOrderData } from '@/lib/query/invalidation';
 import { applyConfirmedOrderTransition } from '@/lib/query/order-cache';
 import {
@@ -29,12 +30,14 @@ import {
 } from '@/domain/orders/order-workflow';
 import type { OrderQueueItemDTO } from '@/types/order-query';
 import type { ActionResult } from '@/server/errors';
+import { CourierDialog } from './courier-dialog';
 import { NETWORK_ERROR, paymentConfirmationCopy, showOrderActionError } from './order-action-error';
 import { ORDER_ACTION_PRESENTATION } from './order-action-presentation';
 
 type OrderMutation = (input: {
   orderId: string;
   expectedVersion: number;
+  courierId?: string | null;
 }) => Promise<ActionResult<OrderActionData>>;
 
 const ACTIONS: Partial<Record<OrderOperationalAction, OrderMutation>> = {
@@ -80,6 +83,9 @@ export function OrderCardPrimaryAction({
       })
     : null;
   const mutation = action ? ACTIONS[action] : null;
+  const dispatching = action === 'DISPATCH_FOR_DELIVERY';
+  const { couriers, loadCouriers } = useCouriers(storeId, dispatching);
+  const [choosingCourier, setChoosingCourier] = useState(false);
 
   async function refresh() {
     await invalidateOperationalOrderData(queryClient, { storeId, orderId: order.id });
@@ -124,17 +130,31 @@ export function OrderCardPrimaryAction({
     }
   }
 
-  async function execute() {
+  /** Com entregadores na equipe, pergunta quem leva; sem eles, despacha direto. */
+  async function start() {
+    if (!dispatching) return void execute();
+    setLoading(true);
+    const available = await loadCouriers();
+    setLoading(false);
+    if (available.length > 0) setChoosingCourier(true);
+    else void execute();
+  }
+
+  async function execute(courierId?: string | null) {
     if (!mutation || !action) return false;
     setLoading(true);
     try {
-      const result = await mutation({ orderId: order.id, expectedVersion: order.version });
+      const result = await mutation({
+        orderId: order.id,
+        expectedVersion: order.version,
+        ...(courierId ? { courierId } : {}),
+      });
       if (!result.success) {
         showOrderActionError({
           orderNumber: order.orderNumber,
           actionLabel: ORDER_ACTION_PRESENTATION[action].errorVerb,
           error: result.error,
-          retry: () => void execute(),
+          retry: () => void execute(courierId),
         });
         if (result.error.code === 'CONFLICT') void refresh().catch(() => undefined);
         return false;
@@ -164,7 +184,7 @@ export function OrderCardPrimaryAction({
         orderNumber: order.orderNumber,
         actionLabel: ORDER_ACTION_PRESENTATION[action].errorVerb,
         error: NETWORK_ERROR,
-        retry: () => void execute(),
+        retry: () => void execute(courierId),
       });
       return false;
     } finally {
@@ -181,7 +201,7 @@ export function OrderCardPrimaryAction({
       size="sm"
       disabled={loading}
       aria-label={loading ? undefined : `${presentation.label} #${order.orderNumber}`}
-      onClick={needsConfirmation(action) ? undefined : () => void execute()}
+      onClick={needsConfirmation(action) ? undefined : () => void start()}
       className={`h-12 min-h-12 w-full rounded-[0.625rem] text-[0.9375rem] font-bold xl:h-11 xl:min-h-11 xl:text-sm ${presentation.className}`}
     >
       {loading ? (
@@ -200,6 +220,21 @@ export function OrderCardPrimaryAction({
     </Button>
   );
 
+  if (dispatching) {
+    return (
+      <>
+        {button}
+        <CourierDialog
+          open={choosingCourier}
+          onOpenChange={setChoosingCourier}
+          orderNumber={order.orderNumber}
+          couriers={couriers}
+          noneLabel="Despachar sem entregador"
+          onChoose={execute}
+        />
+      </>
+    );
+  }
   if (!needsConfirmation(action)) return button;
 
   const collection = action === 'CONFIRM_PAYMENT' ? null : getPaymentCollection(order);
@@ -216,7 +251,7 @@ export function OrderCardPrimaryAction({
             : 'Confirme somente depois da entrega ou retirada pelo cliente.'
       }
       confirmLabel={paymentCopy ? paymentCopy.confirmLabel : 'Concluir pedido'}
-      onConfirm={execute}
+      onConfirm={() => execute()}
       trigger={button}
     />
   );

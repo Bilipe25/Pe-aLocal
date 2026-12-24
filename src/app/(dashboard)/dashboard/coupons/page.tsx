@@ -47,7 +47,7 @@ export default async function CouponsPage({
     if (data.search) params.set('busca', data.search);
     redirect(`/dashboard/coupons?${params}`);
   }
-  const canEdit = hasTenantPermission(data.session.tenantRole, Permission.MANAGE_COUPONS);
+  const canEdit = hasTenantPermission(data.session, Permission.MANAGE_COUPONS);
   const coupons = data.coupons.map((coupon) => ({
     ...coupon,
     startsAt: coupon.startsAt?.toISOString() ?? null,

@@ -14,7 +14,10 @@ export async function getKdsSnapshotAction(input: unknown) {
   try {
     const parsed = inputSchema.safeParse(input);
     if (!parsed.success) throw new ValidationError('A loja informada é inválida.');
-    const context = await requireActiveStoreContext(Permission.VIEW_ORDERS, parsed.data.storeId);
+    const context = await requireActiveStoreContext(
+      Permission.OPERATE_KITCHEN,
+      parsed.data.storeId,
+    );
     if (!context.store.entitlement?.kdsEnabled) {
       throw new AuthorizationError('A Tela da cozinha não está habilitada para esta loja.');
     }

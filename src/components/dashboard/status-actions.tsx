@@ -37,12 +37,14 @@ import type {
   MarkPaymentFailedInput,
   RefundPaymentInput,
 } from '@/features/orders/schemas';
+import { useCouriers } from '@/hooks/use-couriers';
 import { CancelOrderDialog } from './cancel-order-dialog';
 import { invalidateOperationalOrderData } from '@/lib/query/invalidation';
 import {
   applyConfirmedOrderTransition,
   refreshAfterConfirmedTransition,
 } from '@/lib/query/order-cache';
+import { CourierDialog } from './courier-dialog';
 import { PaymentDecisionDialog } from './payment-decision-dialog';
 import { NETWORK_ERROR, paymentConfirmationCopy, showOrderActionError } from './order-action-error';
 import { ORDER_ACTION_PRESENTATION } from './order-action-presentation';
@@ -62,6 +64,8 @@ type OrderMutation = (input: {
 export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsProps) {
   const [loading, setLoading] = useState(false);
   const queryClient = useQueryClient();
+  const { couriers, loadCouriers } = useCouriers(storeId, order.allowedActions.dispatch);
+  const [choosingCourier, setChoosingCourier] = useState(false);
 
   function refreshOrderData() {
     return invalidateOperationalOrderData(queryClient, { storeId, orderId: order.id });
@@ -157,6 +161,24 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
     } finally {
       setLoading(false);
     }
+  }
+
+  function dispatch(courierId: string | null = null) {
+    return handleMutation(
+      (input) => dispatchOrderAction(courierId ? { ...input, courierId } : input),
+      'Pedido despachado.',
+      true,
+      ORDER_ACTION_PRESENTATION.DISPATCH_FOR_DELIVERY.errorVerb,
+    );
+  }
+
+  /** Com entregadores na equipe, pergunta quem leva; sem eles, despacha direto. */
+  async function startDispatch() {
+    setLoading(true);
+    const available = await loadCouriers();
+    setLoading(false);
+    if (available.length > 0) setChoosingCourier(true);
+    else await dispatch();
   }
 
   async function handleConfirmPayment() {
@@ -470,14 +492,7 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
 
         {order.allowedActions.dispatch && (
           <Button
-            onClick={() =>
-              handleMutation(
-                dispatchOrderAction,
-                'Pedido despachado.',
-                true,
-                ORDER_ACTION_PRESENTATION.DISPATCH_FOR_DELIVERY.errorVerb,
-              )
-            }
+            onClick={() => void startDispatch()}
             disabled={loading}
             variant={paymentConfirmationTakesPriority ? 'outline' : 'default'}
             aria-describedby={
@@ -493,6 +508,14 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
             {ORDER_ACTION_PRESENTATION.DISPATCH_FOR_DELIVERY.label}
           </Button>
         )}
+        <CourierDialog
+          open={choosingCourier}
+          onOpenChange={setChoosingCourier}
+          orderNumber={order.orderNumber}
+          couriers={couriers}
+          noneLabel="Despachar sem entregador"
+          onChoose={dispatch}
+        />
 
         {order.allowedActions.complete && (
           <ConfirmDialog

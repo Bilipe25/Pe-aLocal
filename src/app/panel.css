@@ -10,6 +10,10 @@
 .kds-dashboard-shell {
   background: #f6f1eb;
 }
+/* A tela da cozinha já traz a própria barra. */
+.single-screen-shell:has(> .kds-workspace) > .single-screen-header {
+  display: none;
+}
 @media (min-width: 48rem) {
   .kds-dashboard-shell:has(> .kds-workspace) {
     display: flex;

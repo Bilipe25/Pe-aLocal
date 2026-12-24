@@ -101,17 +101,6 @@ export function validationDetails(error: z.ZodError) {
   }));
 }
 
-export const updateTenantMemberAccessSchema = z
-  .object({
-    role: z.enum(PROVISIONABLE_ROLES, { message: 'Escolha um papel válido.' }).optional(),
-    isActive: z.boolean().optional(),
-  })
-  .refine((value) => value.role !== undefined || value.isActive !== undefined, {
-    message: 'Nada para alterar.',
-  });
-
-export type UpdateTenantMemberAccessInput = z.input<typeof updateTenantMemberAccessSchema>;
-
 export const updateTenantProfileSchema = z.object({
   name: z
     .string()

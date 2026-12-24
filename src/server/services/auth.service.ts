@@ -2,6 +2,7 @@ import { cache } from 'react';
 
 import { loginSchema, type LoginInput } from '@/schemas/auth';
 import { createClient as createServerSupabaseClient } from '@/lib/supabase/server';
+import { safeInternalPath } from '@/lib/safe-internal-path';
 import * as userRepo from '@/server/repositories/user.repository';
 import * as memberRepo from '@/server/repositories/tenant-member.repository';
 import * as auditRepo from '@/server/repositories/audit-log.repository';
@@ -9,24 +10,10 @@ import { getRateLimiter, RATE_LIMITS } from '@/server/rate-limit';
 import { AuthenticationError, RateLimitError, ValidationError } from '@/server/errors';
 import { hasPendingSignupData } from '@/schemas/self-signup';
 import type { SessionContext } from '@/server/auth';
-import { PlatformRole, type TenantRole } from '@/server/permissions';
+import { closePinSession, readPinSession } from '@/server/services/team-pin.service';
+import { memberTenantAccess, PlatformRole, type TenantRole } from '@/server/permissions';
 
 const LOGIN_ERROR_MESSAGE = 'E-mail ou senha incorretos.';
-
-function safeInternalPath(value?: string | null): string | null {
-  if (!value || value.length > 2048 || !value.startsWith('/') || value.startsWith('//')) {
-    return null;
-  }
-  if (/[\\\u0000-\u001f\u007f]/.test(value)) return null;
-
-  try {
-    const parsed = new URL(value, 'https://pedidolocal.internal');
-    if (parsed.origin !== 'https://pedidolocal.internal') return null;
-    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
-  } catch {
-    return null;
-  }
-}
 
 export function resolvePostLoginDestination(
   context: {
@@ -72,14 +59,26 @@ async function resolveProfile(authUser: {
   return profile;
 }
 
+/** Alimenta o "último acesso" da Equipe. Uma falha aqui nunca impede a pessoa de entrar. */
+async function recordLastAccess(membership: { id: string; lastAccessAt: Date | null }) {
+  try {
+    await memberRepo.touchLastAccess(membership);
+  } catch (error) {
+    console.error('[LAST_ACCESS_UPDATE_FAILED]', { memberId: membership.id, error });
+  }
+}
+
 async function resolveTenantContext(profile: { id: string; platformRole: PlatformRole }) {
   if (profile.platformRole === PlatformRole.SUPER_ADMIN) {
-    return { tenantRole: null, tenantId: null, storeId: null };
+    return { tenantRole: null, permissionOverrides: {}, tenantId: null, storeId: null };
   }
 
   const membership = await memberRepo.findFirstActiveMembership(profile.id);
+  if (membership) await recordLastAccess(membership);
   return {
-    tenantRole: membership?.role ?? null,
+    ...(membership
+      ? memberTenantAccess(membership)
+      : { tenantRole: null, permissionOverrides: {} }),
     tenantId: membership?.tenantId ?? null,
     // A unidade ativa é resolvida separadamente e sempre revalidada no servidor.
     storeId: null,
@@ -153,6 +152,8 @@ export async function login(
     throw new AuthenticationError(LOGIN_ERROR_MESSAGE);
   }
 
+  // Quem entra com e-mail assume o aparelho no lugar de quem usava o PIN.
+  await closePinSession();
   await rateLimiter.reset(identifier);
   const { tenantId, tenantRole, storeId } = await resolveTenantContext(profile);
 
@@ -180,6 +181,19 @@ export async function login(
 }
 
 export async function logout(): Promise<void> {
+  const pinMember = await readPinSession();
+  await closePinSession();
+  if (pinMember) {
+    await auditRepo.createAuditLog({
+      tenantId: pinMember.tenantId,
+      userId: pinMember.user.id,
+      action: 'LOGOUT',
+      entity: 'User',
+      entityId: pinMember.user.id,
+    });
+    return;
+  }
+
   const supabase = await createServerSupabaseClient();
   const { data } = await supabase.auth.getClaims();
   const authUserId = data?.claims?.sub;
@@ -208,6 +222,22 @@ export async function logout(): Promise<void> {
 export const validateCurrentSession = cache(readCurrentSession);
 
 async function readCurrentSession(): Promise<SessionContext | null> {
+  // Se o aparelho tiver as duas sessões, vale a do PIN, que nunca é a de um dono.
+  const pinMember = await readPinSession();
+  if (pinMember) {
+    await recordLastAccess(pinMember);
+    return {
+      userId: pinMember.user.id,
+      authUserId: null,
+      email: pinMember.user.email,
+      name: pinMember.user.name,
+      platformRole: PlatformRole.USER,
+      ...memberTenantAccess(pinMember),
+      tenantId: pinMember.tenantId,
+      storeId: null,
+    };
+  }
+
   const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase.auth.getClaims();
   const authUserId = data?.claims?.sub;
@@ -216,7 +246,8 @@ async function readCurrentSession(): Promise<SessionContext | null> {
   const profile = await userRepo.findUserByAuthUserId(authUserId);
   if (!profile?.isActive) return null;
 
-  const { tenantId, tenantRole, storeId } = await resolveTenantContext(profile);
+  const { tenantId, tenantRole, permissionOverrides, storeId } =
+    await resolveTenantContext(profile);
 
   return {
     userId: profile.id,
@@ -225,6 +256,7 @@ async function readCurrentSession(): Promise<SessionContext | null> {
     name: profile.name,
     platformRole: profile.platformRole,
     tenantRole,
+    permissionOverrides,
     tenantId,
     storeId,
   };

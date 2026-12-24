@@ -16,8 +16,8 @@ import {
 import { getDb } from '@/server/database/client';
 import { isCustomerBlockCheckReady } from '@/server/services/customer-block.service';
 import { createAuditLog } from '@/server/repositories/audit-log.repository';
-import { AuthorizationError, BusinessRuleError, NotFoundError } from '@/server/errors';
-import { isTenantAdmin, Permission } from '@/server/permissions';
+import { BusinessRuleError, NotFoundError } from '@/server/errors';
+import { Permission } from '@/server/permissions';
 import { getCustomerRepurchaseShortcuts } from '@/server/services/consumer-repurchase.service';
 import { getCustomerLoyaltySummary } from '@/server/services/loyalty.service';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
@@ -47,7 +47,9 @@ const PAYMENT_METHODS = ['PIX', 'CASH', 'CARD_ON_DELIVERY', 'CARD_IN_PERSON'] as
 const PERIOD_DAYS = [7, 30, 90, 180, 365] as const;
 
 /** Lê os filtros da URL sem confiar em nada do navegador. */
-export function parseCustomerListFilters(raw: Record<string, string | undefined>): CustomerListFilters {
+export function parseCustomerListFilters(
+  raw: Record<string, string | undefined>,
+): CustomerListFilters {
   const period = Number.parseInt(raw.periodo ?? '', 10);
   const ticket = Number.parseFloat((raw.ticket ?? '').replace(',', '.'));
   const payment = raw.pagamento as (typeof PAYMENT_METHODS)[number] | undefined;
@@ -65,10 +67,7 @@ export function hasCustomerListFilters(filters: CustomerListFilters) {
 }
 
 async function requireCustomersContext() {
-  const context = await requireActiveStoreContext(Permission.VIEW_CUSTOMER_CONTACT);
-  if (!isTenantAdmin(context.session.tenantRole)) {
-    throw new AuthorizationError('Clientes está disponível para proprietários e gerentes.');
-  }
+  const context = await requireActiveStoreContext(Permission.VIEW_CUSTOMERS);
   if (!isCustomerListIncluded(context.store.entitlement ?? {})) throw new NotFoundError('Página');
   return context;
 }
@@ -324,7 +323,8 @@ function customerOrderBySql(sort: string) {
   if (sort === 'FREQUENT') {
     return Prisma.sql`classified."completedOrders" DESC, classified."lastOrderAt" DESC NULLS LAST, classified."id" ASC`;
   }
-  if (sort === 'ATTENTION') return Prisma.sql`classified."lastOrderAt" ASC NULLS LAST, classified."id" ASC`;
+  if (sort === 'ATTENTION')
+    return Prisma.sql`classified."lastOrderAt" ASC NULLS LAST, classified."id" ASC`;
   if (sort === 'SPENT') {
     return Prisma.sql`classified."totalSpent" DESC, classified."lastOrderAt" DESC NULLS LAST, classified."id" ASC`;
   }
@@ -385,15 +385,15 @@ async function listCustomersRelationship(
       limit: 25,
       offset: (page - 1) * 25,
     }),
-    getDb().$queryRaw<Array<{ segment: CustomerRelationshipSegment | null; count: bigint }>>(Prisma.sql`
+    getDb().$queryRaw<
+      Array<{ segment: CustomerRelationshipSegment | null; count: bigint }>
+    >(Prisma.sql`
       ${classifiedCustomersSql(context)}
       SELECT classified.segment, COUNT(*)::bigint AS count FROM classified GROUP BY classified.segment
     `),
   ]);
   const counts = Object.fromEntries(
-    groups
-      .filter((group) => group.segment)
-      .map((group) => [group.segment, Number(group.count)]),
+    groups.filter((group) => group.segment).map((group) => [group.segment, Number(group.count)]),
   ) as Partial<Record<CustomerRelationshipSegment, number>>;
   return {
     store: { id: storeId, name: context.store.name, slug: context.store.slug },
@@ -444,8 +444,14 @@ export async function listCustomersV1(input: CustomerListInput = {}) {
 
 const PROFILE_ORDERS_PAGE = 10;
 
-export async function getCustomerProfileV1(customerId: string, options: { orderLimit?: number } = {}) {
-  const orderLimit = Math.min(Math.max(options.orderLimit ?? PROFILE_ORDERS_PAGE, PROFILE_ORDERS_PAGE), 200);
+export async function getCustomerProfileV1(
+  customerId: string,
+  options: { orderLimit?: number } = {},
+) {
+  const orderLimit = Math.min(
+    Math.max(options.orderLimit ?? PROFILE_ORDERS_PAGE, PROFILE_ORDERS_PAGE),
+    200,
+  );
   const context = await requireCustomersContext();
   const customer = await getDb().customer.findFirst({
     where: {
@@ -779,7 +785,11 @@ export async function updateCustomerNotes(
         action: 'UPDATE',
         entity: 'Customer',
         entityId: customer.id,
-        metadata: { change: 'customer_notes_updated', tagCount: tags.length, hasNote: Boolean(note) },
+        metadata: {
+          change: 'customer_notes_updated',
+          tagCount: tags.length,
+          hasNote: Boolean(note),
+        },
       },
       tx,
     );
@@ -826,7 +836,8 @@ export async function updateCustomerContact(
 ) {
   const context = await requireCustomersContext();
   const name = input.name.replace(/\s+/gu, ' ').trim();
-  if (name.length < 2 || name.length > 120) throw new BusinessRuleError('Informe o nome do cliente.');
+  if (name.length < 2 || name.length > 120)
+    throw new BusinessRuleError('Informe o nome do cliente.');
   if (!validateBrazilianPhone(input.phone)) {
     throw new BusinessRuleError('Informe um telefone com DDD, por exemplo (11) 99999-9999.');
   }
@@ -959,7 +970,9 @@ export async function mergeCustomers(targetId: string, sourceId: string) {
         targetFingerprints.has(row.addressFingerprint),
       );
       if (duplicated.length) {
-        await tx.customerAddress.deleteMany({ where: { id: { in: duplicated.map((row) => row.id) } } });
+        await tx.customerAddress.deleteMany({
+          where: { id: { in: duplicated.map((row) => row.id) } },
+        });
       }
       await tx.customerAddress.updateMany({
         where: { tenantId, customerId: source.id },
@@ -995,10 +1008,7 @@ export async function mergeCustomers(targetId: string, sourceId: string) {
         const note =
           [targetProfile?.note, sourceProfile.note].filter(Boolean).join('\n').slice(0, 500) ||
           null;
-        const tags = normalizeCustomerTags([
-          ...(targetProfile?.tags ?? []),
-          ...sourceProfile.tags,
-        ]);
+        const tags = normalizeCustomerTags([...(targetProfile?.tags ?? []), ...sourceProfile.tags]);
         const blocked = targetProfile?.blockedAt ?? sourceProfile.blockedAt;
         await tx.customerProfile.delete({ where: { customerId: source.id } });
         await tx.customerProfile.upsert({

@@ -11,7 +11,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/server/database/client', () => ({ getDb: () => ({ $transaction: mocks.transaction }) }));
 vi.mock('@/server/auth', () => ({
   requireTenantStoreAccess: vi.fn(async () => ({
-    session: { tenantId: 'tenant-a', userId: 'user-a', name: 'Equipe', tenantRole: mocks.role },
+    session: {
+      tenantId: 'tenant-a',
+      userId: 'user-a',
+      name: 'Equipe',
+      tenantRole: mocks.role,
+      permissionOverrides: {},
+    },
     store: { id: 'store-a' },
   })),
 }));

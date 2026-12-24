@@ -16,7 +16,7 @@ const VISIBLE_ITEMS = 12;
 export default async function CatalogReviewPage() {
   const { session, store } = await requireActiveStoreContext(Permission.VIEW_CATALOG);
   const review = await getCatalogReview(session.tenantId, store.id);
-  const canManage = hasTenantPermission(session.tenantRole, Permission.MANAGE_CATALOG);
+  const canManage = hasTenantPermission(session, Permission.MANAGE_CATALOG);
   const missingDescriptions =
     review.issues.find((issue) => issue.id === 'NO_DESCRIPTION')?.items.length ?? 0;
   const aiEnabled = canManage && isAiAvailable();

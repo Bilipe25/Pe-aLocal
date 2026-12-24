@@ -31,7 +31,7 @@ import {
   NotFoundError,
   ValidationError,
 } from '@/server/errors';
-import { Permission } from '@/server/permissions';
+import { hasTenantPermission, Permission } from '@/server/permissions';
 import * as auditRepo from '@/server/repositories/audit-log.repository';
 import {
   diningTableAdminSelect,
@@ -114,7 +114,7 @@ export async function getDiningTablesPage(storeId: string) {
         details.settings?.acceptsCardInPerson ||
         isDineInOnlinePixAvailable(details)),
     ),
-    canManage: session.tenantRole === 'OWNER' || session.tenantRole === 'MANAGER',
+    canManage: hasTenantPermission(session, Permission.MANAGE_DINING_TABLES),
     tables: tables.map((table) => ({ ...table, canDelete: unusedIds.has(table.id) })),
   };
 }

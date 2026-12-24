@@ -37,6 +37,7 @@ async function requirePrintingContext() {
     storeName: context.store.name,
     timeZone: context.store.timeZone,
     tenantRole: context.session.tenantRole,
+    permissionOverrides: context.session.permissionOverrides,
     autoPrintIncluded: isStoreFeatureAvailable(context.store.entitlement ?? {}, 'orderPrinting'),
   };
 }

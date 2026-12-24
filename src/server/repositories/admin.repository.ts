@@ -95,7 +95,7 @@ export async function getPlatformOverview(auditParams: AdminAuditListParams) {
         orderBy: { createdAt: 'desc' },
         take: 10,
         include: {
-          _count: { select: { members: true, stores: true } },
+          _count: { select: { members: { where: { removedAt: null } }, stores: true } },
         },
       }),
       listAuditLogsForAdmin(auditParams),
@@ -142,7 +142,7 @@ export async function listTenantsForAdmin(params: AdminTenantListParams) {
       skip: (params.page - 1) * params.pageSize,
       take: params.pageSize,
       include: {
-        _count: { select: { members: true, stores: true } },
+        _count: { select: { members: { where: { removedAt: null } }, stores: true } },
         stores: { select: { entitlement: true }, orderBy: { createdAt: 'asc' } },
       },
     }),
@@ -178,18 +178,6 @@ export async function getTenantSupportDetails(tenantId: string) {
               paidThrough: true,
               lastPaymentAt: true,
             },
-          },
-        },
-      },
-      members: {
-        orderBy: { createdAt: 'asc' },
-        select: {
-          id: true,
-          role: true,
-          isActive: true,
-          createdAt: true,
-          user: {
-            select: { id: true, name: true, email: true, isActive: true, platformRole: true },
           },
         },
       },

@@ -99,7 +99,7 @@ export async function calculatePosQuote(input: PosQuoteInput) {
   const context = await requirePosContext();
   if (
     input.manualDiscount &&
-    !hasTenantPermission(context.session.tenantRole, Permission.APPLY_POS_MANUAL_DISCOUNT)
+    !hasTenantPermission(context.session, Permission.APPLY_POS_MANUAL_DISCOUNT)
   ) {
     throw new AuthorizationError('Seu perfil não pode aplicar desconto manual.');
   }
@@ -148,20 +148,20 @@ export async function createPosOrder(input: PosOrderInput) {
   const orderInput = await rebuildPosOrderInputFromDraft(context, input);
   if (
     orderInput.manualDiscount &&
-    !hasTenantPermission(context.session.tenantRole, Permission.APPLY_POS_MANUAL_DISCOUNT)
+    !hasTenantPermission(context.session, Permission.APPLY_POS_MANUAL_DISCOUNT)
   ) {
     throw new AuthorizationError('Seu perfil não pode aplicar desconto manual.');
   }
   if (
     orderInput.modality === 'DINE_IN' &&
     (!context.store.entitlement?.dineInQrEnabled ||
-      !hasTenantPermission(context.session.tenantRole, Permission.OPERATE_DINING_ROOM))
+      !hasTenantPermission(context.session, Permission.OPERATE_DINING_ROOM))
   ) {
     throw new AuthorizationError('Seu perfil não pode criar pedidos para mesas.');
   }
   if (
     orderInput.paidNow &&
-    !hasTenantPermission(context.session.tenantRole, Permission.CONFIRM_MANUAL_PAYMENT)
+    !hasTenantPermission(context.session, Permission.CONFIRM_MANUAL_PAYMENT)
   ) {
     throw new AuthorizationError('Seu perfil não pode confirmar pagamentos manuais.');
   }
@@ -189,10 +189,7 @@ export async function createPosOrder(input: PosOrderInput) {
         storeId: context.store.id,
         userId: context.session.userId,
         userName: context.session.name,
-        canConfirmPayment: hasTenantPermission(
-          context.session.tenantRole,
-          Permission.CONFIRM_MANUAL_PAYMENT,
-        ),
+        canConfirmPayment: hasTenantPermission(context.session, Permission.CONFIRM_MANUAL_PAYMENT),
         canRefundPayment: false,
       },
     });
@@ -290,7 +287,7 @@ export function buildPosCustomerSearchSql(input: {
 
 export async function searchPosCustomers(search: string) {
   const context = await requirePosContext();
-  if (!hasTenantPermission(context.session.tenantRole, Permission.VIEW_CUSTOMER_CONTACT)) {
+  if (!hasTenantPermission(context.session, Permission.VIEW_CUSTOMER_CONTACT)) {
     throw new AuthorizationError('Seu perfil não pode consultar dados de clientes.');
   }
   const term = search.trim().slice(0, 80);
@@ -550,28 +547,16 @@ export async function getPosWorkspace() {
       city: storeAddress?.address?.city ?? null,
     },
     capabilities: {
-      canLookupCustomer: hasTenantPermission(
-        context.session.tenantRole,
-        Permission.VIEW_CUSTOMER_CONTACT,
-      ),
-      canConfirmPayment: hasTenantPermission(
-        context.session.tenantRole,
-        Permission.CONFIRM_MANUAL_PAYMENT,
-      ),
+      canLookupCustomer: hasTenantPermission(context.session, Permission.VIEW_CUSTOMER_CONTACT),
+      canConfirmPayment: hasTenantPermission(context.session, Permission.CONFIRM_MANUAL_PAYMENT),
       canUseDiningRoom: Boolean(
         context.store.entitlement?.dineInQrEnabled &&
-        hasTenantPermission(context.session.tenantRole, Permission.OPERATE_DINING_ROOM),
+        hasTenantPermission(context.session, Permission.OPERATE_DINING_ROOM),
       ),
-      canManagePosShortcuts: hasTenantPermission(
-        context.session.tenantRole,
-        Permission.MANAGE_POS_SHORTCUTS,
-      ),
-      canManagePosTerminals: hasTenantPermission(
-        context.session.tenantRole,
-        Permission.MANAGE_POS_TERMINALS,
-      ),
+      canManagePosShortcuts: hasTenantPermission(context.session, Permission.MANAGE_POS_SHORTCUTS),
+      canManagePosTerminals: hasTenantPermission(context.session, Permission.MANAGE_POS_TERMINALS),
       canApplyManualDiscount: hasTenantPermission(
-        context.session.tenantRole,
+        context.session,
         Permission.APPLY_POS_MANUAL_DISCOUNT,
       ),
     },

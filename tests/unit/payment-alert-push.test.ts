@@ -21,7 +21,7 @@ import { notifyStoresAboutPaymentAlerts } from '@/server/services/payment-alert-
 const storeId = '00000000-0000-4000-8000-000000000001';
 const alertId = '00000000-0000-4000-8000-000000000009';
 
-function association(id: string, device: string, active = true) {
+function association(id: string, device: string, active = true, role = 'OWNER') {
   return {
     id,
     storeId,
@@ -29,7 +29,7 @@ function association(id: string, device: string, active = true) {
     disabledAt: null,
     membership: {
       isActive: active,
-      role: 'OWNER',
+      role,
       tenant: { status: 'ACTIVE' },
       user: { isActive: true },
     },
@@ -105,6 +105,20 @@ describe('push de alertas de pagamento para a loja', () => {
     });
     expect(payload.notification.title).toContain('Pizzaria');
     expect(result).toEqual({ alerts: 1, notified: 1, sent: 2 });
+  });
+
+  it('avisa proprietário e gerente, mas não atendente', async () => {
+    const db = database();
+    db.storeStaffPushSubscription.findMany.mockResolvedValue([
+      association('a1', 'owner'),
+      association('a2', 'manager', true, 'MANAGER'),
+      association('a3', 'attendant', true, 'ATTENDANT'),
+    ]);
+    await notifyStoresAboutPaymentAlerts(db as unknown as PrismaClient, config);
+    expect(mocks.send.mock.calls.map((call) => call[1].endpoint)).toEqual([
+      'https://push.test/owner',
+      'https://push.test/manager',
+    ]);
   });
 
   it('não envia quando outra execução já marcou o alerta', async () => {

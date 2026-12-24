@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     });
     if (!parsed.success) throw new ValidationError('Destino do pedido invÃ¡lido.');
     const context = await requireTenantStoreAccess(parsed.data.store, Permission.VIEW_ORDERS);
-    if (!hasTenantPermission(context.session.tenantRole, Permission.VIEW_ORDER_DETAILS)) {
+    if (!hasTenantPermission(context.session, Permission.VIEW_ORDER_DETAILS)) {
       throw new AuthorizationError('Seu perfil nÃ£o pode abrir os detalhes deste pedido.');
     }
     const order = await getDb().order.findFirst({

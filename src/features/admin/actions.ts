@@ -15,7 +15,6 @@ import {
   createTenantWithOwner,
   sendTenantMemberPasswordReset,
   setStoreActiveForTenant,
-  updateTenantMemberAccess,
   updateTenantProfile,
 } from '@/server/services/tenant.service';
 import { recordStoreSubscriptionPayment } from '@/server/services/store-subscription.service';
@@ -173,20 +172,6 @@ export async function addTenantMemberAction(
     revalidatePath('/admin/tenants');
     revalidatePath(`/admin/tenants/${tenantId}`);
     return actionSuccess({ createdAccount: result.createdAccount });
-  } catch (error) {
-    return actionError(error);
-  }
-}
-
-export async function updateTenantMemberAccessAction(
-  tenantId: string,
-  memberId: string,
-  input: { role?: string; isActive?: boolean },
-): Promise<ActionResult> {
-  try {
-    await updateTenantMemberAccess(tenantId, memberId, input);
-    revalidatePath(`/admin/tenants/${tenantId}`);
-    return actionSuccess(undefined);
   } catch (error) {
     return actionError(error);
   }

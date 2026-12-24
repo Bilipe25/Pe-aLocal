@@ -31,6 +31,7 @@ function contextFrom(active: Awaited<ReturnType<typeof requireActiveStoreContext
     userId: active.session.userId,
     tenantId: active.session.tenantId,
     tenantRole: active.session.tenantRole,
+    permissionOverrides: active.session.permissionOverrides,
     storeId: active.store.id,
   };
 }
