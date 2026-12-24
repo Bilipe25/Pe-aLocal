@@ -146,7 +146,7 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
           visible: capabilities.manageTeam,
         },
         {
-          title: 'Plano e recursos',
+          title: capabilities.viewBilling ? 'Plano e cobrança' : 'Plano e recursos',
           href: '/dashboard/plan',
           icon: BadgeCheck,
           visible: capabilities.viewPlan,

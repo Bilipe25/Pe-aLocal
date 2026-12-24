@@ -2,10 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   STORE_PLAN_MONTHLY_PRICE_CENTS,
-  addCalendarMonths,
-  nextPaidThrough,
-  resolveSubscriptionState,
-  shouldWarnAboutSubscription,
   subscriptionAccessEndsAt,
   trialEndsAtFrom,
 } from '@/domain/billing/subscription';
@@ -25,44 +21,12 @@ const NOW = new Date('2026-12-15T12:00:00.000Z');
 const day = (n: number) => new Date(NOW.getTime() + n * 24 * 60 * 60 * 1000);
 
 describe('mensalidade da loja', () => {
-  it('sem assinatura a loja não é gerida nem bloqueada', () => {
-    expect(resolveSubscriptionState(null, NOW)).toEqual({ kind: 'UNMANAGED' });
+  it('o período garantido vai até o maior entre teste e pagamento', () => {
     expect(subscriptionAccessEndsAt(null)).toBeNull();
-  });
-
-  it('teste de 30 dias conta os dias restantes e avisa na última semana', () => {
-    const trial = { trialEndsAt: trialEndsAtFrom(NOW), paidThrough: null };
-    expect(resolveSubscriptionState(trial, NOW)).toMatchObject({ kind: 'TRIAL', daysLeft: 30 });
-    expect(shouldWarnAboutSubscription(resolveSubscriptionState(trial, NOW))).toBe(false);
-    const lastWeek = resolveSubscriptionState(trial, day(24));
-    expect(lastWeek).toMatchObject({ kind: 'TRIAL', daysLeft: 6 });
-    expect(shouldWarnAboutSubscription(lastWeek)).toBe(true);
-  });
-
-  it('vence quando teste e período pago acabaram', () => {
-    const state = resolveSubscriptionState({ trialEndsAt: day(-1), paidThrough: null }, NOW);
-    expect(state).toEqual({ kind: 'EXPIRED', endedAt: day(-1) });
-    expect(shouldWarnAboutSubscription(state)).toBe(true);
-  });
-
-  it('pagar durante o teste não come o mês grátis', () => {
-    const trial = { trialEndsAt: day(10), paidThrough: null };
-    const paid = nextPaidThrough(trial, NOW);
-    expect(paid.toISOString()).toBe(addCalendarMonths(day(10), 1).toISOString());
-    expect(resolveSubscriptionState({ ...trial, paidThrough: paid }, NOW)).toMatchObject({
-      kind: 'ACTIVE',
-    });
-  });
-
-  it('pagamento atrasado conta a partir de hoje', () => {
-    const paid = nextPaidThrough({ trialEndsAt: day(-20), paidThrough: null }, NOW, 3);
-    expect(paid.toISOString()).toBe('2027-03-15T12:00:00.000Z');
-  });
-
-  it('soma meses sem pular o fim do mês curto', () => {
-    expect(addCalendarMonths(new Date('2027-01-31T10:00:00Z'), 1).toISOString()).toBe(
-      '2027-02-28T10:00:00.000Z',
-    );
+    const trialEndsAt = trialEndsAtFrom(NOW);
+    expect(trialEndsAt).toEqual(day(30));
+    expect(subscriptionAccessEndsAt({ trialEndsAt, paidThrough: null })).toEqual(day(30));
+    expect(subscriptionAccessEndsAt({ trialEndsAt, paidThrough: day(60) })).toEqual(day(60));
   });
 
   it('preços batem com a página de vendas', () => {
@@ -97,23 +61,24 @@ describe('bloqueio suave na disponibilidade', () => {
   };
 
   it('continua aberta antes do vencimento', () => {
-    const input = { ...open, billingLockedAt: day(1).toISOString() };
+    const input = { ...open, onHoldFrom: day(1).toISOString() };
     expect(evaluateEffectiveStoreAvailability(input, NOW).acceptingOrders).toBe(true);
   });
 
   it('para de aceitar pedidos depois do vencimento', () => {
-    const input = { ...open, billingLockedAt: day(-1).toISOString() };
+    const input = { ...open, onHoldFrom: day(-1).toISOString() };
     const availability = evaluateEffectiveStoreAvailability(input, NOW);
-    expect(availability).toMatchObject({ acceptingOrders: false, state: 'BILLING_LOCKED' });
+    expect(availability).toMatchObject({ acceptingOrders: false, state: 'ON_HOLD' });
     expect(availability.reason).not.toMatch(/mensalidade|pagamento/i);
   });
 
-  it('leva o vencimento para a vitrine em cache', () => {
-    const lockedAt = day(2).toISOString();
-    expect(
-      toPublicStoreAvailabilityInput({ ...open, billingLockedAt: lockedAt }, NOW),
-    ).toMatchObject({ billingLockedAt: lockedAt });
-    expect(toPublicStoreAvailabilityInput(open, NOW)).not.toHaveProperty('billingLockedAt');
+  it('a vitrine só recebe a pausa que já começou, nunca a data futura', () => {
+    const publicInput = (onHoldFrom: string) =>
+      toPublicStoreAvailabilityInput({ ...open, onHoldFrom }, NOW);
+    expect(publicInput(day(2).toISOString())).not.toHaveProperty('onHoldFrom');
+    const started = day(-1).toISOString();
+    expect(publicInput(started)).toMatchObject({ onHoldFrom: started });
+    expect(toPublicStoreAvailabilityInput(open, NOW)).not.toHaveProperty('onHoldFrom');
   });
 });
 

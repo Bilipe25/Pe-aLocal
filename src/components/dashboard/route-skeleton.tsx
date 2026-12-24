@@ -47,7 +47,7 @@ const EXACT_ROUTES: Record<string, RouteSkeleton> = {
   '/dashboard/reviews': { title: 'Avaliações', variant: 'list' },
   '/dashboard/reports': { title: 'Relatórios', variant: 'cards' },
   '/dashboard/assistant': { title: 'Assistente', variant: 'chat' },
-  '/dashboard/plan': { title: 'Plano e recursos', variant: 'cards' },
+  '/dashboard/plan': { title: 'Plano e cobrança', variant: 'cards' },
   '/dashboard/delivery': { title: 'Áreas e taxas de entrega', variant: 'form' },
   '/dashboard/stores': { title: 'Unidades', variant: 'list' },
 };
@@ -80,6 +80,9 @@ export function resolveRouteSkeleton(pathname: string): RouteSkeleton | 'overvie
     return { title: null, variant: 'form', back: true };
   }
   if (/^\/dashboard\/catalog\/categories\/[^/]+$/.test(path)) {
+    return { title: null, variant: 'detail', back: true };
+  }
+  if (/^\/dashboard\/plan\/invoices\/[^/]+$/.test(path)) {
     return { title: null, variant: 'detail', back: true };
   }
   if (/^\/dashboard\/customers\/[^/]+$/.test(path)) {

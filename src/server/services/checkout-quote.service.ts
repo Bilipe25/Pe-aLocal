@@ -94,6 +94,7 @@ function normalizeAuthorizedLoyaltyReward(
 type QuoteClient = Pick<
   Prisma.TransactionClient,
   | 'store'
+  | 'platformBillingSettings'
   | 'product'
   | 'storeCombo'
   | 'storeProductPromotion'

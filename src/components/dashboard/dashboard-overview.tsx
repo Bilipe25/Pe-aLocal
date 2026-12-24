@@ -54,8 +54,8 @@ const AVAILABILITY = {
     label: 'Estabelecimento suspenso',
     dot: 'bg-error',
   },
-  BILLING_LOCKED: {
-    label: 'Mensalidade vencida',
+  ON_HOLD: {
+    label: 'Loja pausada',
     dot: 'bg-error',
   },
   STORE_INACTIVE: {

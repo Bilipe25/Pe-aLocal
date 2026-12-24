@@ -57,6 +57,8 @@ describe('formulários de cadastro do admin', () => {
       ownerEmail: 'jose@exemplo.com',
       ownerPassword: 'SenhaInicial123',
       storeSlug: 'burger-do-ze-centro',
+      // Já vem marcado, sem clique.
+      billingSituation: 'TRIAL',
     });
   });
 
@@ -102,10 +104,13 @@ describe('formulários de cadastro do admin', () => {
     expect(screen.queryByLabelText('Nome da loja')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Adicionar loja' }));
     fill('Nome da loja', 'Filial Norte');
+    fireEvent.click(screen.getByLabelText(/Isenta/));
     fireEvent.click(screen.getByRole('button', { name: 'Criar loja' }));
 
     await waitFor(() => expect(nav.refresh).toHaveBeenCalled());
-    expect(vi.mocked(createStoreAction).mock.calls[0]![0]).toBe('tenant-1');
+    const [tenantId, formData] = vi.mocked(createStoreAction).mock.calls[0]!;
+    expect(tenantId).toBe('tenant-1');
+    expect(formData.get('billingSituation')).toBe('EXEMPT');
     expect(screen.getByRole('button', { name: 'Adicionar loja' })).toBeVisible();
   });
 

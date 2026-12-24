@@ -59,10 +59,13 @@ import {
   processOperationalOutboxMessage,
   relayPendingOperationalOutboxEvents,
 } from '../../src/server/services/operational-outbox.service';
+import { runStoreBillingCycle } from '../../src/server/services/store-billing-cycle.service';
 import { queueExpiringLoyaltyNotifications } from '../../src/server/services/loyalty.service';
 
 const CONSUMER_GROUP_CONCURRENCY = 3;
 const RETENTION_UTC_MINUTE = 17;
+/** Cobrança das lojas: a cada 10 minutos, fora dos minutos já ocupados. */
+const STORE_BILLING_MINUTE = 8;
 
 interface OrderEventsEnv {
   APP_ENV: string;
@@ -262,6 +265,10 @@ function retentionDays(env: OrderEventsEnv) {
 export function shouldRunOrderOutboxRetention(scheduledTime: number) {
   const scheduledAt = new Date(scheduledTime);
   return scheduledAt.getUTCMinutes() === RETENTION_UTC_MINUTE;
+}
+
+export function shouldRunStoreBilling(scheduledTime: number) {
+  return new Date(scheduledTime).getUTCMinutes() % 10 === STORE_BILLING_MINUTE;
 }
 
 async function disconnect(db: PrismaClient) {
@@ -576,6 +583,20 @@ export default {
               error: error instanceof Error ? error.message.slice(0, 500) : 'unknown',
             });
           }
+        }
+      }
+      if (shouldRunStoreBilling(controller.scheduledTime)) {
+        try {
+          const result = await withDatabaseClient(db, () =>
+            runStoreBillingCycle(readWebPushSenderConfig(env, merchantWebPushEnabled)),
+          );
+          if (result.created + result.failed + result.notified > 0) {
+            console.info('[STORE_BILLING_CYCLE_COMPLETED]', result);
+          }
+        } catch (error) {
+          console.error('[STORE_BILLING_CYCLE_FAILED]', {
+            error: error instanceof Error ? error.message.slice(0, 500) : 'unknown',
+          });
         }
       }
       // Fora do caminho do chat. Preserva as contagens sem guardar conversas antigas.

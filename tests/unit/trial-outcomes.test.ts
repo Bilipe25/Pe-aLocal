@@ -20,6 +20,6 @@ it('separa adesões recentes da conversão dos testes já encerrados', async () 
   expect(count.mock.calls[4][0].where).toEqual({
     createdAt,
     trialEndsAt: { lte: now },
-    lastPaymentAt: { not: null },
+    OR: [{ lastPaymentAt: { not: null } }, { store: { invoices: { some: { status: 'PAID' } } } }],
   });
 });

@@ -39,6 +39,11 @@ export const storePlanKeySchema = z
   .optional()
   .transform((value) => value ?? 'ESSENTIAL');
 
+/** O Super Admin escolhe sempre: nenhuma loja nasce sem situação na cobrança. */
+const billingSituationSchema = z.enum(['TRIAL', 'EXEMPT'], {
+  message: 'Escolha se a loja começa em teste ou isenta.',
+});
+
 const documentSchema = z
   .string()
   .trim()
@@ -63,6 +68,7 @@ export const createTenantSchema = z.object({
   storeName: storeNameSchema,
   storeSlug: storeSlugSchema,
   storePlan: storePlanKeySchema,
+  billingSituation: billingSituationSchema,
 });
 
 export type CreateTenantInput = z.input<typeof createTenantSchema>;
@@ -71,6 +77,7 @@ export const createStoreSchema = z.object({
   name: storeNameSchema,
   slug: storeSlugSchema,
   plan: storePlanKeySchema,
+  billingSituation: billingSituationSchema,
 });
 
 export type CreateStoreInput = z.input<typeof createStoreSchema>;

@@ -602,6 +602,10 @@ model User {
   loyaltyProgramsCreated    LoyaltyProgram[]              @relation("LoyaltyProgramCreatedBy")
   returnCampaignsCreated    CustomerReturnCampaign[]      @relation("CustomerReturnCampaignCreatedBy")
   teamInvitesCreated        TeamInvite[]                  @relation("TeamInviteCreatedBy")
+  billingSettingsUpdated    PlatformBillingSettings[]     @relation("PlatformBillingSettingsUpdatedBy")
+  storeInvoicesReported     StoreInvoice[]                @relation("StoreInvoiceReportedBy")
+  storeInvoicesConfirmed    StoreInvoice[]                @relation("StoreInvoiceConfirmedBy")
+  storeBillingEvents        StoreBillingEvent[]           @relation("StoreBillingEventActor")
 
   @@index([email])
   @@map("users")
@@ -831,6 +835,8 @@ model Store {
   domains                        StoreDomain[]
   entitlement                    StoreEntitlement?
   subscription                   StoreSubscription?
+  invoices                       StoreInvoice[]
+  billingEvents                  StoreBillingEvent[]
   slugRedirects                  StoreSlugRedirect[]
   orderPushSubscriptions         OrderPushSubscription[]
   webPushDispatches              WebPushDispatch[]
@@ -1134,27 +1140,174 @@ model StoreEntitlement {
   @@map("store_entitlements")
 }
 
-/// Mensalidade da loja no PedidoLocal. Sem linha = loja gerida manualmente
-/// (cadastrada antes da cobrança existir): nunca é bloqueada por pagamento.
-/// O acesso vai até o maior entre `trialEndsAt` e `paidThrough`; depois disso
-/// a loja para de receber pedidos novos (bloqueio suave), mas o painel segue.
+/// Situação da loja na cobrança do PedidoLocal. `EXEMPT` nunca é cobrada nem pausada.
+enum StoreBillingSituation {
+  EXEMPT
+  TRIAL
+  ACTIVE
+}
+
+enum StoreInvoiceKind {
+  MONTHLY
+  EXTRA
+}
+
+/// "Atrasada" não é um status: é calculada pelo vencimento.
+enum StoreInvoiceStatus {
+  PENDING
+  IN_REVIEW
+  PAID
+  CANCELLED
+}
+
+enum StoreInvoicePaymentMethod {
+  PIX_MANUAL
+  OTHER
+}
+
+/// Cobrança do PedidoLocal para as lojas: uma linha só, alterada pelo Super Admin.
+/// Não tem relação com o Pix que o cliente paga para a loja.
+model PlatformBillingSettings {
+  id                 String      @id @default("default")
+  pixKeyType         PixKeyType?
+  pixKey             String?     @db.VarChar(140)
+  pixRecipientName   String?     @db.VarChar(120)
+  trialDays          Int         @default(30)
+  firstInvoiceDays   Int         @default(3)
+  overdueDaysToPause Int         @default(7)
+  invoiceLeadDays    Int         @default(7)
+  autoPauseEnabled   Boolean     @default(false)
+  /// Dia em que a pausa automática foi ligada: ninguém é pausado de surpresa por atraso antigo.
+  autoPauseEnabledOn DateTime?   @db.Date
+  updatedById        String?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  updatedBy User? @relation("PlatformBillingSettingsUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([updatedById])
+  @@map("platform_billing_settings")
+}
+
+/// Plano cobrado das lojas. Sem valor, nenhuma fatura é gerada.
+model PlatformPlan {
+  id                String   @id @default(uuid())
+  name              String   @db.VarChar(80)
+  monthlyPriceCents Int?
+  /// Pacote de recursos do plano; vazio = o plano não mexe nos recursos da loja.
+  featurePlanKey    String?
+  isActive          Boolean  @default(true)
+  isDefault         Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  subscriptions StoreSubscription[]
+
+  @@map("platform_plans")
+}
+
+/// Assinatura da loja no PedidoLocal. `billingSituation` decide a cobrança e
+/// nasce isenta: sem linha ou com `EXEMPT`, a loja não é cobrada nem pausada.
+/// `planKey`, `monthlyPriceCents`, `trialEndsAt`, `paidThrough` e `lastPaymentAt`
+/// são do modelo anterior e só guardam o histórico.
+/// As colunas `...On` são dias em America/Sao_Paulo.
 model StoreSubscription {
-  id                String    @id @default(uuid())
+  id                String                @id @default(uuid())
   tenantId          String
-  storeId           String    @unique
+  storeId           String                @unique
   planKey           String
   monthlyPriceCents Int
   trialEndsAt       DateTime?
   paidThrough       DateTime?
   lastPaymentAt     DateTime?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  billingSituation  StoreBillingSituation @default(EXEMPT)
+  planId            String?
+  /// Valor combinado com a loja; vazio = valor do plano.
+  agreedPriceCents  Int?
+  trialStartsOn     DateTime?             @db.Date
+  trialEndsOn       DateTime?             @db.Date
+  /// Dia fixo do vencimento (1 a 31); em mês curto vale o último dia.
+  billingDay        Int?                  @db.SmallInt
+  nextDueOn         DateTime?             @db.Date
+  /// Primeiro dia da pausa por atraso; vazio = nada a pausar.
+  pausesOn          DateTime?             @db.Date
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
 
-  store Store @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  store Store         @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  plan  PlatformPlan? @relation(fields: [planId], references: [id], onDelete: Restrict)
 
   @@unique([storeId, tenantId])
   @@index([tenantId])
+  @@index([planId])
+  @@index([billingSituation, nextDueOn])
   @@map("store_subscriptions")
+}
+
+/// Fatura do PedidoLocal para a loja. O valor é copiado na criação e não muda com o plano.
+model StoreInvoice {
+  id                String                     @id @default(uuid())
+  tenantId          String
+  storeId           String
+  kind              StoreInvoiceKind
+  /// Mês do vencimento (`2027-01`) na mensal; vazio na avulsa.
+  periodKey         String?                    @db.VarChar(7)
+  description       String?                    @db.VarChar(200)
+  amountCents       Int
+  dueOn             DateTime                   @db.Date
+  /// Prazo dado pelo Super Admin: a loja não é pausada até o fim deste dia.
+  extendedUntil     DateTime?                  @db.Date
+  status            StoreInvoiceStatus         @default(PENDING)
+  reportedAt        DateTime?
+  reportedById      String?
+  paymentMethod     StoreInvoicePaymentMethod?
+  paidOn            DateTime?                  @db.Date
+  confirmedAt       DateTime?
+  /// Vazio quando a confirmação vier de um pagamento automático.
+  confirmedById     String?
+  externalProvider  String?                    @db.VarChar(40)
+  externalPaymentId String?                    @db.VarChar(120)
+  cancelledAt       DateTime?
+  version           Int                        @default(0)
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+
+  store       Store               @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  reportedBy  User?               @relation("StoreInvoiceReportedBy", fields: [reportedById], references: [id], onDelete: SetNull)
+  confirmedBy User?               @relation("StoreInvoiceConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull)
+  events      StoreBillingEvent[]
+
+  @@unique([storeId, periodKey])
+  @@unique([externalProvider, externalPaymentId])
+  @@unique([id, storeId, tenantId])
+  @@index([storeId, tenantId, dueOn])
+  @@index([status, dueOn])
+  @@index([reportedById])
+  @@index([confirmedById])
+  @@map("store_invoices")
+}
+
+/// Histórico da cobrança e controle de avisos. `dedupeKey` impede aviso repetido.
+model StoreBillingEvent {
+  id        String   @id @default(uuid())
+  tenantId  String
+  storeId   String
+  invoiceId String?
+  type      String   @db.VarChar(60)
+  /// Quem fez; vazio = tarefa automática.
+  actorId   String?
+  metadata  Json?
+  dedupeKey String?  @unique @db.VarChar(160)
+  createdAt DateTime @default(now())
+
+  store   Store         @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  invoice StoreInvoice? @relation(fields: [invoiceId, storeId, tenantId], references: [id, storeId, tenantId], onDelete: Restrict)
+  actor   User?         @relation("StoreBillingEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([storeId, tenantId, createdAt])
+  @@index([invoiceId, createdAt])
+  @@index([actorId])
+  @@map("store_billing_events")
 }
 
 model StoreDiningTable {

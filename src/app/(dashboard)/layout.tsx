@@ -16,7 +16,7 @@ import { QueryProvider } from '@/providers/query-provider';
 import { DashboardShell } from '@/components/dashboard/dashboard-shell';
 import { SingleScreenShell } from '@/components/dashboard/single-screen-shell';
 import { DashboardOperationsProvider } from '@/components/dashboard/dashboard-operations-context';
-import { SubscriptionNotice } from '@/features/billing/components/subscription-notice';
+import { OwnerBillingNotice } from '@/features/billing/components/owner-billing-notice';
 import { AccessWatcher } from '@/features/team/components/access-watcher';
 import { AutoPrintAgent } from '@/features/printing/auto-print-agent';
 import { SetupStepBar } from '@/features/stores/components/setup-step-bar';
@@ -243,14 +243,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
           }
         >
           <QueryProvider>
-            {activeStore ? (
+            {activeStore && session.tenantRole === 'OWNER' ? (
               <Suspense fallback={null}>
-                <SubscriptionNotice
-                  tenantId={session.tenantId}
-                  storeId={activeStore.id}
-                  storeName={activeStore.name}
-                  canViewPlan={hasTenantPermission(access, Permission.VIEW_STORE_PLAN)}
-                />
+                <OwnerBillingNotice storeId={activeStore.id} />
               </Suspense>
             ) : null}
             {activeStore &&

@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   login: vi.fn(),
   verifyOtp: vi.fn(),
   exchangeCodeForSession: vi.fn(),
-  subscription: vi.fn(),
+  ownerBilling: vi.fn(),
   planOverview: vi.fn(),
   loyaltyFind: vi.fn(),
   redirect: vi.fn((path: string) => {
@@ -58,8 +58,8 @@ vi.mock('@/server/services/store-feature-gate', () => ({
   getActiveStorePlanOverview: mocks.planOverview,
   isActiveStoreFeatureIncluded: async () => true,
 }));
-vi.mock('@/server/services/store-subscription.service', () => ({
-  getStoreSubscriptionOverview: mocks.subscription,
+vi.mock('@/server/services/owner-billing.service', () => ({
+  getOwnerBilling: mocks.ownerBilling,
 }));
 vi.mock('@/server/database/client', () => ({
   getDb: () => ({ loyaltyProgram: { findFirst: mocks.loyaltyFind } }),
@@ -80,7 +80,6 @@ import { POST as loginRoute } from '@/app/api/auth/login/route';
 import { GET as authCallback } from '@/app/auth/callback/route';
 import { GET as authConfirm } from '@/app/auth/confirm/route';
 import { FeatureNotIncluded } from '@/components/dashboard/feature-not-included';
-import { SubscriptionNotice } from '@/features/billing/components/subscription-notice';
 import { safeInternalPath } from '@/lib/safe-internal-path';
 import { getLoyaltyDashboard } from '@/server/services/loyalty.service';
 
@@ -90,11 +89,6 @@ beforeEach(() => {
   mocks.verifyOtp.mockResolvedValue({ error: null });
   mocks.exchangeCodeForSession.mockResolvedValue({ error: null });
   mocks.login.mockResolvedValue({ user: { id: 'user-1' }, destination: '/dashboard' });
-  mocks.subscription.mockResolvedValue({
-    planLabel: 'Profissional',
-    monthlyPriceCents: 9_990,
-    state: { kind: 'EXPIRED', endedAt: null },
-  });
 });
 
 describe('Fidelidade e Plano pelo endereço', () => {
@@ -104,8 +98,28 @@ describe('Fidelidade e Plano pelo endereço', () => {
   ])('tira o atendente da página sem carregar dados (%#)', async (page) => {
     await expect(page()).rejects.toThrow('REDIRECT /dashboard/stores?access=denied');
     expect(mocks.planOverview).not.toHaveBeenCalled();
-    expect(mocks.subscription).not.toHaveBeenCalled();
+    expect(mocks.ownerBilling).not.toHaveBeenCalled();
     expect(mocks.loyaltyFind).not.toHaveBeenCalled();
+  });
+
+  it('o gerente vê os recursos, sem cobrança nem valores', async () => {
+    mocks.role = 'MANAGER';
+    mocks.planOverview.mockResolvedValue({
+      storeId: 'store-1',
+      storeName: 'Pizzaria',
+      canChangePlan: false,
+      planLabel: 'Essencial',
+      planKey: 'ESSENTIAL',
+      limits: null,
+      alwaysIncluded: [],
+      branding: [],
+      features: [{ key: 'kds', label: 'Cozinha', description: 'Tela', included: false }],
+    });
+    const { container } = render(await StorePlanPage());
+    expect(screen.getByRole('heading', { name: 'Plano e recursos' })).toBeInTheDocument();
+    expect(container.textContent).toContain('Cozinha');
+    expect(container.textContent).not.toMatch(/R\$|fatura/i);
+    expect(mocks.ownerBilling).not.toHaveBeenCalled();
   });
 
   it('nega os dados da Fidelidade também no serviço', async () => {
@@ -122,38 +136,7 @@ describe('Fidelidade e Plano pelo endereço', () => {
   });
 });
 
-describe('plano e mensalidade nos avisos do painel', () => {
-  const notice = (canViewPlan: boolean) =>
-    SubscriptionNotice({
-      tenantId: 'tenant-1',
-      storeId: 'store-1',
-      storeName: 'Pizzaria',
-      canViewPlan,
-    });
-
-  it('avisa o atendente que a loja parou, sem plano, valor nem pagamento', async () => {
-    const { container } = render(await notice(false));
-    expect(screen.getByText('A loja não está recebendo pedidos')).toBeInTheDocument();
-    expect(container).not.toHaveTextContent(/R\$|Profissional/);
-    expect(screen.queryByRole('link')).not.toBeInTheDocument();
-  });
-
-  it('não mostra ao atendente o fim do mês grátis', async () => {
-    mocks.subscription.mockResolvedValue({
-      planLabel: 'Profissional',
-      monthlyPriceCents: 9_990,
-      state: { kind: 'TRIAL', daysLeft: 1, endsAt: new Date('2026-12-24T12:00:00Z') },
-    });
-    expect(await notice(false)).toBeNull();
-    expect(await notice(true)).not.toBeNull();
-  });
-
-  it('mantém valor e pagamento para quem pode ver o plano', async () => {
-    const { container } = render(await notice(true));
-    expect(container).toHaveTextContent(/R\$/);
-    expect(screen.getByRole('link', { name: /Pagar pelo WhatsApp/ })).toBeInTheDocument();
-  });
-
+describe('plano nos avisos do painel', () => {
   it.each([true, false])('recurso fora do plano com canViewPlan=%s', async (canViewPlan) => {
     mocks.planOverview.mockResolvedValue({
       canViewPlan,

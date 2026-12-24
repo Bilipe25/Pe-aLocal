@@ -194,6 +194,51 @@ function StorePlanField({ name, idPrefix }: { name: string; idPrefix: string }) 
   );
 }
 
+const BILLING_OPTIONS = [
+  {
+    value: 'TRIAL',
+    label: 'Teste grátis',
+    description: 'Usa sem pagar pelo prazo das Configurações. Depois recebe a primeira fatura.',
+  },
+  {
+    value: 'EXEMPT',
+    label: 'Isenta',
+    description: 'Não recebe fatura nem é pausada até você mudar em Cobranças.',
+  },
+] as const;
+
+/** Como a loja nova começa na cobrança do PedidoLocal. */
+function BillingSituationField({ idPrefix, errors }: { idPrefix: string; errors?: string[] }) {
+  return (
+    <fieldset>
+      <legend className="text-text-primary text-sm font-medium">Mensalidade</legend>
+      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {BILLING_OPTIONS.map((option, index) => (
+          <label
+            key={option.value}
+            htmlFor={`${idPrefix}-billing-${option.value}`}
+            className="border-border has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50 flex min-h-11 cursor-pointer gap-2 rounded-lg border p-3 text-sm"
+          >
+            <input
+              id={`${idPrefix}-billing-${option.value}`}
+              type="radio"
+              name="billingSituation"
+              value={option.value}
+              defaultChecked={index === 0}
+              className="mt-0.5 h-4 w-4 shrink-0"
+            />
+            <span>
+              <span className="text-text-primary block font-semibold">{option.label}</span>
+              <span className="text-text-secondary mt-0.5 block text-xs">{option.description}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {errors ? <p className="text-error mt-2 text-sm font-medium">{errors.join(' ')}</p> : null}
+    </fieldset>
+  );
+}
+
 export function CreateTenantForm() {
   const router = useRouter();
   const feedback = useFormFeedback();
@@ -280,6 +325,7 @@ export function CreateTenantForm() {
           fieldErrors={feedback.fieldErrors}
         />
         <StorePlanField name="storePlan" idPrefix={id} />
+        <BillingSituationField idPrefix={id} errors={feedback.fieldErrors.billingSituation} />
       </fieldset>
 
       <div className="flex justify-end">
@@ -349,6 +395,7 @@ export function CreateStoreForm({ tenantId }: { tenantId: string }) {
             fieldErrors={feedback.fieldErrors}
           />
           <StorePlanField name="plan" idPrefix={id} />
+          <BillingSituationField idPrefix={id} errors={feedback.fieldErrors.billingSituation} />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={close}>
               Cancelar

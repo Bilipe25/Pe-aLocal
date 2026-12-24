@@ -15,7 +15,10 @@ import { getDb } from '@/server/database/client';
 import { getStoreAvailabilityStateForTenant } from '@/server/services/store-availability.service';
 import type { PublicStoreSchedulingDto } from '@/types/storefront';
 
-type SchedulingClient = Pick<Prisma.TransactionClient, 'store' | 'order'>;
+type SchedulingClient = Pick<
+  Prisma.TransactionClient,
+  'store' | 'order' | 'platformBillingSettings'
+>;
 
 export interface StoreSchedulingState {
   availability: EffectiveStoreAvailability;

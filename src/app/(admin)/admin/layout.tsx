@@ -10,6 +10,7 @@ import { InstallAppButton } from '@/components/pwa/install-app-button';
 import { PANEL_APPS, panelAppMetadata } from '@/lib/pwa/manifest';
 import { requireSuperAdmin } from '@/server/auth';
 import { AuthenticationError } from '@/server/errors';
+import { countInvoicesToReview } from '@/server/services/admin-billing.service';
 
 export const metadata: Metadata = {
   title: { default: 'Administração geral', template: '%s | PedidoLocal Admin' },
@@ -30,6 +31,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     if (error instanceof AuthenticationError) redirect('/login?redirect=/admin');
     redirect('/access-denied');
   }
+  // Uma falha no contador não pode derrubar o painel inteiro.
+  const toReview = await countInvoicesToReview().catch(() => 0);
 
   return (
     <div className="bg-surface-secondary min-h-screen">
@@ -43,11 +46,11 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               <ShieldCheck className="text-brand-600 h-5 w-5" aria-hidden="true" />
               PedidoLocal Admin
             </Link>
-            <AdminNavigation />
+            <AdminNavigation toReview={toReview} />
           </div>
           <div className="flex items-center gap-4">
             <InstallAppButton appName="Admin" compact className="hidden sm:inline-flex" />
-            <span className="text-text-secondary hidden text-sm sm:inline">{session.name}</span>
+            <span className="text-text-secondary hidden text-sm xl:inline">{session.name}</span>
             <form action="/api/auth/logout" method="POST">
               <button
                 type="submit"
@@ -59,7 +62,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             </form>
           </div>
         </div>
-        <AdminNavigation mobile />
+        <AdminNavigation mobile toReview={toReview} />
       </header>
       <main className="mx-auto max-w-7xl px-4 py-6">{children}</main>
     </div>

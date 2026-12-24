@@ -49,8 +49,8 @@ export const STATE_PRESENTATION: Record<
     pill: 'border-error/30 bg-error-light text-error',
     dot: 'bg-error',
   },
-  BILLING_LOCKED: {
-    label: 'Mensalidade vencida',
+  ON_HOLD: {
+    label: 'Pausada',
     pill: 'border-error/30 bg-error-light text-error',
     dot: 'bg-error',
   },
@@ -122,7 +122,12 @@ export function MobileStoreStatus({
             </Dialog.Close>
           </div>
           <div className="border-border mt-4 border-t pt-4">
-            {storeStatus.canChange ? (
+            {storeStatus.state === 'ON_HOLD' ? (
+              <p className="text-text-secondary text-sm">
+                A loja está pausada. Os pedidos já recebidos podem ser terminados. O proprietário vê
+                em Início como voltar a receber pedidos.
+              </p>
+            ) : storeStatus.canChange ? (
               <StoreStatusControl
                 storeId={storeStatus.storeId}
                 status={storeStatus.status}

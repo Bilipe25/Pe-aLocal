@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   sendStoreStaffPushTest: vi.fn(),
   revokeExpiredWebPushSubscriptions: vi.fn(),
   readWebPushSenderConfig: vi.fn(),
+  runStoreBillingCycle: vi.fn(),
 }));
 
 vi.mock('@/server/database/factory', () => ({
@@ -81,6 +82,9 @@ vi.mock('@/server/services/web-push-revocation.service', () => ({
 }));
 vi.mock('@/server/services/web-push-sender', () => ({
   readWebPushSenderConfig: mocks.readWebPushSenderConfig,
+}));
+vi.mock('@/server/services/store-billing-cycle.service', () => ({
+  runStoreBillingCycle: mocks.runStoreBillingCycle,
 }));
 
 import worker from '../../workers/order-events/worker';
@@ -429,5 +433,20 @@ describe('order events worker', () => {
     expect(mocks.queueExpiringLoyaltyNotifications).toHaveBeenCalledOnce();
     expect(mocks.resolveInactiveOrderOperationalSlaAlerts).toHaveBeenCalledOnce();
     expect(mocks.reconcileOrderOperationalSlaAlerts).toHaveBeenCalledOnce();
+  });
+
+  it('roda a cobrança das lojas a cada 10 minutos e um erro nela não para o resto', async () => {
+    mocks.runStoreBillingCycle.mockRejectedValue(new Error('falhou'));
+    const run = (minute: number) =>
+      worker.scheduled(
+        { scheduledTime: Date.UTC(2026, 6, 31, 9, minute) } as never,
+        environment() as never,
+      );
+    await run(17);
+    expect(mocks.runStoreBillingCycle).not.toHaveBeenCalled();
+    await run(18);
+    expect(mocks.runStoreBillingCycle).toHaveBeenCalledOnce();
+    expect(mocks.reconcileOrderOperationalSlaAlerts).toHaveBeenCalled();
+    expect(mocks.disconnect).toHaveBeenCalledTimes(2);
   });
 });

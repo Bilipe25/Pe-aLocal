@@ -3,7 +3,6 @@ import 'server-only';
 import { Prisma } from '@prisma/client';
 
 import { STARTER_OPENING_HOURS, starterMenuFor } from '@/content/starter-menus';
-import { STORE_PLAN_MONTHLY_PRICE_CENTS, trialEndsAtFrom } from '@/domain/billing/subscription';
 import { createClient as createServerSupabaseClient } from '@/lib/supabase/server';
 import { isReservedSlug } from '@/lib/reserved-slugs';
 import { slugify } from '@/lib/utils';
@@ -278,6 +277,8 @@ export async function completeSelfSignup(
           name: storeName,
           slug,
           plan,
+          billingSituation: 'TRIAL',
+          now,
           actorUserId: owner.id,
           origin: 'SELF_SIGNUP',
         });
@@ -286,15 +287,6 @@ export async function completeSelfSignup(
           data: { whatsapp: phone, phone },
         });
         await createStarterSetup(tx, { tenantId: tenant.id, storeId: store.id, segment });
-        await tx.storeSubscription.create({
-          data: {
-            tenantId: tenant.id,
-            storeId: store.id,
-            planKey: plan,
-            monthlyPriceCents: STORE_PLAN_MONTHLY_PRICE_CENTS[plan],
-            trialEndsAt: trialEndsAtFrom(now),
-          },
-        });
         return store.id;
       }, STARTER_TRANSACTION_OPTIONS);
       return { status: 'CREATED', storeId };

@@ -199,4 +199,28 @@ describe('Merchant Push no Service Worker', () => {
       expect.objectContaining({ tag: 'pedidolocal-order-update' }),
     );
   });
+
+  it('mostra o aviso da mensalidade e só abre Plano e cobrança ou a fatura', async () => {
+    const { handlers, registration } = worker();
+    const push = async (relativeUrl: string) => {
+      const waitUntil = vi.fn();
+      handlers.get('push')?.({
+        data: {
+          json: () => ({
+            notification: { title: 'Sua fatura vence hoje', body: 'Pizzaria' },
+            pedidolocal: { schemaVersion: 1, audience: 'merchant', type: 'billing', relativeUrl },
+          }),
+        },
+        waitUntil,
+      });
+      await waitUntil.mock.calls[0][0];
+      return registration.showNotification.mock.lastCall?.[0];
+    };
+    const invoice = '/dashboard/plan/invoices/00000000-0000-4000-8000-000000000001';
+    expect(await push(invoice)).toBe('Sua fatura vence hoje');
+    expect(await push('/dashboard/plan')).toBe('Sua fatura vence hoje');
+    expect(await push('/dashboard/plan/invoices/nao-e-uuid')).toBe('PedidoLocal');
+    expect(await push('/dashboard/plan?x=1')).toBe('PedidoLocal');
+    expect(await push('/dashboard/stores')).toBe('PedidoLocal');
+  });
 });

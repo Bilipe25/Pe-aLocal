@@ -1,12 +1,10 @@
 'use server';
 
 import type { TenantStatus } from '@prisma/client';
-import { revalidatePath, updateTag } from 'next/cache';
+import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 
-import { CACHE_TAGS } from '@/server/cache';
-import { getDb } from '@/server/database/client';
-import { listStoreAssetIds } from '@/server/repositories/store-asset.repository';
+import { invalidateStorefront } from '@/features/admin/invalidate-storefront';
 import { actionError, actionSuccess, type ActionResult } from '@/server/errors';
 import { changeTenantStatus } from '@/server/services/admin.service';
 import {
@@ -17,29 +15,7 @@ import {
   setStoreActiveForTenant,
   updateTenantProfile,
 } from '@/server/services/tenant.service';
-import { recordStoreSubscriptionPayment } from '@/server/services/store-subscription.service';
 import { resolvePaymentAlertAsAdmin } from '@/server/services/payment-provider-alert-query.service';
-
-/**
- * O cardápio, a disponibilidade e as imagens públicas são cacheados; a mudança
- * de status precisa valer na hora. Sem limpar as imagens, a resposta "não
- * encontrada" guardada enquanto a loja estava fora deixaria as fotos quebradas
- * por alguns minutos depois de reativar.
- */
-async function invalidateStorefront(store: { id: string; slug: string }) {
-  updateTag(CACHE_TAGS.store(store.id));
-  updateTag(CACHE_TAGS.storeSlug(store.slug));
-  updateTag(CACHE_TAGS.capabilities(store.id));
-  const assetIds = await listStoreAssetIds(store.id);
-  assetIds.forEach((assetId) => updateTag(CACHE_TAGS.asset(assetId)));
-}
-
-async function getDbStoreRef(tenantId: string, storeId: string) {
-  return getDb().store.findFirst({
-    where: { id: storeId, tenantId },
-    select: { id: true, slug: true },
-  });
-}
 
 function revalidateTenantPages(tenantId: string) {
   revalidatePath('/admin');
@@ -79,9 +55,11 @@ export async function createTenantAction(
       storeName: text(formData, 'storeName'),
       storeSlug: text(formData, 'storeSlug'),
       storePlan: text(formData, 'storePlan') || undefined,
+      billingSituation: text(formData, 'billingSituation'),
     });
     revalidatePath('/admin');
     revalidatePath('/admin/tenants');
+    revalidatePath('/admin/billing');
     return actionSuccess({ tenantId: result.tenantId });
   } catch (error) {
     return actionError(error);
@@ -113,9 +91,11 @@ export async function createStoreAction(
       name: text(formData, 'name'),
       slug: text(formData, 'slug'),
       plan: text(formData, 'plan') || undefined,
+      billingSituation: text(formData, 'billingSituation'),
     });
     revalidatePath('/admin/tenants');
     revalidatePath(`/admin/tenants/${tenantId}`);
+    revalidatePath('/admin/billing');
     return actionSuccess(result);
   } catch (error) {
     return actionError(error);
@@ -133,26 +113,6 @@ export async function setStoreActiveAction(
     revalidateTenantPages(tenantId);
     revalidatePath(`/dashboard/stores/${storeId}`);
     return actionSuccess(undefined);
-  } catch (error) {
-    return actionError(error);
-  }
-}
-
-export async function recordStorePaymentAction(
-  tenantId: string,
-  storeId: string,
-  formData: FormData,
-): Promise<ActionResult<{ paidThrough: string }>> {
-  try {
-    const result = await recordStoreSubscriptionPayment(tenantId, storeId, {
-      months: formData.get('months'),
-      planKey: formData.get('planKey') || undefined,
-    });
-    const store = await getDbStoreRef(tenantId, storeId);
-    if (store) await invalidateStorefront(store);
-    revalidateTenantPages(tenantId);
-    revalidatePath('/dashboard', 'layout');
-    return actionSuccess({ paidThrough: result.paidThrough.toISOString() });
   } catch (error) {
     return actionError(error);
   }

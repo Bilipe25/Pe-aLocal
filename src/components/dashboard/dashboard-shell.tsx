@@ -174,7 +174,7 @@ function Navigation({
   const fallbackHref = '/dashboard/stores';
   const currentPath = useOptimisticPathname(pathname);
   const activePath =
-    activeStoreId && ['/dashboard/plan', '/dashboard/delivery'].includes(currentPath)
+    activeStoreId && /^\/dashboard\/(plan|delivery)(\/|$)/.test(currentPath)
       ? '/dashboard/stores/' + activeStoreId
       : currentPath;
   const navItems = [
@@ -635,7 +635,7 @@ function MobileBottomNav({
   const fallbackHref = '/dashboard/stores';
   const currentPath = useOptimisticPathname(pathname);
   const activePath =
-    activeStoreId && ['/dashboard/plan', '/dashboard/delivery'].includes(currentPath)
+    activeStoreId && /^\/dashboard\/(plan|delivery)(\/|$)/.test(currentPath)
       ? '/dashboard/stores/' + activeStoreId
       : currentPath;
   const items = [
