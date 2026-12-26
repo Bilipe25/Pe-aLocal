@@ -8,6 +8,7 @@ import {
   lockStore,
   program,
   requireLink,
+  returning,
   type Scope,
 } from './courier-ledger';
 import { clearPending, validateCollection } from './courier-completion';
@@ -16,7 +17,7 @@ import {
   transitionOrderInTransaction,
   type OrderStatusMutationResult,
 } from './order-workflow.service';
-export const returning = 'Voltando para a loja';
+export { returning };
 export async function operate(db: PrismaClient, c: Scope, name: string, request: Request) {
   const { body: b, id } = request;
   const { tenantId, storeId, userId } = c;

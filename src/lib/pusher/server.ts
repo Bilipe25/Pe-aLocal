@@ -5,6 +5,8 @@ import Pusher from 'pusher';
 import {
   CATALOG_STOCK_UPDATED_EVENT,
   COURIER_DELIVERIES_CHANGED_EVENT,
+  NOTIFICATIONS_CHANGED_EVENT,
+  privateStoreChannel,
   privateTeamAccessChannel,
   storeEventChannels,
   TEAM_ACCESS_CHANGED_EVENT,
@@ -221,6 +223,22 @@ export async function triggerCatalogStockUpdated(
   } catch (error) {
     // A mudança já vale no servidor; as telas também consultam sozinhas.
     console.error('[CATALOG_STOCK_NOTIFY_FAILED]', {
+      storeId,
+      message: error instanceof Error ? error.message : 'unknown',
+    });
+  }
+}
+
+/** Pede às telas que releiam o sininho. Quem perder o aviso relê sozinho em até um minuto. */
+export async function triggerNotificationsChanged(storeId: string) {
+  if (!isPusherServerConfigured()) return;
+  try {
+    await getPusherHttpClient().trigger(privateStoreChannel(storeId), NOTIFICATIONS_CHANGED_EVENT, {
+      schemaVersion: 1,
+      timestamp: Date.now(),
+    });
+  } catch (error) {
+    console.error('[NOTIFICATIONS_SIGNAL_FAILED]', {
       storeId,
       message: error instanceof Error ? error.message : 'unknown',
     });

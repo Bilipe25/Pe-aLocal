@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 
 export async function revokeWebPushSubscription(
   db: PrismaClient,
@@ -67,6 +67,22 @@ export async function revokeWebPushSubscription(
         lastError: 'push_subscription_revoked',
       },
     });
+  });
+}
+
+/** Quem saiu da equipe ou foi desativado para de receber na hora, em todos os aparelhos. */
+export async function disableMemberPushDevices(
+  db: PrismaClient | Prisma.TransactionClient,
+  { tenantId, userId }: { tenantId: string; userId: string },
+) {
+  await db.storeStaffPushSubscription.updateMany({
+    where: { tenantId, userId, disabledAt: null },
+    data: {
+      disabledAt: new Date(),
+      disabledReason: 'member_inactive',
+      lockedAt: null,
+      lockToken: null,
+    },
   });
 }
 

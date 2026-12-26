@@ -137,15 +137,20 @@ export async function buildMerchantOperationalSlaNotification(
   } as const;
 }
 
-export function buildMerchantTestNotification(origin: string) {
+export function buildMerchantTestNotification(
+  origin: string,
+  text = {
+    title: MERCHANT_BRAND_NAME as string,
+    body: 'Notificações funcionando. Este dispositivo está pronto para receber novos pedidos.',
+  },
+) {
   const relativeUrl = '/dashboard/orders';
   return {
     topic: 'pedidolocal-merchant-test',
     payload: {
       web_push: 8030,
       notification: {
-        title: MERCHANT_BRAND_NAME,
-        body: 'Notificações funcionando. Este dispositivo está pronto para receber novos pedidos.',
+        ...text,
         navigate: new URL(relativeUrl, origin).toString(),
         icon: new URL(MERCHANT_ICONS.any192, origin).toString(),
         tag: 'pedidolocal-merchant-test',
@@ -197,6 +202,60 @@ export function buildMerchantDiningRequestNotification(input: {
         schemaVersion: 1,
         audience: 'merchant',
         type: 'dining-request',
+        relativeUrl,
+        tag,
+      },
+    },
+  } as const;
+}
+
+/**
+ * Aviso da central de notificações. Usa o tipo e o endereço de pedido que o service
+ * worker já aceita: mudá-lo ofereceria "nova versão" também a quem está no cardápio, e
+ * um aparelho ainda com a versão antiga mostraria o texto do cliente. Quando não é um
+ * pedido novo, `order` leva o id do aviso, e `/dashboard/orders/open` abre a tela certa.
+ */
+export async function buildMerchantStoreNotification(input: {
+  origin: string;
+  storeId: string;
+  /** Só quando o aparelho recebe avisos de mais de uma loja. */
+  storeName: string | null;
+  notificationId: string;
+  /** Pedido novo: troca o aviso anterior do mesmo pedido em vez de empilhar. */
+  orderId: string | null;
+  title: string;
+  body: string;
+}) {
+  const query = new URLSearchParams({
+    store: input.storeId,
+    order: input.orderId ?? input.notificationId,
+  });
+  const relativeUrl = `/dashboard/orders/open?${query.toString()}`;
+  const topic = await sha256Topic(
+    input.orderId ? `merchant:${input.orderId}` : `notification:${input.notificationId}`,
+  );
+  const tag = input.orderId ? `merchant-order-${topic}` : `merchant-notification-${topic}`;
+  return {
+    topic,
+    payload: {
+      web_push: 8030,
+      notification: {
+        title: input.title.slice(0, 120),
+        body: [input.storeName, input.body].filter(Boolean).join(' • ').slice(0, 300),
+        navigate: new URL(relativeUrl, input.origin).toString(),
+        icon: new URL(MERCHANT_ICONS.any192, input.origin).toString(),
+        tag,
+        lang: 'pt-BR',
+        dir: 'ltr',
+        renotify: true,
+        requireInteraction: Boolean(input.orderId),
+      },
+      pedidolocal: {
+        schemaVersion: 1,
+        audience: 'merchant',
+        type: 'new-order',
+        // Tocar não zera o contador do ícone: outros pedidos podem seguir esperando.
+        reminderStage: 'NOTICE',
         relativeUrl,
         tag,
       },

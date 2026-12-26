@@ -15,6 +15,9 @@ export const COURIER_DELIVERIES_CHANGED_EVENT = 'deliveries-changed';
 /** No canal da loja: um adicional acabou hoje ou voltou. */
 export const CATALOG_STOCK_UPDATED_EVENT = 'catalog-stock-updated';
 
+/** No canal da loja: algo mudou no sininho. Sem conteúdo, pois cozinha e garçom ouvem o mesmo canal. */
+export const NOTIFICATIONS_CHANGED_EVENT = 'notifications-changed';
+
 export function storeEventChannels(storeId: string, includeLegacyPublicChannel: boolean) {
   const privateChannel = privateStoreChannel(storeId);
   return includeLegacyPublicChannel ? [privateChannel, `store-${storeId}`] : privateChannel;

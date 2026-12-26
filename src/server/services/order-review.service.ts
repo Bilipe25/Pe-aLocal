@@ -11,6 +11,10 @@ import {
   NotFoundError,
   PublicTokenExpiredError,
 } from '@/server/errors';
+import {
+  notifyAfterCommit,
+  syncReviewNotifications,
+} from '@/server/services/store-notification-sources.service';
 
 export const orderReviewInputSchema = z.object({
   rating: z.coerce
@@ -96,6 +100,8 @@ export async function submitOrderReview(input: {
       },
       select: { rating: true, comment: true, createdAt: true },
     });
+    const { tenantId, storeId, id: orderId } = order;
+    await notifyAfterCommit((db) => syncReviewNotifications(db, { tenantId, storeId, orderId }));
     return toDto(review);
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -248,4 +254,5 @@ export async function confirmDashboardReviewReply(input: {
       entityId: orderId,
       action: 'UPDATE',
     });
+  await notifyAfterCommit((db) => syncReviewNotifications(db, { tenantId, storeId, orderId }));
 }
