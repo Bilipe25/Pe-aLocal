@@ -102,6 +102,8 @@ export const refundPaymentInputSchema = orderVersionInputSchema
   .extend({
     reasonCode: z.enum(paymentRefundReasonCodes),
     note: financialNoteSchema,
+    /** Como o dinheiro voltou. Só perguntado nas lojas com o Fechamento do dia. */
+    refundMethod: z.enum(['PIX', 'CASH', 'CARD_IN_PERSON']).optional(),
   })
   .superRefine((value, context) => {
     if (value.reasonCode === 'OTHER' && !value.note) {

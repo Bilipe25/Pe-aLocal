@@ -12,6 +12,7 @@ import {
   getActiveOrderCountsAction,
   getDailyOrderMetricsAction,
 } from '@/features/orders/query-actions';
+import { ClosingNotice } from '@/features/store-day/components/closing-notice';
 import { buildSetupSteps, setupAssistantHref } from '@/features/stores/setup-steps';
 import { getStorefrontUrl } from '@/lib/storefront/urls';
 import { getStoreLocalDate } from '@/lib/time/store-time';
@@ -203,6 +204,11 @@ async function DashboardContent({
   return (
     <>
       {paymentAlertBanner}
+      {can(Permission.CLOSE_STORE_DAY) ? (
+        <Suspense fallback={null}>
+          <ClosingNotice tenantId={session.tenantId} storeId={store.id} />
+        </Suspense>
+      ) : null}
       <MerchantOverview
         key={store.id}
         store={{

@@ -1352,6 +1352,7 @@ export async function getOrderDetails(
           },
         },
         mercadoPagoPayment: { select: { providerOrderId: true } },
+        store: { select: { closingSettings: { select: { enabled: true } } } },
         printJobs: {
           where: { printCount: { gt: 0 } },
           orderBy: { copy: 'asc' },
@@ -1571,11 +1572,14 @@ export async function getOrderDetails(
         durations: operational.durations,
       },
       operationalSla: operationalSlaConfig(context),
-      allowedActions: allowedActions(
-        context,
-        { ...order, paymentProvider: order.payment.provider },
-        latestHistory,
-      ),
+      allowedActions: {
+        ...allowedActions(
+          context,
+          { ...order, paymentProvider: order.payment.provider },
+          latestHistory,
+        ),
+        askRefundMethod: order.store.closingSettings?.enabled ?? false,
+      },
     };
   });
 }

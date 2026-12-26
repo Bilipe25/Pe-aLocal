@@ -72,6 +72,7 @@ interface TransitionOptions {
   actor: PaymentActor;
   reasonCode?: string;
   note?: string;
+  refundMethod?: PaymentMethodType;
 }
 
 function conflict(): never {
@@ -152,6 +153,7 @@ function paymentMutationData(
         refundReasonCode: options.reasonCode,
         refundNote: options.note,
         refundAmount: order.payment!.amount,
+        refundMethod: options.refundMethod,
       };
   }
 }
@@ -411,6 +413,7 @@ export async function refundPayment(
       actor: dashboardActor(context),
       reasonCode: input.reasonCode,
       note: input.note,
+      refundMethod: input.refundMethod,
     }),
   );
 }

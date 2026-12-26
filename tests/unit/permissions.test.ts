@@ -140,6 +140,21 @@ describe('Permissions', () => {
     ).toBe(false);
   });
 
+  it('fechamento do dia: dono e gerente tudo; atendente só lança retirada ou entrada', () => {
+    const allowed = (role: TenantRole) =>
+      [
+        Permission.CLOSE_STORE_DAY,
+        Permission.SETTLE_COURIERS,
+        Permission.REGISTER_CASH_MOVEMENT,
+      ].map((permission) => hasTenantPermission(defaultTenantAccess(role), permission));
+    expect(allowed(TenantRole.OWNER)).toEqual([true, true, true]);
+    expect(allowed(TenantRole.MANAGER)).toEqual([true, true, true]);
+    expect(allowed(TenantRole.ATTENDANT)).toEqual([false, false, true]);
+    for (const role of [TenantRole.WAITER, TenantRole.KITCHEN, TenantRole.COURIER]) {
+      expect(allowed(role)).toEqual([false, false, false]);
+    }
+  });
+
   it('reserva a gestão de mesas ao OWNER e MANAGER', () => {
     expect(
       hasTenantPermission(defaultTenantAccess(TenantRole.OWNER), Permission.MANAGE_DINING_TABLES),

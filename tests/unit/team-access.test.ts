@@ -145,6 +145,10 @@ const OUT_TODAY: Permission = 'MARK_OPTIONS_OUT_TODAY';
 /** "Mais tempo": as mesmas pessoas. */
 const MORE_TIME: Permission = 'ADD_PREP_TIME';
 
+/** "Fechamento do dia": dono e gerente fecham e acertam; o atendente só lança no caixa. */
+const CASH_MOVEMENT: Permission = 'REGISTER_CASH_MOVEMENT';
+const DAY_CLOSING: Permission[] = ['CLOSE_STORE_DAY', 'SETTLE_COURIERS'];
+
 const NO_OVERRIDES = {
   canManageOrders: null,
   canUsePos: null,
@@ -164,15 +168,21 @@ describe('quem já tem acesso não ganha nem perde permissão', () => {
   it.each(['OWNER', 'MANAGER', 'ATTENDANT'] as const)('%s sem ajustes', (role) => {
     const expected = [
       ...BEFORE[role],
-      ...(role === 'ATTENDANT' ? [] : NAMED_LATER),
+      ...(role === 'ATTENDANT' ? [] : [...NAMED_LATER, ...DAY_CLOSING]),
       KITCHEN_SCREEN,
       OUT_TODAY,
       MORE_TIME,
+      CASH_MOVEMENT,
     ];
     expect(getTenantPermissions(memberTenantAccess({ role, ...NO_OVERRIDES })).sort()).toEqual(
       [...expected].sort(),
     );
     expect(getTenantPermissions(defaultTenantAccess(role)).sort()).toEqual([...expected].sort());
+  });
+
+  it('sem o PDV, o gerente ainda lança no caixa e o atendente não', () => {
+    expect(can('MANAGER', { pos: false }, CASH_MOVEMENT)).toBe(true);
+    expect(can('ATTENDANT', { pos: false }, CASH_MOVEMENT)).toBe(false);
   });
 
   it('a tela da cozinha acompanha ver e mudar pedidos em todos os ajustes', () => {

@@ -91,6 +91,12 @@ export const Permission = {
   MANAGE_OFFERS: 'MANAGE_OFFERS',
   VIEW_REPORTS: 'VIEW_REPORTS',
   VIEW_BASIC_REPORTS: 'VIEW_BASIC_REPORTS',
+  /** Ver e fazer o Fechamento do dia. */
+  CLOSE_STORE_DAY: 'CLOSE_STORE_DAY',
+  /** Lançar retirada ou entrada no caixa, sem ver o total vendido. */
+  REGISTER_CASH_MOVEMENT: 'REGISTER_CASH_MOVEMENT',
+  /** Acertar o turno dos entregadores, sem o resto da equipe. */
+  SETTLE_COURIERS: 'SETTLE_COURIERS',
   VIEW_LOYALTY: 'VIEW_LOYALTY',
   VIEW_CUSTOMERS: 'VIEW_CUSTOMERS',
   VIEW_STORE_PLAN: 'VIEW_STORE_PLAN',
@@ -169,6 +175,9 @@ const TENANT_PERMISSIONS: Record<TenantRole, Set<Permission>> = {
     Permission.MANAGE_OFFERS,
     Permission.VIEW_REPORTS,
     Permission.VIEW_BASIC_REPORTS,
+    Permission.CLOSE_STORE_DAY,
+    Permission.REGISTER_CASH_MOVEMENT,
+    Permission.SETTLE_COURIERS,
     Permission.VIEW_LOYALTY,
     Permission.VIEW_CUSTOMERS,
     Permission.VIEW_STORE_PLAN,
@@ -219,6 +228,9 @@ const TENANT_PERMISSIONS: Record<TenantRole, Set<Permission>> = {
     Permission.VIEW_OFFERS,
     Permission.MANAGE_OFFERS,
     Permission.VIEW_BASIC_REPORTS,
+    Permission.CLOSE_STORE_DAY,
+    Permission.REGISTER_CASH_MOVEMENT,
+    Permission.SETTLE_COURIERS,
     Permission.VIEW_LOYALTY,
     Permission.VIEW_CUSTOMERS,
     Permission.VIEW_STORE_PLAN,
@@ -243,6 +255,7 @@ const TENANT_PERMISSIONS: Record<TenantRole, Set<Permission>> = {
     Permission.OPERATE_DINING_ROOM,
     Permission.OPERATE_KITCHEN,
     Permission.OPERATE_POS,
+    Permission.REGISTER_CASH_MOVEMENT,
   ]),
   // Uma tela só, sem ver a loja nem os outros pedidos (`singleScreenHome`).
   [TenantRole.KITCHEN]: new Set([
@@ -335,7 +348,8 @@ const TEAM_PERMISSION_AREAS: Record<
   },
   pos: {
     grants: [Permission.OPERATE_POS, Permission.VIEW_CATALOG, ...SHARED_WITH_POS],
-    revokes: [Permission.OPERATE_POS],
+    // Sem o PDV, o atendente também não mexe no dinheiro do caixa.
+    revokes: [Permission.OPERATE_POS, Permission.REGISTER_CASH_MOVEMENT],
   },
   cancelOrders: {
     grants: [Permission.CANCEL_ORDERS],
@@ -388,6 +402,8 @@ function resolvePermissions({ tenantRole, permissionOverrides }: TenantAccess): 
       if (granted.has(permission)) result.add(permission);
     }
   }
+  // Quem fecha o dia lança no caixa, mesmo sem usar o PDV.
+  if (result.has(Permission.CLOSE_STORE_DAY)) result.add(Permission.REGISTER_CASH_MOVEMENT);
   return result;
 }
 

@@ -28,6 +28,7 @@ import {
   getActiveStoreContext,
   listAccessibleStores,
 } from '@/server/services/store-context.service';
+import { isDayClosingEnabled } from '@/server/services/store-day.service';
 import type { LockableNavKey } from '@/components/dashboard/dashboard-shell';
 import { AiScopeProvider } from '@/features/ai/scope';
 import { getAiProvider } from '@/server/ai';
@@ -141,6 +142,14 @@ export default async function DashboardLayout({ children }: { children: React.Re
       ? await hasOpenDiningSessions(session.tenantId, activeContext.store.id).catch(() => false)
       : false);
 
+  const canCloseDay =
+    activeContext && hasTenantPermission(access, Permission.CLOSE_STORE_DAY)
+      ? await isDayClosingEnabled({
+          tenantId: session.tenantId,
+          storeId: activeContext.store.id,
+        }).catch(() => false)
+      : false;
+
   return (
     <DashboardOperationsProvider>
       <AccessWatcher
@@ -215,6 +224,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             activeContext?.store.entitlement?.advancedReportsEnabled &&
             hasTenantPermission(access, Permission.VIEW_REPORTS),
           )}
+          canCloseDay={canCloseDay}
           canUseAssistant={Boolean(
             activeStore &&
             hasTenantPermission(access, Permission.VIEW_BASIC_REPORTS) &&

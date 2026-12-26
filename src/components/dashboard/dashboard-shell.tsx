@@ -42,6 +42,7 @@ import {
   Wifi,
   X,
   LockKeyhole,
+  Wallet,
   Moon,
   Sun,
 } from 'lucide-react';
@@ -85,6 +86,8 @@ interface DashboardShellProps {
   canViewKds?: boolean;
   canViewDiningRoom?: boolean;
   canViewReports?: boolean;
+  /** Dono ou gerente, em loja com o Fechamento do dia ligado. */
+  canCloseDay?: boolean;
   canUseAssistant?: boolean;
   canViewCustomers?: boolean;
   canViewLoyalty?: boolean;
@@ -137,6 +140,7 @@ function Navigation({
   canViewKds = false,
   canViewDiningRoom = false,
   canViewReports = false,
+  canCloseDay = false,
   canUseAssistant = false,
   canViewCustomers = false,
   canViewLoyalty = false,
@@ -152,6 +156,7 @@ function Navigation({
   canViewKds: boolean;
   canViewDiningRoom: boolean;
   canViewReports: boolean;
+  canCloseDay: boolean;
   canUseAssistant: boolean;
   canViewCustomers: boolean;
   canViewLoyalty: boolean;
@@ -203,6 +208,13 @@ function Navigation({
       group: 'Operação',
       icon: LayoutGrid,
       hidden: !canViewDiningRoom,
+    },
+    {
+      href: activeStoreId ? '/dashboard/closing' : fallbackHref,
+      label: 'Fechamento',
+      group: 'Operação',
+      icon: Wallet,
+      hidden: !canCloseDay,
     },
     {
       href: activeStoreId ? '/dashboard/catalog' : fallbackHref,
@@ -735,6 +747,7 @@ export function DashboardShell({
   canViewKds = false,
   canViewDiningRoom = false,
   canViewReports = false,
+  canCloseDay = false,
   canUseAssistant = false,
   canViewCustomers = false,
   canViewLoyalty = false,
@@ -810,6 +823,7 @@ export function DashboardShell({
             canViewKds={canViewKds}
             canViewDiningRoom={canViewDiningRoom}
             canViewReports={canViewReports}
+            canCloseDay={canCloseDay}
             canUseAssistant={canUseAssistant}
             canViewCustomers={canViewCustomers}
             canViewLoyalty={canViewLoyalty}
@@ -1107,6 +1121,7 @@ export function DashboardShell({
                       canViewKds={canViewKds}
                       canViewDiningRoom={canViewDiningRoom}
                       canViewReports={canViewReports}
+                      canCloseDay={canCloseDay}
                       canUseAssistant={canUseAssistant}
                       canViewCustomers={canViewCustomers}
                       canViewLoyalty={canViewLoyalty}

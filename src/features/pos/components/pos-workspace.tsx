@@ -33,6 +33,7 @@ import {
   ChefHat,
   MessageCircle,
   History,
+  Wallet,
   ListOrdered,
   ReceiptText,
   PauseCircle,
@@ -97,6 +98,7 @@ import { ProductDialog } from './product-dialog';
 import { runOrderQuery } from '@/features/orders/query-client';
 import { readPaperWidth, rememberPaperWidth, type PaperWidth } from '@/features/printing/paper';
 import { printThermal } from '@/features/printing/thermal-print';
+import { CashMovementSheet } from '@/features/store-day/components/cash-movement-sheet';
 import { addCartLine, describeCartLine, replaceCartLine, type PosCartLine } from '../pos-cart';
 import {
   isInvalidPosMoney,
@@ -510,6 +512,7 @@ export function PosWorkspace({
   const [drafts, setDrafts] = useState<PosDraftSummary[]>([]);
   const [activeDraft, setActiveDraft] = useState<{ id: string; version: number } | null>(null);
   const [draftsOpen, setDraftsOpen] = useState(false);
+  const [cashOpen, setCashOpen] = useState(false);
   const [recentsOpen, setRecentsOpen] = useState(false);
   const [operationState, setOperationState] = useState<'idle' | 'loading'>('idle');
   const [operationError, setOperationError] = useState<string | null>(null);
@@ -1830,6 +1833,11 @@ export function PosWorkspace({
                 <Link href="/dashboard/dining-room?filtro=contas">
                   <ReceiptText aria-hidden="true" /> Contas para receber
                 </Link>
+              </Button>
+            ) : null}
+            {initialData.capabilities.canRegisterCashMovement ? (
+              <Button variant="outline" onClick={() => setCashOpen(true)}>
+                <Wallet aria-hidden="true" /> Retirada ou entrada
               </Button>
             ) : null}
             <Button variant="outline" onClick={() => setDraftsOpen(true)}>
@@ -3617,6 +3625,11 @@ export function PosWorkspace({
         open={Boolean(offerDialog)}
         onOpenChange={(open) => !open && setOfferDialog(null)}
         onAdd={(line) => setCart((current) => addCartLine(current, line))}
+      />
+      <CashMovementSheet
+        storeId={initialData.store.id}
+        open={cashOpen}
+        onOpenChange={setCashOpen}
       />
     </main>
   );

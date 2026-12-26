@@ -245,10 +245,14 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
     );
   }
 
-  function handleRefund(reasonCode: RefundPaymentInput['reasonCode'], note: string | undefined) {
+  function handleRefund(
+    reasonCode: RefundPaymentInput['reasonCode'],
+    note: string | undefined,
+    refundMethod: RefundPaymentInput['refundMethod'],
+  ) {
     return handleFinancialMutation(
       refundPaymentAction,
-      { orderId: order.id, expectedVersion: order.version, reasonCode, note },
+      { orderId: order.id, expectedVersion: order.version, reasonCode, note, refundMethod },
       'Reembolso integral registrado.',
     );
   }
@@ -405,6 +409,7 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
         {order.allowedActions.refundPayment && (
           <PaymentDecisionDialog
             kind="refund"
+            askMethod={order.allowedActions.askRefundMethod}
             orderNumber={order.orderNumber}
             total={order.payment.amount ?? order.totals.total}
             onConfirm={handleRefund}

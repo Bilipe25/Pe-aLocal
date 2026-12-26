@@ -7,7 +7,7 @@ import {
   type StoreAvailabilityInput,
 } from '@/features/stores/availability';
 
-type StoreSchedule = Pick<
+export type StoreSchedule = Pick<
   StoreAvailabilityInput,
   'timeZone' | 'openingHours' | 'scheduleExceptions'
 >;
@@ -29,11 +29,24 @@ function currentOpening(schedule: StoreSchedule, now: Date) {
 }
 
 /** Dia de funcionamento em curso. */
-function businessDate(schedule: StoreSchedule, now: Date) {
+export function businessDate(schedule: StoreSchedule, now: Date) {
   const opening = currentOpening(schedule, now);
   if (opening) return opening.date;
   const local = storeLocalDateTime(now, schedule.timeZone);
   return local.time < DAY_TURNS_AT ? addLocalDays(local.date, -1) : local.date;
+}
+
+/**
+ * Instante em que `businessDate` passa a responder esta data: a virada das 5h, ou
+ * antes se a loja abre de madrugada, ou depois se a véspera ainda estava aberta.
+ */
+export function businessDayStart(schedule: StoreSchedule, date: string): Date {
+  const { intervalInstants, hasException } = createOpeningIntervalResolver(schedule);
+  const own = intervalInstants(date);
+  let start = storeWallTimeAsUtc(date, DAY_TURNS_AT, schedule.timeZone);
+  if (own && own.startsAt < start) start = own.startsAt;
+  const previous = hasException(date) ? null : intervalInstants(addLocalDays(date, -1));
+  return previous && previous.endsAt > start ? previous.endsAt : start;
 }
 
 /** Até onde o "Mais tempo" pode ir agora, ou `null` fora do expediente. */

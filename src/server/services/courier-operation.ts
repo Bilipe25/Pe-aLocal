@@ -11,6 +11,7 @@ import {
   type Scope,
 } from './courier-ledger';
 import { clearPending, validateCollection } from './courier-completion';
+import { payCourierInTransaction } from './store-day.service';
 import {
   transitionOrderInTransaction,
   type OrderStatusMutationResult,
@@ -107,21 +108,28 @@ export async function operate(db: PrismaClient, c: Scope, name: string, request:
           where: { ...store, id: b.shiftId },
           include: { receipts: true, stops: true },
         });
-        if (
-          !shift ||
-          shift.stops.length ||
-          !shift.requestedAt ||
-          Boolean(shift.closedAt) !== (b.kind === 'adjust')
-        )
+        if (!shift || shift.stops.length || Boolean(shift.closedAt) !== (b.kind === 'adjust'))
           fail('O turno não está disponível para este acerto.');
         const expected =
           b.kind === 'settle' ? shift.receipts.reduce((s, r) => s + r.cash, shift.initial) : null;
+        if (b.kind === 'settle' && b.expected !== undefined && b.expected !== expected)
+          fail('Os valores do turno mudaram. Confira os números atualizados.');
+        // Sem os números na tela, só acerta quem já pediu para encerrar.
+        if (b.kind === 'settle' && b.expected === undefined && !shift.requestedAt)
+          fail('O turno não está disponível para este acerto.');
         if (expected !== b.amount && !b.note) fail('Explique a diferença antes de confirmar.');
         await tx.courierSettlement.create({
           data: { shiftId: shift.id, expected, amount: b.amount, actor: userId, note: b.note },
         });
-        if (b.kind === 'settle')
-          await tx.courierShift.update({ where: { id: shift.id }, data: { closedAt: new Date() } });
+        if (b.kind === 'settle') {
+          const now = new Date();
+          await tx.courierShift.update({
+            where: { id: shift.id },
+            // O entregador esqueceu de encerrar: a loja encerra ao acertar.
+            data: { closedAt: now, requestedAt: shift.requestedAt ?? now },
+          });
+          if (b.payFromDrawer) await payCourierInTransaction(tx, c, { id, shiftId: shift.id }, now);
+        }
       } else if (b.kind === 'resolve') {
         const stop = await tx.courierStop.findFirst({
           where: { orderId: b.orderId, shift: store },
