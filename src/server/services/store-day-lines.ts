@@ -44,6 +44,7 @@ export async function loadDayLines(
       deliveryFee: true,
       discount: true,
       total: true,
+      modality: true,
       payment: {
         select: {
           method: true,
@@ -165,6 +166,13 @@ export async function loadDayLines(
     lines: own,
     orderCount: orders.length,
     deliveryFeeCents: orders.reduce((sum, order) => sum + order.deliveryFee, 0),
+    untrackedDeliveryCents: orders.reduce(
+      (sum, { id, modality, payment }) =>
+        modality === 'DELIVERY' && payment!.method === 'CASH' && !courierCash.has(id)
+          ? sum + payment!.amount
+          : sum,
+      0,
+    ),
     discountCents: orders.reduce((sum, order) => sum + order.discount, 0),
     refunded: own.reduce(
       (sum, line) =>
@@ -232,11 +240,13 @@ export async function loadDayFacts(tx: Tx, context: DayContext, window: DayWindo
         // Na mesa, Pix pendente é só a forma padrão de uma conta ainda aberta.
         (order.paymentStatus === 'PENDING' && order.modality !== 'DINE_IN')),
   );
+  const orderPix = [...awaitsPix.filter((order) => !order.payment?.provider), ...servedWithPix].map(
+    (order) => ({ id: order.id, cents: order.total }),
+  );
   const manualPix = [
-    ...awaitsPix.filter((order) => !order.payment?.provider),
-    ...servedWithPix,
-  ].map((order) => ({ id: order.id, cents: order.total }));
-  manualPix.push(...tablePix.map((payment) => ({ id: payment.id, cents: payment.amountCents })));
+    ...orderPix,
+    ...tablePix.map((payment) => ({ id: payment.id, cents: payment.amountCents })),
+  ];
   const listed = new Set(manualPix.map((pix) => pix.id));
   const orders = openOrders.filter(
     (order) =>
@@ -252,6 +262,9 @@ export async function loadDayFacts(tx: Tx, context: DayContext, window: DayWindo
     cancelled: { count: cancelled._count, cents: cancelled._sum.total ?? 0 },
     openOrders: orders.length,
     openOrderNumbers: orders.slice(0, 3).map((order) => order.orderNumber),
+    openOrderId: orders[0]?.id ?? null,
+    /** Sem pedido, o Pix é de uma conta de mesa. */
+    pixOrderId: orderPix[0]?.id ?? null,
     openTables: tables,
     pixCount: manualPix.length,
     pixCents: manualPix.reduce((sum, pix) => sum + pix.cents, 0),

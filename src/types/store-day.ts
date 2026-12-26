@@ -36,6 +36,9 @@ export interface DayPending {
   orders: number;
   /** Os primeiros números, para reconhecer o pedido sem abrir a lista. */
   orderNumbers: number[];
+  /** O mais antigo de cada fila, para abrir direto onde se resolve. */
+  orderId: string | null;
+  pixOrderId: string | null;
   tables: number;
   pixCount: number;
   pixCents: number;
@@ -60,6 +63,8 @@ export interface StoreDaySummary {
   discountCents: number;
   cancelled: { count: number; cents: number };
   refunded: { count: number; cents: number };
+  /** Dinheiro de entregas que não passaram por um turno: conta como da loja. */
+  untrackedDeliveryCents: number;
   cashReceivers: { name: string; cents: number }[];
   movements: CashMovementDto[];
   couriers: DayCourierDto[];

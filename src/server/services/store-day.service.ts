@@ -13,7 +13,7 @@ import {
   type MoneyForm,
 } from '@/domain/store-day/summary';
 import { addLocalDays } from '@/features/stores/availability';
-import { businessDate, businessDayStart } from '@/features/stores/next-business-day';
+import { businessDate } from '@/features/stores/next-business-day';
 import { getDb } from '@/server/database/client';
 import { BusinessRuleError, NotFoundError } from '@/server/errors';
 import * as auditRepo from '@/server/repositories/audit-log.repository';
@@ -36,6 +36,7 @@ import {
   FORGOTTEN_DAYS,
   readDays,
   requireDayContext,
+  windowFrom,
   writeDay,
   type DayActor,
   type DayContext,
@@ -59,6 +60,14 @@ export async function isDayClosingEnabled({ tenantId, storeId }: DayScope) {
     select: { storeId: true },
   });
   return settings !== null;
+}
+
+export async function isDayClosed({ tenantId, storeId }: DayScope, date: string) {
+  const day = await getDb().storeDay.findFirst({
+    where: { tenantId, storeId, date, closedAt: { not: null } },
+    select: { id: true },
+  });
+  return day !== null;
 }
 
 /** Tudo do dia, calculado das tabelas de origem: não existe soma guardada à parte. */
@@ -89,6 +98,8 @@ async function readDay(tx: Tx, context: DayContext, date: string) {
   const pending = {
     orders: facts.openOrders,
     orderNumbers: facts.openOrderNumbers,
+    orderId: facts.openOrderId,
+    pixOrderId: facts.pixOrderId,
     tables: facts.openTables,
     pixCount: facts.pixCount,
     pixCents: facts.pixCents,
@@ -112,6 +123,7 @@ async function readDay(tx: Tx, context: DayContext, date: string) {
     discountCents: loaded.discountCents,
     cancelled: facts.cancelled,
     refunded: loaded.refunded,
+    untrackedDeliveryCents: loaded.untrackedDeliveryCents,
     cashReceivers: [...received]
       .map(([id, cents]) => ({ name: (id && names.get(id)) || 'Equipe', cents }))
       .sort((left, right) => right.cents - left.cents),
@@ -126,7 +138,11 @@ async function readDay(tx: Tx, context: DayContext, date: string) {
     summary.drawer.expectedCents,
     lines.length,
     summary.withCouriersCents,
-    ...Object.values(pending),
+    pending.orders,
+    pending.tables,
+    pending.pixCount,
+    pending.pixCents,
+    pending.couriers,
   ].join('|');
   return { row, window, lines, facts, summary, stamp };
 }
@@ -146,9 +162,11 @@ async function forgottenDays(tx: Tx, context: DayContext, before: string) {
   }
   if (!dates.length) return [];
   const rows = await tx.storeDay.findMany({
-    where: { storeId, date: { in: dates } },
+    where: { storeId, date: { gte: addLocalDays(dates[0]!, -1), lte: before } },
     select: {
       date: true,
+      startsAt: true,
+      endsAt: true,
       closedAt: true,
       openingCents: true,
       _count: { select: { movements: true } },
@@ -156,30 +174,30 @@ async function forgottenDays(tx: Tx, context: DayContext, before: string) {
   });
   const closed = new Set(rows.filter((row) => row.closedAt).map((row) => row.date));
   const used = new Set(
-    rows.filter((row) => row.openingCents !== null || row._count.movements > 0).map((r) => r.date),
+    rows
+      .filter((row) => row.openingCents !== null || row._count.movements > 0)
+      .map((row) => row.date),
   );
-  const open = dates.filter((date) => !closed.has(date) && !used.has(date));
-  if (open.length) {
-    const during = {
-      gte: (await dayWindow(tx, context, open[0]!)).from,
-      lt: businessDayStart(schedule, before),
-    };
+  const windows = dates
+    .filter((date) => !closed.has(date) && !used.has(date))
+    .map((date) => windowFrom(rows, schedule, date));
+  if (windows.length) {
+    const during = { gte: windows[0]!.from, lt: windows.at(-1)!.to };
     const store = { tenantId, storeId };
-    const paid = await tx.order.findMany({
-      where: { ...store, payment: { is: { status: 'PAID', paidAt: during } } },
-      select: { payment: { select: { paidAt: true } } },
+    const paid = await tx.payment.findMany({
+      where: { status: 'PAID', paidAt: during, order: { is: store } },
+      select: { paidAt: true },
     });
     const table = await tx.diningSessionPayment.findMany({
       where: { ...store, status: 'CONFIRMED', confirmedAt: during },
       select: { confirmedAt: true },
     });
     const instants = [
-      ...paid.map((order) => order.payment!.paidAt!),
+      ...paid.map((payment) => payment.paidAt!),
       ...table.map((payment) => payment.confirmedAt!),
     ];
-    for (const date of open) {
-      const window = await dayWindow(tx, context, date);
-      if (instants.some((at) => at >= window.from && at < window.to)) used.add(date);
+    for (const { date, from, to } of windows) {
+      if (instants.some((at) => at >= from && at < to)) used.add(date);
     }
   }
   return dates.filter((date) => used.has(date) && !closed.has(date)).reverse();
@@ -227,6 +245,7 @@ export function getStoreDayNotice(scope: DayScope, now = new Date()) {
       select: { openingCents: true },
     });
     return {
+      today: current.today,
       date: current.date,
       todayClosed: current.todayClosed,
       needsOpening: day?.openingCents == null,

@@ -23,6 +23,7 @@ import { getEffectiveStoreAvailabilityForTenant } from '@/server/services/store-
 import { requirePosContext, type PosContext } from '@/server/services/pos-context.service';
 import { rebuildPosOrderInputFromDraft } from '@/server/services/pos-draft.service';
 import { getPosOperationalOverview } from '@/server/services/pos-operations.service';
+import { isDayClosingEnabled } from '@/server/services/store-day.service';
 
 async function resolveQuoteAddress(context: PosContext, input: PosQuoteInput) {
   const addressId = input.deliveryAddress?.customerAddressId;
@@ -509,52 +510,64 @@ export async function getStaffCatalog(scope: { tenantId: string; storeId: string
 
 export async function getPosWorkspace() {
   const context = await requirePosContext();
-  const [catalog, offers, deliveryZones, tables, settings, availability, operations, storeAddress] =
-    await Promise.all([
-      getStaffCatalog({ tenantId: context.session.tenantId, storeId: context.store.id }),
-      getPublicOffers(context.store.id, context.session.tenantId, context.store.timeZone),
-      getPublicDeliveryZones(context.store.id),
-      context.store.entitlement?.dineInQrEnabled
-        ? getDb().storeDiningTable.findMany({
-            where: {
-              tenantId: context.session.tenantId,
-              storeId: context.store.id,
-              isActive: true,
+  const [
+    catalog,
+    offers,
+    deliveryZones,
+    tables,
+    settings,
+    availability,
+    operations,
+    storeAddress,
+    dayClosing,
+  ] = await Promise.all([
+    getStaffCatalog({ tenantId: context.session.tenantId, storeId: context.store.id }),
+    getPublicOffers(context.store.id, context.session.tenantId, context.store.timeZone),
+    getPublicDeliveryZones(context.store.id),
+    context.store.entitlement?.dineInQrEnabled
+      ? getDb().storeDiningTable.findMany({
+          where: {
+            tenantId: context.session.tenantId,
+            storeId: context.store.id,
+            isActive: true,
+          },
+          orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
+          select: {
+            id: true,
+            label: true,
+            sessions: {
+              where: { status: 'OPEN' },
+              take: 1,
+              select: { id: true, openedAt: true },
             },
-            orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
-            select: {
-              id: true,
-              label: true,
-              sessions: {
-                where: { status: 'OPEN' },
-                take: 1,
-                select: { id: true, openedAt: true },
-              },
-            },
-          })
-        : Promise.resolve([]),
-      getDb().storeSettings.findUnique({
-        where: { storeId: context.store.id },
-        select: {
-          deliveryEnabled: true,
-          pickupEnabled: true,
-          acceptsPix: true,
-          pixKey: true,
-          pixKeyType: true,
-          pixRecipient: true,
-          acceptsCash: true,
-          acceptsCardOnDelivery: true,
-          acceptsCardInPerson: true,
-          deliveryFeeMode: true,
-        },
-      }),
-      getEffectiveStoreAvailabilityForTenant(context.session.tenantId, context.store.id),
-      getPosOperationalOverview(context),
-      getDb().store.findFirst({
-        where: { id: context.store.id, tenantId: context.session.tenantId },
-        select: { address: { select: { city: true } } },
-      }),
-    ]);
+          },
+        })
+      : Promise.resolve([]),
+    getDb().storeSettings.findUnique({
+      where: { storeId: context.store.id },
+      select: {
+        deliveryEnabled: true,
+        pickupEnabled: true,
+        acceptsPix: true,
+        pixKey: true,
+        pixKeyType: true,
+        pixRecipient: true,
+        acceptsCash: true,
+        acceptsCardOnDelivery: true,
+        acceptsCardInPerson: true,
+        deliveryFeeMode: true,
+      },
+    }),
+    getEffectiveStoreAvailabilityForTenant(context.session.tenantId, context.store.id),
+    getPosOperationalOverview(context),
+    getDb().store.findFirst({
+      where: { id: context.store.id, tenantId: context.session.tenantId },
+      select: { address: { select: { city: true } } },
+    }),
+    hasTenantPermission(context.session, Permission.REGISTER_CASH_MOVEMENT)
+      ? isDayClosingEnabled({ tenantId: context.session.tenantId, storeId: context.store.id })
+      : false,
+  ]);
 
   return {
     store: {
@@ -570,6 +583,7 @@ export async function getPosWorkspace() {
         context.store.entitlement?.dineInQrEnabled &&
         hasTenantPermission(context.session, Permission.OPERATE_DINING_ROOM),
       ),
+      canRegisterCashMovement: dayClosing,
       canManagePosShortcuts: hasTenantPermission(context.session, Permission.MANAGE_POS_SHORTCUTS),
       canManagePosTerminals: hasTenantPermission(context.session, Permission.MANAGE_POS_TERMINALS),
       canApplyManualDiscount: hasTenantPermission(

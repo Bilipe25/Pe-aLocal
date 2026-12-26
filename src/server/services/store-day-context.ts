@@ -64,7 +64,7 @@ export interface DayContext extends DayScope {
 }
 
 /** Até onde o sistema procura dias esquecidos. */
-export const FORGOTTEN_DAYS = 14;
+export const FORGOTTEN_DAYS = 7;
 
 /** Nulo com a chave da loja desligada: nada do Fechamento aparece. */
 export async function findDayContext(
@@ -118,12 +118,23 @@ export interface DayWindow {
  * virada seguinte. Um dia já registrado mantém o início, mesmo que o horário mude.
  */
 export async function dayWindow(tx: Tx, context: DayContext, date: string): Promise<DayWindow> {
-  const { storeId, schedule } = context;
-  const following = addLocalDays(date, 1);
   const rows = await tx.storeDay.findMany({
-    where: { storeId, date: { in: [addLocalDays(date, -1), date, following] } },
+    where: {
+      storeId: context.storeId,
+      date: { in: [addLocalDays(date, -1), date, addLocalDays(date, 1)] },
+    },
     select: { date: true, startsAt: true, endsAt: true },
   });
+  return windowFrom(rows, context.schedule, date);
+}
+
+/** O mesmo, com as linhas já lidas: a do dia, a anterior e a seguinte. */
+export function windowFrom(
+  rows: readonly { date: string; startsAt: Date; endsAt: Date | null }[],
+  schedule: StoreSchedule,
+  date: string,
+): DayWindow {
+  const following = addLocalDays(date, 1);
   const row = (value: string) => rows.find((item) => item.date === value);
   const closedBefore = row(addLocalDays(date, -1))?.endsAt ?? null;
   return {
