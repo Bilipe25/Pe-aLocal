@@ -402,6 +402,8 @@ function resolvePermissions({ tenantRole, permissionOverrides }: TenantAccess): 
       if (granted.has(permission)) result.add(permission);
     }
   }
+  // Quem fecha o dia lança no caixa, mesmo sem usar o PDV.
+  if (result.has(Permission.CLOSE_STORE_DAY)) result.add(Permission.REGISTER_CASH_MOVEMENT);
   return result;
 }
 
