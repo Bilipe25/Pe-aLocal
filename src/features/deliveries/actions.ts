@@ -58,24 +58,38 @@ export async function runCourier(input: Request) {
     const { tenantId, userId } = session;
     const db = getDb();
     const results = await operate(db, { tenantId, userId, storeId }, session.name, parsed.data);
-    await publish(results);
-    if ('orderId' in b)
-      await triggerOrderUpdated(storeId, b.orderId, 'OUT_FOR_DELIVERY', {
-        notifyCustomer: false,
-      }).catch(() => {});
-    const shifts = await db.courierShift.findMany({
-      where: {
-        tenantId,
-        storeId,
-        ...(b.kind === 'settle' ? { id: b.shiftId } : { closedAt: null }),
-      },
-      select: { userId: true },
-    });
-    await Promise.allSettled(
-      [...new Set([...shifts.map((s) => s.userId), userId])].map((id) =>
-        notifyCourierDeliveries(tenantId, id),
-      ),
-    );
+    // O pedido já foi gravado. Falhas de entrega dos avisos não devem
+    // transformar uma operação confirmada em recusa para a fila do celular.
+    const notifyShifts = async () => {
+      const shifts = await db.courierShift.findMany({
+        where: {
+          tenantId,
+          storeId,
+          ...(b.kind === 'settle' ? { id: b.shiftId } : { closedAt: null }),
+        },
+        select: { userId: true },
+      });
+      await Promise.allSettled(
+        [...new Set([...shifts.map((s) => s.userId), userId])].map((id) =>
+          notifyCourierDeliveries(tenantId, id),
+        ),
+      );
+    };
+    const notices = await Promise.allSettled([
+      publish(results),
+      notifyShifts(),
+      ...('orderId' in b
+        ? [
+            Promise.resolve().then(() =>
+              triggerOrderUpdated(storeId, b.orderId, 'OUT_FOR_DELIVERY', {
+                notifyCustomer: false,
+              }),
+            ),
+          ]
+        : []),
+    ]);
+    if (notices.some((n) => n.status === 'rejected'))
+      console.warn('[COURIER_NOTIFICATION_PENDING]', input.id);
     return actionSuccess({ id: input.id });
   } catch (e) {
     return actionError(e);

@@ -540,4 +540,80 @@ describe.skipIf(!databaseUrl)('cozinha e entregas no banco', { timeout: 15_000 }
     expect((await courierView(db, otherScope)).ready).toEqual([]);
     await expect(act({ kind: 'take', orders: [order] })).rejects.toThrow();
   });
+  it('integra loja, entregador e acompanhamento sem publicar pagamento ou avaliação durante o desfazer', async () => {
+    const { runCourier, readCourier } = await import('@/features/deliveries/actions');
+    const { getCustomerOrderTrackingState } =
+      await import('@/server/services/customer-order-tracking.service');
+    const { submitOrderReview } = await import('@/server/services/order-review.service');
+    const { slug: storeSlug } = await db.store.findUniqueOrThrow({ where: { id: shop.storeId } });
+    const { id: orderId, publicToken } = await readyOrder();
+    await db.order.update({ where: { id: orderId }, data: { status: 'PENDING', readyAt: null } });
+    const review = () => submitOrderReview({ publicToken, storeSlug, rating: 5, comment: null });
+    const track = () => getCustomerOrderTrackingState(publicToken, storeSlug);
+    const command = (body: import('@/features/deliveries/commands').Command) =>
+      runCourier({ storeId: shop.storeId, id: randomUUID(), body });
+    const owner = await person('Dona', 'OWNER');
+    as(owner);
+    expect(
+      await command({ kind: 'configure', enabled: true, members: [bia.id], fee: 500 }),
+    ).toMatchObject({ success: true });
+    expect(await actions.acceptOrderAction({ orderId, expectedVersion: 0 })).toMatchObject({
+      success: true,
+    });
+    expect(
+      await actions.startOrderPreparationAction({ orderId, expectedVersion: 1 }),
+    ).toMatchObject({ success: true });
+    as(bia);
+    expect(await command({ kind: 'open', initial: 10000 })).toMatchObject({ success: true });
+    const view = async () => {
+      const r = await readCourier(shop.storeId);
+      if (!r.success) throw Error(r.error.message);
+      return r.data;
+    };
+    expect((await view()).kitchen).toHaveLength(1);
+    as(owner);
+    expect(await actions.markOrderReadyAction({ orderId, expectedVersion: 2 })).toMatchObject({
+      success: true,
+    });
+    expect(await track()).toMatchObject({ status: 'READY' });
+    as(bia);
+    expect(await command({ kind: 'take', orders: [{ id: orderId, version: 3 }] })).toMatchObject({
+      success: true,
+    });
+    const { assignedAt, version } = (await view()).route[0]!;
+    const target = { assignedAt, version, orderId };
+    expect(await command({ kind: 'arrive', ...target })).toMatchObject({ success: true });
+    const finish = () =>
+      command({ kind: 'deliver', ...target, method: 'CASH', tendered: 6000, total: 5000 });
+    expect(await finish()).toMatchObject({ success: true });
+    const pending = (await view()).route[0]!;
+    expect(pending.phone).toBeNull();
+    expect(await track()).toMatchObject({ status: 'OUT_FOR_DELIVERY', paymentStatus: 'PENDING' });
+    await expect(review()).rejects.toThrow('concluído');
+    expect(await command({ kind: 'undo', orderId, pendingId: pending.pendingId! })).toMatchObject({
+      success: true,
+    });
+    expect(
+      await db.orderOutboxEvent.count({
+        where: { orderId, eventType: { in: ['ORDER_COMPLETED', 'PAYMENT_UPDATED'] } },
+      }),
+    ).toBe(0);
+    expect(await finish()).toMatchObject({ success: true });
+    await expire(orderId);
+    expect(await track()).toMatchObject({ status: 'DELIVERED', paymentStatus: 'PAID' });
+    expect(await review()).toMatchObject({ rating: 5 });
+    await expect(review()).rejects.toThrow();
+    expect(
+      await db.orderOutboxEvent.count({ where: { orderId, eventType: 'ORDER_COMPLETED' } }),
+    ).toBe(1);
+    const final = await view();
+    expect(final.done).toMatchObject([{ cash: 5000, fee: 500 }]);
+    const shiftId = final.shift!.id;
+    expect(await command({ kind: 'close', shiftId })).toMatchObject({ success: true });
+    const settle = { kind: 'settle' as const, shiftId, amount: 15000, note: '' };
+    expect(await command(settle)).toMatchObject({ success: false });
+    as(owner);
+    expect(await command(settle)).toMatchObject({ success: true });
+    expect(await db.payment.count({ where: { orderId, status: 'PAID' } })).toBe(1);
+  });
 });
