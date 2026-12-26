@@ -27,6 +27,8 @@ MERCADO_PAGO_TEST_ACCESS_TOKEN=""
 MERCADO_PAGO_PUBLIC_KEY=""
 WEB_PUSH_ENABLED="false"
 MERCHANT_WEB_PUSH_ENABLED="false"
+# Central de notificações (sininho) do painel do lojista.
+STORE_NOTIFICATIONS_ENABLED="false"
 WEB_PUSH_VAPID_PUBLIC_KEY=""
 WEB_PUSH_VAPID_PRIVATE_KEY=""
 WEB_PUSH_VAPID_SUBJECT="mailto:operacoes@example.com"

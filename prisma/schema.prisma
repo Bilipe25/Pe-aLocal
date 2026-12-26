@@ -630,6 +630,10 @@ model User {
   storeInvoicesReported     StoreInvoice[]                @relation("StoreInvoiceReportedBy")
   storeInvoicesConfirmed    StoreInvoice[]                @relation("StoreInvoiceConfirmedBy")
   storeBillingEvents        StoreBillingEvent[]           @relation("StoreBillingEventActor")
+  notificationReads         StoreNotificationRead[]
+  announcementsCreated      PlatformAnnouncement[]
+  announcementDismissals    PlatformAnnouncementDismissal[]
+  orderOpenings             OrderOpening[]
 
   @@index([email])
   @@map("users")
@@ -750,6 +754,7 @@ model TenantMember {
   storeStaffPushSubscriptions StoreStaffPushSubscription[]
   pinDevice                   TeamPinDevice?
   invites                     TeamInvite[]
+  notificationPreference      NotificationPreference?
 
   @@unique([tenantId, userId])
   @@index([tenantId])
@@ -897,6 +902,8 @@ model Store {
   communicationPreferences       ConsumerCommunicationPreference[]
   closingSettings                StoreClosingSettings?
   days                           StoreDay[]
+  notifications                  StoreNotification[]
+  announcementDeliveries         PlatformAnnouncementStore[]
 
   @@unique([id, tenantId])
   @@index([tenantId])
@@ -2642,6 +2649,7 @@ model Order {
   loyaltyReward                  LoyaltyReward?                      @relation("LoyaltyRewardOrder")
   customerRelationshipProcessing CustomerRelationshipProcessedOrder?
   customerReturnCampaignOrders   CustomerReturnCampaignOrder[]       @relation("CustomerReturnCampaignOrder")
+  opening                        OrderOpening?
 
   @@unique([storeId, idempotencyKey])
   @@unique([storeId, orderNumber])
@@ -3701,6 +3709,7 @@ model StoreStaffPushSubscription {
   subscription             WebPushSubscription           @relation(fields: [webPushSubscriptionId], references: [id], onDelete: Cascade)
   deliveries               StoreWebPushDelivery[]
   operationalSlaDeliveries OrderOperationalSlaDelivery[]
+  notificationDeliveries   StoreNotificationDelivery[]
 
   @@unique([storeId, userId, webPushSubscriptionId])
   @@unique([id, tenantId, storeId])
@@ -4259,4 +4268,185 @@ model StoreDayAdjustment {
 
   @@index([dayId, createdAt])
   @@map("store_day_adjustments")
+}
+
+/// Aviso do sininho. Um por assunto: `dedupeKey` impede repetir o mesmo evento.
+model StoreNotification {
+  id             String    @id @default(uuid())
+  tenantId       String
+  storeId        String
+  /// Tipos em `domain/notifications/kinds.ts`, que também diz quem pode ver.
+  kind           String    @db.VarChar(40)
+  dedupeKey      String    @db.VarChar(160)
+  title          String    @db.VarChar(120)
+  body           String?   @db.VarChar(300)
+  /// O pedido, a fatura ou o dia a que o aviso se refere.
+  refId          String?   @db.VarChar(80)
+  /// O que o cartão de pedido novo mostra (número, primeiro nome, valor).
+  data           Json?
+  occurredAt     DateTime  @default(now())
+  /// Resolvido para a loja inteira; ler é de cada pessoa.
+  resolvedAt     DateTime?
+  resolvedReason String?   @db.VarChar(40)
+  /// Próximo envio para os celulares; vazio = não há mais nada a mandar.
+  pushDueAt      DateTime?
+  /// Quantas vezes já foi para a fila dos celulares.
+  pushRound      Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  store      Store                       @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  reads      StoreNotificationRead[]
+  deliveries StoreNotificationDelivery[]
+
+  @@unique([storeId, dedupeKey])
+  @@index([storeId, resolvedAt, occurredAt, id])
+  @@index([storeId, occurredAt, id])
+  /// A varredura procura o que segue pendente em todas as lojas.
+  @@index([kind, resolvedAt])
+  @@index([occurredAt])
+  @@index([pushDueAt])
+  @@map("store_notifications")
+}
+
+/// Um envio de um aviso para um celular. Só quem falhou é tentado de novo.
+model StoreNotificationDelivery {
+  id             String                @id @default(uuid())
+  notificationId String
+  /// O celular desta pessoa nesta loja.
+  associationId  String
+  round          Int
+  status         WebPushDeliveryStatus @default(PENDING)
+  attempts       Int                   @default(0)
+  availableAt    DateTime              @default(now())
+  /// Depois disso o aviso já não serve e não é mais enviado.
+  expiresAt      DateTime
+  lockedAt       DateTime?
+  lockToken      String?               @db.Uuid
+  finishedAt     DateTime?
+  lastStatusCode Int?
+  lastError      String?               @db.VarChar(120)
+  createdAt      DateTime              @default(now())
+
+  notification StoreNotification          @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  association  StoreStaffPushSubscription @relation(fields: [associationId], references: [id], onDelete: Cascade)
+
+  @@unique([notificationId, associationId, round])
+  @@index([status, availableAt])
+  @@index([associationId])
+  @@map("store_notification_deliveries")
+}
+
+/// O que toca no celular de cada pessoa. Sem linha, valem os padrões do código.
+model NotificationPreference {
+  tenantId       String
+  userId         String
+  delivery       Boolean
+  payment        Boolean
+  billing        Boolean
+  reviews        Boolean
+  news           Boolean
+  muteWhenClosed Boolean
+  updatedAt      DateTime @updatedAt
+
+  membership TenantMember @relation(fields: [tenantId, userId], references: [tenantId, userId], onDelete: Cascade)
+
+  @@id([tenantId, userId])
+  @@map("notification_preferences")
+}
+
+model StoreNotificationRead {
+  notificationId String
+  userId         String
+  readAt         DateTime @default(now())
+
+  notification StoreNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([notificationId, userId])
+  @@index([userId])
+  @@map("store_notification_reads")
+}
+
+/// Primeira vez que alguém da loja abriu o pedido: para o destaque em todos os aparelhos.
+/// Aviso do Super Admin para as lojas. Em cada loja vira uma `StoreNotification`.
+model PlatformAnnouncement {
+  id           String    @id @default(uuid())
+  /// Listas em `domain/notifications/announcements.ts`.
+  type         String    @db.VarChar(20)
+  title        String    @db.VarChar(60)
+  message      String    @db.VarChar(240)
+  audience     String    @db.VarChar(20)
+  /// Tela do painel que abre ao tocar; nunca um endereço livre.
+  target       String?   @db.VarChar(40)
+  /// Fim da faixa no topo do painel; vazio = sem faixa.
+  bannerUntil  DateTime?
+  /// Também toca no celular de quem recebe.
+  pushEnabled  Boolean   @default(false)
+  status       String    @db.VarChar(20)
+  scheduledFor DateTime?
+  sentAt       DateTime?
+  /// Quando foi cancelado ou retirado.
+  endedAt      DateTime?
+  /// O mesmo toque repetido não cria outro aviso.
+  requestKey   String    @unique
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  createdBy  User?                           @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  stores     PlatformAnnouncementStore[]
+  dismissals PlatformAnnouncementDismissal[]
+
+  @@index([status, scheduledFor])
+  @@index([createdAt, id])
+  @@index([bannerUntil])
+  @@index([createdById])
+  @@map("platform_announcements")
+}
+
+model PlatformAnnouncementStore {
+  announcementId String
+  storeId        String
+  tenantId       String
+  deliveredAt    DateTime?
+  attempts       Int       @default(0)
+  /// Primeira pessoa autorizada da loja que leu.
+  firstReadAt    DateTime?
+
+  announcement PlatformAnnouncement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  store        Store                @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@id([announcementId, storeId])
+  @@index([storeId, firstReadAt])
+  @@map("platform_announcement_stores")
+}
+
+/// Quem fechou a faixa. Ler no sininho não fecha.
+model PlatformAnnouncementDismissal {
+  announcementId String
+  userId         String
+  dismissedAt    DateTime @default(now())
+
+  announcement PlatformAnnouncement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([announcementId, userId])
+  @@index([userId])
+  @@map("platform_announcement_dismissals")
+}
+
+model OrderOpening {
+  orderId    String   @id
+  tenantId   String
+  storeId    String
+  openedById String?
+  openedAt   DateTime @default(now())
+
+  order    Order @relation(fields: [orderId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Cascade)
+  openedBy User? @relation(fields: [openedById], references: [id], onDelete: SetNull)
+
+  @@unique([orderId, tenantId, storeId])
+  @@index([openedById])
+  @@map("order_openings")
 }
