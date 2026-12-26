@@ -295,8 +295,10 @@ export function ClosingOverview({
         <Plus aria-hidden="true" /> Lançar retirada ou entrada
       </Button>
       <p className="text-text-secondary px-1 text-sm">
-        Conta o que foi pago neste dia, com a taxa de serviço das mesas. Por isso pode ser diferente
-        dos Relatórios. É um controle da loja, não um documento fiscal.
+        {view.usesTables
+          ? 'Conta o que foi pago neste dia, com a taxa de serviço das mesas.'
+          : 'Conta o que foi pago neste dia.'}{' '}
+        Por isso pode ser diferente dos Relatórios. É um controle da loja, não um documento fiscal.
       </p>
       <CashMovementSheet
         storeId={storeId}

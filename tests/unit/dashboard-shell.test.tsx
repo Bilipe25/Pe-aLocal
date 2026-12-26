@@ -198,6 +198,29 @@ describe('shell operacional do painel do tenant', () => {
     expect(screen.getAllByRole('link', { name: 'Relatórios' })).toHaveLength(1);
   });
 
+  it('expõe Fechamento somente para quem pode fechar, em loja com a chave ligada', () => {
+    const { unmount } = renderShell();
+    expect(screen.queryByRole('link', { name: 'Fechamento' })).toBeNull();
+    unmount();
+    render(
+      <DashboardShell
+        userName="Rafael Lima"
+        tenantRole="OWNER"
+        stores={[store]}
+        activeStore={store}
+        activeStoreTimeZone="America/Fortaleza"
+        initialNowIso="2026-07-31T14:30:00.000Z"
+        canCloseDay
+      >
+        <p>Conteúdo operacional</p>
+      </DashboardShell>,
+    );
+    expect(screen.getAllByRole('link', { name: 'Fechamento' })[0]).toHaveAttribute(
+      'href',
+      '/dashboard/closing',
+    );
+  });
+
   it('remove o chrome administrativo dentro da estação da cozinha', () => {
     mocks.pathname = '/dashboard/kds';
     const { container } = render(

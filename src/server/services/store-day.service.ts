@@ -699,10 +699,13 @@ async function automaticAdjustments(tx: Tx, scope: DayScope, days: readonly DayK
   return result;
 }
 
+/** Quem chama pode trazer também o usuário, que não existe nas tabelas consultadas. */
+const storeOf = ({ tenantId, storeId }: DayScope) => ({ tenantId, storeId });
+
 export function getClosedDay(scope: DayScope, date: string): Promise<ClosedDayDto> {
   return readDays(async (tx) => {
     const day = await tx.storeDay.findFirst({
-      where: { ...scope, date, closedAt: { not: null } },
+      where: { ...storeOf(scope), date, closedAt: { not: null } },
       include: { adjustments: { orderBy: { createdAt: 'asc' } } },
     });
     if (!day) throw new NotFoundError('Fechamento');
@@ -802,7 +805,7 @@ export function listStoreDays(scope: DayScope, now = new Date()): Promise<DayLis
     const context = await requireDayContext(tx, scope, now);
     const current = await currentDay(tx, context);
     const closed = await tx.storeDay.findMany({
-      where: { ...scope, closedAt: { not: null } },
+      where: { ...storeOf(scope), closedAt: { not: null } },
       include: { adjustments: true },
       orderBy: { date: 'desc' },
       take: LIST_SIZE,
@@ -849,13 +852,13 @@ export function getCourierShift(scope: DayScope, shiftId: string, now = new Date
   return readDays(async (tx): Promise<CourierShiftDto> => {
     const context = await requireDayContext(tx, scope, now);
     const shift = await tx.courierShift.findFirst({
-      where: { ...scope, id: shiftId },
+      where: { ...storeOf(scope), id: shiftId },
       include: { receipts: { orderBy: { createdAt: 'asc' } }, entries: true, stops: true },
     });
     if (!shift) throw new NotFoundError('Turno');
     const program = await tx.courierProgram.findUnique({ where: { storeId: scope.storeId } });
     const orders = await tx.order.findMany({
-      where: { ...scope, id: { in: shift.receipts.map((receipt) => receipt.orderId) } },
+      where: { ...storeOf(scope), id: { in: shift.receipts.map((receipt) => receipt.orderId) } },
       select: {
         id: true,
         orderNumber: true,

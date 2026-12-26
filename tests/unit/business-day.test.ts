@@ -8,11 +8,13 @@ import {
 
 const everyDay = (openTime: string, closeTime: string): StoreSchedule => ({
   timeZone: 'America/Fortaleza',
-  openingHours: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'].map((dayOfWeek) => ({
-    dayOfWeek,
-    openTime,
-    closeTime,
-  })),
+  openingHours: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'].map(
+    (dayOfWeek) => ({
+      dayOfWeek,
+      openTime,
+      closeTime,
+    }),
+  ),
   scheduleExceptions: [],
 });
 const local = (value: string) => new Date(`${value}:00.000-03:00`);
