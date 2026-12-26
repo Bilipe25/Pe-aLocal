@@ -20,6 +20,10 @@ import {
 } from '@/server/errors';
 import type { TenantRole } from '@/server/permissions';
 import {
+  notifyAfterCommit,
+  syncInviteNotifications,
+} from '@/server/services/store-notification-sources.service';
+import {
   hashPin,
   hashSecret,
   isPinAccessConfigured,
@@ -368,4 +372,5 @@ export async function acceptTeamInvite(
 
   await openPinSession(secrets);
   await notifyTeamAccessChanged(tenantId, userId);
+  await notifyAfterCommit((db) => syncInviteNotifications(db, tenantId));
 }

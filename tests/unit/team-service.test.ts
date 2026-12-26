@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   updateMany: vi.fn(),
   findStore: vi.fn(),
   notify: vi.fn(),
+  disablePush: vi.fn(),
 }));
 
 // A autorização verdadeira roda aqui; só a leitura da sessão é simulada.
@@ -50,6 +51,7 @@ vi.mock('@/server/database/client', () => {
     storeEntitlement: { count: async () => 1 },
     tenant: { findUnique: async () => null },
     teamInvite: { findMany: async () => [], updateMany: vi.fn() },
+    storeStaffPushSubscription: { updateMany: mocks.disablePush },
     teamPinDevice: { updateMany: vi.fn(), deleteMany: vi.fn() },
     $queryRaw: mocks.queryRaw,
   };
@@ -318,6 +320,11 @@ describe('equipe do estabelecimento', () => {
     it('remove sem apagar o vínculo', async () => {
       await removeTeamMember('tenant-1', 'member-1');
       expect(savedData()).toEqual({ isActive: false, removedAt: expect.any(Date) });
+      expect(mocks.disablePush).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ disabledReason: 'member_inactive' }),
+        }),
+      );
       expect(audit()).toMatchObject({
         action: 'DELETE',
         userId: 'owner-user',

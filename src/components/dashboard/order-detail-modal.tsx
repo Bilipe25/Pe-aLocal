@@ -925,7 +925,9 @@ export function OrderDetailModal({
         {sidePanel ? null : <Dialog.Overlay className="order-details-overlay fixed inset-0 z-40" />}
         <Dialog.Content
           onInteractOutside={(event) => {
-            if (sidePanel) event.preventDefault();
+            // O aviso de pedido novo troca o pedido aberto; não é um toque fora.
+            const onNewOrder = (event.target as Element | null)?.closest?.('.new-order-card');
+            if (sidePanel || onNewOrder) event.preventDefault();
           }}
           id="order-details-panel"
           className="order-details-drawer bg-surface fixed z-50 flex flex-col overflow-hidden focus:outline-none print:static print:max-h-none print:overflow-visible print:shadow-none"

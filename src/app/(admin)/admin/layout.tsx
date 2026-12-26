@@ -14,6 +14,7 @@ import { PANEL_APPS, panelAppMetadata } from '@/lib/pwa/manifest';
 import { requireSuperAdmin } from '@/server/auth';
 import { AuthenticationError } from '@/server/errors';
 import { countInvoicesToReview } from '@/server/services/admin-billing.service';
+import { areStoreNotificationsEnabled } from '@/server/services/store-notification.service';
 
 export const metadata: Metadata = {
   ...merchantMetadata('Administração geral', `${MERCHANT_BRAND_NAME} Admin`),
@@ -37,6 +38,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   // Uma falha no contador não pode derrubar o painel inteiro.
   const toReview = await countInvoicesToReview().catch(() => 0);
 
+  const announcements = areStoreNotificationsEnabled();
+
   return (
     <div className="bg-surface-secondary min-h-screen">
       <header className="border-border bg-surface border-b px-4 py-3">
@@ -49,7 +52,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               <PratocaLogo className="h-7" />
               Admin
             </Link>
-            <AdminNavigation toReview={toReview} />
+            <AdminNavigation toReview={toReview} announcements={announcements} />
           </div>
           <div className="flex items-center gap-4">
             <InstallAppButton appName="Admin" compact className="hidden sm:inline-flex" />
@@ -65,7 +68,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             </form>
           </div>
         </div>
-        <AdminNavigation mobile toReview={toReview} />
+        <AdminNavigation mobile toReview={toReview} announcements={announcements} />
       </header>
       <main className="mx-auto max-w-7xl px-4 py-6">{children}</main>
     </div>

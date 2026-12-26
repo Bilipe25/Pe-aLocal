@@ -3,6 +3,8 @@ import { BusinessRuleError } from '@/server/errors';
 import type { OrderMutationContext } from './order-mutation.types';
 type Tx = Prisma.TransactionClient;
 export type Scope = Pick<OrderMutationContext, 'tenantId' | 'storeId' | 'userId'>;
+/** Situação da parada quando a própria loja pediu o pedido de volta. */
+export const returning = 'Voltando para a loja';
 export function fail(message: string): never {
   throw new BusinessRuleError(message);
 }

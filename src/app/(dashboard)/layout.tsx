@@ -18,6 +18,8 @@ import { DashboardShell } from '@/components/dashboard/dashboard-shell';
 import { SingleScreenShell } from '@/components/dashboard/single-screen-shell';
 import { DashboardOperationsProvider } from '@/components/dashboard/dashboard-operations-context';
 import { OwnerBillingNotice } from '@/features/billing/components/owner-billing-notice';
+import { AnnouncementBanner } from '@/features/notifications/components/announcement-banner';
+import { NotificationsProvider } from '@/features/notifications/components/notifications-provider';
 import { AccessWatcher } from '@/features/team/components/access-watcher';
 import { AutoPrintAgent } from '@/features/printing/auto-print-agent';
 import { SetupStepBar } from '@/features/stores/components/setup-step-bar';
@@ -28,6 +30,7 @@ import {
   getActiveStoreContext,
   listAccessibleStores,
 } from '@/server/services/store-context.service';
+import { areStoreNotificationsEnabled } from '@/server/services/store-notification.service';
 import { isDayClosingEnabled } from '@/server/services/store-day.service';
 import type { LockableNavKey } from '@/components/dashboard/dashboard-shell';
 import { AiScopeProvider } from '@/features/ai/scope';
@@ -150,6 +153,103 @@ export default async function DashboardLayout({ children }: { children: React.Re
         }).catch(() => false)
       : false;
 
+  const shell = (
+    <DashboardShell
+      userName={session.name}
+      tenantRole={session.tenantRole}
+      stores={storesPage.items}
+      activeStore={activeStore}
+      activeStoreUrl={activeStore ? getStorefrontUrl(activeStore.slug) : null}
+      activeStoreTimeZone={activeContext?.store.timeZone ?? null}
+      initialNowIso={new Date().toISOString()}
+      storeStatus={
+        activeContext && availability
+          ? {
+              storeId: activeContext.store.id,
+              status: activeContext.store.status,
+              configurationVersion: activeContext.store.configurationVersion,
+              state: availability.state,
+              schedulingEnabled: availability.schedulingEnabled,
+              reason: availability.reason,
+              canChange: hasTenantPermission(access, Permission.CHANGE_STORE_STATUS),
+            }
+          : null
+      }
+      lockedNav={
+        activeContext && session.tenantRole === 'OWNER'
+          ? lockedNavFor(activeContext.store.entitlement)
+          : undefined
+      }
+      canViewOrders={Boolean(activeStore && hasTenantPermission(access, Permission.VIEW_ORDERS))}
+      canViewCoupons={hasTenantPermission(access, Permission.VIEW_COUPONS)}
+      canOperatePos={Boolean(
+        activeContext?.store.entitlement?.posEnabled &&
+        hasTenantPermission(access, Permission.OPERATE_POS),
+      )}
+      canViewOffers={Boolean(
+        activeContext?.store.entitlement?.combosPromotionsEnabled &&
+        hasTenantPermission(access, Permission.VIEW_OFFERS),
+      )}
+      canViewKds={Boolean(
+        activeContext?.store.entitlement?.kdsEnabled &&
+        hasTenantPermission(access, Permission.OPERATE_KITCHEN),
+      )}
+      canViewDiningRoom={
+        diningRoomIncluded && hasTenantPermission(access, Permission.VIEW_DINING_ROOM)
+      }
+      canViewReports={Boolean(
+        activeContext?.store.entitlement?.advancedReportsEnabled &&
+        hasTenantPermission(access, Permission.VIEW_REPORTS),
+      )}
+      canCloseDay={canCloseDay}
+      canUseAssistant={Boolean(
+        activeStore &&
+        hasTenantPermission(access, Permission.VIEW_BASIC_REPORTS) &&
+        isAiAvailable(),
+      )}
+      canViewCustomers={Boolean(
+        activeContext &&
+        isCustomerListIncluded(activeContext.store.entitlement ?? {}) &&
+        hasTenantPermission(access, Permission.VIEW_CUSTOMERS),
+      )}
+      canViewLoyalty={Boolean(
+        activeContext?.store.entitlement?.loyaltyEnabled &&
+        hasTenantPermission(access, Permission.VIEW_LOYALTY),
+      )}
+      merchantPush={
+        activeStore &&
+        String(process.env.MERCHANT_WEB_PUSH_ENABLED) === 'true' &&
+        process.env.WEB_PUSH_VAPID_PUBLIC_KEY &&
+        hasTenantPermission(access, Permission.VIEW_ORDERS) &&
+        hasTenantPermission(access, Permission.VIEW_ORDER_DETAILS)
+          ? {
+              publicVapidKey: process.env.WEB_PUSH_VAPID_PUBLIC_KEY,
+              storeId: activeStore.id,
+              storeName: activeStore.name,
+            }
+          : undefined
+      }
+    >
+      <>
+        <AnnouncementBanner />
+        {activeStore && session.tenantRole === 'OWNER' ? (
+          <Suspense fallback={null}>
+            <OwnerBillingNotice storeId={activeStore.id} />
+          </Suspense>
+        ) : null}
+        {activeStore &&
+        isStoreFeatureAvailable(activeContext?.store.entitlement ?? {}, 'orderPrinting') &&
+        hasTenantPermission(access, Permission.VIEW_ORDER_DETAILS) ? (
+          <AutoPrintAgent key={activeStore.id} storeId={activeStore.id} />
+        ) : null}
+        <Suspense fallback={null}>
+          <SetupStepBar storeId={activeStore?.id ?? null} />
+        </Suspense>
+        {children}
+      </>
+    </DashboardShell>
+  );
+
   return (
     <DashboardOperationsProvider>
       <AccessWatcher
@@ -175,101 +275,20 @@ export default async function DashboardLayout({ children }: { children: React.Re
           ),
         }}
       >
-        <DashboardShell
-          userName={session.name}
-          tenantRole={session.tenantRole}
-          stores={storesPage.items}
-          activeStore={activeStore}
-          activeStoreUrl={activeStore ? getStorefrontUrl(activeStore.slug) : null}
-          activeStoreTimeZone={activeContext?.store.timeZone ?? null}
-          initialNowIso={new Date().toISOString()}
-          storeStatus={
-            activeContext && availability
-              ? {
-                  storeId: activeContext.store.id,
-                  status: activeContext.store.status,
-                  configurationVersion: activeContext.store.configurationVersion,
-                  state: availability.state,
-                  schedulingEnabled: availability.schedulingEnabled,
-                  reason: availability.reason,
-                  canChange: hasTenantPermission(access, Permission.CHANGE_STORE_STATUS),
-                }
-              : null
-          }
-          lockedNav={
-            activeContext && session.tenantRole === 'OWNER'
-              ? lockedNavFor(activeContext.store.entitlement)
-              : undefined
-          }
-          canViewOrders={Boolean(
-            activeStore && hasTenantPermission(access, Permission.VIEW_ORDERS),
+        <QueryProvider>
+          {activeContext && areStoreNotificationsEnabled() ? (
+            <NotificationsProvider
+              key={activeContext.store.id}
+              storeId={activeContext.store.id}
+              timeZone={activeContext.store.timeZone}
+              authorizationScope={tenantAccessScope(session.userId, access)}
+            >
+              {shell}
+            </NotificationsProvider>
+          ) : (
+            shell
           )}
-          canViewCoupons={hasTenantPermission(access, Permission.VIEW_COUPONS)}
-          canOperatePos={Boolean(
-            activeContext?.store.entitlement?.posEnabled &&
-            hasTenantPermission(access, Permission.OPERATE_POS),
-          )}
-          canViewOffers={Boolean(
-            activeContext?.store.entitlement?.combosPromotionsEnabled &&
-            hasTenantPermission(access, Permission.VIEW_OFFERS),
-          )}
-          canViewKds={Boolean(
-            activeContext?.store.entitlement?.kdsEnabled &&
-            hasTenantPermission(access, Permission.OPERATE_KITCHEN),
-          )}
-          canViewDiningRoom={
-            diningRoomIncluded && hasTenantPermission(access, Permission.VIEW_DINING_ROOM)
-          }
-          canViewReports={Boolean(
-            activeContext?.store.entitlement?.advancedReportsEnabled &&
-            hasTenantPermission(access, Permission.VIEW_REPORTS),
-          )}
-          canCloseDay={canCloseDay}
-          canUseAssistant={Boolean(
-            activeStore &&
-            hasTenantPermission(access, Permission.VIEW_BASIC_REPORTS) &&
-            isAiAvailable(),
-          )}
-          canViewCustomers={Boolean(
-            activeContext &&
-            isCustomerListIncluded(activeContext.store.entitlement ?? {}) &&
-            hasTenantPermission(access, Permission.VIEW_CUSTOMERS),
-          )}
-          canViewLoyalty={Boolean(
-            activeContext?.store.entitlement?.loyaltyEnabled &&
-            hasTenantPermission(access, Permission.VIEW_LOYALTY),
-          )}
-          merchantPush={
-            activeStore &&
-            String(process.env.MERCHANT_WEB_PUSH_ENABLED) === 'true' &&
-            process.env.WEB_PUSH_VAPID_PUBLIC_KEY &&
-            hasTenantPermission(access, Permission.VIEW_ORDERS) &&
-            hasTenantPermission(access, Permission.VIEW_ORDER_DETAILS)
-              ? {
-                  publicVapidKey: process.env.WEB_PUSH_VAPID_PUBLIC_KEY,
-                  storeId: activeStore.id,
-                  storeName: activeStore.name,
-                }
-              : undefined
-          }
-        >
-          <QueryProvider>
-            {activeStore && session.tenantRole === 'OWNER' ? (
-              <Suspense fallback={null}>
-                <OwnerBillingNotice storeId={activeStore.id} />
-              </Suspense>
-            ) : null}
-            {activeStore &&
-            isStoreFeatureAvailable(activeContext?.store.entitlement ?? {}, 'orderPrinting') &&
-            hasTenantPermission(access, Permission.VIEW_ORDER_DETAILS) ? (
-              <AutoPrintAgent key={activeStore.id} storeId={activeStore.id} />
-            ) : null}
-            <Suspense fallback={null}>
-              <SetupStepBar storeId={activeStore?.id ?? null} />
-            </Suspense>
-            {children}
-          </QueryProvider>
-        </DashboardShell>
+        </QueryProvider>
       </AiScopeProvider>
     </DashboardOperationsProvider>
   );

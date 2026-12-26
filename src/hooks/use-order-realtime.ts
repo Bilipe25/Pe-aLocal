@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useEffectEvent, useState } from 'react';
-import type { Channel } from 'pusher-js';
 
-import { CATALOG_STOCK_UPDATED_EVENT, privateStoreChannel } from '@/lib/pusher/channels';
+import { CATALOG_STOCK_UPDATED_EVENT } from '@/lib/pusher/channels';
 import { getPusherClient, isPusherConfigured } from '@/lib/pusher/client';
+import { subscribeStoreChannel } from '@/lib/pusher/store-channel';
 
 export type OrderRealtimeState = 'unavailable' | 'connecting' | 'connected' | 'degraded';
 
@@ -85,8 +85,7 @@ export function useOrderRealtime(
     if (!configured || !storeId) return;
 
     const client = getPusherClient();
-    const channelName = privateStoreChannel(storeId);
-    const channel: Channel = client.subscribe(channelName);
+    const { channel, release } = subscribeStoreChannel(storeId);
     let active = true;
     let subscribed = channel.subscribed;
     let everSubscribed = channel.subscribed;
@@ -202,7 +201,7 @@ export function useOrderRealtime(
       channel.unbind('dining-room-updated', onDiningRoomUpdated);
       channel.unbind(CATALOG_STOCK_UPDATED_EVENT, onCatalogStockUpdated);
       client.connection.unbind('state_change', onConnectionChange);
-      client.unsubscribe(channelName);
+      release();
     };
   }, [configured, storeId]);
 

@@ -9,6 +9,10 @@ import { requireActiveStoreContext } from '@/server/services/store-context.servi
 import type { DayActor } from '@/server/services/store-day-context';
 import { setDayClosingEnabled } from '@/server/services/store-day-settings.service';
 import * as storeDay from '@/server/services/store-day.service';
+import {
+  notifyAfterCommit,
+  syncClosingNotifications,
+} from '@/server/services/store-notification-sources.service';
 import type {
   ClosedDayDto,
   CloseDayResult,
@@ -71,7 +75,16 @@ export async function undoCashMovementAction(input: unknown): Promise<ActionResu
 
 export async function closeStoreDayAction(input: unknown): Promise<ActionResult<CloseDayResult>> {
   const result = await run(Permission.CLOSE_STORE_DAY, schemas.closeSchema, input, (actor, data) =>
-    storeDay.closeStoreDay(actor, data),
+    storeDay.closeStoreDay(actor, data).then(async (closed) => {
+      if (closed.status !== 'CHANGED') {
+        const { tenantId, storeId } = actor;
+        await notifyAfterCommit(async (db) => {
+          const notice = await storeDay.getStoreDayNotice({ tenantId, storeId });
+          return syncClosingNotifications(db, { tenantId, storeId }, notice?.forgotten ?? []);
+        });
+      }
+      return closed;
+    }),
   );
   if (result.success && result.data.status !== 'CHANGED') revalidatePath('/dashboard');
   return result;

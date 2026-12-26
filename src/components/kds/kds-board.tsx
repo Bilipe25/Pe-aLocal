@@ -71,6 +71,7 @@ import { useDeviceFlag } from '@/hooks/use-device-flag';
 import { useDeviceTheme } from '@/hooks/use-device-theme';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { useOrderNotificationSound } from '@/hooks/use-order-notification-sound';
+import { NotificationBell } from '@/features/notifications/components/notification-bell';
 import { useOrderRealtime, type OrderRealtimeState } from '@/hooks/use-order-realtime';
 import { useScreenWakeLock } from '@/hooks/use-screen-wake-lock';
 import { invalidateOperationalOrderData } from '@/lib/query/invalidation';
@@ -459,6 +460,7 @@ export function KdsBoard({
           </p>
 
           <div className="kds-global-actions">
+            <NotificationBell tone="kitchen" />
             <InstallAppButton
               appName="Cozinha"
               appearance="dark"

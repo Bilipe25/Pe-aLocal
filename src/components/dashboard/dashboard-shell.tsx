@@ -50,6 +50,8 @@ import { AiMark } from '@/features/ai/components/ai-mark';
 
 import { StoreSwitcher, type StoreSwitcherItem } from '@/components/dashboard/store-switcher';
 import { Button } from '@/components/ui/button';
+import { NotificationBell } from '@/features/notifications/components/notification-bell';
+import { useNotifications } from '@/features/notifications/components/notifications-provider';
 import { StoreShareCard } from '@/features/stores/components/store-share-card';
 import { cn, getInitials } from '@/lib/utils';
 import type { TenantRole } from '@/server/permissions';
@@ -768,6 +770,7 @@ export function DashboardShell({
   const isKdsWorkspace = pathname.startsWith('/dashboard/kds');
   const isPosWorkspace = pathname.startsWith('/dashboard/pos');
   const operations = useDashboardOperations();
+  const hasNotifications = useNotifications() !== null;
   const trimmedSearch = operations.search.trim();
   const hasActiveSearch = /^#?\d+$/.test(trimmedSearch) || trimmedSearch.length >= 2;
   const newOrderCount = useNewOrderBadge(canViewOrders && !isKdsWorkspace, pathname);
@@ -1056,6 +1059,7 @@ export function DashboardShell({
                 ) : null}
               </Button>
             ) : null}
+            <NotificationBell />
             {activeStoreUrl && !isOrdersWorkspace ? (
               <Button asChild variant="ghost" size="icon">
                 <a
@@ -1234,26 +1238,29 @@ export function DashboardShell({
             )}
             {isOrdersWorkspace && (
               <>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label={
-                    operations.recentOrderCount > 0
-                      ? `Abrir pedido mais recente, ${operations.recentOrderCount} novo(s)`
-                      : 'Nenhum pedido novo nesta sessão'
-                  }
-                  disabled={!operations.onOpenLatestOrder || operations.recentOrderCount === 0}
-                  onClick={() => operations.onOpenLatestOrder?.()}
-                  className="relative"
-                >
-                  <Bell aria-hidden="true" />
-                  {operations.recentOrderCount > 0 && (
-                    <span className="bg-brand-600 absolute -top-0.5 -right-0.5 min-w-4 rounded-full px-1 font-mono text-[0.625rem] leading-4 text-white">
-                      {Math.min(operations.recentOrderCount, 9)}
-                    </span>
-                  )}
-                </Button>
+                {/* A central de notificações substitui este atalho. */}
+                {hasNotifications ? null : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={
+                      operations.recentOrderCount > 0
+                        ? `Abrir pedido mais recente, ${operations.recentOrderCount} novo(s)`
+                        : 'Nenhum pedido novo nesta sessão'
+                    }
+                    disabled={!operations.onOpenLatestOrder || operations.recentOrderCount === 0}
+                    onClick={() => operations.onOpenLatestOrder?.()}
+                    className="relative"
+                  >
+                    <Bell aria-hidden="true" />
+                    {operations.recentOrderCount > 0 && (
+                      <span className="bg-brand-600 absolute -top-0.5 -right-0.5 min-w-4 rounded-full px-1 font-mono text-[0.625rem] leading-4 text-white">
+                        {Math.min(operations.recentOrderCount, 9)}
+                      </span>
+                    )}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="ghost"
@@ -1292,6 +1299,7 @@ export function DashboardShell({
                 </span>
               </>
             )}
+            <NotificationBell />
             <AccountMenu
               userName={userName}
               tenantRole={tenantRole}

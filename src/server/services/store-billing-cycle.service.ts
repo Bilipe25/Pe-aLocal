@@ -3,7 +3,8 @@ import 'server-only';
 import type { Prisma } from '@prisma/client';
 
 import {
-  billingNoticeCopy,
+  billingPushCopy,
+  NOTICE_HOURS,
   overdueNoticeWindow,
   trialNoticeWindow,
   type BillingNoticeKind,
@@ -35,6 +36,8 @@ import {
   type BillingNoticeEventType,
   type StoreScope,
 } from '@/server/services/store-billing-transaction';
+import { getPushPreferences } from '@/server/services/notification-preferences.service';
+import { areStoreNotificationsEnabled } from '@/server/services/store-notification.service';
 import { isStoreStaffPushAssociationAuthorized } from '@/server/services/store-staff-push-access';
 import { revokeWebPushSubscription } from '@/server/services/web-push-revocation.service';
 import {
@@ -55,7 +58,6 @@ const INVOICE_BATCH = 50;
 const NOTICE_BATCH = 20;
 const CANDIDATE_LIMIT = 500;
 /** Ninguém é acordado por uma cobrança. */
-const NOTICE_HOURS = { from: '09:00', until: '21:00' };
 const NOT_FOUND_WINDOW_MS = 24 * 60 * 60_000;
 
 type Settings = Awaited<ReturnType<typeof getBillingSettings>>;
@@ -338,9 +340,12 @@ async function sendToOwner(
       )
       .map((association) => [association.webPushSubscriptionId, association]),
   );
-  const copy = billingNoticeCopy(notice.kind, { ...notice, today });
+  const copy = billingPushCopy(notice.kind, { ...notice, today });
   let sent = 0;
   for (const association of byDevice.values()) {
+    if (areStoreNotificationsEnabled() && !(await getPushPreferences(association, db)).billing) {
+      continue;
+    }
     const { subscription } = association;
     const notification = buildMerchantBillingNotification({
       origin: subscription.origin,
@@ -388,8 +393,13 @@ async function sendNotices(
   const { time } = storeLocalDateTime(now, BILLING_TIME_ZONE);
   const daytime = time >= NOTICE_HOURS.from && time < NOTICE_HOURS.until;
   // Em sequência e do mais urgente ao menos urgente: o lote é curto.
-  const candidates = await findPaymentNotFoundNotices(now);
-  if (daytime) {
+  // Com a central ligada, a fatura e o teste já tocam pelo aviso do sininho; a pausa de
+  // amanhã não está lá e continua saindo por aqui.
+  const inCenter = areStoreNotificationsEnabled();
+  const candidates = inCenter ? [] : await findPaymentNotFoundNotices(now);
+  if (daytime && inCenter) {
+    candidates.push(...(await findPauseNotices(settings, today)));
+  } else if (daytime) {
     candidates.push(
       ...(await findPauseNotices(settings, today)),
       ...(await findInvoiceNotices(today)),

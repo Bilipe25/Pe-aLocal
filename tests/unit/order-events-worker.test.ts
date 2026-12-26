@@ -28,6 +28,10 @@ const mocks = vi.hoisted(() => ({
   revokeExpiredWebPushSubscriptions: vi.fn(),
   readWebPushSenderConfig: vi.fn(),
   runStoreBillingCycle: vi.fn(),
+  runNotificationPushes: vi.fn(),
+  runStoreNotificationSweep: vi.fn(),
+  notifyStoresAboutStoppedPrinting: vi.fn(),
+  sendWebPushNotification: vi.fn(),
 }));
 
 vi.mock('@/server/database/factory', () => ({
@@ -82,6 +86,17 @@ vi.mock('@/server/services/web-push-revocation.service', () => ({
 }));
 vi.mock('@/server/services/web-push-sender', () => ({
   readWebPushSenderConfig: mocks.readWebPushSenderConfig,
+  sendWebPushNotification: mocks.sendWebPushNotification,
+  webPushFailure: () => ({ message: 'push_http_410' }),
+}));
+vi.mock('@/server/services/store-notification-push.service', () => ({
+  runNotificationPushes: mocks.runNotificationPushes,
+}));
+vi.mock('@/server/services/store-notification-sweep.service', () => ({
+  runStoreNotificationSweep: mocks.runStoreNotificationSweep,
+}));
+vi.mock('@/server/services/printing-stopped-push.service', () => ({
+  notifyStoresAboutStoppedPrinting: mocks.notifyStoresAboutStoppedPrinting,
 }));
 vi.mock('@/server/services/store-billing-cycle.service', () => ({
   runStoreBillingCycle: mocks.runStoreBillingCycle,
@@ -448,5 +463,58 @@ describe('order events worker', () => {
     expect(mocks.runStoreBillingCycle).toHaveBeenCalledOnce();
     expect(mocks.reconcileOrderOperationalSlaAlerts).toHaveBeenCalled();
     expect(mocks.disconnect).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['true', 1, 0],
+    ['false', 0, 1],
+  ])('central %s: um só caminho avisa no celular', async (enabled, center, old) => {
+    mocks.readWebPushSenderConfig.mockReturnValue({ publicKey: 'a' });
+    mocks.notifyStoresAboutStoppedPrinting.mockResolvedValue({ notified: 0 });
+    const env = {
+      ...environment(),
+      MERCHANT_WEB_PUSH_ENABLED: 'true',
+      STORE_NOTIFICATIONS_ENABLED: enabled,
+    };
+    await worker.scheduled({ scheduledTime: Date.UTC(2026, 6, 31, 9, 17) } as never, env as never);
+    expect(mocks.runNotificationPushes).toHaveBeenCalledTimes(center);
+    expect(mocks.processPendingOrderOperationalSlaDeliveries).toHaveBeenCalledTimes(old);
+    expect(mocks.notifyStoresAboutStoppedPrinting).toHaveBeenCalledTimes(old);
+    // O primeiro aviso do pedido continua pela fila dos pedidos.
+    expect(mocks.processPendingStoreWebPushDeliveries).toHaveBeenCalled();
+  });
+
+  it('a prévia do Super Admin vai só ao aparelho enviado, sem tocar no banco', async () => {
+    const env = { ...environment(), MERCHANT_WEB_PUSH_ENABLED: 'true' };
+    const post = (body: unknown) =>
+      worker.fetch(
+        new Request('https://order-events.internal/internal/announcement-push/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }) as never,
+        env as never,
+        {} as never,
+      );
+    const subscription = {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/aparelho',
+      expirationTime: null,
+      keys: {
+        p256dh: Buffer.concat([Buffer.from([4]), Buffer.alloc(64)]).toString('base64url'),
+        auth: Buffer.alloc(16).toString('base64url'),
+      },
+    };
+    const input = { origin: 'https://painel.test', subscription, title: 'Teste: Oi', body: 'Olá' };
+    mocks.readWebPushSenderConfig.mockReturnValue({ publicKey: 'a' });
+    expect((await post(input)).status).toBe(200);
+    expect(mocks.sendWebPushNotification).toHaveBeenCalledOnce();
+    expect(mocks.sendWebPushNotification.mock.calls[0]![1]).toMatchObject({
+      endpoint: subscription.endpoint,
+      payload: { notification: { title: 'Teste: Oi', body: 'Olá' } },
+    });
+    expect((await post({ ...input, title: '' })).status).toBe(400);
+    mocks.sendWebPushNotification.mockRejectedValueOnce(new Error('x'));
+    expect((await post(input)).status).toBe(422);
+    expect(mocks.createDatabaseClient).not.toHaveBeenCalled();
   });
 });
