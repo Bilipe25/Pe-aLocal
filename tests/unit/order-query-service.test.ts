@@ -767,6 +767,7 @@ describe('OrderQueryService', () => {
       cancellationNote: null,
       cancelledAt: null,
       items: [],
+      store: { closingSettings: null },
       payment: {
         id: 'payment-a',
         method: 'CASH',
@@ -800,6 +801,7 @@ describe('OrderQueryService', () => {
     expect(result.allowedActions.confirmPayment).toBe(true);
     expect(result.allowedActions.markPaymentFailed).toBe(false);
     expect(result.allowedActions.refundPayment).toBe(false);
+    expect(result.allowedActions.askRefundMethod).toBe(false);
     expect(result.recentPaymentHistory).toEqual([
       expect.objectContaining({
         action: 'PENDING_CUSTOMER_REPORTED_PAID',

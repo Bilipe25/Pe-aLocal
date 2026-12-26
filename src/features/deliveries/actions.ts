@@ -46,11 +46,13 @@ export async function runCourier(input: Request) {
     if (!parsed.success) throw new BusinessRuleError('Confira os dados e os valores informados.');
     const { storeId, body: b } = parsed.data;
     const permission =
-      b.kind === 'configure' || b.kind === 'settle' || b.kind === 'adjust' || b.kind === 'openFor'
+      b.kind === 'configure'
         ? Permission.MANAGE_TEAM
-        : b.kind === 'resolve'
-          ? Permission.UPDATE_ORDER_STATUS
-          : Permission.DELIVER_ORDERS;
+        : b.kind === 'settle' || b.kind === 'adjust' || b.kind === 'openFor'
+          ? Permission.SETTLE_COURIERS
+          : b.kind === 'resolve'
+            ? Permission.UPDATE_ORDER_STATUS
+            : Permission.DELIVER_ORDERS;
     const session =
       permission === Permission.DELIVER_ORDERS
         ? await requirePermission(permission)

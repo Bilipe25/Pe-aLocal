@@ -163,6 +163,8 @@ export interface OrderAllowedActionsDTO {
   markPaymentFailed: boolean;
   retryPayment: boolean;
   refundPayment: boolean;
+  /** Loja com o Fechamento do dia: pergunta como o dinheiro voltou. */
+  askRefundMethod?: boolean;
   undo: boolean;
   viewCustomerContact: boolean;
   viewPaymentDetails: boolean;

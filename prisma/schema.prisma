@@ -895,6 +895,8 @@ model Store {
   customerReturnRecipients       CustomerReturnCampaignRecipient[]
   customerReturnOrders           CustomerReturnCampaignOrder[]
   communicationPreferences       ConsumerCommunicationPreference[]
+  closingSettings                StoreClosingSettings?
+  days                           StoreDay[]
 
   @@unique([id, tenantId])
   @@index([tenantId])
@@ -3271,6 +3273,10 @@ model Payment {
   refundReasonCode  String?           @db.VarChar(64)
   refundNote        String?           @db.VarChar(500)
   refundAmount      Int?
+  /// Como o dinheiro voltou ao cliente; nulo = pela mesma forma do pagamento.
+  refundMethod      PaymentMethodType?
+  /// Quitado pela conta dividida da mesa: o valor recebido está em `dining_session_payments`.
+  splitSettled      Boolean           @default(false)
   notes             String?
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
@@ -3281,6 +3287,8 @@ model Payment {
 
   @@unique([id, orderId])
   @@index([status])
+  @@index([paidAt])
+  @@index([refundedAt])
   @@map("payments")
 }
 
@@ -4149,4 +4157,106 @@ model CourierEvent {
   createdAt DateTime @default(now())
   @@index([storeId,createdAt])
   @@index([orderId])
+}
+
+/// Fechamento do dia: chave por loja, desligada por padrão.
+model StoreClosingSettings {
+  storeId   String    @id
+  tenantId  String
+  enabled   Boolean   @default(false)
+  enabledAt DateTime?
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+  @@map("store_closing_settings")
+}
+
+/// Um dia da loja. Depois de fechado não muda: correção é ajuste.
+model StoreDay {
+  id            String    @id @default(uuid())
+  tenantId      String
+  storeId       String
+  /// Dia de funcionamento (AAAA-MM-DD): a venda da 1h é do dia que abriu antes.
+  date          String    @db.VarChar(10)
+  startsAt      DateTime
+  openingCents  Int?
+  openingById   String?
+  openingAt     DateTime?
+  endsAt        DateTime?
+  closedAt      DateTime?
+  closedById    String?
+  totalCents    Int?
+  expectedCents Int?
+  countedCents  Int?
+  note          String?   @db.VarChar(500)
+  /// Resumo como estava na hora de fechar.
+  snapshot      Json?
+  createdAt     DateTime  @default(now())
+
+  store       Store                @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  lines       StoreDayLine[]
+  movements   StoreCashMovement[]
+  adjustments StoreDayAdjustment[]
+
+  @@unique([storeId, date])
+  @@index([tenantId])
+  @@map("store_days")
+}
+
+/// O que entrou na conta do dia fechado. A mesma origem nunca entra em dois dias.
+model StoreDayLine {
+  id           String  @id @default(uuid())
+  dayId        String
+  storeId      String
+  source       String  @db.VarChar(24)
+  sourceId     String
+  form         String? @db.VarChar(8)
+  amountCents  Int
+  courierCents Int     @default(0)
+  refunded     Boolean @default(false)
+
+  day StoreDay @relation(fields: [dayId], references: [id], onDelete: Restrict)
+
+  @@unique([storeId, source, sourceId])
+  @@index([dayId, source])
+  @@map("store_day_lines")
+}
+
+/// Retirada ou entrada no caixa. Definitiva: desfazer lança o inverso.
+model StoreCashMovement {
+  /// Criado na tela: o toque repetido não lança duas vezes.
+  id          String   @id
+  dayId       String
+  storeId     String
+  direction   String   @db.VarChar(3)
+  amountCents Int
+  reason      String   @db.VarChar(200)
+  /// Turno do entregador pago por esta retirada.
+  shiftId     String?
+  reversesId  String?  @unique
+  createdById String
+  createdAt   DateTime @default(now())
+
+  day StoreDay @relation(fields: [dayId], references: [id], onDelete: Restrict)
+
+  @@index([dayId, createdAt])
+  @@index([shiftId])
+  @@map("store_cash_movements")
+}
+
+/// Correção manual de um dia fechado, com motivo.
+model StoreDayAdjustment {
+  id          String   @id
+  dayId       String
+  target      String   @db.VarChar(8)
+  amountCents Int
+  reason      String   @db.VarChar(200)
+  createdById String
+  createdAt   DateTime @default(now())
+
+  day StoreDay @relation(fields: [dayId], references: [id], onDelete: Restrict)
+
+  @@index([dayId, createdAt])
+  @@map("store_day_adjustments")
 }

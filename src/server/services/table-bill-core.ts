@@ -268,6 +268,8 @@ export async function settleTableOrders(
       });
       await tx.payment.update({ where: { orderId: order.id }, data: { method } });
     }
+    // O método do pedido é aproximado: o Fechamento lê os pagamentos por pessoa.
+    await tx.payment.update({ where: { orderId: order.id }, data: { splitSettled: true } });
     results.push(
       await confirmManualPaymentInTransaction(tx, context, {
         orderId: order.id,
