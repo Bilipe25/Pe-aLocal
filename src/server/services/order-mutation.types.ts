@@ -9,6 +9,9 @@ export interface OrderMutationContext {
   canRefundPayment: boolean;
   /** Limita a mudança aos pedidos que estão no nome deste entregador. */
   onlyCourierId?: string;
+  pendingId?: string;
+  originalMethod?: import('@prisma/client').PaymentMethodType;
+  cashHolder?: 'courier' | 'store';
   /** Pedido do garçom: só vale se entrar neste atendimento da mesa. */
   expectedDiningSessionId?: string;
 }

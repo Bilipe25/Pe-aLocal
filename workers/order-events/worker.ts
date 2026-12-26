@@ -1,3 +1,4 @@
+import { finalizeDue } from '../../src/server/services/courier-completion';
 import type { PrismaClient } from '@prisma/client';
 
 import {
@@ -433,6 +434,11 @@ export default {
       env.MERCADO_PAGO_RECONCILIATION_ENABLED === 'true' || env.MERCADO_PAGO_ENABLED === 'true';
     const db = database(env);
     try {
+      try {
+        await finalizeDue(db);
+      } catch (e) {
+        console.error('[COURIER_FINALIZE]', e instanceof Error ? e.name : 'unknown');
+      }
       try {
         const loyalty = await queueExpiringLoyaltyNotifications(db);
         if (loyalty.queued > 0) console.info('[LOYALTY_EXPIRING_EVENTS_QUEUED]', loyalty);

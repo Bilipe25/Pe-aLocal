@@ -4048,3 +4048,99 @@ model AiFeedback {
   @@index([createdAt])
   @@map("ai_feedback")
 }
+
+// Operação de rua. Ausência de configuração mantém o fluxo anterior.
+model CourierProgram {
+  storeId String @id
+  tenantId String
+  enabled Boolean @default(false)
+  fee Int?
+  links CourierLink[]
+  @@index([tenantId])
+}
+
+model CourierLink {
+  storeId String
+  userId String
+  program CourierProgram @relation(fields: [storeId], references: [storeId])
+  @@id([storeId,userId])
+  @@index([userId])
+}
+
+model CourierShift {
+  id String @id @default(uuid())
+  tenantId String
+  storeId String
+  userId String
+  initial Int
+  openedBy String
+  startedAt DateTime @default(now())
+  requestedAt DateTime?
+  closedAt DateTime?
+  stops CourierStop[]
+  receipts CourierReceipt[]
+  entries CourierSettlement[]
+  @@index([tenantId,storeId,closedAt])
+  @@index([userId,closedAt])
+}
+
+// Uma linha por pedido, inclusive na troca de responsável. Tentativas ficam no histórico.
+model CourierStop {
+  orderId String @id
+  shiftId String
+  shift CourierShift @relation(fields: [shiftId], references:[id])
+  assignedAt DateTime @default(now())
+  position Int @default(0)
+  arrivedAt DateTime?
+  issue String?
+  note String?
+  pendingId String? @unique
+  dueAt DateTime?
+  expectedVersion Int?
+  method PaymentMethodType?
+  tendered Int?
+  fee Int?
+  @@index([shiftId])
+  @@index([dueAt])
+}
+
+model CourierReceipt {
+  orderId String @id
+  shiftId String
+  shift CourierShift @relation(fields:[shiftId], references:[id])
+  actor String
+  original PaymentMethodType
+  method PaymentMethodType?
+  total Int
+  tendered Int?
+  returned Int?
+  cash Int
+  fee Int?
+  createdAt DateTime @default(now())
+  @@index([shiftId,createdAt])
+}
+
+model CourierSettlement {
+  id String @id @default(uuid())
+  shiftId String
+  shift CourierShift @relation(fields:[shiftId], references:[id])
+  actor String
+  expected Int?
+  amount Int
+  note String?
+  createdAt DateTime @default(now())
+  @@index([shiftId,createdAt])
+}
+
+model CourierEvent {
+  id String @id @default(uuid())
+  tenantId String
+  storeId String
+  actor String
+  kind String
+  orderId String?
+  payload Json
+  createdAt DateTime @default(now())
+  @@index([storeId,createdAt])
+  @@index([orderId])
+}

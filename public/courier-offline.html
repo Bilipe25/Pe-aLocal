@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Entregas sem internet</title>
+    <style>
+      body {
+        font: 1rem/1.45 system-ui;
+        color: #211c17;
+        background: #f6f3ee;
+        max-width: 34rem;
+        margin: auto;
+        padding: 1rem;
+        overflow-wrap: anywhere;
+      }
+      article {
+        background: white;
+        padding: 1rem;
+        margin: 1rem 0;
+        border-radius: 1rem;
+      }
+      button,
+      select,
+      input,
+      textarea,
+      a {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 50px;
+        border-radius: 12px;
+        padding: 0.7rem;
+        font: inherit;
+        margin: 0.6rem 0;
+        border: 1px solid #c5bfb7;
+        background: white;
+        color: inherit;
+      }
+      button,
+      a {
+        text-align: center;
+        background: #196b42;
+        color: white;
+        font-weight: bold;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      summary {
+        padding: 1rem 0;
+        font-weight: bold;
+      }
+      h1 {
+        font: bold 1.7rem Georgia;
+      }
+    </style>
+    <script defer src="/courier-offline.js"></script>
+  </head>
+  <body>
+    <h1>Entregas · Sem internet</h1>
+    <p role="status">
+      Aguardando internet. Mantenha esta tela aberta para enviar suas ações quando o sinal voltar.
+    </p>
+    <main></main>
+    <a href="/dashboard/deliveries">Tentar reconectar</a>
+  </body>
+</html>

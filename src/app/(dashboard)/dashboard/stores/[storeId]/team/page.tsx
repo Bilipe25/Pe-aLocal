@@ -1,3 +1,4 @@
+import { CourierOffice } from '@/features/deliveries/components/courier-office';
 import { PageHeader } from '@/components/shared/page-header';
 import { loadStorePageData } from '@/features/stores/page-access';
 import { TeamDirectory } from '@/features/team/components/team-directory';
@@ -26,10 +27,11 @@ export default async function StoreTeamPage({ params }: { params: Promise<{ stor
       <PageHeader
         title="Equipe"
         description={
-          storeCount > 1 ? `${summary}. O acesso vale para todas as suas lojas.` : summary
+          storeCount > 1 ? `${summary}. Confira os vínculos de entrega por loja.` : summary
         }
         backHref={`/dashboard/stores/${storeId}`}
       />
+      <CourierOffice storeId={storeId} />
       <TeamDirectory tenantId={tenantId} team={team} now={new Date()} timeZone={timeZone} />
     </div>
   );

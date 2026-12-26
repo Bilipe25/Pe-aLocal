@@ -1,5 +1,6 @@
 'use client';
 
+import { useCashHolder } from '@/features/deliveries/components/cash-holder';
 import { useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -72,6 +73,7 @@ export function OrderCardPrimaryAction({
   onStatusChanged?: (orderId: string, status: OrderQueueItemDTO['status']) => void;
   onOrderChanged?: (orderId: string) => void;
 }) {
+  const cash = useCashHolder();
   const [loading, setLoading] = useState(false);
   const queryClient = useQueryClient();
   const action = order.nextActionLabel
@@ -82,7 +84,7 @@ export function OrderCardPrimaryAction({
         paymentStatus: order.paymentStatus,
       })
     : null;
-  const mutation = action ? ACTIONS[action] : null;
+  const mutation = action === 'COMPLETE_DELIVERY' ? cash.complete : action ? ACTIONS[action] : null;
   const dispatching = action === 'DISPATCH_FOR_DELIVERY';
   const { couriers, loadCouriers } = useCouriers(storeId, dispatching);
   const [choosingCourier, setChoosingCourier] = useState(false);
@@ -241,18 +243,22 @@ export function OrderCardPrimaryAction({
   const paymentCopy = action === 'CONFIRM_PAYMENT' ? paymentConfirmationCopy(order) : null;
 
   return (
-    <ConfirmDialog
-      title={paymentCopy ? paymentCopy.title : 'Concluir este pedido?'}
-      description={
-        paymentCopy
-          ? paymentCopy.description
-          : collection
-            ? describePaymentCollectionOnCompletion(collection)
-            : 'Confirme somente depois da entrega ou retirada pelo cliente.'
-      }
-      confirmLabel={paymentCopy ? paymentCopy.confirmLabel : 'Concluir pedido'}
-      onConfirm={() => execute()}
-      trigger={button}
-    />
+    <>
+      {' '}
+      {cash.dialog}
+      <ConfirmDialog
+        title={paymentCopy ? paymentCopy.title : 'Concluir este pedido?'}
+        description={
+          paymentCopy
+            ? paymentCopy.description
+            : collection
+              ? describePaymentCollectionOnCompletion(collection)
+              : 'Confirme somente depois da entrega ou retirada pelo cliente.'
+        }
+        confirmLabel={paymentCopy ? paymentCopy.confirmLabel : 'Concluir pedido'}
+        onConfirm={() => execute()}
+        trigger={button}
+      />
+    </>
   );
 }

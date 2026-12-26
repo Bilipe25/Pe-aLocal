@@ -1,4 +1,5 @@
 import 'server-only';
+import { lockStore, program } from './courier-ledger';
 
 import type {
   AuditAction,
@@ -340,6 +341,18 @@ export async function confirmManualPaymentInTransaction(
     throw new AuthorizationError('Seu perfil não possui permissão para confirmar pagamentos.');
   }
   const order = await getScopedOrder(tx, context, input.orderId);
+  if (
+    order.modality === 'DELIVERY' &&
+    order.status === 'OUT_FOR_DELIVERY' &&
+    !context.pendingId &&
+    (await program(tx, context))
+  ) {
+    await lockStore(tx, context);
+    const stop = await tx.courierStop.findUnique({ where: { orderId: order.id } });
+    if (stop?.pendingId) throw new BusinessRuleError('Aguarde a confirmação da entrega.');
+    if (stop && order.paymentMethod === 'CASH')
+      throw new BusinessRuleError('Conclua a entrega para indicar com quem ficou o dinheiro.');
+  }
   if (order.status === 'CANCELLED') {
     throw new BusinessRuleError('Um pedido cancelado não pode ser marcado como pago.');
   }
