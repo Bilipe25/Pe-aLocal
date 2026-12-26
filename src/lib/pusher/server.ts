@@ -203,8 +203,11 @@ async function notifyTeamMember(tenantId: string, userId: string, event: string)
   }
 }
 
-/** Um adicional acabou ou voltou: painel, cozinha, PDV e garçom recarregam o que mostram. */
-export async function triggerCatalogStockUpdated(storeId: string) {
+/** Um adicional ou o prazo mudou: painel, cozinha, PDV e garçom recarregam o que mostram. */
+export async function triggerCatalogStockUpdated(
+  storeId: string,
+  reason: 'OPTION_STOCK_CHANGED' | 'EXTRA_PREP_CHANGED' = 'OPTION_STOCK_CHANGED',
+) {
   if (!isPusherServerConfigured()) return;
   try {
     await getPusherHttpClient().trigger(eventChannels(storeId), CATALOG_STOCK_UPDATED_EVENT, {
@@ -212,7 +215,7 @@ export async function triggerCatalogStockUpdated(storeId: string) {
       schemaVersion: 1,
       storeId,
       entity: 'CATALOG',
-      reason: 'OPTION_STOCK_CHANGED',
+      reason,
       timestamp: Date.now(),
     });
   } catch (error) {

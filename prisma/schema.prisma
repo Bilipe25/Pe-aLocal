@@ -923,6 +923,9 @@ model StoreSettings {
   estimatedTime           String  @default("30-50 min")
   estimatedTimeMinMinutes Int     @default(30)
   estimatedTimeMaxMinutes Int     @default(50)
+  /// "Mais tempo": minutos somados ao prazo até `extraPrepUntil`. Vazios no normal.
+  extraPrepMinutes        Int?
+  extraPrepUntil          DateTime?
   deliveryEnabled         Boolean @default(true)
   pickupEnabled           Boolean @default(true)
 
@@ -2550,6 +2553,9 @@ model Order {
   deliveryReference        String?       @db.VarChar(200)
   promisedFulfillmentMinAt DateTime?
   promisedFulfillmentMaxAt DateTime?
+  /// Prazo mostrado ao cliente no envio; nulos em agendados e pedidos antigos.
+  promisedMinMinutes       Int?
+  promisedMaxMinutes       Int?
   operationalStartedAt     DateTime?
   // Início do horário agendado pelo cliente; null para pedidos imediatos.
   scheduledFor             DateTime?

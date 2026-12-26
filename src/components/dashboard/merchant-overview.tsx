@@ -12,6 +12,7 @@ import {
   CirclePause,
   CirclePlay,
   CirclePlus,
+  ClockPlus,
   Clock,
   ExternalLink,
   Flame,
@@ -35,6 +36,7 @@ import { AiReviewReply } from '@/features/ai/components/ai-review-reply';
 import { setProductAvailabilityAction } from '@/features/catalog/actions';
 import { OptionStockSheet } from '@/features/catalog/components/option-stock-sheet';
 import { toggleStoreStatusAction } from '@/features/stores/actions';
+import { ExtraPrepSheet } from '@/features/stores/components/extra-prep-sheet';
 import { StoreShareCard } from '@/features/stores/components/store-share-card';
 import { formatTransition, type EffectiveStoreAvailability } from '@/features/stores/availability';
 import { useMinuteClock } from '@/hooks/use-minute-clock';
@@ -44,6 +46,7 @@ import { runOrderQuery } from '@/features/orders/query-client';
 import { orderQueryKeys } from '@/lib/query/keys/orders';
 import { getStoreLocalDate } from '@/lib/time/store-time';
 import { cn, formatCurrency } from '@/lib/utils';
+import type { ExtraPrepSummaryDto } from '@/types/extra-prep';
 import type { OptionStockSummaryDto } from '@/types/option-stock';
 import type { ActiveOrderCountsDTO, DailyOrderMetricsDTO } from '@/types/order-query';
 import type { getDashboardReviewSummary } from '@/server/services/order-review.service';
@@ -61,6 +64,8 @@ type OverviewProps = {
   soldOut: SoldOutProduct[] | null;
   canMarkOutToday?: boolean;
   outToday?: OptionStockSummaryDto | null;
+  canAddPrepTime?: boolean;
+  extraPrep?: ExtraPrepSummaryDto | null;
   reviews: Reviews | null;
   canManageAvailability: boolean;
   canOperatePos: boolean;
@@ -614,8 +619,15 @@ function ShortcutText({
 
 function Shortcuts({ data, onChanged }: { data: OverviewProps; onChanged: () => void }) {
   const [stockOpen, setStockOpen] = useState(false);
+  const [prepOpen, setPrepOpen] = useState(false);
+  const minute = useMinuteClock();
   const { storeStatus, store } = data;
   const out = data.outToday?.names ?? [];
+  // Some sozinho na hora marcada, sem esperar a página recarregar.
+  const extra =
+    data.extraPrep && Date.parse(data.extraPrep.until) > (minute || Date.parse(data.initialNow))
+      ? data.extraPrep
+      : null;
   // Pausar a loja continua só com o proprietário, na mesma janela de sempre.
   const pausable = storeStatus?.canChange && storeStatus.state !== 'ON_HOLD' ? storeStatus : null;
   const paused = pausable?.state === 'PAUSED';
@@ -647,6 +659,21 @@ function Shortcuts({ data, onChanged }: { data: OverviewProps; onChanged: () => 
     <section aria-label="Atalhos">
       <h2 className="overview-section-title mb-2.5 ml-0.5">Atalhos</h2>
       <div className="overview-shortcuts">
+        {data.canAddPrepTime && (
+          <button
+            type="button"
+            className="overview-shortcut"
+            data-active={extra ? true : undefined}
+            onClick={() => setPrepOpen(true)}
+          >
+            <ShortcutText
+              icon={ClockPlus}
+              label="Mais tempo"
+              caption={extra ? `+${extra.minutes} min` : 'Aumentar o prazo'}
+              warning={extra !== null}
+            />
+          </button>
+        )}
         {data.canMarkOutToday && (
           <button
             type="button"
@@ -695,7 +722,7 @@ function Shortcuts({ data, onChanged }: { data: OverviewProps; onChanged: () => 
           </Link>
         ))}
       </div>
-      {(paused || out.length > 0) && (
+      {(paused || extra || out.length > 0) && (
         <ul className="overview-active" aria-label="Ligado agora">
           {paused && pausable && (
             <li>
@@ -711,6 +738,21 @@ function Shortcuts({ data, onChanged }: { data: OverviewProps; onChanged: () => 
                   </button>
                 }
               />
+            </li>
+          )}
+          {extra && (
+            <li>
+              <span>
+                <strong>Preparo em {extra.range}</strong> · até{' '}
+                {formatTransition(new Date(extra.until), store.timeZone)}
+              </span>
+              <button
+                type="button"
+                aria-label="Mudar o tempo extra"
+                onClick={() => setPrepOpen(true)}
+              >
+                Mudar
+              </button>
             </li>
           )}
           {out.length > 0 && (
@@ -732,6 +774,14 @@ function Shortcuts({ data, onChanged }: { data: OverviewProps; onChanged: () => 
             </li>
           )}
         </ul>
+      )}
+      {data.canAddPrepTime && (
+        <ExtraPrepSheet
+          storeId={store.id}
+          open={prepOpen}
+          onOpenChange={setPrepOpen}
+          onChanged={onChanged}
+        />
       )}
       {data.canMarkOutToday && (
         <OptionStockSheet

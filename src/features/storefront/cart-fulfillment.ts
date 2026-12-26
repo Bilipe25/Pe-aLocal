@@ -1,3 +1,9 @@
+import {
+  activeExtraPrep,
+  currentPrepRange,
+  formatPrepRange,
+  type PrepTime,
+} from '@/domain/orders/prep-time';
 import { freeDeliveryAmount } from '@/lib/checkout/adjustment-summary';
 import type { CheckoutDraftModality } from '@/lib/checkout/checkout-draft';
 import type {
@@ -20,6 +26,8 @@ export interface CartFulfillmentOptions {
   minOrderValue: number;
   /** Ex.: "25–35 min". `null` com a loja fechada ou sem previsão cadastrada. */
   estimatedTime: string | null;
+  /** Prazo com o tempo extra, ainda sem comparar com o relógio (`withCurrentPrepTime`). */
+  prepTime?: PrepTime;
   pickupAddress: string | null;
   pickupMapHref: string | null;
   /**
@@ -49,6 +57,23 @@ interface ResolvedCartFulfillment {
   quoteZoneId: string | null;
   /** Taxa conhecida antes de o servidor responder. */
   knownFee: number;
+}
+
+/** Soma o tempo extra em vigor ao prazo da loja e ao de cada região. */
+export function withCurrentPrepTime(
+  { prepTime, ...options }: CartFulfillmentOptions,
+  now: Date | number,
+): CartFulfillmentOptions {
+  if (!prepTime || !options.estimatedTime || !activeExtraPrep(prepTime, now)) return options;
+  const label = (zoneTime?: string | null) =>
+    formatPrepRange(currentPrepRange(prepTime, now, zoneTime));
+  return {
+    ...options,
+    estimatedTime: label(),
+    deliveryZones: options.deliveryZones.map((zone) =>
+      zone.estimatedTime ? { ...zone, estimatedTime: label(zone.estimatedTime) } : zone,
+    ),
+  };
 }
 
 /** Junta a escolha guardada com o que a loja oferece agora. */

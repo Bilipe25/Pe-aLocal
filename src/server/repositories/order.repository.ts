@@ -1124,6 +1124,8 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
             onlinePayment && !quote.scheduledFor ? null : new Date(quote.promisedFulfillmentMinAt),
           promisedFulfillmentMaxAt:
             onlinePayment && !quote.scheduledFor ? null : new Date(quote.promisedFulfillmentMaxAt),
+          promisedMinMinutes: quote.scheduledFor ? null : quote.estimatedMinMinutes,
+          promisedMaxMinutes: quote.scheduledFor ? null : quote.estimatedMaxMinutes,
           operationalStartedAt: onlinePayment ? null : now,
           scheduledFor: quote.scheduledFor ? new Date(quote.scheduledFor) : null,
           subtotal: quote.subtotal,
@@ -1675,6 +1677,8 @@ export async function getOrderByPublicToken(publicToken: string) {
       dispatchedAt: true,
       promisedFulfillmentMinAt: true,
       promisedFulfillmentMaxAt: true,
+      promisedMinMinutes: true,
+      promisedMaxMinutes: true,
       updatedAt: true,
       cancellationReasonCode: true,
       notes: true,
@@ -1775,6 +1779,8 @@ export async function getOrderTrackingStateByPublicToken(publicToken: string, st
       dispatchedAt: true,
       promisedFulfillmentMinAt: true,
       promisedFulfillmentMaxAt: true,
+      promisedMinMinutes: true,
+      promisedMaxMinutes: true,
       updatedAt: true,
       cancellationReasonCode: true,
       store: {

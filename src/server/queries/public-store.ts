@@ -84,6 +84,8 @@ const publicStoreSelect = {
       estimatedTime: true,
       estimatedTimeMinMinutes: true,
       estimatedTimeMaxMinutes: true,
+      extraPrepMinutes: true,
+      extraPrepUntil: true,
       deliveryEnabled: true,
       deliveryFeeMode: true,
       deliveryFixedFee: true,

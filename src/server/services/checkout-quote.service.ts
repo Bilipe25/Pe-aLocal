@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 
 import { storeAssetUrl } from '@/features/assets/urls';
+import { currentPrepRange, toPrepTime } from '@/domain/orders/prep-time';
 import { isOfferScheduleActive } from '@/domain/offers/schedule';
 import {
   describeCategorySchedule,
@@ -508,40 +509,6 @@ export function attachAuthorizedLoyaltyBenefits(
   };
 }
 
-const DEFAULT_ESTIMATED_MIN_MINUTES = 30;
-const DEFAULT_ESTIMATED_MAX_MINUTES = 50;
-const MAX_ESTIMATED_TIME_MINUTES = 1440;
-const legacyEstimatedTimePattern =
-  /^\s*([1-9]\d{0,3})(?:\s*[-\u2013]\s*([1-9]\d{0,3}))?\s*(?:min(?:uto)?s?)?\s*$/i;
-
-function isSafeEstimatedMinute(value: number) {
-  return Number.isSafeInteger(value) && value >= 1 && value <= MAX_ESTIMATED_TIME_MINUTES;
-}
-
-function safeEstimatedFallback(fallbackMin: number, fallbackMax: number) {
-  const min = isSafeEstimatedMinute(fallbackMin) ? fallbackMin : DEFAULT_ESTIMATED_MIN_MINUTES;
-  const max =
-    isSafeEstimatedMinute(fallbackMax) && fallbackMax >= min
-      ? fallbackMax
-      : Math.max(min, DEFAULT_ESTIMATED_MAX_MINUTES);
-  return { min, max };
-}
-
-function parseEstimatedRange(value: string | null, fallbackMin: number, fallbackMax: number) {
-  const fallback = safeEstimatedFallback(fallbackMin, fallbackMax);
-  if (!value) return fallback;
-
-  const match = legacyEstimatedTimePattern.exec(value);
-  if (!match) return fallback;
-
-  const min = Number(match[1]);
-  const max = Number(match[2] ?? match[1]);
-  if (!isSafeEstimatedMinute(min) || !isSafeEstimatedMinute(max) || max < min) {
-    return fallback;
-  }
-  return { min, max };
-}
-
 function addMinutes(value: Date, minutes: number) {
   return new Date(value.getTime() + Math.max(0, minutes) * 60_000);
 }
@@ -775,6 +742,8 @@ export async function calculateCheckoutQuote(
           minOrderValue: true,
           estimatedTimeMinMinutes: true,
           estimatedTimeMaxMinutes: true,
+          extraPrepMinutes: true,
+          extraPrepUntil: true,
           deliveryEnabled: true,
           pickupEnabled: true,
           deliveryFeeMode: true,
@@ -1568,8 +1537,13 @@ export async function calculateCheckoutQuote(
   let deliveryDistanceMeters: number | null = null;
   const deliveryFeeMode = store.settings?.deliveryFeeMode ?? 'ZONES';
   let zoneMinOrderValue = 0;
-  let estimatedMinMinutes = store.settings?.estimatedTimeMinMinutes ?? 30;
-  let estimatedMaxMinutes = store.settings?.estimatedTimeMaxMinutes ?? 50;
+  // Agendado já tem horário escolhido: o tempo extra é só de quem pede para agora.
+  const prep = toPrepTime(
+    requestedScheduledFor && store.settings
+      ? { ...store.settings, extraPrepMinutes: null }
+      : store.settings,
+  );
+  let { min: estimatedMinMinutes, max: estimatedMaxMinutes } = currentPrepRange(prep, now);
   const savedAddress = options.savedAddress ?? null;
   const savedAddressPostalCodeDigits = savedAddress?.zipCode?.replace(/\D/g, '') || null;
   const savedAddressPostalCode =
@@ -1759,13 +1733,11 @@ export async function calculateCheckoutQuote(
         deliveryZoneName = zone.name;
         deliveryFee = zone.fee;
         zoneMinOrderValue = zone.minOrderValue ?? 0;
-        const estimated = parseEstimatedRange(
+        ({ min: estimatedMinMinutes, max: estimatedMaxMinutes } = currentPrepRange(
+          prep,
+          now,
           zone.estimatedTime,
-          estimatedMinMinutes,
-          estimatedMaxMinutes,
-        );
-        estimatedMinMinutes = estimated.min;
-        estimatedMaxMinutes = estimated.max;
+        ));
       }
     }
   }

@@ -3,6 +3,7 @@
 import { updateTag } from 'next/cache';
 import { redirect } from 'next/navigation';
 
+import { triggerCatalogStockUpdated } from '@/lib/pusher/server';
 import { CACHE_TAGS } from '@/server/cache';
 import { actionError } from '@/server/errors';
 import { fieldErrorsFromDetails, type StoreFormActionResult } from '@/features/stores/form-state';
@@ -90,6 +91,9 @@ async function executeStoreMutation(
   try {
     const result = await mutation();
     invalidateStore(result);
+    if (result.extraPrepChanged) {
+      await triggerCatalogStockUpdated(result.storeId, 'EXTRA_PREP_CHANGED');
+    }
     return {
       success: true,
       data: { configurationVersion: result.configurationVersion },

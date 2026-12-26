@@ -1,6 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 
 import { storefrontDeliveryOffer } from '@/domain/delivery/storefront-offer';
+import { toPrepTime } from '@/domain/orders/prep-time';
 import { StorefrontCatalogIsland } from '@/components/storefront/storefront-catalog-island';
 import { buildMenuJsonLd, serializeJsonLd } from '@/lib/storefront/jsonld';
 import { getStorefrontCanonicalUrl } from '@/lib/storefront/urls';
@@ -11,9 +12,9 @@ import {
   getPublicStoreAvailabilityInput,
   getPublicStoreSnapshotBySlug,
 } from '@/server/queries/public-store';
-import { getStoreStockEffect } from '@/server/queries/out-of-stock';
 import { getPublicCartFulfillment } from '@/server/queries/public-cart-fulfillment';
 import { getPublicLoyaltyPromise } from '@/server/queries/public-loyalty';
+import { getStorefrontStamp } from '@/server/queries/storefront-stamp';
 
 /**
  * Vitrine estática com revalidação incremental (ISR).
@@ -32,12 +33,6 @@ export function generateStaticParams(): { storeSlug: string }[] {
   return [];
 }
 
-function formatStorefrontEstimate(minMinutes: number, maxMinutes: number) {
-  return minMinutes === maxMinutes
-    ? `Pronto em ${minMinutes} min`
-    : `Pronto em ${minMinutes}–${maxMinutes} min`;
-}
-
 interface StorePageProps {
   params: Promise<{ storeSlug: string }>;
 }
@@ -54,7 +49,7 @@ export default async function StorePage({ params }: StorePageProps) {
     redirect(`/${store.slug}`);
   }
 
-  const [categories, deliveryZones, offers, availability, loyalty, cartFulfillment, stock] =
+  const [categories, deliveryZones, offers, availability, loyalty, cartFulfillment, stamp] =
     await Promise.all([
       getPublicCatalog(
         store.id,
@@ -68,7 +63,7 @@ export default async function StorePage({ params }: StorePageProps) {
       getPublicLoyaltyPromise(store.id, store.tenantId),
       // Vem do mesmo cache da sacola; aberto ou fechado é decidido no navegador.
       getPublicCartFulfillment({ id: store.id, slug: store.slug, acceptingOrders: true }),
-      getStoreStockEffect(store.id, store.tenantId),
+      getStorefrontStamp(store),
     ]);
   const deliveryOffer = storefrontDeliveryOffer(store.settings, deliveryZones);
   const minDeliveryFee = deliveryOffer.minDeliveryFee;
@@ -90,19 +85,15 @@ export default async function StorePage({ params }: StorePageProps) {
       )}
 
       <StorefrontCatalogIsland
-        stockStamp={stock.stamp}
+        stockStamp={stamp}
+        // A página fica em cache: o navegador decide se o tempo extra ainda vale.
+        prepTime={store.settings ? toPrepTime(store.settings) : null}
         availabilityInput={availability.input}
         availabilityGeneratedAt={availability.generatedAt}
         cartFulfillment={cartFulfillment}
         hero={{
           name: store.name,
           description: store.description,
-          estimatedTime: store.settings
-            ? formatStorefrontEstimate(
-                store.settings.estimatedTimeMinMinutes,
-                store.settings.estimatedTimeMaxMinutes,
-              )
-            : undefined,
           minOrderValue: store.settings?.minOrderValue,
           deliveryEnabled: deliveryOffer.deliveryEnabled,
           pickupEnabled: store.settings?.pickupEnabled,

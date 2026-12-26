@@ -8,6 +8,8 @@ import {
   type StorefrontAccountState,
   StorefrontMore,
 } from '@/components/storefront/storefront-more';
+import { StorefrontLiveRefresh } from '@/components/storefront/storefront-live-refresh';
+import { currentPrepRange, formatPrepRange, toPrepTime } from '@/domain/orders/prep-time';
 import { evaluateEffectiveStoreAvailability } from '@/features/stores/availability';
 import { buildStoreWeek, storeStatusSummary } from '@/features/stores/week-schedule';
 import { loyaltyRewardLabel } from '@/features/storefront/benefits';
@@ -18,6 +20,7 @@ import {
   getPublicStoreAvailabilityInput,
   getPublicStoreSnapshotBySlug,
 } from '@/server/queries/public-store';
+import { getStorefrontStamp } from '@/server/queries/storefront-stamp';
 import { AuthenticationError, NotFoundError } from '@/server/errors';
 import { isConsumerVerificationReady } from '@/server/consumer-verification/provider';
 import {
@@ -42,10 +45,6 @@ export const metadata: Metadata = {
     nocache: true,
   },
 };
-
-function formatPreparationTime(minMinutes: number, maxMinutes: number) {
-  return minMinutes === maxMinutes ? `${minMinutes} min` : `${minMinutes}–${maxMinutes} min`;
-}
 
 /**
  * Identidade de quem entrou na conta, conferida no servidor pela sessão. Um
@@ -124,9 +123,10 @@ export default async function MorePage({ params }: MorePageProps) {
     banners: store.customization.banners,
   });
   // Leituras em cache, as mesmas do cardápio; aberta ou fechada é calculada agora.
-  const [deliveryZones, { input: schedule }] = await Promise.all([
+  const [deliveryZones, { input: schedule }, stamp] = await Promise.all([
     store.settings?.deliveryEnabled ? getPublicDeliveryZones(store.id) : [],
     getPublicStoreAvailabilityInput(store),
+    getStorefrontStamp(store),
   ]);
   const { deliveryEnabled, minDeliveryFee } = storefrontDeliveryOffer(
     store.settings,
@@ -136,49 +136,47 @@ export default async function MorePage({ params }: MorePageProps) {
   const now = new Date();
 
   return (
-    <StorefrontMore
-      storeId={store.id}
-      storeSlug={store.slug}
-      storeName={store.name}
-      about={config.identity.aboutText || store.description || config.identity.slogan || null}
-      logoUrl={assets.logo?.url ?? store.logoUrl}
-      logoAssetId={assets.logo?.id ?? null}
-      coverUrl={config.layout.showCover ? (assets.cover?.url ?? store.coverUrl) : null}
-      coverAssetId={config.layout.showCover ? (assets.cover?.id ?? null) : null}
-      shareUrl={getStorefrontCanonicalUrl({
-        slug: store.slug,
-        canonicalUrl: config.seo.canonicalUrl,
-        primaryDomainHostname: primaryDomain?.hostname,
-      })}
-      phone={store.phone}
-      whatsapp={store.whatsapp}
-      status={storeStatusSummary(
-        evaluateEffectiveStoreAvailability(schedule, now),
-        schedule.timeZone,
-        now,
-      )}
-      week={buildStoreWeek(schedule, now)}
-      estimatedTime={
-        store.settings
-          ? formatPreparationTime(
-              store.settings.estimatedTimeMinMinutes,
-              store.settings.estimatedTimeMaxMinutes,
-            )
-          : null
-      }
-      deliveryEnabled={deliveryEnabled}
-      pickupEnabled={Boolean(store.settings?.pickupEnabled)}
-      minDeliveryFee={minDeliveryFee}
-      minOrderValue={store.settings?.minOrderValue ?? 0}
-      address={store.address}
-      payments={[
-        ...(store.settings?.acceptsPix ? ['Pix'] : []),
-        ...(store.settings?.acceptsCash ? ['dinheiro'] : []),
-        ...(store.settings?.acceptsCardOnDelivery ? ['cartão no recebimento'] : []),
-      ]}
-      loyalty={loyalty}
-      coupons={coupons}
-      account={account}
-    />
+    <>
+      <StorefrontLiveRefresh storeSlug={store.slug} stamp={stamp} />
+      <StorefrontMore
+        storeId={store.id}
+        storeSlug={store.slug}
+        storeName={store.name}
+        about={config.identity.aboutText || store.description || config.identity.slogan || null}
+        logoUrl={assets.logo?.url ?? store.logoUrl}
+        logoAssetId={assets.logo?.id ?? null}
+        coverUrl={config.layout.showCover ? (assets.cover?.url ?? store.coverUrl) : null}
+        coverAssetId={config.layout.showCover ? (assets.cover?.id ?? null) : null}
+        shareUrl={getStorefrontCanonicalUrl({
+          slug: store.slug,
+          canonicalUrl: config.seo.canonicalUrl,
+          primaryDomainHostname: primaryDomain?.hostname,
+        })}
+        phone={store.phone}
+        whatsapp={store.whatsapp}
+        status={storeStatusSummary(
+          evaluateEffectiveStoreAvailability(schedule, now),
+          schedule.timeZone,
+          now,
+        )}
+        week={buildStoreWeek(schedule, now)}
+        estimatedTime={
+          store.settings ? formatPrepRange(currentPrepRange(toPrepTime(store.settings), now)) : null
+        }
+        deliveryEnabled={deliveryEnabled}
+        pickupEnabled={Boolean(store.settings?.pickupEnabled)}
+        minDeliveryFee={minDeliveryFee}
+        minOrderValue={store.settings?.minOrderValue ?? 0}
+        address={store.address}
+        payments={[
+          ...(store.settings?.acceptsPix ? ['Pix'] : []),
+          ...(store.settings?.acceptsCash ? ['dinheiro'] : []),
+          ...(store.settings?.acceptsCardOnDelivery ? ['cartão no recebimento'] : []),
+        ]}
+        loyalty={loyalty}
+        coupons={coupons}
+        account={account}
+      />
+    </>
   );
 }

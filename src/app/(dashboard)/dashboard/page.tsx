@@ -24,6 +24,7 @@ import {
 } from '@/server/permissions';
 import { isAiAvailable } from '@/server/services/ai-assistant.service';
 import { readSavedDailySummary } from '@/server/services/ai-insights.service';
+import { getExtraPrepSummary } from '@/server/services/extra-prep.service';
 import { getOptionStockSummary } from '@/server/services/option-stock.service';
 import { getActiveStoreContext } from '@/server/services/store-context.service';
 import { getOwnerBillingNotice } from '@/server/services/owner-billing.service';
@@ -91,22 +92,33 @@ async function DashboardContent({
   );
 
   // Cada consulta falha de forma independente para manter os demais cartões acessíveis.
-  const [ordersResult, metricsResult, products, reviews, savedSummary, paymentAlertCount, stock] =
-    await Promise.all([
-      getActiveOrderCountsAction().catch(() => null),
-      getDailyOrderMetricsAction({ localDate }).catch(() => null),
-      listSoldOutProducts(session.tenantId, store.id).catch(() => null),
-      getDashboardReviewSummary(session.tenantId, store.id).catch(() => null),
-      aiEnabled
-        ? readSavedDailySummary(store.id, store.timeZone, advanced).catch(() => null)
-        : Promise.resolve(null),
-      can(Permission.VIEW_PAYMENT_SETTINGS)
-        ? countOpenStorePaymentAlerts(session.tenantId, store.id).catch(() => 0)
-        : Promise.resolve(0),
-      can(Permission.MARK_OPTIONS_OUT_TODAY)
-        ? getOptionStockSummary({ tenantId: session.tenantId, storeId: store.id }).catch(() => null)
-        : Promise.resolve(null),
-    ]);
+  const [
+    ordersResult,
+    metricsResult,
+    products,
+    reviews,
+    savedSummary,
+    paymentAlertCount,
+    stock,
+    extraPrep,
+  ] = await Promise.all([
+    getActiveOrderCountsAction().catch(() => null),
+    getDailyOrderMetricsAction({ localDate }).catch(() => null),
+    listSoldOutProducts(session.tenantId, store.id).catch(() => null),
+    getDashboardReviewSummary(session.tenantId, store.id).catch(() => null),
+    aiEnabled
+      ? readSavedDailySummary(store.id, store.timeZone, advanced).catch(() => null)
+      : Promise.resolve(null),
+    can(Permission.VIEW_PAYMENT_SETTINGS)
+      ? countOpenStorePaymentAlerts(session.tenantId, store.id).catch(() => 0)
+      : Promise.resolve(0),
+    can(Permission.MARK_OPTIONS_OUT_TODAY)
+      ? getOptionStockSummary({ tenantId: session.tenantId, storeId: store.id }).catch(() => null)
+      : Promise.resolve(null),
+    can(Permission.ADD_PREP_TIME)
+      ? getExtraPrepSummary({ tenantId: session.tenantId, storeId: store.id }).catch(() => null)
+      : Promise.resolve(null),
+  ]);
   const orderCounts = ordersResult?.success ? ordersResult.data : null;
   const dailyMetrics = metricsResult?.success ? metricsResult.data : null;
   const setup = overview
@@ -219,6 +231,8 @@ async function DashboardContent({
         soldOut={products}
         canMarkOutToday={can(Permission.MARK_OPTIONS_OUT_TODAY)}
         outToday={stock}
+        canAddPrepTime={can(Permission.ADD_PREP_TIME)}
+        extraPrep={extraPrep}
         reviews={reviews}
         canManageAvailability={can(Permission.MANAGE_PRODUCT_AVAILABILITY)}
         canOperatePos={Boolean(

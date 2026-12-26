@@ -631,8 +631,14 @@ function operationalDelayCondition(context: OrderQueryContext, now: Date): Prism
       {
         status: 'PREPARING',
         OR: [
-          { preparingAt: { lte: minutesAgo(preparationLimit) } },
+          // Vale a hora prometida; o prazo da loja só cobre pedidos antigos, sem ela.
+          { promisedFulfillmentMaxAt: { lte: now } },
           {
+            promisedFulfillmentMaxAt: null,
+            preparingAt: { lte: minutesAgo(preparationLimit) },
+          },
+          {
+            promisedFulfillmentMaxAt: null,
             preparingAt: null,
             statusChangedAt: { lte: minutesAgo(preparationLimit) },
           },
@@ -657,8 +663,13 @@ function operationalDelayCondition(context: OrderQueryContext, now: Date): Prism
       {
         status: 'OUT_FOR_DELIVERY',
         OR: [
-          { dispatchedAt: { lte: minutesAgo(deliveryLimit) } },
+          { promisedFulfillmentMaxAt: { lte: now } },
           {
+            promisedFulfillmentMaxAt: null,
+            dispatchedAt: { lte: minutesAgo(deliveryLimit) },
+          },
+          {
+            promisedFulfillmentMaxAt: null,
             dispatchedAt: null,
             statusChangedAt: { lte: minutesAgo(deliveryLimit) },
           },
@@ -701,11 +712,15 @@ function boardItem(context: OrderQueryContext, order: OrderBoardRow): OrderBoard
     statusChangedAt: order.statusChangedAt.toISOString(),
     stageStartedAt: operational.stageStartedAt.toISOString(),
     stageElapsedMinutes: operational.elapsedMinutes,
-    stageAlertThresholdMinutes: getOrderStageAlertThresholdMinutes({
-      status: order.status,
-      modality: order.modality,
-      estimatedTimeMaxMinutes: context.estimatedTimeMaxMinutes ?? 50,
-    }),
+    stageAlertThresholdMinutes: getOrderStageAlertThresholdMinutes(
+      {
+        status: order.status,
+        modality: order.modality,
+        estimatedTimeMaxMinutes: context.estimatedTimeMaxMinutes ?? 50,
+        promisedFulfillmentMaxAt: order.promisedFulfillmentMaxAt,
+      },
+      operational.stageStartedAt,
+    ),
     stageLabel: operational.stageLabel,
     stageAlerts: operational.alerts,
     nextActionLabel: nextActionLabel(context, order),
@@ -1073,6 +1088,7 @@ export async function getOrderQueue(
           dispatchedAt: true,
           deliveredAt: true,
           cancelledAt: true,
+          promisedFulfillmentMaxAt: true,
           version: true,
           notes: true,
           _count: { select: { items: true } },
@@ -1127,11 +1143,15 @@ export async function getOrderQueue(
           statusChangedAt: order.statusChangedAt.toISOString(),
           stageStartedAt: operational.stageStartedAt.toISOString(),
           stageElapsedMinutes: operational.elapsedMinutes,
-          stageAlertThresholdMinutes: getOrderStageAlertThresholdMinutes({
-            status: order.status,
-            modality: order.modality,
-            estimatedTimeMaxMinutes: context.estimatedTimeMaxMinutes ?? 50,
-          }),
+          stageAlertThresholdMinutes: getOrderStageAlertThresholdMinutes(
+            {
+              status: order.status,
+              modality: order.modality,
+              estimatedTimeMaxMinutes: context.estimatedTimeMaxMinutes ?? 50,
+              promisedFulfillmentMaxAt: order.promisedFulfillmentMaxAt,
+            },
+            operational.stageStartedAt,
+          ),
           stageLabel: operational.stageLabel,
           stageAlerts: operational.alerts,
           nextActionLabel: nextActionLabel(context, order),

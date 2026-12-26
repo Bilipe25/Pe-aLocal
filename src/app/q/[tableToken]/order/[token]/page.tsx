@@ -7,6 +7,7 @@ import { OnlinePixPayment } from '@/components/storefront/online-pix-payment';
 import { PixPendingNote } from '@/components/storefront/pix-look';
 import { StorePurchaseHeader } from '@/components/storefront/store-purchase-header';
 import { StorefrontThemeShell } from '@/components/storefront/storefront-theme-shell';
+import { promisedPrepMinutes } from '@/domain/orders/prep-time';
 import { getPublicVapidKey } from '@/lib/web-push/config';
 import { privateCustomerOrderChannel } from '@/lib/pusher/customer-channel';
 import { getOrderByPublicToken } from '@/server/repositories/order.repository';
@@ -38,8 +39,7 @@ export default async function DineInOrderPage({
 
   const initialState = toCustomerOrderTrackingState({
     ...order,
-    estimatedTimeMinMinutes: order.store.settings?.estimatedTimeMinMinutes ?? 30,
-    estimatedTimeMaxMinutes: order.store.settings?.estimatedTimeMaxMinutes ?? 50,
+    ...promisedPrepMinutes(order),
   });
   const channelName = await privateCustomerOrderChannel(order.publicToken);
 

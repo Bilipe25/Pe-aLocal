@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => {
       upsert: vi.fn(),
     },
     storeSettings: {
+      findFirst: vi.fn(async () => null),
       findUnique: vi.fn(),
       upsert: vi.fn(),
     },
