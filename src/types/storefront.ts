@@ -116,6 +116,8 @@ export interface PublicRepeatOrderReadyItemDto {
   priceChanged: boolean;
   /** Preço unitário cobrado no pedido anterior, para mostrar quanto mudou. */
   previousUnitPrice: number;
+  /** Adicionais que acabaram hoje e não voltaram para a sacola. */
+  missingOptions?: string[];
 }
 
 export interface PublicRepeatOrderIssueDto {
@@ -295,6 +297,7 @@ export type CheckoutQuoteIssueCode =
   | 'PRODUCT_UNAVAILABLE'
   | 'OFFER_UNAVAILABLE'
   | 'CART_INVALID'
+  | 'OPTION_UNAVAILABLE'
   | 'OUTSIDE_DELIVERY_AREA'
   | 'DELIVERY_ZONE_REQUIRED'
   | 'SAVED_ADDRESS_UNAVAILABLE'
@@ -302,10 +305,20 @@ export type CheckoutQuoteIssueCode =
   | 'MIN_ORDER_NOT_REACHED'
   | 'SCHEDULE_UNAVAILABLE';
 
+/** Adicionais do item que saíram de venda com a sacola já montada. */
+export interface CheckoutQuoteMissingOptionsDto {
+  options: { id: string; name: string }[];
+  /** Quanto cada unidade da linha fica mais barata sem eles; nulo se só dá para trocar. */
+  savingWithout: number | null;
+  /** Falso quando hoje não há opções para montar o produto. */
+  canSwap: boolean;
+}
+
 export interface CheckoutQuoteIssueDto {
   code: CheckoutQuoteIssueCode;
   message: string;
   lineId?: string;
+  missing?: CheckoutQuoteMissingOptionsDto;
 }
 
 export interface CheckoutQuoteLineDto {

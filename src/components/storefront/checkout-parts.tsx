@@ -401,9 +401,11 @@ export function describeQuoteChanges(previous: CheckoutQuoteDto | null, next: Ch
   const changes: string[] = [];
   const previousLines = new Map(previous.lines.map((line) => [line.lineId, line]));
   const nextLines = new Map(next.lines.map((line) => [line.lineId, line]));
+  // Um item com aviso continua na sacola; só não entra na conta até o cliente decidir.
+  const waitingLines = new Set(next.issues.map((issue) => issue.lineId));
 
   for (const line of previous.lines) {
-    if (!nextLines.has(line.lineId)) {
+    if (!nextLines.has(line.lineId) && !waitingLines.has(line.sourceLineId ?? line.lineId)) {
       changes.push(`Item removido: ${line.quantity}× ${line.productName}.`);
     }
   }

@@ -11,6 +11,7 @@ import {
   getPublicStoreAvailabilityInput,
   getPublicStoreSnapshotBySlug,
 } from '@/server/queries/public-store';
+import { getStoreStockEffect } from '@/server/queries/out-of-stock';
 import { getPublicCartFulfillment } from '@/server/queries/public-cart-fulfillment';
 import { getPublicLoyaltyPromise } from '@/server/queries/public-loyalty';
 
@@ -53,7 +54,7 @@ export default async function StorePage({ params }: StorePageProps) {
     redirect(`/${store.slug}`);
   }
 
-  const [categories, deliveryZones, offers, availability, loyalty, cartFulfillment] =
+  const [categories, deliveryZones, offers, availability, loyalty, cartFulfillment, stock] =
     await Promise.all([
       getPublicCatalog(
         store.id,
@@ -67,6 +68,7 @@ export default async function StorePage({ params }: StorePageProps) {
       getPublicLoyaltyPromise(store.id, store.tenantId),
       // Vem do mesmo cache da sacola; aberto ou fechado é decidido no navegador.
       getPublicCartFulfillment({ id: store.id, slug: store.slug, acceptingOrders: true }),
+      getStoreStockEffect(store.id, store.tenantId),
     ]);
   const deliveryOffer = storefrontDeliveryOffer(store.settings, deliveryZones);
   const minDeliveryFee = deliveryOffer.minDeliveryFee;
@@ -88,6 +90,7 @@ export default async function StorePage({ params }: StorePageProps) {
       )}
 
       <StorefrontCatalogIsland
+        stockStamp={stock.stamp}
         availabilityInput={availability.input}
         availabilityGeneratedAt={availability.generatedAt}
         cartFulfillment={cartFulfillment}

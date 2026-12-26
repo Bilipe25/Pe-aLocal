@@ -95,7 +95,9 @@ export function validateCartItem(product: ValidatedProduct, cartItem: CartItem):
   // 5. Verifica que todos os optionIds enviados são válidos
   for (const optionId of cartItem.optionIds) {
     if (!availableOptionMap.has(optionId)) {
-      throw new BusinessRuleError(`Adicional "${optionId}" não está disponível.`);
+      throw new BusinessRuleError(
+        'Um adicional deste item saiu do cardápio. Edite o item para escolher de novo.',
+      );
     }
   }
 

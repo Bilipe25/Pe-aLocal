@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -12,7 +12,6 @@ import {
   Percent,
   Plus,
   PenLine,
-  Search,
   ClipboardCheck,
   Upload,
   Wrench,
@@ -24,15 +23,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AiMenuImportTool } from '@/features/ai/components/ai-menu-import';
+import { OptionStockSheet } from '@/features/catalog/components/option-stock-sheet';
 import { ToolDialog } from '@/features/catalog/components/tool-dialog';
 import { ToolMenu, type ToolMenuItem } from '@/features/catalog/components/tool-menu';
 import {
   applyCatalogTemplateAction,
   bulkAdjustPricesAction,
   importCatalogAction,
-  listStoreOptionsByNameAction,
-  setOptionAvailabilityByNameAction,
-  type StoreOptionSummary,
 } from '@/features/catalog/catalog-tools-actions';
 import { adjustPriceCents, type PriceRounding } from '@/domain/catalog/price-adjust';
 import {
@@ -218,142 +215,6 @@ export function BulkPriceTool({
           <p className="text-error text-sm">
             Informe um percentual entre 1 e {direction === 'up' ? 200 : 90}.
           </p>
-        )}
-      </div>
-    </ToolDialog>
-  );
-}
-
-// =============================================================================
-// Pausar adicional em todos os produtos
-// =============================================================================
-
-function PauseOptionTool({
-  open,
-  onOpenChange,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const router = useRouter();
-  const [options, setOptions] = useState<StoreOptionSummary[] | null>(null);
-  const [query, setQuery] = useState('');
-  const [busyName, setBusyName] = useState<string | null>(null);
-
-  // Recarrega a lista toda vez que a janela abre.
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    listStoreOptionsByNameAction()
-      .then((list) => {
-        if (!cancelled) setOptions(list);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        toast.error('Não foi possível carregar os adicionais.');
-        setOptions([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open]);
-
-  async function toggle(option: StoreOptionSummary) {
-    const makeAvailable = option.unavailable > 0;
-    setBusyName(option.name);
-    const result = await setOptionAvailabilityByNameAction(option.name, makeAvailable);
-    setBusyName(null);
-    if (!result.success) {
-      toast.error(result.error.message);
-      return;
-    }
-    toast.success(
-      makeAvailable
-        ? `${option.name} voltou em ${result.data.updated} ${result.data.updated === 1 ? 'produto' : 'produtos'}.`
-        : `${option.name} pausado em ${result.data.updated} ${result.data.updated === 1 ? 'produto' : 'produtos'}.`,
-    );
-    setOptions(
-      (current) =>
-        current?.map((item) =>
-          item.name === option.name
-            ? { ...item, unavailable: makeAvailable ? 0 : item.total }
-            : item,
-        ) ?? null,
-    );
-    router.refresh();
-  }
-
-  const normalized = query.trim().toLocaleLowerCase('pt-BR');
-  const visible = (options ?? []).filter((option) =>
-    option.name.toLocaleLowerCase('pt-BR').includes(normalized),
-  );
-
-  return (
-    <ToolDialog
-      open={open}
-      onOpenChange={(next) => {
-        // Ao fechar, limpa a lista para a próxima abertura buscar de novo.
-        if (!next) setOptions(null);
-        onOpenChange(next);
-      }}
-      title="Pausar adicional"
-      description="Acabou o bacon? Pause o adicional em todos os produtos de uma vez e reative quando chegar."
-    >
-      <div className="space-y-3">
-        <div className="relative">
-          <Search
-            className="text-text-muted absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
-            aria-hidden="true"
-          />
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Buscar adicional"
-            aria-label="Buscar adicional"
-            className="pl-9"
-          />
-        </div>
-        {options === null ? (
-          <p className="text-text-secondary flex items-center gap-2 py-6 text-sm">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Carregando…
-          </p>
-        ) : visible.length === 0 ? (
-          <p className="text-text-secondary py-6 text-sm">
-            {options.length === 0
-              ? 'Nenhum adicional cadastrado ainda.'
-              : 'Nenhum adicional com esse nome.'}
-          </p>
-        ) : (
-          <ul className="divide-border divide-y">
-            {visible.map((option) => {
-              const paused = option.unavailable > 0;
-              return (
-                <li key={option.name} className="flex items-center justify-between gap-3 py-2">
-                  <span className="min-w-0">
-                    <span className="text-text-primary block text-sm font-medium break-words">
-                      {option.name}
-                    </span>
-                    <span className="text-text-secondary text-xs">
-                      {option.total === 1 ? 'Em 1 produto' : `Em ${option.total} produtos`}
-                      {paused ? ` · pausado em ${option.unavailable}` : ''}
-                    </span>
-                  </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={paused ? 'default' : 'outline'}
-                    disabled={busyName !== null}
-                    onClick={() => toggle(option)}
-                  >
-                    {busyName === option.name ? (
-                      <Loader2 className="animate-spin" aria-hidden="true" />
-                    ) : null}
-                    {paused ? 'Reativar' : 'Pausar'}
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
         )}
       </div>
     </ToolDialog>
@@ -623,6 +484,7 @@ export function TemplateTool({
 type ToolKey = 'prices' | 'pause' | 'import' | 'ai-import' | 'template';
 
 interface CatalogToolsOptions {
+  storeId: string;
   categories: ToolCategory[];
   products: ToolProduct[];
   canManageCatalog: boolean;
@@ -636,12 +498,14 @@ interface CatalogToolsOptions {
  * do computador e pelo menu ⋯ do celular, que mostram os mesmos itens.
  */
 export function useCatalogTools({
+  storeId,
   categories,
   products,
   canManageCatalog,
   canManageAvailability,
   aiAvailable = false,
 }: CatalogToolsOptions) {
+  const router = useRouter();
   const [openTool, setOpenTool] = useState<ToolKey | null>(null);
   const setOpen = (key: ToolKey) => (open: boolean) => setOpenTool(open ? key : null);
 
@@ -657,7 +521,7 @@ export function useCatalogTools({
       canManageAvailability && {
         key: 'pause',
         label: 'Pausar adicional',
-        description: 'Tira um adicional de todos os produtos que o usam.',
+        description: 'Acabou hoje? Sai de todos os produtos e volta sozinho.',
         icon: PauseCircle,
         onSelect: () => setOpenTool('pause'),
       },
@@ -722,7 +586,12 @@ export function useCatalogTools({
         categories={categories}
         products={products}
       />
-      <PauseOptionTool open={openTool === 'pause'} onOpenChange={setOpen('pause')} />
+      <OptionStockSheet
+        storeId={storeId}
+        open={openTool === 'pause'}
+        onOpenChange={setOpen('pause')}
+        onChanged={() => router.refresh()}
+      />
       <ImportTool open={openTool === 'import'} onOpenChange={setOpen('import')} />
       {aiAvailable ? (
         <AiMenuImportTool open={openTool === 'ai-import'} onOpenChange={setOpen('ai-import')} />

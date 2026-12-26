@@ -139,6 +139,9 @@ const NAMED_LATER: Permission[] = ['VIEW_LOYALTY', 'VIEW_STORE_PLAN', 'VIEW_CUST
 /** A tela da cozinha pedia ver e mudar pedidos; quem tinha as duas ganha só este nome. */
 const KITCHEN_SCREEN: Permission = 'OPERATE_KITCHEN';
 
+/** "Acabou hoje": nasceu para dono, gerente, atendente e cozinha. */
+const OUT_TODAY: Permission = 'MARK_OPTIONS_OUT_TODAY';
+
 const NO_OVERRIDES = {
   canManageOrders: null,
   canUsePos: null,
@@ -160,6 +163,7 @@ describe('quem já tem acesso não ganha nem perde permissão', () => {
       ...BEFORE[role],
       ...(role === 'ATTENDANT' ? [] : NAMED_LATER),
       KITCHEN_SCREEN,
+      OUT_TODAY,
     ];
     expect(getTenantPermissions(memberTenantAccess({ role, ...NO_OVERRIDES })).sort()).toEqual(
       [...expected].sort(),
@@ -181,9 +185,17 @@ describe('quem já tem acesso não ganha nem perde permissão', () => {
 describe('Cozinha e Entregador', () => {
   const everything = { orders: true, pos: true, cancelOrders: true, catalog: true, reports: true };
 
+  it('garçom e entregador não marcam adicional em falta', () => {
+    expect(can('WAITER', everything, OUT_TODAY)).toBe(false);
+    expect(can('COURIER', everything, OUT_TODAY)).toBe(false);
+  });
+
   it('têm só a própria tela, mesmo com todos os ajustes ligados', () => {
     for (const overrides of [{}, everything]) {
-      expect(getTenantPermissions(access('KITCHEN', overrides))).toEqual(['OPERATE_KITCHEN']);
+      expect(getTenantPermissions(access('KITCHEN', overrides))).toEqual([
+        'OPERATE_KITCHEN',
+        'MARK_OPTIONS_OUT_TODAY',
+      ]);
       expect(getTenantPermissions(access('COURIER', overrides))).toEqual(['DELIVER_ORDERS']);
     }
   });

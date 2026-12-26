@@ -55,6 +55,19 @@ export function RepeatOrderNotice({ storeId }: { storeId: string }) {
             </ul>
           </>
         ) : null}
+        {notice.withoutOptions?.length ? (
+          <>
+            <p className="storefront-repeat-notice-title">Acabou hoje</p>
+            <ul>
+              {notice.withoutOptions.map((item, index) => (
+                <li key={`${item.productName}-${index}`}>
+                  <b>{item.productName}</b>: voltou sem{' '}
+                  {new Intl.ListFormat('pt-BR').format(item.options)}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
         {notice.priceChanges.length > 0 ? (
           <>
             <p className="storefront-repeat-notice-title">Preço de hoje</p>

@@ -137,7 +137,8 @@ describe('queries públicas da loja', () => {
       store: { findUnique: mocks.storeFindUnique, findMany: mocks.storeFindMany },
       storeSlugRedirect: { findUnique: mocks.storeSlugRedirectFindUnique },
       category: { findMany: mocks.categoryFindMany },
-      product: { findFirst: mocks.productFindFirst },
+      // Só o "Acabou hoje" lista produtos por fora da categoria: aqui, nada em falta.
+      product: { findFirst: mocks.productFindFirst, findMany: vi.fn(async () => []) },
       orderItem: { groupBy: mocks.orderItemGroupBy },
       deliveryZone: { findMany: mocks.deliveryZoneFindMany },
       storeEntitlement: { findFirst: mocks.storeEntitlementFindFirst },
@@ -901,7 +902,7 @@ describe('queries públicas da loja', () => {
     );
     expect(mocks.unstableCache).toHaveBeenCalledWith(
       expect.any(Function),
-      ['public-product-detail-v2', 'store-1', 'tenant-1', productId],
+      ['public-product-detail-v3', 'store-1', 'tenant-1', productId],
       {
         revalidate: 60,
         tags: ['catalog:store-1'],
@@ -916,7 +917,8 @@ describe('queries públicas da loja', () => {
 
     expect(mocks.unstableCache.mock.calls[0][2].tags).toEqual(['store-slug:loja-1']);
     expect(mocks.unstableCache.mock.calls[1][2].tags).toEqual(['catalog:store-1']);
-    expect(mocks.unstableCache.mock.calls[2][2].tags).toEqual(['delivery:store-1']);
+    expect(mocks.unstableCache.mock.calls[2][2].tags).toEqual(['catalog:store-1']);
+    expect(mocks.unstableCache.mock.calls[3][2].tags).toEqual(['delivery:store-1']);
   });
 
   it('cacheia a capability pública de ofertas sob tag invalidável da loja', async () => {

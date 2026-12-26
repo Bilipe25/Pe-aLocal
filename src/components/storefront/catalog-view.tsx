@@ -46,6 +46,7 @@ import {
   createFullscreenProductImageWarmer,
   ProductDetailPrefetchQueue,
 } from '@/features/storefront/product-detail-prefetch';
+import { STOCK_CHANGED_EVENT } from '@/hooks/use-stock-refresh';
 import { reportStorefrontEvent } from '@/lib/checkout/telemetry';
 import { formatCurrency } from '@/lib/utils';
 import type { StoreCustomizationConfig, StoreSection } from '@/schemas/customization';
@@ -604,6 +605,16 @@ export function CatalogView({
     },
     [],
   );
+
+  // Um adicional acabou ou voltou: as opções guardadas não valem mais.
+  useEffect(() => {
+    const forget = () => {
+      productDetailCacheRef.current.clear();
+      localProductDetailRequestsRef.current.clear();
+    };
+    window.addEventListener(STOCK_CHANGED_EVENT, forget);
+    return () => window.removeEventListener(STOCK_CHANGED_EVENT, forget);
+  }, []);
 
   useEffect(() => {
     if (!featuredSectionEnabled || featuredProducts.length === 0) return;

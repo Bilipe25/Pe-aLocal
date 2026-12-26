@@ -1,6 +1,8 @@
 import 'server-only';
 
+import { isBlockedByStock, withoutOutOfStock } from '@/domain/catalog/option-stock';
 import { minimumRequiredOptionsCharge } from '@/domain/catalog/pizza-sizes';
+import { getStoreStockEffect } from '@/server/queries/out-of-stock';
 import { isCategoryAvailableAt, type CategorySchedule } from '@/domain/catalog/category-schedule';
 import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
@@ -1022,11 +1024,7 @@ async function getCatalogFromDb(
     }));
 }
 
-async function getPublicProductDetailFromDb(
-  storeId: string,
-  tenantId: string,
-  productId: string,
-): Promise<PublicStorefrontProductDetailDto | null> {
+async function getPublicProductDetailFromDb(storeId: string, tenantId: string, productId: string) {
   const product = await getDb().product.findFirst({
     where: {
       id: productId,
@@ -1076,6 +1074,7 @@ async function getPublicProductDetailFromDb(
               description: true,
               imageAssetId: true,
               maxFlavors: true,
+              unavailableUntil: true,
               sizePrices: { select: { sizeOptionId: true, price: true } },
             },
           },
@@ -1103,15 +1102,26 @@ export async function getPublicProductDetail(
   tenantId: string,
   productId: string,
 ): Promise<PublicStorefrontProductDetailDto | null> {
-  return unstable_cache(
+  const product = await unstable_cache(
     () => getPublicProductDetailFromDb(storeId, tenantId, productId),
-    // v2: produto traz etiquetas e "serve N pessoas".
-    ['public-product-detail-v2', storeId, tenantId, productId],
+    // v3: opções trazem a data de volta de quem acabou hoje.
+    ['public-product-detail-v3', storeId, tenantId, productId],
     {
       revalidate: PUBLIC_CACHE_SECONDS,
       tags: [CACHE_TAGS.catalog(storeId)],
     },
   )();
+  if (!product) return null;
+  const now = new Date();
+  return {
+    ...product,
+    isSoldOut: product.isSoldOut || isBlockedByStock(product.optionGroups, now),
+    optionGroups: withoutOutOfStock(product.optionGroups, now).map((group) => ({
+      ...group,
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      options: group.options.map(({ unavailableUntil, ...option }) => option),
+    })),
+  };
 }
 
 async function getPublicCartRecommendationCandidatesFromDb(
@@ -1199,14 +1209,24 @@ async function getPublicCartRecommendationCandidatesFromDb(
  * no máximo oito itens depois de excluir os produtos presentes no carrinho.
  */
 export async function getPublicCartRecommendationCandidates(storeId: string, tenantId: string) {
-  return unstable_cache(
-    () => getPublicCartRecommendationCandidatesFromDb(storeId, tenantId),
-    ['public-cart-recommendations', storeId, tenantId],
-    {
-      revalidate: PUBLIC_CACHE_SECONDS,
-      tags: [CACHE_TAGS.catalog(storeId)],
-    },
-  )();
+  const [candidates, stock] = await Promise.all([
+    unstable_cache(
+      () => getPublicCartRecommendationCandidatesFromDb(storeId, tenantId),
+      ['public-cart-recommendations', storeId, tenantId],
+      {
+        revalidate: PUBLIC_CACHE_SECONDS,
+        tags: [CACHE_TAGS.catalog(storeId)],
+      },
+    )(),
+    getStoreStockEffect(storeId, tenantId),
+  ]);
+  return candidates
+    .filter((candidate) => !stock.blocked.has(candidate.id))
+    .map((candidate) => ({
+      ...candidate,
+      requiresConfiguration:
+        stock.configurable.get(candidate.id) ?? candidate.requiresConfiguration,
+    }));
 }
 
 async function getPublicCatalogForRequest(
@@ -1218,15 +1238,18 @@ async function getPublicCatalogForRequest(
   }[] = [],
   timeZone?: string,
 ): Promise<PublicStorefrontCategoryDto[]> {
-  const catalog = await unstable_cache(
-    () => getCatalogFromDb(storeId, tenantId),
-    // v4: categorias com horário e foto própria; produtos com etiquetas.
-    ['public-catalog-v4', storeId, tenantId],
-    {
-      revalidate: PUBLIC_CACHE_SECONDS,
-      tags: [CACHE_TAGS.catalog(storeId)],
-    },
-  )();
+  const [catalog, stock] = await Promise.all([
+    unstable_cache(
+      () => getCatalogFromDb(storeId, tenantId),
+      // v4: categorias com horário e foto própria; produtos com etiquetas.
+      ['public-catalog-v4', storeId, tenantId],
+      {
+        revalidate: PUBLIC_CACHE_SECONDS,
+        tags: [CACHE_TAGS.catalog(storeId)],
+      },
+    )(),
+    getStoreStockEffect(storeId, tenantId),
+  ]);
   const imageByCategoryId = new Map(
     categoryImages.map((association) => [association.categoryId, association.image]),
   );
@@ -1247,6 +1270,15 @@ async function getPublicCatalogForRequest(
           ...category
         }) => ({
           ...category,
+          products: category.products.map((product) =>
+            stock.configurable.has(product.id)
+              ? {
+                  ...product,
+                  isSoldOut: product.isSoldOut || stock.blocked.has(product.id),
+                  requiresConfiguration: stock.configurable.get(product.id),
+                }
+              : product,
+          ),
           image: ownImage ?? imageByCategoryId.get(category.id) ?? null,
         }),
       )

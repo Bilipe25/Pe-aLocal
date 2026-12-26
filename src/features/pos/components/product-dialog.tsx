@@ -37,12 +37,14 @@ export function ProductDialog({
 }) {
   const editing = initialLine && initialLine.kind !== 'COMBO' ? initialLine : null;
   const [quantity, setQuantity] = useState(editing?.quantity ?? 1);
-  const [selected, setSelected] = useState<Record<string, string[]>>(() =>
+  const [chosen, setSelected] = useState<Record<string, string[]>>(() =>
     editing && product
       ? Object.fromEntries(
           product.optionGroups.map((group) => [
             group.id,
-            editing.optionIds.filter((id) => group.options.some((option) => option.id === id)),
+            editing.optionIds.filter((id) =>
+              group.options.some((option) => option.id === id && !option.outToday),
+            ),
           ]),
         )
       : {},
@@ -50,6 +52,15 @@ export function ProductDialog({
   const [notes, setNotes] = useState(editing?.notes ?? '');
 
   if (!product) return null;
+  // O adicional pode acabar com a janela aberta: deixa de contar na hora.
+  const out = new Set(
+    product.optionGroups.flatMap((group) =>
+      group.options.flatMap((option) => (option.outToday ? [option.id] : [])),
+    ),
+  );
+  const selected = Object.fromEntries(
+    Object.entries(chosen).map(([groupId, ids]) => [groupId, ids.filter((id) => !out.has(id))]),
+  );
   // Pizza com tamanhos: o tamanho vem primeiro e ajusta preço e limite dos sabores.
   const sizedGroups = applySelectedPizzaSize(product.optionGroups, Object.values(selected).flat());
   const optionGroups = [
@@ -66,7 +77,7 @@ export function ProductDialog({
   function toggleOption(group: Product['optionGroups'][number], optionId: string) {
     const allGroups = product!.optionGroups;
     setSelected((current) => {
-      const values = current[group.id] ?? [];
+      const values = (current[group.id] ?? []).filter((id) => !out.has(id));
       if (values.includes(optionId)) {
         return { ...current, [group.id]: values.filter((id) => id !== optionId) };
       }
@@ -79,9 +90,9 @@ export function ProductDialog({
       // Trocou para um tamanho menor: mantém só os sabores que cabem.
       if (isSizeGroup(group)) {
         for (const sized of applySelectedPizzaSize(allGroups, Object.values(next).flat())) {
-          const chosen = next[sized.id] ?? [];
-          if (chosen.length > sized.maxSelections) {
-            next[sized.id] = chosen.slice(0, sized.maxSelections);
+          const flavors = next[sized.id] ?? [];
+          if (flavors.length > sized.maxSelections) {
+            next[sized.id] = flavors.slice(0, sized.maxSelections);
           }
         }
       }
@@ -133,6 +144,8 @@ export function ProductDialog({
                         className={cn(
                           'border-border flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2 text-sm transition-colors',
                           checked && 'border-brand-500 bg-brand-50',
+                          option.outToday &&
+                            'bg-surface-tertiary text-text-muted cursor-not-allowed',
                         )}
                       >
                         <span className="flex items-center gap-2">
@@ -140,6 +153,7 @@ export function ProductDialog({
                             type={group.isMultiple ? 'checkbox' : 'radio'}
                             name={`option-${group.id}`}
                             checked={checked}
+                            disabled={option.outToday}
                             onChange={() => toggleOption(group, option.id)}
                             className="accent-brand-600 h-4 w-4"
                           />
@@ -152,7 +166,11 @@ export function ProductDialog({
                             ) : null}
                           </span>
                         </span>
-                        {option.price > 0 ? (
+                        {option.outToday ? (
+                          <span className="text-text-secondary shrink-0 text-xs font-semibold">
+                            Acabou hoje
+                          </span>
+                        ) : option.price > 0 ? (
                           <span className="font-mono text-xs">
                             {isFlavorPricing(group.pricingMode) ? '' : '+'}
                             {formatCurrency(option.price)}

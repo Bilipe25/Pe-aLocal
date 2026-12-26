@@ -16,10 +16,17 @@ export interface RepeatOrderPriceChange {
   unitPrice: number;
 }
 
+export interface RepeatOrderWithoutOptions {
+  productName: string;
+  options: string[];
+}
+
 export interface RepeatOrderResult {
   addedQuantity: number;
   issues: PublicRepeatOrderIssueDto[];
   priceChanges: RepeatOrderPriceChange[];
+  /** Itens que voltaram sem um adicional que acabou hoje. */
+  withoutOptions: RepeatOrderWithoutOptions[];
 }
 
 function isRepeatOrderResponse(value: unknown): value is PublicRepeatOrderResponseDto {
@@ -69,6 +76,7 @@ export function applyRepeatOrder(input: {
 
   let addedQuantity = 0;
   const priceChanges: RepeatOrderPriceChange[] = [];
+  const withoutOptions: RepeatOrderWithoutOptions[] = [];
   for (const item of input.prepared.readyItems) {
     useCartStore.getState().addItem({
       productId: item.productId,
@@ -83,7 +91,9 @@ export function applyRepeatOrder(input: {
       imageAlt: item.productName,
     });
     addedQuantity += item.quantity;
-    if (item.priceChanged && typeof item.previousUnitPrice === 'number') {
+    if (item.missingOptions?.length) {
+      withoutOptions.push({ productName: item.productName, options: item.missingOptions });
+    } else if (item.priceChanged && typeof item.previousUnitPrice === 'number') {
       priceChanges.push({
         productName: item.productName,
         previousUnitPrice: item.previousUnitPrice,
@@ -92,7 +102,7 @@ export function applyRepeatOrder(input: {
     }
   }
 
-  return { addedQuantity, issues: input.prepared.issues, priceChanges };
+  return { addedQuantity, issues: input.prepared.issues, priceChanges, withoutOptions };
 }
 
 /** Atalho usado onde não há escolha a fazer: revisa e soma à sacola. */
@@ -128,6 +138,8 @@ const NOTICE_TTL_MS = 30 * 60 * 1000;
 export interface RepeatOrderNotice {
   issues: Array<Pick<PublicRepeatOrderIssueDto, 'productName' | 'reason'>>;
   priceChanges: RepeatOrderPriceChange[];
+  /** Ausente em avisos guardados por uma versão anterior. */
+  withoutOptions?: RepeatOrderWithoutOptions[];
   createdAt: number;
 }
 
@@ -146,13 +158,18 @@ function sessionStore(): Storage | null {
 export function saveRepeatOrderNotice(storeId: string, result: RepeatOrderResult) {
   const storage = sessionStore();
   if (!storage) return;
-  if (result.issues.length === 0 && result.priceChanges.length === 0) {
+  if (
+    result.issues.length === 0 &&
+    result.priceChanges.length === 0 &&
+    result.withoutOptions.length === 0
+  ) {
     storage.removeItem(noticeKey(storeId));
     return;
   }
   const notice: RepeatOrderNotice = {
     issues: result.issues.map(({ productName, reason }) => ({ productName, reason })),
     priceChanges: result.priceChanges,
+    withoutOptions: result.withoutOptions,
     createdAt: Date.now(),
   };
   try {

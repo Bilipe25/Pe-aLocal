@@ -2,6 +2,7 @@ import 'server-only';
 
 import { Prisma } from '@prisma/client';
 
+import { isBlockedByStock, isOptionOutToday } from '@/domain/catalog/option-stock';
 import { storeAssetUrl } from '@/features/assets/urls';
 import { normalizePhone } from '@/lib/brazil';
 import { buildOrderCompositionSignature } from '@/server/services/consumer-repurchase.service';
@@ -478,6 +479,7 @@ export async function getStaffCatalog(scope: { tenantId: string; storeId: string
                 name: true,
                 price: true,
                 maxFlavors: true,
+                unavailableUntil: true,
                 sizePrices: { select: { sizeOptionId: true, price: true } },
               },
             },
@@ -486,10 +488,20 @@ export async function getStaffCatalog(scope: { tenantId: string; storeId: string
       },
     }),
   ]);
+  const now = new Date();
   return {
     categories,
     products: products.map((product) => ({
       ...product,
+      isSoldOut: product.isSoldOut || isBlockedByStock(product.optionGroups, now),
+      // A equipe continua vendo o adicional que acabou hoje, sem poder escolher.
+      optionGroups: product.optionGroups.map((group) => ({
+        ...group,
+        options: group.options.map(({ unavailableUntil, ...option }) => ({
+          ...option,
+          outToday: isOptionOutToday({ unavailableUntil }, now),
+        })),
+      })),
       imageUrl: product.imageAssetId ? storeAssetUrl(product.imageAssetId, 384) : product.imageUrl,
     })),
   };

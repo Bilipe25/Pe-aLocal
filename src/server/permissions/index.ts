@@ -48,6 +48,8 @@ export const Permission = {
   VIEW_CATALOG: 'VIEW_CATALOG',
   MANAGE_CATALOG: 'MANAGE_CATALOG',
   MANAGE_PRODUCT_AVAILABILITY: 'MANAGE_PRODUCT_AVAILABILITY',
+  /** "Acabou hoje": tira o adicional de venda até a próxima abertura. */
+  MARK_OPTIONS_OUT_TODAY: 'MARK_OPTIONS_OUT_TODAY',
   MANAGE_PRODUCT_PRICING: 'MANAGE_PRODUCT_PRICING',
   MANAGE_PRODUCT_IMAGES: 'MANAGE_PRODUCT_IMAGES',
   REORDER_CATALOG: 'REORDER_CATALOG',
@@ -127,6 +129,7 @@ const TENANT_PERMISSIONS: Record<TenantRole, Set<Permission>> = {
     Permission.VIEW_CATALOG,
     Permission.MANAGE_CATALOG,
     Permission.MANAGE_PRODUCT_AVAILABILITY,
+    Permission.MARK_OPTIONS_OUT_TODAY,
     Permission.MANAGE_PRODUCT_PRICING,
     Permission.MANAGE_PRODUCT_IMAGES,
     Permission.REORDER_CATALOG,
@@ -178,6 +181,7 @@ const TENANT_PERMISSIONS: Record<TenantRole, Set<Permission>> = {
     Permission.VIEW_CATALOG,
     Permission.MANAGE_CATALOG,
     Permission.MANAGE_PRODUCT_AVAILABILITY,
+    Permission.MARK_OPTIONS_OUT_TODAY,
     Permission.MANAGE_PRODUCT_PRICING,
     Permission.MANAGE_PRODUCT_IMAGES,
     Permission.REORDER_CATALOG,
@@ -220,6 +224,7 @@ const TENANT_PERMISSIONS: Record<TenantRole, Set<Permission>> = {
     Permission.VIEW_STORE_OPERATIONS,
     Permission.VIEW_CATALOG,
     Permission.MANAGE_PRODUCT_AVAILABILITY,
+    Permission.MARK_OPTIONS_OUT_TODAY,
     Permission.VIEW_ORDERS,
     Permission.ACCEPT_ORDERS,
     Permission.UPDATE_ORDER_STATUS,
@@ -235,7 +240,7 @@ const TENANT_PERMISSIONS: Record<TenantRole, Set<Permission>> = {
     Permission.OPERATE_POS,
   ]),
   // Uma tela só, sem ver a loja nem os outros pedidos (`singleScreenHome`).
-  [TenantRole.KITCHEN]: new Set([Permission.OPERATE_KITCHEN]),
+  [TenantRole.KITCHEN]: new Set([Permission.OPERATE_KITCHEN, Permission.MARK_OPTIONS_OUT_TODAY]),
   [TenantRole.COURIER]: new Set([Permission.DELIVER_ORDERS]),
   [TenantRole.WAITER]: new Set([Permission.SERVE_TABLES]),
 };

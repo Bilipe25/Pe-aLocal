@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing, LayoutGrid, UserRound, type LucideIcon } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -111,6 +111,7 @@ function WaiterScreens({
   canSwitchStore,
 }: WaiterAppProps) {
   const { refresh } = useWaiter();
+  const queryClient = useQueryClient();
   const params = useSearchParams();
   const now = useMinuteClock();
   const online = useOnline();
@@ -123,6 +124,8 @@ function WaiterScreens({
     onOrderUpdated: refresh,
     onPaymentUpdated: refresh,
     onDiningRoomUpdated: refresh,
+    onCatalogStockUpdated: () =>
+      void queryClient.invalidateQueries({ queryKey: waiterKeys.menu(storeId) }),
     onReconcileRequired: refresh,
   });
   // Sem o canal ao vivo, confere mais vezes para um garçom ver o que o outro fez.

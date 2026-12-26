@@ -110,6 +110,28 @@ describe('visão geral operacional', () => {
     }));
   });
 
+  it('mostra o que está ligado: quantos em falta, até quando e a pausa', () => {
+    const { unmount } = mount({ canMarkOutToday: true, outToday: { names: [], until: null } });
+    expect(screen.getByRole('button', { name: /Acabou hoje/ })).not.toHaveAttribute('data-active');
+    expect(screen.queryByRole('list', { name: 'Ligado agora' })).toBeNull();
+    unmount();
+    mount({
+      canMarkOutToday: true,
+      outToday: { names: ['Bacon', 'Ovo'], until: '2026-12-27T21:00:00.000Z' },
+      storeStatus: { ...openData.storeStatus!, status: 'PAUSED', state: 'PAUSED' },
+    });
+    expect(screen.getByRole('button', { name: /Acabou hoje/ })).toHaveTextContent('2 em falta');
+    const active = within(screen.getByRole('list', { name: 'Ligado agora' }));
+    expect(active.getByText(/Bacon, Ovo · até/)).toBeVisible();
+    expect(active.getByRole('button', { name: 'Ver o que está em falta' })).toBeVisible();
+    expect(active.getByRole('button', { name: 'Mudar a pausa' })).toBeVisible();
+  });
+
+  it('sem permissão, não oferece Acabou hoje', () => {
+    mount();
+    expect(screen.queryByRole('button', { name: /Acabou hoje/ })).toBeNull();
+  });
+
   it('prioriza a fila e aponta cada cartão e pendência para o destino correto', () => {
     mount();
     expect(screen.getByRole('heading', { name: '1 pedido esperando você' })).toBeInTheDocument();

@@ -86,6 +86,7 @@ interface Product {
 }
 
 interface CatalogClientViewProps {
+  storeId: string;
   categories: Category[];
   products: Product[];
   readinessIssues: ReadinessIssue[];
@@ -212,6 +213,7 @@ function writeSavedListView(view: Omit<SavedListView, 'savedAt'>) {
 }
 
 export function CatalogClientView({
+  storeId,
   categories,
   products,
   readinessIssues,
@@ -280,6 +282,7 @@ export function CatalogClientView({
   }
 
   const tools = useCatalogTools({
+    storeId,
     categories,
     products,
     canManageCatalog,

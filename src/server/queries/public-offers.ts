@@ -3,6 +3,7 @@ import { unstable_cache } from 'next/cache';
 import { Prisma } from '@prisma/client';
 import { getDb } from '@/server/database/client';
 import { CACHE_TAGS } from '@/server/cache';
+import { isOptionOnSale, withoutOutOfStock } from '@/domain/catalog/option-stock';
 import { isOfferScheduleActive } from '@/domain/offers/schedule';
 import { storeAssetUrl } from '@/features/assets/urls';
 import { formatCurrency } from '@/lib/utils';
@@ -40,13 +41,13 @@ const productSelect = {
       options: {
         where: { isAvailable: true, archivedAt: null },
         orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-        select: { id: true, name: true, price: true },
+        select: { id: true, name: true, price: true, unavailableUntil: true },
       },
     },
   },
 } satisfies Prisma.ProductSelect;
 type Product = Prisma.ProductGetPayload<{ select: typeof productSelect }>;
-function available(product: Product) {
+function available(product: Product, now: Date) {
   return (
     product.isAvailable &&
     !product.isSoldOut &&
@@ -54,11 +55,14 @@ function available(product: Product) {
     product.category.isActive &&
     !product.category.archivedAt &&
     product.optionGroups.every(
-      (group) => !group.isRequired || group.options.length >= Math.max(1, group.minSelections),
+      (group) =>
+        !group.isRequired ||
+        group.options.filter((option) => isOptionOnSale(option, now)).length >=
+          Math.max(1, group.minSelections),
     )
   );
 }
-function publicProduct(product: Product): PublicStorefrontProductDetailDto {
+function publicProduct(product: Product, now: Date): PublicStorefrontProductDetailDto {
   return {
     id: product.id,
     name: product.name,
@@ -69,7 +73,10 @@ function publicProduct(product: Product): PublicStorefrontProductDetailDto {
     isFeatured: product.isFeatured,
     isSoldOut: product.isSoldOut,
     allowNotes: product.allowNotes,
-    optionGroups: product.optionGroups,
+    optionGroups: withoutOutOfStock(product.optionGroups, now).map((group) => ({
+      ...group,
+      options: group.options.map(({ id, name, price }) => ({ id, name, price })),
+    })),
   };
 }
 const scheduleSelect = {
@@ -207,7 +214,7 @@ export async function getPublicOffers(
   if (!entitled?.combosPromotionsEnabled) return [];
   const data = await unstable_cache(
     () => definitions(storeId, tenantId),
-    ['public-offer-definitions-v4', storeId, tenantId],
+    ['public-offer-definitions-v5', storeId, tenantId],
     { revalidate: 60, tags: [CACHE_TAGS.offers(storeId), CACHE_TAGS.catalog(storeId)] },
   )();
   const ids = new Set(data.canonical.map((offer) => offer.id));
@@ -256,7 +263,7 @@ export async function getPublicOffers(
     if (combo && (offer.kind === 'COMBO_FIXED' || offer.kind === 'COMBO_FLEXIBLE')) {
       const groups = combo.groups.map((group) => ({
         ...group,
-        choices: group.choices.filter((choice) => available(choice.product)),
+        choices: group.choices.filter((choice) => available(choice.product, now)),
       }));
       if (groups.length < 2 || groups.some((group) => group.choices.length === 0)) continue;
       const regular = groups.reduce(
@@ -270,7 +277,7 @@ export async function getPublicOffers(
       );
       if (!Number.isSafeInteger(regular) || regular > 2147483647 || regular <= combo.fixedPrice)
         continue;
-      const first = publicProduct(groups[0].choices[0].product);
+      const first = publicProduct(groups[0].choices[0].product, now);
       const common = {
         ...base,
         regularPrice: regular,
@@ -288,7 +295,7 @@ export async function getPublicOffers(
           components: groups.map((group) => ({
             comboItemId: group.id,
             quantity: group.quantity,
-            product: publicProduct(group.choices[0].product),
+            product: publicProduct(group.choices[0].product, now),
           })),
         });
       } else
@@ -302,7 +309,7 @@ export async function getPublicOffers(
             choices: group.choices.map((choice) => ({
               choiceId: choice.id,
               priceDelta: choice.priceDelta,
-              product: publicProduct(choice.product),
+              product: publicProduct(choice.product, now),
             })),
           })),
         });
@@ -311,12 +318,12 @@ export async function getPublicOffers(
     if (offer.productPrice) {
       const { productId, fixedPrice } = offer.productPrice;
       const product = productsById.get(productId);
-      if (product && available(product) && fixedPrice < product.basePrice)
+      if (product && available(product, now) && fixedPrice < product.basePrice)
         result.push({
           ...base,
           kind: 'PRODUCT_PROMOTION',
           ...offerImage,
-          product: publicProduct(product),
+          product: publicProduct(product, now),
           regularPrice: product.basePrice,
           offerPrice: fixedPrice,
           savings: product.basePrice - fixedPrice,
@@ -326,7 +333,7 @@ export async function getPublicOffers(
     const productId = offer.quantityPrice?.productId ?? offer.bogo?.productId;
     const product = productId ? productsById.get(productId) : undefined;
     if (productId && !product) continue;
-    if (product && !available(product)) continue;
+    if (product && !available(product, now)) continue;
     if (
       product &&
       offer.quantityPrice &&
@@ -361,8 +368,8 @@ export async function getPublicOffers(
       >['technicalKind'],
       benefitLabel,
       ...(minimum ? { minSubtotal: minimum } : {}),
-      ...(product ? { product: publicProduct(product) } : {}),
-      imageUrl: product ? publicProduct(product).imageUrl : null,
+      ...(product ? { product: publicProduct(product, now) } : {}),
+      imageUrl: product ? publicProduct(product, now).imageUrl : null,
       imageAssetId: product?.imageAssetId ?? null,
       ...offerImage,
     });
@@ -372,7 +379,7 @@ export async function getPublicOffers(
       ids.has(combo.id) ||
       !isOfferScheduleActive(combo, timeZone, now) ||
       combo.items.length < 2 ||
-      combo.items.some((item) => !available(item.product))
+      combo.items.some((item) => !available(item.product, now))
     )
       continue;
     const regular = combo.items.reduce(
@@ -381,7 +388,7 @@ export async function getPublicOffers(
     );
     if (!Number.isSafeInteger(regular) || regular > 2147483647 || regular <= combo.specialPrice)
       continue;
-    const first = publicProduct(combo.items[0].product);
+    const first = publicProduct(combo.items[0].product, now);
     result.push({
       kind: 'COMBO',
       id: combo.id,
@@ -397,7 +404,7 @@ export async function getPublicOffers(
       components: combo.items.map((item) => ({
         comboItemId: item.id,
         quantity: item.quantity,
-        product: publicProduct(item.product),
+        product: publicProduct(item.product, now),
       })),
     });
   }
@@ -405,7 +412,7 @@ export async function getPublicOffers(
     if (
       ids.has(promo.id) ||
       !isOfferScheduleActive(promo, timeZone, now) ||
-      !available(promo.product) ||
+      !available(promo.product, now) ||
       promo.promotionalPrice >= promo.product.basePrice
     )
       continue;
@@ -413,7 +420,7 @@ export async function getPublicOffers(
       kind: 'PRODUCT_PROMOTION',
       id: promo.id,
       version: promo.version,
-      product: publicProduct(promo.product),
+      product: publicProduct(promo.product, now),
       regularPrice: promo.product.basePrice,
       offerPrice: promo.promotionalPrice,
       savings: promo.product.basePrice - promo.promotionalPrice,

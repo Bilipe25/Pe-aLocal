@@ -31,6 +31,19 @@ const mocks = vi.hoisted(() => ({
   toastWarning: vi.fn(),
 }));
 
+const routerRefresh = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
+  useRouter: () => ({ refresh: routerRefresh }),
+}));
+vi.mock('@/features/catalog/option-stock-actions', () => ({
+  listOptionStockAction: vi.fn(async () => ({
+    success: true,
+    data: { timeZone: 'America/Fortaleza', out: [], available: [] },
+  })),
+  pauseOptionsTodayAction: vi.fn(),
+  resumeOptionsAction: vi.fn(),
+}));
 vi.mock('next/image', () => ({
   default: ({
     priority: _priority,

@@ -15,6 +15,7 @@ import {
 } from '@/features/stores/availability';
 import { canScheduleOrders, listScheduledOrderSlots } from '@/features/stores/scheduling';
 import type { CartFulfillmentOptions } from '@/features/storefront/cart-fulfillment';
+import { useStockRefresh } from '@/hooks/use-stock-refresh';
 import { useStoreAvailability } from '@/hooks/use-store-availability';
 import type { PublicStoreSchedulingDto } from '@/types/storefront';
 
@@ -57,15 +58,19 @@ export function StorefrontCatalogIsland({
   catalog,
   availabilityInput,
   availabilityGeneratedAt,
+  stockStamp = '0',
   cartFulfillment = null,
 }: {
   hero: HeroProps;
   catalog: CatalogProps;
   availabilityInput: PublicStoreAvailabilityInput;
   availabilityGeneratedAt: number;
+  /** O que estava em falta quando a página foi montada. */
+  stockStamp?: string;
   /** Ausente mantém a sacola como página. */
   cartFulfillment?: CartFulfillmentOptions | null;
 }) {
+  useStockRefresh({ storeSlug: catalog.storeSlug, stamp: stockStamp });
   const availability = useStoreAvailability({
     storeSlug: catalog.storeSlug,
     input: availabilityInput,

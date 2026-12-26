@@ -12,6 +12,7 @@ import { PANEL_APPS, panelAppMetadata } from '@/lib/pwa/manifest';
 import { kdsQueryKeys } from '@/lib/query/keys/kds';
 import { Permission, singleScreenHome, tenantAccessScope } from '@/server/permissions';
 import { getKdsSnapshot } from '@/server/services/kds-query.service';
+import { getOptionStockSummary } from '@/server/services/option-stock.service';
 import {
   getActiveStoreContext,
   listAccessibleStores,
@@ -61,11 +62,18 @@ export default async function KdsPage({
     );
   }
 
-  const initialSnapshot = await getKdsSnapshot({
-    tenantId: context.session.tenantId,
-    storeId: context.store.id,
-    estimatedTimeMaxMinutes: context.store.settings?.estimatedTimeMaxMinutes ?? 50,
-  });
+  const [initialSnapshot, stock] = await Promise.all([
+    getKdsSnapshot({
+      tenantId: context.session.tenantId,
+      storeId: context.store.id,
+      estimatedTimeMaxMinutes: context.store.settings?.estimatedTimeMaxMinutes ?? 50,
+    }),
+    // Um atalho a mais não pode derrubar a tela da cozinha.
+    getOptionStockSummary({
+      tenantId: context.session.tenantId,
+      storeId: context.store.id,
+    }).catch(() => null),
+  ]);
   const authorizationScope = tenantAccessScope(context.session.userId, context.session);
   const queryClient = new QueryClient();
   queryClient.setQueryData(
@@ -81,6 +89,7 @@ export default async function KdsPage({
         timeZone={context.store.timeZone}
         authorizationScope={authorizationScope}
         initialSnapshot={initialSnapshot}
+        outToday={stock?.names.length ?? 0}
         kitchenOnly={kitchenOnly ? { canSwitchStore: stores.length > 1 } : undefined}
       />
     </HydrationBoundary>

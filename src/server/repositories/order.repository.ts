@@ -707,13 +707,17 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
       const publicQuote = toPublicCheckoutQuote(quote);
 
       if (quote.quoteFingerprint !== input.expectedQuoteFingerprint) {
-        throw new QuoteChangedError(publicQuote as unknown as Record<string, unknown>);
+        throw new QuoteChangedError(
+          publicQuote as unknown as Record<string, unknown>,
+          // "X-Burger: Bacon acabou hoje." diz mais que "os valores mudaram".
+          quote.issues.find((issue) => issue.code === 'OPTION_UNAVAILABLE')?.message,
+        );
       }
       if (!quote.canCheckout) {
         const issue = quote.issues[0];
         const code =
-          issue?.code === 'PRODUCT_UNAVAILABLE'
-            ? 'PRODUCT_UNAVAILABLE'
+          issue?.code === 'PRODUCT_UNAVAILABLE' || issue?.code === 'OPTION_UNAVAILABLE'
+            ? issue.code
             : issue?.code === 'OUTSIDE_DELIVERY_AREA'
               ? 'OUTSIDE_DELIVERY_AREA'
               : issue?.code === 'SAVED_ADDRESS_UNAVAILABLE'

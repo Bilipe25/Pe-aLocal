@@ -39,7 +39,8 @@ import {
   Keyboard,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { selectedOptionIdsCharge } from '@/domain/catalog/option-pricing';
@@ -51,6 +52,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { useOrderRealtime } from '@/hooks/use-order-realtime';
 import { useDeviceTheme } from '@/hooks/use-device-theme';
 import { formatPhoneInput, normalizePhone, validateBrazilianPhone } from '@/lib/brazil';
 import { storeWhatsappUrl } from '@/lib/storefront/whatsapp';
@@ -844,6 +846,27 @@ export function PosWorkspace({
     };
   }, [canRequestQuote, cartIsEmpty, pricingKey, quoteRevision]);
 
+  const router = useRouter();
+  // Um adicional acabou ou voltou: atualiza os produtos e refaz a conta do pedido.
+  const refreshCatalog = useCallback(() => {
+    router.refresh();
+    setQuoteRevision((current) => current + 1);
+  }, [router]);
+  const realtime = useOrderRealtime(initialData.store.id, {
+    onNewOrder: () => undefined,
+    onOrderUpdated: () => undefined,
+    onPaymentUpdated: () => undefined,
+    onCatalogStockUpdated: refreshCatalog,
+    onReconcileRequired: refreshCatalog,
+  });
+  useEffect(() => {
+    if (realtime === 'connected') return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') router.refresh();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [realtime, router]);
+
   function addProduct(product: Product) {
     if (!product.isAvailable || product.isSoldOut) return;
     if (product.optionGroups.length > 0) {
@@ -1111,9 +1134,15 @@ export function PosWorkspace({
     setChangeFor('');
     setActiveDraft(null);
     setRecentsOpen(false);
-    if (result.data.issues.length > 0) {
-      setOperationError(result.data.issues.map((issue) => issue.message).join(' '));
-    }
+    const warnings = [
+      ...result.data.issues.map((issue) => issue.message),
+      ...result.data.readyItems.flatMap((item) =>
+        item.missingOptions?.length
+          ? [`${item.productName} voltou sem ${item.missingOptions.join(', ')}: acabou hoje.`]
+          : [],
+      ),
+    ];
+    if (warnings.length > 0) setOperationError(warnings.join(' '));
   }
 
   async function createTerminal() {
@@ -2622,6 +2651,12 @@ export function PosWorkspace({
                     initialData.offers as Parameters<typeof describeCartLine>[2],
                   );
                   const editable = line.kind !== 'COMBO';
+                  const outToday = quote?.quote.issues.filter(
+                    (issue) =>
+                      issue.code === 'OPTION_UNAVAILABLE' &&
+                      issue.lineId === line.lineId &&
+                      quotedIntentKey === pricingKey,
+                  );
                   return (
                     <li key={line.lineId} className="flex gap-3 py-3">
                       <button
@@ -2639,6 +2674,16 @@ export function PosWorkspace({
                             {description.details.join(' · ')}
                           </span>
                         ) : null}
+                        {outToday?.map((issue) => (
+                          <span
+                            key={issue.message}
+                            role="alert"
+                            className="text-error mt-0.5 block text-sm font-semibold break-words"
+                          >
+                            {issue.message}{' '}
+                            {editable ? 'Toque para trocar ou tirar.' : 'Tire o combo para seguir.'}
+                          </span>
+                        ))}
                         {description.notes.map((note) => (
                           <span
                             key={note}
@@ -3549,7 +3594,10 @@ export function PosWorkspace({
 
       <ProductDialog
         key={`${productDialog?.id ?? 'no-product'}:${editingLine?.lineId ?? 'new'}`}
-        product={productDialog}
+        // O adicional pode acabar com a janela aberta.
+        product={
+          initialData.products.find((product) => product.id === productDialog?.id) ?? productDialog
+        }
         initialLine={editingLine}
         open={Boolean(productDialog)}
         onOpenChange={(open) => {
