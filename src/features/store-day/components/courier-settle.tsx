@@ -259,9 +259,7 @@ export function CourierSettle({ storeId, initial }: { storeId: string; initial: 
                       .join(' · ')}
                   </p>
                 </div>
-                <p className="shrink-0 font-semibold tabular-nums">
-                  {formatCurrency(delivery.totalCents)}
-                </p>
+                <p className="shrink-0 font-semibold">{formatCurrency(delivery.totalCents)}</p>
               </li>
             ))}
           </ul>

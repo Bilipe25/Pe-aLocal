@@ -95,14 +95,15 @@ export function ClosedDay({
         className="bg-garrafa-900 rounded-2xl px-4 py-4 text-white"
       >
         <p className="text-sm">{day.corrected ? 'Total vendido, corrigido' : 'Total vendido'}</p>
-        <p className="mt-0.5 text-4xl font-bold tracking-tight tabular-nums">
-          {formatCurrency(total)}
-        </p>
-        <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-2">
+        <p className="mt-0.5 text-4xl font-bold tracking-tight">{formatCurrency(total)}</p>
+        <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(5.75rem,1fr))] gap-2">
           {forms.map((form) => (
-            <div key={form.label} className="rounded-xl border border-white/15 bg-white/10 p-2.5">
+            <div
+              key={form.label}
+              className="rounded-xl border border-white/15 bg-white/10 px-2 py-2.5"
+            >
               <dt className="text-sm">{form.label}</dt>
-              <dd className="font-semibold tabular-nums">{formatCurrency(form.cents)}</dd>
+              <dd className="font-semibold">{formatCurrency(form.cents)}</dd>
             </div>
           ))}
         </dl>

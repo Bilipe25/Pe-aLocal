@@ -341,7 +341,7 @@ function Movements({
                 {movement.reversed ? ' · desfeito' : ''}
               </p>
             </div>
-            <p className="shrink-0 font-semibold tabular-nums">
+            <p className="shrink-0 font-semibold">
               {(movement.direction === 'IN' ? plus : minus)(movement.amountCents)}
             </p>
             {movement.reversed || movement.isReversal ? null : (

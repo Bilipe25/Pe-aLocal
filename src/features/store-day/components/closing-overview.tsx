@@ -180,7 +180,7 @@ export function ClosingOverview({
         className="bg-garrafa-900 rounded-2xl px-4 py-4 text-white"
       >
         <p className="text-sm">Total vendido</p>
-        <p className="mt-0.5 text-4xl font-bold tracking-tight tabular-nums">
+        <p className="mt-0.5 text-4xl font-bold tracking-tight">
           {formatCurrency(sales.totalCents)}
         </p>
         <p className="mt-1.5 text-sm">
@@ -206,7 +206,7 @@ export function ClosingOverview({
                     {FORM_LABEL[form]}{' '}
                     <span className="text-text-secondary text-sm">· {receipts[form]}</span>
                   </span>
-                  <span className="font-semibold tabular-nums">{formatCurrency(value)}</span>
+                  <span className="font-semibold">{formatCurrency(value)}</span>
                 </p>
                 <div
                   className="bg-surface-tertiary mt-2 h-1.5 overflow-hidden rounded-full"

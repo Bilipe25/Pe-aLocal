@@ -43,9 +43,7 @@ export function DayList({ days }: { days: DayListItemDto[] }) {
                   </span>
                 </span>
                 {day.totalCents === null ? null : (
-                  <span className="font-semibold tabular-nums">
-                    {formatCurrency(day.totalCents)}
-                  </span>
+                  <span className="font-semibold">{formatCurrency(day.totalCents)}</span>
                 )}
                 <ChevronRight className="text-text-secondary size-5 shrink-0" aria-hidden="true" />
               </Link>

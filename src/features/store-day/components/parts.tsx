@@ -94,7 +94,7 @@ export function MoneyRow({
       </div>
       <p
         className={cn(
-          'text-text-primary shrink-0 text-right font-semibold tabular-nums',
+          'text-text-primary shrink-0 text-right font-semibold',
           strong && 'text-lg font-bold',
           tone === 'warning' && 'text-warning',
           tone === 'success' && 'text-success',
@@ -169,7 +169,7 @@ export function MoneyField({
             if (parsed !== null) onChange(moneyText(parsed));
           }}
           className={cn(
-            'text-text-primary w-full min-w-0 bg-transparent font-bold tabular-nums outline-none',
+            'text-text-primary w-full min-w-0 bg-transparent font-bold outline-none',
             large ? 'text-3xl' : 'text-lg',
           )}
         />
@@ -201,7 +201,7 @@ export function CheckBanner({ check, help }: { check: CashCheck; help?: string }
     <div role="status" className="bg-warning-light text-warning rounded-2xl px-4 py-3">
       <p className="flex items-baseline justify-between gap-3 text-lg font-bold">
         <span>{check.kind === 'MISSING' ? 'Faltam' : 'Sobram'}</span>{' '}
-        <span className="tabular-nums">{formatCurrency(check.cents)}</span>
+        <span>{formatCurrency(check.cents)}</span>
       </p>
       {help ? <p className="mt-0.5 text-sm">{help}</p> : null}
     </div>
