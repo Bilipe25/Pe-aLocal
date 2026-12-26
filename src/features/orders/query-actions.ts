@@ -53,7 +53,7 @@ function queryContext(
 export async function getCouriersAction() {
   try {
     const context = await requireActiveStoreContext(Permission.UPDATE_ORDER_STATUS);
-    return actionSuccess(await listCouriers(context.session.tenantId));
+    return actionSuccess(await listCouriers(context.session.tenantId, context.store.id));
   } catch (error) {
     return actionError(error);
   }

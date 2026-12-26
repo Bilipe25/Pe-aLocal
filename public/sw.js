@@ -4,6 +4,8 @@ const CACHE_PREFIX = 'pedidolocal-shell-';
 const CACHE_NAME = `${CACHE_PREFIX}v7`;
 const OFFLINE_URL = '/offline.html';
 const PRECACHE_URLS = [
+  '/courier-offline.html',
+  '/courier-offline.js',
   OFFLINE_URL,
   '/pwa/pedidolocal-icon-v1-192.png',
   '/pwa/pedidolocal-icon-v1-512.png',
@@ -253,6 +255,16 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (request.mode === 'navigate') {
+    // Só o formulário estático. Nunca guardar HTML autenticado, API ou dados do pedido em CacheStorage.
+    if (url.pathname === '/dashboard/deliveries') {
+      event.respondWith(
+        fetch(request).catch(async () => {
+          const cache = await caches.open(CACHE_NAME);
+          return (await cache.match('/courier-offline.html')) || Response.error();
+        }),
+      );
+      return;
+    }
     if (isSensitiveNavigation(url.pathname)) {
       event.respondWith(fetch(request));
       return;

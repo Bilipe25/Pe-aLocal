@@ -1,5 +1,6 @@
 'use client';
 
+import { useCashHolder } from '@/features/deliveries/components/cash-holder';
 import { useState } from 'react';
 import {
   acceptOrderAction,
@@ -62,6 +63,7 @@ type OrderMutation = (input: {
 }) => Promise<ActionResult<OrderActionData>>;
 
 export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsProps) {
+  const cash = useCashHolder();
   const [loading, setLoading] = useState(false);
   const queryClient = useQueryClient();
   const { couriers, loadCouriers } = useCouriers(storeId, order.allowedActions.dispatch);
@@ -508,6 +510,7 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
             {ORDER_ACTION_PRESENTATION.DISPATCH_FOR_DELIVERY.label}
           </Button>
         )}
+        {cash.dialog}
         <CourierDialog
           open={choosingCourier}
           onOpenChange={setChoosingCourier}
@@ -527,7 +530,12 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
             }
             confirmLabel="Concluir pedido"
             onConfirm={() =>
-              handleMutation(completeOrderAction, 'Pedido concluído.', false, 'concluir o pedido')
+              handleMutation(
+                order.modality === 'DELIVERY' ? cash.complete : completeOrderAction,
+                'Pedido concluído.',
+                false,
+                'concluir o pedido',
+              )
             }
             trigger={
               <Button

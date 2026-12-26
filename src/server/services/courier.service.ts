@@ -1,4 +1,5 @@
 import 'server-only';
+import { assignStop, program, lockStore } from './courier-ledger';
 
 import type { Prisma } from '@prisma/client';
 
@@ -29,10 +30,32 @@ const activeCourier = {
 } satisfies Prisma.TenantMemberWhereInput;
 
 /** Quem pode levar um pedido agora, com quantas entregas já está na rua. */
-export async function listCouriers(tenantId: string): Promise<CourierOptionDTO[]> {
+export async function listCouriers(
+  tenantId: string,
+  storeId?: string,
+): Promise<CourierOptionDTO[]> {
   const db = getDb();
+  const enabled =
+    storeId && (await db.courierProgram.findFirst({ where: { storeId, tenantId, enabled: true } }));
+  const ids = enabled
+    ? (
+        await db.courierShift.findMany({
+          where: { tenantId, storeId, closedAt: null, requestedAt: null },
+        })
+      ).map((s) => s.userId)
+    : undefined;
+  const linked = enabled
+    ? []
+    : await db.courierLink.findMany({
+        where: { program: { tenantId, enabled: true } },
+        select: { userId: true },
+      });
   const members = await db.tenantMember.findMany({
-    where: { tenantId, ...activeCourier },
+    where: {
+      tenantId,
+      ...activeCourier,
+      userId: ids ? { in: ids } : { notIn: linked.map((l) => l.userId) },
+    },
     orderBy: [{ user: { name: 'asc' } }, { id: 'asc' }],
     select: { userId: true, user: { select: { name: true } } },
   });
@@ -42,6 +65,7 @@ export async function listCouriers(tenantId: string): Promise<CourierOptionDTO[]
     where: {
       tenantId,
       status: 'OUT_FOR_DELIVERY',
+      ...(enabled ? { storeId } : {}),
       courierId: { in: members.map((member) => member.userId) },
     },
     _count: { _all: true },
@@ -76,6 +100,8 @@ export async function reassignCourier(
   input: { orderId: string; courierId: string | null },
 ): Promise<{ previousCourierId: string | null; courier: { id: string; name: string } | null }> {
   return getDb().$transaction(async (tx) => {
+    const pilot = await program(tx, context);
+    await lockStore(tx, context);
     const order = await tx.order.findFirst({
       where: {
         id: input.orderId,
@@ -93,9 +119,10 @@ export async function reassignCourier(
       : null;
     if ((courier?.id ?? null) === order.courierId) return { previousCourierId: null, courier };
 
+    await assignStop(tx, context, order.id, courier?.id ?? null);
     const updated = await tx.order.updateMany({
       where: { id: order.id, status: 'OUT_FOR_DELIVERY', courierId: order.courierId },
-      data: { courierId: courier?.id ?? null },
+      data: { courierId: courier?.id ?? null, ...(pilot ? { version: { increment: 1 } } : {}) },
     });
     if (updated.count !== 1) {
       throw new BusinessRuleError('O pedido mudou enquanto você escolhia. Abra de novo.');
@@ -127,7 +154,13 @@ export async function findOwnDeliveryStoreId(
   orderId: string,
 ): Promise<string> {
   const order = await getDb().order.findFirst({
-    where: { id: orderId, tenantId: courier.tenantId, courierId: courier.userId },
+    where: {
+      id: orderId,
+      tenantId: courier.tenantId,
+      courierId: courier.userId,
+      modality: 'DELIVERY',
+      status: 'OUT_FOR_DELIVERY',
+    },
     select: { storeId: true },
   });
   if (!order) throw new NotFoundError('Pedido');
@@ -138,7 +171,11 @@ export async function findOwnDeliveryStoreId(
 export async function getOwnDeliveries(): Promise<CourierDeliveriesDTO> {
   const session = await requirePermission(Permission.DELIVER_ORDERS);
   const db = getDb();
+  const pilots = await db.courierProgram.findMany({
+    where: { tenantId: session.tenantId, enabled: true },
+  });
   const own = {
+    storeId: { notIn: pilots.map((p) => p.storeId) },
     tenantId: session.tenantId,
     courierId: session.userId,
     modality: 'DELIVERY',

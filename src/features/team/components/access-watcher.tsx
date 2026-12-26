@@ -1,5 +1,6 @@
 'use client';
 
+import { clearCourierDevice } from '@/features/deliveries/device';
 import { Loader2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -69,6 +70,7 @@ export function AccessWatcher({
     if (access.state === 'ACTIVE' && access.tenantId === tenantId) {
       if (access.scope === scope) return;
       // Continua na loja com outras permissões: atualiza sem perder o que está na tela.
+      clearCourierDevice();
       router.refresh();
       window.dispatchEvent(new Event(ACCESS_CHANGED_WINDOW_EVENT));
       if (announcedScope.current !== access.scope) {
@@ -78,6 +80,7 @@ export function AccessWatcher({
       return;
     }
 
+    clearCourierDevice();
     setLeaving(true);
     if (access.state === 'SIGNED_OUT') {
       const current = `${window.location.pathname}${window.location.search}`;
