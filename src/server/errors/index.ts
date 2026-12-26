@@ -180,6 +180,7 @@ export class CheckoutError extends DomainError {
   constructor(
     code:
       | 'CART_INVALID'
+      | 'OPTION_UNAVAILABLE'
       | 'PRODUCT_UNAVAILABLE'
       | 'OUTSIDE_DELIVERY_AREA'
       | 'DELIVERY_ZONE_REQUIRED'
@@ -203,8 +204,11 @@ export class QuoteChangedError extends DomainError {
   readonly statusCode = 409;
   readonly code = 'QUOTE_CHANGED';
 
-  constructor(quote: Record<string, unknown>) {
-    super('Os valores ou a disponibilidade do pedido mudaram. Revise a nova cotação.', [{ quote }]);
+  constructor(
+    quote: Record<string, unknown>,
+    message = 'Os valores ou a disponibilidade do pedido mudaram. Revise a nova cotação.',
+  ) {
+    super(message, [{ quote }]);
   }
 }
 

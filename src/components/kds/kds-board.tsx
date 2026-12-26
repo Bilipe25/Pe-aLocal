@@ -20,7 +20,10 @@ import {
   type MouseEvent,
 } from 'react';
 import Link from 'next/link';
-import { unstable_isUnrecognizedActionError as isUnrecognizedActionError } from 'next/navigation';
+import {
+  unstable_isUnrecognizedActionError as isUnrecognizedActionError,
+  useRouter,
+} from 'next/navigation';
 import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
@@ -30,6 +33,7 @@ import {
   Expand,
   LogOut,
   Moon,
+  PackageX,
   RefreshCw,
   Rows3,
   Store,
@@ -55,6 +59,7 @@ import {
   startOrderPreparationAction,
   undoLastOrderTransitionAction,
 } from '@/features/orders/admin-actions';
+import { OptionStockSheet } from '@/features/catalog/components/option-stock-sheet';
 import { useAcknowledgedIds } from '@/hooks/use-acknowledged-ids';
 import { useKdsAlerts } from '@/hooks/use-kds-alerts';
 import { useKdsOrders, kdsQueryKeys } from '@/hooks/use-kds-orders';
@@ -119,6 +124,7 @@ export function KdsBoard({
   timeZone,
   authorizationScope,
   initialSnapshot,
+  outToday = 0,
   kitchenOnly,
 }: {
   storeId: string;
@@ -126,10 +132,14 @@ export function KdsBoard({
   timeZone: string;
   authorizationScope: string;
   initialSnapshot: KdsSnapshotDTO;
+  /** Quantos adicionais estão em falta agora. */
+  outToday?: number;
   /** Quem só tem esta tela: sem volta ao painel, com troca de loja e saída na barra. */
   kitchenOnly?: { canSwitchStore: boolean };
 }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
+  const [stockOpen, setStockOpen] = useState(false);
   // A cozinha fica aberta o turno inteiro: a tela não pode apagar sozinha.
   useScreenWakeLock();
   const [activeLane, setActiveLane] = useState<KdsLaneKey>('TODO');
@@ -155,6 +165,7 @@ export function KdsBoard({
     onOrderUpdated: invalidateOperationalData,
     onPaymentUpdated: invalidateOperationalData,
     onDiningRoomUpdated: invalidateOperationalData,
+    onCatalogStockUpdated: () => router.refresh(),
     onReconcileRequired: invalidateOperationalData,
   });
   const orders = useKdsOrders(storeId, authorizationScope, initialSnapshot, realtimeState);
@@ -445,6 +456,18 @@ export function KdsBoard({
               compact
               className="kds-install-action"
             />
+            <button
+              type="button"
+              className="kds-icon-action"
+              data-active={outToday > 0 || undefined}
+              onClick={() => setStockOpen(true)}
+              aria-label={
+                outToday > 0 ? `Acabou hoje: ${outToday} em falta` : 'Acabou hoje: tirar adicional'
+              }
+            >
+              <PackageX aria-hidden="true" />
+              <span>{outToday > 0 ? `${outToday} em falta` : 'Acabou hoje'}</span>
+            </button>
             <div className="kds-connection" role="status" aria-label={realtime.label}>
               <span data-tone={realtime.tone} aria-hidden="true" />
               <strong>{realtime.label}</strong>
@@ -655,6 +678,12 @@ export function KdsBoard({
             );
           })}
         </main>
+        <OptionStockSheet
+          storeId={storeId}
+          open={stockOpen}
+          onOpenChange={setStockOpen}
+          onChanged={() => router.refresh()}
+        />
       </div>
     </KdsClockProvider>
   );

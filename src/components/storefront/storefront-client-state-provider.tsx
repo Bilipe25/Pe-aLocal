@@ -3,6 +3,7 @@
 import {
   createContext,
   useCallback,
+  useEffect,
   useContext,
   useLayoutEffect,
   useMemo,
@@ -18,6 +19,7 @@ import {
   subscribeToPublicOrderHistoryStorage,
   usePublicOrderHistoryStore,
 } from '@/stores/public-order-history-store';
+import { STOCK_CHANGED_EVENT } from '@/hooks/use-stock-refresh';
 import type { PublicStorefrontProductDetailDto } from '@/types/storefront';
 
 export const STOREFRONT_PRODUCT_DETAIL_CACHE_TTL_MS = 60_000;
@@ -108,6 +110,16 @@ export function StorefrontClientStateProvider({
     },
     [storeId],
   );
+  // Um adicional acabou ou voltou: as opções guardadas não valem mais.
+  useEffect(() => {
+    const forget = () => {
+      productDetailsByStoreRef.current.clear();
+      productDetailRequestsByStoreRef.current.clear();
+    };
+    window.addEventListener(STOCK_CHANGED_EVENT, forget);
+    return () => window.removeEventListener(STOCK_CHANGED_EVENT, forget);
+  }, []);
+
   const getCachedProductDetail = useCallback(
     (productId: string) => {
       const storeCache = productDetailsByStoreRef.current.get(storeId);

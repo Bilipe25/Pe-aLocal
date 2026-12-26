@@ -61,6 +61,7 @@ export default async function CatalogPage({
       ) : (
         <CatalogClientView
           key={initialFilter}
+          storeId={store.id}
           initialFilter={initialFilter}
           categories={categories}
           products={products}

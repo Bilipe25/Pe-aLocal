@@ -1,4 +1,5 @@
-import { priceSelectedOptions } from '@/domain/catalog/option-pricing';
+import { priceSelectedOptions, type OptionGroupPricingMode } from '@/domain/catalog/option-pricing';
+import { isBlockedByStock, isOptionOnSale, isOptionOutToday } from '@/domain/catalog/option-stock';
 import { applySelectedPizzaSize } from '@/domain/catalog/pizza-sizes';
 import {
   distanceDeliveryFee,
@@ -617,6 +618,73 @@ function issueFromError(error: unknown, lineId: string): CheckoutQuoteIssueDto {
   };
 }
 
+type ValidatedProduct = Parameters<typeof validateCartItem>[0];
+interface QuotedProduct extends Omit<ValidatedProduct, 'optionGroups'> {
+  name: string;
+  optionGroups: (Omit<ValidatedProduct['optionGroups'][number], 'options'> & {
+    pricingMode: OptionGroupPricingMode;
+    options: {
+      id: string;
+      name: string;
+      price: number;
+      isAvailable: boolean;
+      unavailableUntil: Date | null;
+      archivedAt: Date | null;
+    }[];
+  })[];
+}
+
+/**
+ * Um adicional escolhido saiu de venda. Diz qual foi e quanto o item custa sem
+ * ele: quem decide retirar ou trocar é o cliente.
+ */
+function missingOptionsIssue(
+  product: QuotedProduct,
+  item: { lineId: string; productId: string; notes: string; optionIds: string[] },
+  now: Date,
+  unitsPerLine: number,
+): CheckoutQuoteIssueDto | null {
+  const chosen = product.optionGroups
+    .filter((group) => group.isActive && !group.archivedAt)
+    .flatMap((group) =>
+      group.options
+        .filter((option) => item.optionIds.includes(option.id))
+        .map((option) => ({ ...option, groupId: group.id })),
+    );
+  const missing = chosen.filter((option) => !isOptionOnSale(option, now));
+  if (missing.length === 0) return null;
+
+  const missingIds = new Set(missing.map((option) => option.id));
+  const optionIds = item.optionIds.filter((id) => !missingIds.has(id));
+  const pricingMode = new Map(product.optionGroups.map((group) => [group.id, group.pricingMode]));
+  const charge = (options: typeof chosen) =>
+    priceSelectedOptions(options, (groupId) => pricingMode.get(groupId) ?? 'SUM').total;
+  let savingWithout: number | null = null;
+  try {
+    validateCartItem(product, { ...item, optionIds });
+    savingWithout = safeMultiply(
+      charge(chosen) - charge(chosen.filter((option) => !missingIds.has(option.id))),
+      unitsPerLine,
+    );
+  } catch {
+    // Sem o adicional, um grupo obrigatório fica incompleto: só trocando.
+  }
+  const names = new Intl.ListFormat('pt-BR').format(missing.map((option) => option.name));
+  const plural = missing.length > 1;
+  const reason = missing.every((option) => isOptionOutToday(option, now))
+    ? `${plural ? 'acabaram' : 'acabou'} hoje`
+    : `não ${plural ? 'estão disponíveis' : 'está disponível'}`;
+  return {
+    code: 'OPTION_UNAVAILABLE',
+    message: `${product.name}: ${names} ${reason}.`,
+    missing: {
+      options: missing.map(({ id, name }) => ({ id, name })),
+      savingWithout,
+      canSwap: !isBlockedByStock(product.optionGroups, now),
+    },
+  };
+}
+
 const COUPON_NOT_FOUND_MESSAGE = 'Cupom não encontrado. Confira o código digitado.';
 
 function formatQuoteMoney(cents: number) {
@@ -971,6 +1039,7 @@ export async function calculateCheckoutQuote(
               price: true,
               sortOrder: true,
               isAvailable: true,
+              unavailableUntil: true,
               archivedAt: true,
               maxFlavors: true,
               sizePrices: { select: { sizeOptionId: true, price: true } },
@@ -1173,6 +1242,7 @@ export async function calculateCheckoutQuote(
       'sourceLineId' | 'offerGroupLineId' | 'offerComponentPosition'
     > = {},
     reportedLineId = item.lineId,
+    unitsPerLine = 1,
   ): CheckoutQuoteLineDto | null {
     // O tamanho da pizza ajusta o preço e o limite dos sabores antes de validar.
     const product = storedProduct && {
@@ -1212,6 +1282,11 @@ export async function calculateCheckoutQuote(
       return null;
     }
 
+    const missing = missingOptionsIssue(product, item, now, unitsPerLine);
+    if (missing) {
+      issues.push({ ...missing, lineId: reportedLineId });
+      return null;
+    }
     try {
       validateCartItem(product, item);
     } catch (error) {
@@ -1224,7 +1299,7 @@ export async function calculateCheckoutQuote(
         .filter((group) => group.isActive && !group.archivedAt)
         .flatMap((group) =>
           group.options
-            .filter((option) => option.isAvailable && !option.archivedAt)
+            .filter((option) => isOptionOnSale(option, now))
             .map(
               (option) =>
                 [
@@ -1414,6 +1489,7 @@ export async function calculateCheckoutQuote(
           offerComponentPosition: component.position,
         },
         item.lineId,
+        component.quantity,
       );
       if (!line || !product) continue;
       groupLines.push(line);

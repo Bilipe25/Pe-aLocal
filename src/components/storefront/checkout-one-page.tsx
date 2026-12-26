@@ -977,14 +977,20 @@ export function CheckoutOnePage({
               <strong>O pedido mudou antes do envio.</strong> Confira: ele ainda não foi feito.
             </p>
             <QuoteChanges previous={quote} next={changedQuote} />
-            <button
-              type="button"
-              className="storefront-primary-action"
-              disabled={!changedQuote.canCheckout}
-              onClick={onAcceptChangedQuote}
-            >
-              Aceitar {formatCurrency(changedQuote.total)}
-            </button>
+            {changedQuote.issues.some((issue) => issue.code === 'OPTION_UNAVAILABLE') ? (
+              <div className="storefront-finish-links">
+                <Link href={cartHref}>Resolver na sacola</Link>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="storefront-primary-action"
+                disabled={!changedQuote.canCheckout}
+                onClick={onAcceptChangedQuote}
+              >
+                Aceitar {formatCurrency(changedQuote.total)}
+              </button>
+            )}
           </Notice>
         )}
 

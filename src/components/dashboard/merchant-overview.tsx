@@ -9,12 +9,14 @@ import {
   ChefHat,
   ChevronDown,
   CircleCheck,
+  CirclePause,
   CirclePlay,
   CirclePlus,
   Clock,
   ExternalLink,
   Flame,
   Inbox,
+  PackageX,
   ShoppingBag,
   Star,
   UtensilsCrossed,
@@ -31,6 +33,7 @@ import { Button } from '@/components/ui/button';
 import { AiDailySummary } from '@/features/ai/components/ai-daily-summary';
 import { AiReviewReply } from '@/features/ai/components/ai-review-reply';
 import { setProductAvailabilityAction } from '@/features/catalog/actions';
+import { OptionStockSheet } from '@/features/catalog/components/option-stock-sheet';
 import { toggleStoreStatusAction } from '@/features/stores/actions';
 import { StoreShareCard } from '@/features/stores/components/store-share-card';
 import { formatTransition, type EffectiveStoreAvailability } from '@/features/stores/availability';
@@ -41,6 +44,7 @@ import { runOrderQuery } from '@/features/orders/query-client';
 import { orderQueryKeys } from '@/lib/query/keys/orders';
 import { getStoreLocalDate } from '@/lib/time/store-time';
 import { cn, formatCurrency } from '@/lib/utils';
+import type { OptionStockSummaryDto } from '@/types/option-stock';
 import type { ActiveOrderCountsDTO, DailyOrderMetricsDTO } from '@/types/order-query';
 import type { getDashboardReviewSummary } from '@/server/services/order-review.service';
 
@@ -55,6 +59,8 @@ type OverviewProps = {
   orderCounts: ActiveOrderCountsDTO | null;
   dailyMetrics: DailyOrderMetricsDTO | null;
   soldOut: SoldOutProduct[] | null;
+  canMarkOutToday?: boolean;
+  outToday?: OptionStockSummaryDto | null;
   reviews: Reviews | null;
   canManageAvailability: boolean;
   canOperatePos: boolean;
@@ -575,7 +581,45 @@ function StatGrid({ data, onRetry }: { data: OverviewProps; onRetry: () => void 
   );
 }
 
-function Shortcuts({ data }: { data: OverviewProps }) {
+function ShortcutText({
+  icon: Icon,
+  label,
+  caption,
+  warning = false,
+}: {
+  icon: LucideIcon;
+  label: string;
+  caption: string;
+  warning?: boolean;
+}) {
+  return (
+    <>
+      <span className="overview-shortcut-icon">
+        <Icon size={20} aria-hidden="true" />
+      </span>
+      <span>
+        <span className="block text-[15px] font-semibold">{label}</span>
+        <span
+          className={cn(
+            'block text-xs',
+            warning ? 'text-warning font-semibold' : 'text-text-secondary',
+          )}
+        >
+          {caption}
+        </span>
+      </span>
+    </>
+  );
+}
+
+function Shortcuts({ data, onChanged }: { data: OverviewProps; onChanged: () => void }) {
+  const [stockOpen, setStockOpen] = useState(false);
+  const { storeStatus, store } = data;
+  const out = data.outToday?.names ?? [];
+  // Pausar a loja continua só com o proprietário, na mesma janela de sempre.
+  const pausable = storeStatus?.canChange && storeStatus.state !== 'ON_HOLD' ? storeStatus : null;
+  const paused = pausable?.state === 'PAUSED';
+  const share = { storeName: store.name, storeUrl: store.url };
   const count = data.soldOut?.length ?? 0;
   const items = [
     ...(data.canOperatePos
@@ -603,6 +647,37 @@ function Shortcuts({ data }: { data: OverviewProps }) {
     <section aria-label="Atalhos">
       <h2 className="overview-section-title mb-2.5 ml-0.5">Atalhos</h2>
       <div className="overview-shortcuts">
+        {data.canMarkOutToday && (
+          <button
+            type="button"
+            className="overview-shortcut"
+            data-active={out.length > 0 || undefined}
+            onClick={() => setStockOpen(true)}
+          >
+            <ShortcutText
+              icon={PackageX}
+              label="Acabou hoje"
+              caption={out.length ? `${out.length} em falta` : 'Tirar adicional'}
+              warning={out.length > 0}
+            />
+          </button>
+        )}
+        {pausable && (
+          <MobileStoreStatus
+            storeStatus={pausable}
+            share={share}
+            trigger={
+              <button type="button" className="overview-shortcut" data-active={paused || undefined}>
+                <ShortcutText
+                  icon={CirclePause}
+                  label="Pausar"
+                  caption={paused ? 'Pedidos pausados' : 'Parar novos pedidos'}
+                  warning={paused}
+                />
+              </button>
+            }
+          />
+        )}
         {items.map(({ icon: Icon, label, caption, href, ...item }) => (
           <Link
             key={label}
@@ -611,25 +686,61 @@ function Shortcuts({ data }: { data: OverviewProps }) {
             rel={'external' in item ? 'noreferrer' : undefined}
             className="overview-shortcut"
           >
-            <span className="overview-shortcut-icon">
-              <Icon size={20} aria-hidden="true" />
-            </span>
-            <span>
-              <span className="block text-[15px] font-semibold">{label}</span>
-              <span
-                className={cn(
-                  'block text-xs',
-                  'warning' in item && item.warning
-                    ? 'text-warning font-semibold'
-                    : 'text-text-secondary',
-                )}
-              >
-                {caption}
-              </span>
-            </span>
+            <ShortcutText
+              icon={Icon}
+              label={label}
+              caption={caption}
+              warning={'warning' in item && item.warning}
+            />
           </Link>
         ))}
       </div>
+      {(paused || out.length > 0) && (
+        <ul className="overview-active" aria-label="Ligado agora">
+          {paused && pausable && (
+            <li>
+              <span>
+                <strong>Pedidos pausados</strong> até você retomar
+              </span>
+              <MobileStoreStatus
+                storeStatus={pausable}
+                share={share}
+                trigger={
+                  <button type="button" aria-label="Mudar a pausa">
+                    Mudar
+                  </button>
+                }
+              />
+            </li>
+          )}
+          {out.length > 0 && (
+            <li>
+              <span>
+                <strong>Em falta:</strong> {out.slice(0, 3).join(', ')}
+                {out.length > 3 ? ` e mais ${out.length - 3}` : ''}
+                {data.outToday?.until
+                  ? ` · até ${formatTransition(new Date(data.outToday.until), store.timeZone)}`
+                  : ''}
+              </span>
+              <button
+                type="button"
+                aria-label="Ver o que está em falta"
+                onClick={() => setStockOpen(true)}
+              >
+                Ver
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+      {data.canMarkOutToday && (
+        <OptionStockSheet
+          storeId={store.id}
+          open={stockOpen}
+          onOpenChange={setStockOpen}
+          onChanged={onChanged}
+        />
+      )}
     </section>
   );
 }
@@ -752,6 +863,7 @@ export function MerchantOverview(initial: OverviewProps) {
     onNewOrder: scheduleRefresh,
     onOrderUpdated: scheduleRefresh,
     onPaymentUpdated: scheduleRefresh,
+    onCatalogStockUpdated: () => router.refresh(),
     onReconcileRequired: scheduleRefresh,
   });
   const pollingInterval = orderPollingInterval(realtime);
@@ -867,7 +979,7 @@ export function MerchantOverview(initial: OverviewProps) {
             />
           </div>
           <StatGrid data={data} onRetry={refresh} />
-          <Shortcuts data={data} />
+          <Shortcuts data={data} onChanged={() => router.refresh()} />
         </div>
         <div className="overview-right">
           <div className="hidden lg:block">

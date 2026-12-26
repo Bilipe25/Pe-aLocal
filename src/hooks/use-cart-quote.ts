@@ -7,6 +7,7 @@ import type { CartItem } from '@/stores/cart-store';
 import type { CheckoutQuoteDto } from '@/types/storefront';
 import { fetchQuote } from '@/lib/checkout/fetch-quote';
 import { readCartQuote, rememberCartQuote, trackCartQuote } from '@/lib/checkout/quote-handoff';
+import { STOCK_CHANGED_EVENT } from '@/hooks/use-stock-refresh';
 import { isLeavingCart } from '@/lib/navigation/cart-to-checkout';
 
 export type CartFulfillmentModality = 'DELIVERY' | 'PICKUP' | 'DINE_IN';
@@ -194,11 +195,13 @@ export function useCartQuote({
       if (event.persisted) refresh();
     };
     window.addEventListener('focus', refresh);
+    window.addEventListener(STOCK_CHANGED_EVENT, refresh);
     window.addEventListener('pageshow', resume);
     document.addEventListener('visibilitychange', refresh);
     const timer = window.setInterval(refresh, 60_000);
     return () => {
       window.removeEventListener('focus', refresh);
+      window.removeEventListener(STOCK_CHANGED_EVENT, refresh);
       window.removeEventListener('pageshow', resume);
       document.removeEventListener('visibilitychange', refresh);
       window.clearInterval(timer);

@@ -24,6 +24,7 @@ import {
 } from '@/server/permissions';
 import { isAiAvailable } from '@/server/services/ai-assistant.service';
 import { readSavedDailySummary } from '@/server/services/ai-insights.service';
+import { getOptionStockSummary } from '@/server/services/option-stock.service';
 import { getActiveStoreContext } from '@/server/services/store-context.service';
 import { getOwnerBillingNotice } from '@/server/services/owner-billing.service';
 import { getStoreOverview } from '@/server/services/store-settings.service';
@@ -90,7 +91,7 @@ async function DashboardContent({
   );
 
   // Cada consulta falha de forma independente para manter os demais cartões acessíveis.
-  const [ordersResult, metricsResult, products, reviews, savedSummary, paymentAlertCount] =
+  const [ordersResult, metricsResult, products, reviews, savedSummary, paymentAlertCount, stock] =
     await Promise.all([
       getActiveOrderCountsAction().catch(() => null),
       getDailyOrderMetricsAction({ localDate }).catch(() => null),
@@ -102,6 +103,9 @@ async function DashboardContent({
       can(Permission.VIEW_PAYMENT_SETTINGS)
         ? countOpenStorePaymentAlerts(session.tenantId, store.id).catch(() => 0)
         : Promise.resolve(0),
+      can(Permission.MARK_OPTIONS_OUT_TODAY)
+        ? getOptionStockSummary({ tenantId: session.tenantId, storeId: store.id }).catch(() => null)
+        : Promise.resolve(null),
     ]);
   const orderCounts = ordersResult?.success ? ordersResult.data : null;
   const dailyMetrics = metricsResult?.success ? metricsResult.data : null;
@@ -213,6 +217,8 @@ async function DashboardContent({
         orderCounts={orderCounts}
         dailyMetrics={dailyMetrics}
         soldOut={products}
+        canMarkOutToday={can(Permission.MARK_OPTIONS_OUT_TODAY)}
+        outToday={stock}
         reviews={reviews}
         canManageAvailability={can(Permission.MANAGE_PRODUCT_AVAILABILITY)}
         canOperatePos={Boolean(

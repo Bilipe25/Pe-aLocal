@@ -1361,6 +1361,28 @@
   font-size: 0.875rem;
 }
 
+.storefront-theme.storefront-theme .storefront-cart-line-missing {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.storefront-theme.storefront-theme .storefront-cart-line-missing button {
+  flex: 1 1 9rem;
+  min-height: 2.75rem;
+  border: 1px solid var(--store-border);
+  border-radius: min(var(--store-radius), 0.75rem);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.storefront-theme.storefront-theme .storefront-cart-line-missing button.is-continue {
+  border-color: transparent;
+  background: var(--store-button-background);
+  color: var(--store-button-text);
+}
+
 .storefront-theme.storefront-theme .storefront-cart-add-more {
   display: flex;
   width: 100%;
