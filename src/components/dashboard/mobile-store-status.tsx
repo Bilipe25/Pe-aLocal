@@ -6,6 +6,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowRight, ChevronDown, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { useNotifications } from '@/features/notifications/components/notifications-provider';
 import { StoreStatusControl } from '@/features/stores/components/store-status-control';
 import type { EffectiveStoreAvailabilityState } from '@/features/stores/availability';
 import { cn } from '@/lib/utils';
@@ -81,6 +82,8 @@ export function MobileStoreStatus({
 }) {
   const [open, setOpen] = useState(false);
   const presentation = STATE_PRESENTATION[storeStatus.state];
+  // Em tela estreita, o texto do selo cede o lugar para o sininho caber.
+  const sharesTopBar = useNotifications() !== null;
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -95,7 +98,7 @@ export function MobileStoreStatus({
             )}
           >
             <span className={cn('h-2 w-2 rounded-full', presentation.dot)} aria-hidden="true" />
-            {presentation.label}
+            <span className={cn(sharesTopBar && 'max-[399px]:sr-only')}>{presentation.label}</span>
             <ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
           </button>
         )}

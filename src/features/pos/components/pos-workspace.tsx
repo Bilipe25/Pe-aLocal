@@ -53,6 +53,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { NotificationBell } from '@/features/notifications/components/notification-bell';
 import { useOrderRealtime } from '@/hooks/use-order-realtime';
 import { useDeviceTheme } from '@/hooks/use-device-theme';
 import { formatPhoneInput, normalizePhone, validateBrazilianPhone } from '@/lib/brazil';
@@ -1790,6 +1791,7 @@ export function PosWorkspace({
 
   return (
     <main
+      data-focus-mode={focusMode || undefined}
       className={cn(
         'pos-workspace bg-papel min-h-[calc(100dvh-4rem)] pb-28 lg:pb-0',
         focusMode && 'fixed inset-0 z-40 min-h-dvh overflow-y-auto',
@@ -1879,6 +1881,8 @@ export function PosWorkspace({
             >
               {posTheme.theme === 'dark' ? <Sun /> : <Moon />}
             </Button>
+            {/* O modo foco cobre o topo do painel, então o sininho vem junto. */}
+            {focusMode ? <NotificationBell /> : null}
             <Button
               variant="ghost"
               size="icon"

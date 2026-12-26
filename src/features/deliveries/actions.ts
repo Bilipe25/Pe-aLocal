@@ -7,6 +7,7 @@ import { courierView } from '@/server/services/courier-view';
 import { operate } from '@/server/services/courier-operation';
 import { finalizeDue } from '@/server/services/courier-completion';
 import { dispatchCommittedOrderEvents } from '@/server/services/order-event-dispatch.service';
+import { syncOrdersAfterCommit } from '@/server/services/store-notification-sync.service';
 import {
   notifyCourierDeliveries,
   triggerOrderUpdated,
@@ -60,6 +61,8 @@ export async function runCourier(input: Request) {
     const { tenantId, userId } = session;
     const db = getDb();
     const results = await operate(db, { tenantId, userId, storeId }, session.name, parsed.data);
+    // Problema informado ou resolvido não passa pela fila de eventos do pedido.
+    if ('orderId' in b) await syncOrdersAfterCommit([b.orderId], db);
     // O pedido já foi gravado. Falhas de entrega dos avisos não devem
     // transformar uma operação confirmada em recusa para a fila do celular.
     const notifyShifts = async () => {

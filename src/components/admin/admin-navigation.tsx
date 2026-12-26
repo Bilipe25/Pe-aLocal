@@ -1,6 +1,6 @@
 'use client';
 
-import { Bot, Building2, LayoutDashboard, ReceiptText, Settings } from 'lucide-react';
+import { Bot, Building2, LayoutDashboard, Megaphone, ReceiptText, Settings } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef } from 'react';
@@ -11,6 +11,7 @@ const items = [
   { href: '/admin', label: 'Visão geral', icon: LayoutDashboard },
   { href: '/admin/tenants', label: 'Estabelecimentos', icon: Building2 },
   { href: '/admin/billing', label: 'Cobranças', icon: ReceiptText },
+  { href: '/admin/announcements', label: 'Avisos', icon: Megaphone },
   { href: '/admin/ai', label: 'Uso de IA', icon: Bot },
   { href: '/admin/settings', label: 'Configurações', icon: Settings },
 ] as const;
@@ -19,10 +20,17 @@ function isCurrent(pathname: string, href: string) {
   return href === '/admin' ? pathname === href : pathname.startsWith(href);
 }
 
-function NavigationLinks({ toReview }: { toReview: number }) {
+function NavigationLinks({
+  toReview,
+  announcements,
+}: {
+  toReview: number;
+  announcements: boolean;
+}) {
   const pathname = usePathname();
 
   return items.map((item) => {
+    if (item.href === '/admin/announcements' && !announcements) return null;
     const current = isCurrent(pathname, item.href);
     return (
       <Link
@@ -52,10 +60,13 @@ function NavigationLinks({ toReview }: { toReview: number }) {
 export function AdminNavigation({
   mobile = false,
   toReview = 0,
+  announcements = false,
 }: {
   mobile?: boolean;
   /** Faturas em que o dono avisou que pagou. */
   toReview?: number;
+  /** Só com a central de notificações ligada. */
+  announcements?: boolean;
 }) {
   const navRef = useRef<HTMLElement>(null);
   const pathname = usePathname();
@@ -78,7 +89,7 @@ export function AdminNavigation({
           : 'hidden items-center gap-1 lg:flex'
       }
     >
-      <NavigationLinks toReview={toReview} />
+      <NavigationLinks toReview={toReview} announcements={announcements} />
     </nav>
   );
 }

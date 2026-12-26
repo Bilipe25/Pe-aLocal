@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type SetStateAction,
+} from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -26,6 +34,8 @@ import {
   useOrderNotificationSignals,
 } from '@/hooks/use-orders';
 import { useOrderNotificationSound } from '@/hooks/use-order-notification-sound';
+import { OPEN_ORDER_EVENT } from '@/features/notifications/client';
+import { useNotifications } from '@/features/notifications/components/notifications-provider';
 import { useOrderRealtime } from '@/hooks/use-order-realtime';
 import { collectOrderSignals, type IncomingOrderSignal } from '@/lib/orders/order-notifications';
 import { invalidateOperationalOrderData } from '@/lib/query/invalidation';
@@ -357,7 +367,11 @@ export function OrdersPanel({
   const notifiedOrderIds = useRef(new Set<string>());
   const pendingRefreshIds = useRef(new Set<string>());
   const refreshTimeout = useRef<number | null>(null);
-  const sound = useOrderNotificationSound(`${authorizationScope}:${storeId}`);
+  const notifications = useNotifications();
+  const ownSound = useOrderNotificationSound(`${authorizationScope}:${storeId}`);
+  // Com o sininho ligado, é ele que toca o pedido novo, em qualquer tela do painel.
+  const sound = notifications?.sound ?? ownSound;
+  const ringsHere = !notifications;
   const soundRef = useRef(sound);
 
   useEffect(() => {
@@ -462,7 +476,7 @@ export function OrdersPanel({
             ...current.filter((order) => !incomingIds.has(order.orderId)),
           ].slice(0, 5);
         });
-        void soundRef.current.play();
+        if (ringsHere) void soundRef.current.play();
         const first = unseenNewOrders.find((order) => isFirstStoreOrder(order.orderNumber));
         if (first && !wasFirstOrderCelebrated(storeId)) {
           markFirstOrderCelebrated(storeId);
@@ -475,7 +489,7 @@ export function OrdersPanel({
         }
       }
     },
-    [scheduleRefresh, storeId],
+    [ringsHere, scheduleRefresh, storeId],
   );
 
   const connectionState = useOrderRealtime(storeId, {
@@ -570,6 +584,26 @@ export function OrdersPanel({
   ]);
 
   useEffect(() => () => reset(), [reset]);
+
+  // O sininho abre o pedido aqui mesmo quando a Central já está na tela.
+  useEffect(() => {
+    const open = (event: Event) => {
+      const orderId = (event as CustomEvent<string>).detail;
+      if (isOrderId(orderId)) setSelectedOrderId(orderId);
+    };
+    window.addEventListener(OPEN_ORDER_EVENT, open);
+    return () => window.removeEventListener(OPEN_ORDER_EVENT, open);
+  }, []);
+
+  // Abrir o pedido por aqui também para o destaque e o som em todos os aparelhos.
+  const reportOpened = notifications?.orderOpened;
+  const isUnopened = notifications?.summary.newOrders.some(
+    (order) => order.orderId === selectedOrderId,
+  );
+  const onOrderOpened = useEffectEvent((orderId: string) => reportOpened?.(orderId));
+  useEffect(() => {
+    if (selectedOrderId && isUnopened) onOrderOpened(selectedOrderId);
+  }, [isUnopened, selectedOrderId]);
 
   useEffect(() => {
     const trimmed = search.trim();

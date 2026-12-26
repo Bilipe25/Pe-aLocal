@@ -10,10 +10,13 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import Link from 'next/link';
 import { Bell, BellOff, LoaderCircle, Send } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { base64UrlToUint8Array, sha256Hex } from '@/lib/web-push/base64url';
+import { useNotifications } from '@/features/notifications/components/notifications-provider';
+import { sha256Hex } from '@/lib/web-push/base64url';
+import { isPushSupported, subscribeDevice } from '@/lib/web-push/device';
 import {
   applyMerchantBadge,
   MERCHANT_PUSH_ACTIVE_STORAGE_KEY,
@@ -33,6 +36,8 @@ type State =
 
 interface StorePushSubscriptionController {
   state: State;
+  /** `false` até a primeira conferência do aparelho terminar. */
+  checked: boolean;
   message: string | null;
   enable: () => Promise<void>;
   disable: () => Promise<void>;
@@ -40,11 +45,13 @@ interface StorePushSubscriptionController {
 }
 
 const StorePushSubscriptionContext = createContext<StorePushSubscriptionController | null>(null);
-export const MERCHANT_PUSH_RECONCILE_EVENT = 'pedidolocal:merchant-push-reconcile';
 
-function supported() {
-  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+/** Nulo quando o push do lojista está desligado ou a pessoa não vê pedidos. */
+export function useStorePushSubscription() {
+  return useContext(StorePushSubscriptionContext);
 }
+
+export const MERCHANT_PUSH_RECONCILE_EVENT = 'pedidolocal:merchant-push-reconcile';
 
 async function currentSubscription() {
   const registration = await navigator.serviceWorker.ready;
@@ -85,6 +92,7 @@ export function StorePushSubscriptionProvider({
   children: ReactNode;
 }) {
   const [state, setState] = useState<State>('permission-default');
+  const [checked, setChecked] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const operationInProgressRef = useRef(false);
   const reconcileGenerationRef = useRef(0);
@@ -98,7 +106,7 @@ export function StorePushSubscriptionProvider({
     const isCurrent = () =>
       generation === reconcileGenerationRef.current && !operationInProgressRef.current;
     const task = (async () => {
-      if (!publicVapidKey || !supported()) {
+      if (!publicVapidKey || !isPushSupported()) {
         if (isCurrent()) setState('unsupported');
         return;
       }
@@ -158,8 +166,14 @@ export function StorePushSubscriptionProvider({
   }, [publicVapidKey]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => void reconcile(), 0);
-    return () => window.clearTimeout(timer);
+    const done = () => setChecked(true);
+    const timer = window.setTimeout(() => void reconcile().then(done), 0);
+    // Sem a parte que roda em segundo plano, a conferência não termina: mostra "Ativar".
+    const giveUp = window.setTimeout(done, 5_000);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(giveUp);
+    };
   }, [reconcile]);
 
   useEffect(() => {
@@ -177,7 +191,7 @@ export function StorePushSubscriptionProvider({
   }, [reconcile]);
 
   const enable = useCallback(async () => {
-    if (!supported()) return;
+    if (!isPushSupported()) return;
     operationInProgressRef.current = true;
     reconcileGenerationRef.current += 1;
     setMessage(null);
@@ -188,13 +202,7 @@ export function StorePushSubscriptionProvider({
         return;
       }
       setState('subscribing');
-      const registration = await navigator.serviceWorker.ready;
-      const subscription =
-        (await registration.pushManager.getSubscription()) ??
-        (await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: base64UrlToUint8Array(publicVapidKey),
-        }));
+      const subscription = await subscribeDevice(publicVapidKey);
       const response = await fetch('/dashboard/api/push-subscription', {
         method: 'POST',
         credentials: 'same-origin',
@@ -286,8 +294,8 @@ export function StorePushSubscriptionProvider({
   }, []);
 
   const value = useMemo(
-    () => ({ state, message, enable, disable, test }),
-    [disable, enable, message, state, test],
+    () => ({ state, checked, message, enable, disable, test }),
+    [checked, disable, enable, message, state, test],
   );
 
   return (
@@ -304,7 +312,8 @@ export function StorePushSubscription({
   storeName: string;
   surface?: 'sidebar' | 'mobile-menu';
 }) {
-  const controller = useContext(StorePushSubscriptionContext);
+  const controller = useStorePushSubscription();
+  const hasPreferences = useNotifications() !== null;
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -436,6 +445,13 @@ export function StorePushSubscription({
               </>
             )}
           </div>
+          {hasPreferences ? (
+            <Button asChild size="sm" variant="link" className="mt-2 px-0">
+              <Link href="/dashboard/notifications/settings" onClick={() => setOpen(false)}>
+                Escolher o que avisa
+              </Link>
+            </Button>
+          ) : null}
         </section>
       )}
     </div>
