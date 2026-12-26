@@ -142,6 +142,9 @@ const KITCHEN_SCREEN: Permission = 'OPERATE_KITCHEN';
 /** "Acabou hoje": nasceu para dono, gerente, atendente e cozinha. */
 const OUT_TODAY: Permission = 'MARK_OPTIONS_OUT_TODAY';
 
+/** "Mais tempo": as mesmas pessoas. */
+const MORE_TIME: Permission = 'ADD_PREP_TIME';
+
 const NO_OVERRIDES = {
   canManageOrders: null,
   canUsePos: null,
@@ -164,6 +167,7 @@ describe('quem já tem acesso não ganha nem perde permissão', () => {
       ...(role === 'ATTENDANT' ? [] : NAMED_LATER),
       KITCHEN_SCREEN,
       OUT_TODAY,
+      MORE_TIME,
     ];
     expect(getTenantPermissions(memberTenantAccess({ role, ...NO_OVERRIDES })).sort()).toEqual(
       [...expected].sort(),
@@ -185,9 +189,11 @@ describe('quem já tem acesso não ganha nem perde permissão', () => {
 describe('Cozinha e Entregador', () => {
   const everything = { orders: true, pos: true, cancelOrders: true, catalog: true, reports: true };
 
-  it('garçom e entregador não marcam adicional em falta', () => {
-    expect(can('WAITER', everything, OUT_TODAY)).toBe(false);
-    expect(can('COURIER', everything, OUT_TODAY)).toBe(false);
+  it('garçom e entregador não marcam adicional em falta nem mudam o prazo', () => {
+    for (const permission of [OUT_TODAY, MORE_TIME]) {
+      expect(can('WAITER', everything, permission)).toBe(false);
+      expect(can('COURIER', everything, permission)).toBe(false);
+    }
   });
 
   it('têm só a própria tela, mesmo com todos os ajustes ligados', () => {
@@ -195,6 +201,7 @@ describe('Cozinha e Entregador', () => {
       expect(getTenantPermissions(access('KITCHEN', overrides))).toEqual([
         'OPERATE_KITCHEN',
         'MARK_OPTIONS_OUT_TODAY',
+        'ADD_PREP_TIME',
       ]);
       expect(getTenantPermissions(access('COURIER', overrides))).toEqual(['DELIVER_ORDERS']);
     }

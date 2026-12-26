@@ -181,11 +181,36 @@ describe('pedidos agendados no relógio operacional', () => {
 
   it('usa o mesmo limite de 15 min para mesa pronta no cartão e no painel', () => {
     const limit = (modality: 'DINE_IN' | 'PICKUP' | 'DELIVERY') =>
-      getOrderStageAlertThresholdMinutes({
-        status: 'READY',
-        modality,
-        estimatedTimeMaxMinutes: 50,
-      });
+      getOrderStageAlertThresholdMinutes(
+        {
+          status: 'READY',
+          modality,
+          estimatedTimeMaxMinutes: 50,
+        },
+        createdAt,
+      );
     expect([limit('DINE_IN'), limit('PICKUP'), limit('DELIVERY')]).toEqual([15, 15, 5]);
+  });
+
+  it('o atraso segue a hora prometida, mesmo que o prazo da loja mude depois', () => {
+    const at = (minutes: number) => new Date(createdAt.getTime() + minutes * 60_000);
+    const order = input({
+      status: 'PREPARING',
+      acceptedAt: at(5),
+      preparingAt: at(10),
+      statusChangedAt: at(10),
+      // Prometido com +20 min; a loja já voltou para 40.
+      promisedFulfillmentMaxAt: at(60),
+      estimatedTimeMaxMinutes: 40,
+    });
+    const codes = (now: Date) =>
+      getOrderOperationalSnapshot(order, now).alerts.map((alert) => alert.code);
+    expect(codes(at(55))).not.toContain('PREPARATION_OVERDUE');
+    expect(codes(at(61))).toContain('PREPARATION_OVERDUE');
+    expect(getOrderStageAlertThresholdMinutes(order, at(10))).toBe(50);
+    // Pedido antigo, sem promessa gravada: vale o prazo da loja.
+    expect(
+      getOrderStageAlertThresholdMinutes({ ...order, promisedFulfillmentMaxAt: null }, at(10)),
+    ).toBe(40);
   });
 });

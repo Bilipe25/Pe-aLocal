@@ -8,18 +8,23 @@ import { CouponFromUrl } from '@/components/storefront/coupon-from-url';
 import { StorefrontCartWindow } from '@/components/storefront/storefront-cart-window';
 import { StorefrontHero } from '@/components/storefront/storefront-hero';
 import { StorefrontSchedulingProvider } from '@/components/storefront/storefront-scheduling-context';
+import { currentPrepRange, formatPrepRange, type PrepTime } from '@/domain/orders/prep-time';
 import {
   customerAvailabilityDetail,
   type EffectiveStoreAvailability,
   type PublicStoreAvailabilityInput,
 } from '@/features/stores/availability';
 import { canScheduleOrders, listScheduledOrderSlots } from '@/features/stores/scheduling';
-import type { CartFulfillmentOptions } from '@/features/storefront/cart-fulfillment';
+import {
+  withCurrentPrepTime,
+  type CartFulfillmentOptions,
+} from '@/features/storefront/cart-fulfillment';
+import { useMinuteClock } from '@/hooks/use-minute-clock';
 import { useStockRefresh } from '@/hooks/use-stock-refresh';
 import { useStoreAvailability } from '@/hooks/use-store-availability';
 import type { PublicStoreSchedulingDto } from '@/types/storefront';
 
-type HeroProps = Omit<ComponentProps<typeof StorefrontHero>, 'availability'>;
+type HeroProps = Omit<ComponentProps<typeof StorefrontHero>, 'availability' | 'estimatedTime'>;
 type CatalogProps = Omit<
   ComponentProps<typeof CatalogView>,
   'storeOpen' | 'initialCouponCode' | 'personalizationSlot' | 'closedNotice'
@@ -59,14 +64,16 @@ export function StorefrontCatalogIsland({
   availabilityInput,
   availabilityGeneratedAt,
   stockStamp = '0',
+  prepTime = null,
   cartFulfillment = null,
 }: {
   hero: HeroProps;
   catalog: CatalogProps;
   availabilityInput: PublicStoreAvailabilityInput;
   availabilityGeneratedAt: number;
-  /** O que estava em falta quando a página foi montada. */
+  /** O que estava em falta, e o tempo extra, quando a página foi montada. */
   stockStamp?: string;
+  prepTime?: PrepTime | null;
   /** Ausente mantém a sacola como página. */
   cartFulfillment?: CartFulfillmentOptions | null;
 }) {
@@ -94,10 +101,22 @@ export function StorefrontCatalogIsland({
     };
   }, [availability, availabilityInput]);
   const canSchedule = scheduling !== null;
+  const minute = useMinuteClock();
+  const now = minute || availabilityGeneratedAt;
+  const fulfillment = useMemo(
+    () => cartFulfillment && withCurrentPrepTime(cartFulfillment, now),
+    [cartFulfillment, now],
+  );
 
   return (
     <>
-      <StorefrontHero {...hero} availability={availability} />
+      <StorefrontHero
+        {...hero}
+        availability={availability}
+        estimatedTime={
+          prepTime ? `Pronto em ${formatPrepRange(currentPrepRange(prepTime, now))}` : undefined
+        }
+      />
 
       <StorefrontSchedulingProvider canSchedule={canSchedule}>
         <CatalogView
@@ -116,7 +135,7 @@ export function StorefrontCatalogIsland({
       </Suspense>
 
       {/* Lê `?sacola=1` no navegador: o cardápio continua inteiro no HTML e no cache. */}
-      {cartFulfillment && (
+      {fulfillment && (
         <Suspense fallback={null}>
           <StorefrontCartWindow
             storeId={catalog.storeId}
@@ -124,7 +143,7 @@ export function StorefrontCatalogIsland({
             storeName={hero.name}
             availability={availability}
             scheduling={scheduling}
-            fulfillmentOptions={cartFulfillment}
+            fulfillmentOptions={fulfillment}
             offers={catalog.offers ?? NO_OFFERS}
           />
         </Suspense>

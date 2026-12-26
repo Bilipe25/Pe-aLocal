@@ -127,8 +127,24 @@ describe('visão geral operacional', () => {
     expect(active.getByRole('button', { name: 'Mudar a pausa' })).toBeVisible();
   });
 
-  it('sem permissão, não oferece Acabou hoje', () => {
+  it('Mais tempo ligado: destaca o atalho e diz até quando; vencido, some', () => {
+    const extraPrep = { minutes: 20, until: '2099-12-27T21:00:00.000Z', range: '50–60 min' };
+    const { unmount } = mount({ canAddPrepTime: true, extraPrep });
+    const shortcut = screen.getByRole('button', { name: /^Mais tempo/ });
+    expect(shortcut).toHaveTextContent('+20 min');
+    expect(shortcut).toHaveAttribute('data-active');
+    const active = within(screen.getByRole('list', { name: 'Ligado agora' }));
+    expect(active.getByText(/50–60 min/)).toBeVisible();
+    expect(active.getByRole('button', { name: 'Mudar o tempo extra' })).toBeVisible();
+    unmount();
+    mount({ canAddPrepTime: true, extraPrep: { ...extraPrep, until: '2020-01-01T00:00:00.000Z' } });
+    expect(screen.getByRole('button', { name: /^Mais tempo/ })).not.toHaveAttribute('data-active');
+    expect(screen.queryByRole('list', { name: 'Ligado agora' })).toBeNull();
+  });
+
+  it('sem permissão, não oferece Acabou hoje nem Mais tempo', () => {
     mount();
+    expect(screen.queryByRole('button', { name: /^Mais tempo/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Acabou hoje/ })).toBeNull();
   });
 

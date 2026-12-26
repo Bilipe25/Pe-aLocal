@@ -33,6 +33,7 @@ import {
   Expand,
   LogOut,
   Moon,
+  ClockPlus,
   PackageX,
   RefreshCw,
   Rows3,
@@ -60,6 +61,9 @@ import {
   undoLastOrderTransitionAction,
 } from '@/features/orders/admin-actions';
 import { OptionStockSheet } from '@/features/catalog/components/option-stock-sheet';
+import { ExtraPrepSheet } from '@/features/stores/components/extra-prep-sheet';
+import { useMinuteClock } from '@/hooks/use-minute-clock';
+import type { ExtraPrepSummaryDto } from '@/types/extra-prep';
 import { useAcknowledgedIds } from '@/hooks/use-acknowledged-ids';
 import { useKdsAlerts } from '@/hooks/use-kds-alerts';
 import { useKdsOrders, kdsQueryKeys } from '@/hooks/use-kds-orders';
@@ -125,6 +129,7 @@ export function KdsBoard({
   authorizationScope,
   initialSnapshot,
   outToday = 0,
+  extraPrep = null,
   kitchenOnly,
 }: {
   storeId: string;
@@ -134,12 +139,16 @@ export function KdsBoard({
   initialSnapshot: KdsSnapshotDTO;
   /** Quantos adicionais estão em falta agora. */
   outToday?: number;
+  extraPrep?: ExtraPrepSummaryDto | null;
   /** Quem só tem esta tela: sem volta ao painel, com troca de loja e saída na barra. */
   kitchenOnly?: { canSwitchStore: boolean };
 }) {
   const queryClient = useQueryClient();
   const router = useRouter();
   const [stockOpen, setStockOpen] = useState(false);
+  const [prepOpen, setPrepOpen] = useState(false);
+  const minute = useMinuteClock();
+  const extra = extraPrep && Date.parse(extraPrep.until) > minute ? extraPrep : null;
   // A cozinha fica aberta o turno inteiro: a tela não pode apagar sozinha.
   useScreenWakeLock();
   const [activeLane, setActiveLane] = useState<KdsLaneKey>('TODO');
@@ -459,6 +468,18 @@ export function KdsBoard({
             <button
               type="button"
               className="kds-icon-action"
+              data-active={extra ? true : undefined}
+              onClick={() => setPrepOpen(true)}
+              aria-label={
+                extra ? `Mais tempo: +${extra.minutes} min ligado` : 'Mais tempo: aumentar o prazo'
+              }
+            >
+              <ClockPlus aria-hidden="true" />
+              <span>{extra ? `+${extra.minutes} min` : 'Mais tempo'}</span>
+            </button>
+            <button
+              type="button"
+              className="kds-icon-action"
               data-active={outToday > 0 || undefined}
               onClick={() => setStockOpen(true)}
               aria-label={
@@ -678,6 +699,12 @@ export function KdsBoard({
             );
           })}
         </main>
+        <ExtraPrepSheet
+          storeId={storeId}
+          open={prepOpen}
+          onOpenChange={setPrepOpen}
+          onChanged={() => router.refresh()}
+        />
         <OptionStockSheet
           storeId={storeId}
           open={stockOpen}

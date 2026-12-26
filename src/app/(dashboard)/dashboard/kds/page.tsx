@@ -12,6 +12,7 @@ import { PANEL_APPS, panelAppMetadata } from '@/lib/pwa/manifest';
 import { kdsQueryKeys } from '@/lib/query/keys/kds';
 import { Permission, singleScreenHome, tenantAccessScope } from '@/server/permissions';
 import { getKdsSnapshot } from '@/server/services/kds-query.service';
+import { getExtraPrepSummary } from '@/server/services/extra-prep.service';
 import { getOptionStockSummary } from '@/server/services/option-stock.service';
 import {
   getActiveStoreContext,
@@ -62,7 +63,7 @@ export default async function KdsPage({
     );
   }
 
-  const [initialSnapshot, stock] = await Promise.all([
+  const [initialSnapshot, stock, extraPrep] = await Promise.all([
     getKdsSnapshot({
       tenantId: context.session.tenantId,
       storeId: context.store.id,
@@ -70,6 +71,10 @@ export default async function KdsPage({
     }),
     // Um atalho a mais não pode derrubar a tela da cozinha.
     getOptionStockSummary({
+      tenantId: context.session.tenantId,
+      storeId: context.store.id,
+    }).catch(() => null),
+    getExtraPrepSummary({
       tenantId: context.session.tenantId,
       storeId: context.store.id,
     }).catch(() => null),
@@ -90,6 +95,7 @@ export default async function KdsPage({
         authorizationScope={authorizationScope}
         initialSnapshot={initialSnapshot}
         outToday={stock?.names.length ?? 0}
+        extraPrep={extraPrep}
         kitchenOnly={kitchenOnly ? { canSwitchStore: stores.length > 1 } : undefined}
       />
     </HydrationBoundary>

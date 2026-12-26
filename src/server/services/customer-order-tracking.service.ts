@@ -8,6 +8,7 @@ import type {
   Prisma,
 } from '@prisma/client';
 
+import { promisedPrepMinutes } from '@/domain/orders/prep-time';
 import { storeAssetUrl } from '@/features/assets/urls';
 import { privateCustomerOrderChannel } from '@/lib/pusher/customer-channel';
 import { getDb } from '@/server/database/client';
@@ -240,8 +241,7 @@ export async function getCustomerOrderTrackingState(publicToken: string, storeSl
   if (!order) return null;
   return toCustomerOrderTrackingState({
     ...order,
-    estimatedTimeMinMinutes: order.store.settings?.estimatedTimeMinMinutes ?? 30,
-    estimatedTimeMaxMinutes: order.store.settings?.estimatedTimeMaxMinutes ?? 50,
+    ...promisedPrepMinutes(order),
   });
 }
 
@@ -273,6 +273,8 @@ export const customerOrderSummarySelect = {
   dispatchedAt: true,
   promisedFulfillmentMinAt: true,
   promisedFulfillmentMaxAt: true,
+  promisedMinMinutes: true,
+  promisedMaxMinutes: true,
   scheduledFor: true,
   updatedAt: true,
   cancellationReasonCode: true,
@@ -369,8 +371,7 @@ export async function toCustomerOrderSummaries(
           unitPrice,
           quantity,
         })),
-        estimatedTimeMinMinutes: order.store.settings?.estimatedTimeMinMinutes ?? 30,
-        estimatedTimeMaxMinutes: order.store.settings?.estimatedTimeMaxMinutes ?? 50,
+        ...promisedPrepMinutes(order),
       };
       const state = toCustomerOrderTrackingState(snapshot, now);
       const forecast = summaryForecast(snapshot, state.estimate);

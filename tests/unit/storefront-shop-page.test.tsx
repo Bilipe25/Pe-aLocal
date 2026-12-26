@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthenticationError } from '@/server/errors';
@@ -25,6 +26,7 @@ vi.mock('@/server/services/loyalty.service', () => ({
   getConsumerLoyaltySummaryState: mocks.loyalty,
 }));
 vi.mock('@/server/queries/public-coupons', () => ({ getPublicStoreCoupons: async () => [] }));
+vi.mock('@/server/queries/storefront-stamp', () => ({ getStorefrontStamp: async () => '0' }));
 vi.mock('@/server/queries/public-store', () => ({
   getPublicDeliveryZones: async () => [],
   getPublicStoreAvailabilityInput: async () => ({ input: schedule, generatedAt: 0 }),
@@ -34,7 +36,7 @@ vi.mock('@/server/queries/public-store', () => ({
 
 import { GET } from '@/app/api/storefront/[storeSlug]/favorites/route';
 import MorePage from '@/app/[storeSlug]/(tabs)/mais/page';
-import type { StorefrontMoreProps } from '@/components/storefront/storefront-more';
+import { StorefrontMore, type StorefrontMoreProps } from '@/components/storefront/storefront-more';
 import { createDefaultCustomization } from '@/features/customization/domain/defaults';
 
 // Sábado das 11:00 às 00:00, o caso de quem fecha à meia-noite.
@@ -65,9 +67,15 @@ const store = {
   },
 };
 
+/** A página é a aba Loja mais o componente, sem desenho, que mantém o prazo em dia. */
+async function pageProps() {
+  const page = await MorePage({ params: Promise.resolve({ storeSlug: 'loja' }) });
+  const children = (page.props as { children: ReactElement[] }).children;
+  return children.find((child) => child.type === StorefrontMore)!.props as StorefrontMoreProps;
+}
+
 async function openPage() {
-  const element = await MorePage({ params: Promise.resolve({ storeSlug: 'loja' }) });
-  const props = element.props as StorefrontMoreProps;
+  const props = await pageProps();
   return { loyalty: await props.loyalty, account: await props.account };
 }
 
@@ -140,8 +148,7 @@ describe('aberta ou fechada na aba Loja', () => {
     ['2026-12-27T00:30:00-03:00', 'Fechada', expect.stringContaining('11:00')],
   ])('em %s mostra "%s"', async (instant, label, detail) => {
     vi.useFakeTimers({ now: new Date(instant), toFake: ['Date'] });
-    const element = await MorePage({ params: Promise.resolve({ storeSlug: 'loja' }) });
-    expect((element.props as StorefrontMoreProps).status).toMatchObject({ label, detail });
+    expect((await pageProps()).status).toMatchObject({ label, detail });
   });
 });
 

@@ -1,3 +1,4 @@
+import type { ExtraPrepLimits } from '@/domain/orders/prep-time';
 import {
   addLocalDays,
   createOpeningIntervalResolver,
@@ -16,16 +17,38 @@ const DAY_TURNS_AT = '05:00';
 /** Cobre férias longas cadastradas como dias fechados. */
 const MAX_DAYS_AHEAD = 120;
 
-/** Dia de funcionamento em curso: o expediente que cruza a meia-noite conta na véspera. */
-function businessDate(schedule: StoreSchedule, now: Date) {
+/** Expediente em curso; o que cruza a meia-noite conta na véspera. */
+function currentOpening(schedule: StoreSchedule, now: Date) {
   const { intervalInstants, hasException } = createOpeningIntervalResolver(schedule);
-  const local = storeLocalDateTime(now, schedule.timeZone);
-  const yesterday = addLocalDays(local.date, -1);
-  for (const date of hasException(local.date) ? [local.date] : [yesterday, local.date]) {
+  const { date: today } = storeLocalDateTime(now, schedule.timeZone);
+  for (const date of hasException(today) ? [today] : [addLocalDays(today, -1), today]) {
     const interval = intervalInstants(date);
-    if (interval && now >= interval.startsAt && now < interval.endsAt) return date;
+    if (interval && now >= interval.startsAt && now < interval.endsAt) return interval;
   }
-  return local.time < DAY_TURNS_AT ? yesterday : local.date;
+  return null;
+}
+
+/** Dia de funcionamento em curso. */
+function businessDate(schedule: StoreSchedule, now: Date) {
+  const opening = currentOpening(schedule, now);
+  if (opening) return opening.date;
+  const local = storeLocalDateTime(now, schedule.timeZone);
+  return local.time < DAY_TURNS_AT ? addLocalDays(local.date, -1) : local.date;
+}
+
+/** Até onde o "Mais tempo" pode ir agora, ou `null` fora do expediente. */
+export function extraPrepLimits(schedule: StoreSchedule, now = new Date()): ExtraPrepLimits | null {
+  const opening = currentOpening(schedule, now);
+  if (!opening) return null;
+  // Loja 24 horas: a virada do dia não é fechamento, então 1 ou 2 horas passam por ela.
+  const next = createOpeningIntervalResolver(schedule).intervalInstants(
+    addLocalDays(opening.date, 1),
+  );
+  const keepsOpen = next && next.startsAt.getTime() - opening.endsAt.getTime() <= 60_000;
+  return {
+    closesAt: opening.endsAt.toISOString(),
+    hoursLimit: (keepsOpen ? next.endsAt : opening.endsAt).toISOString(),
+  };
 }
 
 /**

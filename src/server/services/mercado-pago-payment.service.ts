@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { promisedPrepMinutes } from '@/domain/orders/prep-time';
 import type { CancelOrderInput } from '@/features/orders/schemas';
 import * as workflowService from './order-workflow.service';
 
@@ -451,6 +452,8 @@ async function reconcileMercadoPagoOrderState(
         paymentStatus: true,
         version: true,
         scheduledFor: true,
+        promisedMinMinutes: true,
+        promisedMaxMinutes: true,
         payment: { select: { id: true, status: true, amount: true, provider: true } },
         couponReservation: {
           select: { id: true, couponId: true, discount: true, status: true },
@@ -598,6 +601,7 @@ async function reconcileMercadoPagoOrderState(
       };
     }
     const nextVersion = current.version + 1;
+    const promised = promisedPrepMinutes(current);
     const orderUpdated = await tx.order.updateMany({
       where: {
         id: current.id,
@@ -616,15 +620,18 @@ async function reconcileMercadoPagoOrderState(
         cancellationReasonCode,
         cancellationSource: nextOrderStatus === 'CANCELLED' ? historySource : undefined,
         operationalStartedAt: nextPaymentStatus === 'PAID' ? now : undefined,
-        // Pedidos agendados já gravaram o horário escolhido como prazo prometido.
-        promisedFulfillmentMinAt:
-          nextPaymentStatus === 'PAID' && current.store.settings && !current.scheduledFor
-            ? new Date(now.getTime() + current.store.settings.estimatedTimeMinMinutes * 60_000)
-            : undefined,
-        promisedFulfillmentMaxAt:
-          nextPaymentStatus === 'PAID' && current.store.settings && !current.scheduledFor
-            ? new Date(now.getTime() + current.store.settings.estimatedTimeMaxMinutes * 60_000)
-            : undefined,
+        // Pedidos agendados já gravaram o horário escolhido como prazo prometido. Nos
+        // demais, a hora sai dos minutos mostrados no envio, não da configuração de agora.
+        ...(nextPaymentStatus === 'PAID' && !current.scheduledFor
+          ? {
+              promisedFulfillmentMinAt: new Date(
+                now.getTime() + promised.estimatedTimeMinMinutes * 60_000,
+              ),
+              promisedFulfillmentMaxAt: new Date(
+                now.getTime() + promised.estimatedTimeMaxMinutes * 60_000,
+              ),
+            }
+          : {}),
       },
     });
     if (orderUpdated.count !== 1)

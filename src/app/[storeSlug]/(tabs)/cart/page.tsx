@@ -2,9 +2,14 @@ import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 
 import { CartView } from '@/components/storefront/cart-view';
-import { offersDependOnModality } from '@/features/storefront/cart-fulfillment';
+import { StorefrontLiveRefresh } from '@/components/storefront/storefront-live-refresh';
+import {
+  offersDependOnModality,
+  withCurrentPrepTime,
+} from '@/features/storefront/cart-fulfillment';
 import { getPublicCartFulfillment } from '@/server/queries/public-cart-fulfillment';
 import { getPublicCartStoreBySlug, getPublicOffers } from '@/server/queries/public-store';
+import { getStorefrontStamp } from '@/server/queries/storefront-stamp';
 
 export const metadata: Metadata = {
   title: 'Sua sacola',
@@ -26,32 +31,38 @@ export default async function CartPage({ params }: { params: Promise<{ storeSlug
     offers.filter((offer) => offer.kind === 'COMBO' || offer.kind === 'FLEXIBLE_COMBO'),
   );
 
-  const fulfillmentOptions = await getPublicCartFulfillment({
-    id: store.id,
-    slug: store.slug,
-    acceptingOrders: store.availability.acceptingOrders,
-  });
+  const [fulfillmentOptions, stamp] = await Promise.all([
+    getPublicCartFulfillment({
+      id: store.id,
+      slug: store.slug,
+      acceptingOrders: store.availability.acceptingOrders,
+    }),
+    getStorefrontStamp(store),
+  ]);
 
   return (
-    <CartView
-      storeId={store.id}
-      storeSlug={store.slug}
-      storeName={store.name}
-      logoImageUrl={store.customization.assets.logo?.url ?? store.logoUrl}
-      logoImageAssetId={store.customization.assets.logo?.id ?? null}
-      acceptingOrders={store.availability.acceptingOrders}
-      unavailableReason={store.availability.reason}
-      scheduling={store.scheduling}
-      deliveryEnabled={Boolean(store.settings?.deliveryEnabled)}
-      pickupEnabled={Boolean(store.settings?.pickupEnabled)}
-      fulfillmentOptions={
-        fulfillmentOptions && {
-          ...fulfillmentOptions,
-          // Vai como promessa: a sacola abre sem esperar as ofertas.
-          offersDependOnModality: offersPromise.then(offersDependOnModality, () => true),
+    <>
+      <StorefrontLiveRefresh storeSlug={store.slug} stamp={stamp} />
+      <CartView
+        storeId={store.id}
+        storeSlug={store.slug}
+        storeName={store.name}
+        logoImageUrl={store.customization.assets.logo?.url ?? store.logoUrl}
+        logoImageAssetId={store.customization.assets.logo?.id ?? null}
+        acceptingOrders={store.availability.acceptingOrders}
+        unavailableReason={store.availability.reason}
+        scheduling={store.scheduling}
+        deliveryEnabled={Boolean(store.settings?.deliveryEnabled)}
+        pickupEnabled={Boolean(store.settings?.pickupEnabled)}
+        fulfillmentOptions={
+          fulfillmentOptions && {
+            ...withCurrentPrepTime(fulfillmentOptions, new Date()),
+            // Vai como promessa: a sacola abre sem esperar as ofertas.
+            offersDependOnModality: offersPromise.then(offersDependOnModality, () => true),
+          }
         }
-      }
-      comboOffers={comboOffersPromise}
-    />
+        comboOffers={comboOffersPromise}
+      />
+    </>
   );
 }

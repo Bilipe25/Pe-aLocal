@@ -7,7 +7,10 @@ import { DineInUnavailable } from '@/components/storefront/dine-in-unavailable';
 import { NetworkStatus } from '@/components/storefront/network-status';
 import { StoreClosedBanner } from '@/components/storefront/store-closed-banner';
 import { StorefrontHero } from '@/components/storefront/storefront-hero';
+import { StorefrontLiveRefresh } from '@/components/storefront/storefront-live-refresh';
+import { currentPrepRange, formatPrepRange, toPrepTime } from '@/domain/orders/prep-time';
 import { getPublicCatalog, getPublicOffers } from '@/server/queries/public-store';
+import { getStorefrontStamp } from '@/server/queries/storefront-stamp';
 import { getDineInStorefrontContext } from '@/server/services/dine-in-storefront.service';
 
 export const dynamic = 'force-dynamic';
@@ -39,15 +42,17 @@ export default async function DineInMenuPage({
     return <DineInUnavailable state={context.state} storeName={context.store?.name} />;
   }
   const { store, table, cartScopeId } = context;
-  const [categories, offers] = await Promise.all([
+  const [categories, offers, stamp] = await Promise.all([
     getPublicCatalog(store.id, store.tenantId, store.customization.categoryImages, store.timeZone),
     getPublicOffers(store.id, store.tenantId, store.timeZone),
+    getStorefrontStamp(store),
   ]);
   const config = store.customization.config;
 
   return (
     <>
       <NetworkStatus />
+      <StorefrontLiveRefresh storeSlug={store.slug} stamp={stamp} />
       <div className="dine-in-context-banner" role="status">
         <Utensils aria-hidden="true" />
         <span>
@@ -64,7 +69,7 @@ export default async function DineInMenuPage({
         availability={store.availability}
         estimatedTime={
           store.settings
-            ? `Pronto em ${store.settings.estimatedTimeMinMinutes}–${store.settings.estimatedTimeMaxMinutes} min`
+            ? `Pronto em ${formatPrepRange(currentPrepRange(toPrepTime(store.settings), new Date()))}`
             : undefined
         }
         deliveryEnabled={false}

@@ -35,6 +35,8 @@ export interface OrderOperationalInput {
   scheduledFor?: Date | null;
   operationalSla?: OrderOperationalSlaConfig;
   estimatedTimeMaxMinutes: number;
+  /** Hora prometida ao cliente, gravada no pedido: é ela que define o atraso. */
+  promisedFulfillmentMaxAt?: Date | null;
 }
 
 export interface OrderStageDurations {
@@ -69,8 +71,26 @@ export function operationalClockStart(
   return releaseAt > stageStartedAt ? releaseAt : stageStartedAt;
 }
 
+/**
+ * Minutos da etapa até a hora prometida. Pedido antigo, sem promessa gravada,
+ * segue com o prazo atual da loja.
+ */
+function minutesUntilPromise(
+  input: Pick<OrderOperationalInput, 'promisedFulfillmentMaxAt'>,
+  stageStartedAt: Date,
+  fallback: number,
+) {
+  if (!input.promisedFulfillmentMaxAt) return fallback;
+  const left = input.promisedFulfillmentMaxAt.getTime() - stageStartedAt.getTime();
+  return Math.max(1, Math.ceil(left / 60_000));
+}
+
 export function getOrderStageAlertThresholdMinutes(
-  input: Pick<OrderOperationalInput, 'status' | 'modality' | 'estimatedTimeMaxMinutes'>,
+  input: Pick<
+    OrderOperationalInput,
+    'status' | 'modality' | 'estimatedTimeMaxMinutes' | 'promisedFulfillmentMaxAt'
+  >,
+  stageStartedAt: Date,
 ) {
   switch (input.status) {
     case 'PENDING':
@@ -79,13 +99,17 @@ export function getOrderStageAlertThresholdMinutes(
     case 'CONFIRMED':
       return CONFIRMED_ALERT_MINUTES;
     case 'PREPARING':
-      return Math.max(1, input.estimatedTimeMaxMinutes);
+      return minutesUntilPromise(input, stageStartedAt, Math.max(1, input.estimatedTimeMaxMinutes));
     case 'READY':
       return input.modality === 'DELIVERY'
         ? READY_DISPATCH_ALERT_MINUTES
         : READY_PICKUP_ALERT_MINUTES;
     case 'OUT_FOR_DELIVERY':
-      return Math.max(15, input.estimatedTimeMaxMinutes);
+      return minutesUntilPromise(
+        input,
+        stageStartedAt,
+        Math.max(15, input.estimatedTimeMaxMinutes),
+      );
     case 'DELIVERED':
     case 'CANCELLED':
       return null;
@@ -154,6 +178,7 @@ function currentStage(input: OrderOperationalInput) {
 function operationalAlert(
   input: OrderOperationalInput,
   elapsedMinutes: number,
+  clockStart: Date,
 ): OrderOperationalAlert | null {
   const critical = (threshold: number) => elapsedMinutes >= threshold * 2;
   switch (input.status) {
@@ -192,7 +217,7 @@ function operationalAlert(
           }
         : null;
     case 'PREPARING': {
-      const threshold = Math.max(1, input.estimatedTimeMaxMinutes);
+      const threshold = getOrderStageAlertThresholdMinutes(input, clockStart)!;
       return elapsedMinutes >= threshold
         ? {
             code: 'PREPARATION_OVERDUE',
@@ -217,7 +242,7 @@ function operationalAlert(
         : null;
     }
     case 'OUT_FOR_DELIVERY': {
-      const threshold = Math.max(15, input.estimatedTimeMaxMinutes);
+      const threshold = getOrderStageAlertThresholdMinutes(input, clockStart)!;
       return elapsedMinutes >= threshold
         ? {
             code: 'DELIVERY_OVERDUE',
@@ -262,9 +287,10 @@ export function getOrderOperationalSnapshot(input: OrderOperationalInput, now = 
   const elapsedMinutes = clockStart > now ? 0 : (minutesBetween(clockStart, now) ?? 0);
   const end = input.deliveredAt ?? input.cancelledAt ?? now;
   const readyEnd = input.dispatchedAt ?? input.deliveredAt ?? input.cancelledAt ?? now;
-  const alerts = [paymentAlert(input, now), operationalAlert(input, elapsedMinutes)].filter(
-    (alert): alert is OrderOperationalAlert => Boolean(alert),
-  );
+  const alerts = [
+    paymentAlert(input, now),
+    operationalAlert(input, elapsedMinutes, clockStart),
+  ].filter((alert): alert is OrderOperationalAlert => Boolean(alert));
 
   return {
     stageLabel: stage.label,

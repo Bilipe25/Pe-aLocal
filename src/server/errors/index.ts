@@ -206,7 +206,7 @@ export class QuoteChangedError extends DomainError {
 
   constructor(
     quote: Record<string, unknown>,
-    message = 'Os valores ou a disponibilidade do pedido mudaram. Revise a nova cotação.',
+    message = 'Os valores, o prazo ou a disponibilidade do pedido mudaram. Revise a nova cotação.',
   ) {
     super(message, [{ quote }]);
   }
