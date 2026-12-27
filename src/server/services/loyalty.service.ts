@@ -1,11 +1,12 @@
 import 'server-only';
 
-import { Prisma, type LoyaltyReversalOutcome } from '@prisma/client';
+import { Prisma, type LoyaltyProgram, type LoyaltyReversalOutcome } from '@prisma/client';
 
 import {
   loyaltyProgramInputSchema,
   type LoyaltyProgramInput,
   type LoyaltyRewardType,
+  type ParsedLoyaltyProgramInput,
 } from '@/schemas/loyalty';
 import { getStoreDayRangeUtc, getStoreDayStart, getStoreLocalDate } from '@/lib/time/store-time';
 import { getDb } from '@/server/database/client';
@@ -118,72 +119,56 @@ export async function getLoyaltyDashboard() {
     tenantId: context.session.tenantId,
     storeId: context.store.id,
   });
-  const [program, participating, earned, used, available, expired, ordersUsing, usedByType, value] =
-    await Promise.all([
-      getDb().loyaltyProgram.findFirst({
-        where: { tenantId: context.session.tenantId, storeId: context.store.id },
-        orderBy: [{ version: 'desc' }],
-      }),
-      getDb().loyaltyCycle.groupBy({
-        by: ['consumerIdentityId'],
-        where: { tenantId: context.session.tenantId, storeId: context.store.id },
-      }),
-      // Prêmio suspenso por reembolso não conta: se voltar, volta como outro prêmio.
-      getDb().loyaltyReward.count({
-        where: {
-          tenantId: context.session.tenantId,
-          storeId: context.store.id,
-          status: { not: 'CANCELLED' },
-        },
-      }),
-      getDb().loyaltyReward.count({
-        where: {
-          tenantId: context.session.tenantId,
-          storeId: context.store.id,
-          status: 'REDEEMED',
-        },
-      }),
-      getDb().loyaltyReward.count({
-        where: {
-          tenantId: context.session.tenantId,
-          storeId: context.store.id,
-          status: 'AVAILABLE',
-        },
-      }),
-      getDb().loyaltyReward.count({
-        where: {
-          tenantId: context.session.tenantId,
-          storeId: context.store.id,
-          status: 'EXPIRED',
-        },
-      }),
-      getDb().loyaltyReward.count({
-        where: {
-          tenantId: context.session.tenantId,
-          storeId: context.store.id,
-          orderId: { not: null },
-        },
-      }),
-      getDb().loyaltyReward.groupBy({
-        by: ['rewardType'],
-        where: {
-          tenantId: context.session.tenantId,
-          storeId: context.store.id,
-          status: 'REDEEMED',
-        },
-        _count: { _all: true },
-      }),
-      getDb().orderPriceAdjustment.aggregate({
-        where: {
-          tenantId: context.session.tenantId,
-          storeId: context.store.id,
-          adjustmentType: 'LOYALTY',
-          // Pedido cancelado ou reembolsado devolve o prêmio: o desconto não custou nada.
-          order: { status: { not: 'CANCELLED' }, paymentStatus: { not: 'REFUNDED' } },
-        },
-        _sum: { amount: true },
-      }),
-    ]);
+  const [program, participating, earned, used, available, expired, value] = await Promise.all([
+    getDb().loyaltyProgram.findFirst({
+      where: { tenantId: context.session.tenantId, storeId: context.store.id },
+      orderBy: [{ version: 'desc' }],
+    }),
+    getDb().loyaltyCycle.groupBy({
+      by: ['consumerIdentityId'],
+      where: { tenantId: context.session.tenantId, storeId: context.store.id },
+    }),
+    // Prêmio suspenso por reembolso não conta: se voltar, volta como outro prêmio.
+    getDb().loyaltyReward.count({
+      where: {
+        tenantId: context.session.tenantId,
+        storeId: context.store.id,
+        status: { not: 'CANCELLED' },
+      },
+    }),
+    getDb().loyaltyReward.count({
+      where: {
+        tenantId: context.session.tenantId,
+        storeId: context.store.id,
+        status: 'REDEEMED',
+      },
+    }),
+    getDb().loyaltyReward.count({
+      where: {
+        tenantId: context.session.tenantId,
+        storeId: context.store.id,
+        status: 'AVAILABLE',
+      },
+    }),
+    getDb().loyaltyReward.count({
+      where: {
+        tenantId: context.session.tenantId,
+        storeId: context.store.id,
+        status: 'EXPIRED',
+      },
+    }),
+    getDb().orderPriceAdjustment.aggregate({
+      where: {
+        tenantId: context.session.tenantId,
+        storeId: context.store.id,
+        adjustmentType: 'LOYALTY',
+        // Pedido cancelado ou reembolsado devolve o prêmio: o desconto não custou nada.
+        order: { status: { not: 'CANCELLED' }, paymentStatus: { not: 'REFUNDED' } },
+      },
+      _sum: { amount: true },
+      _count: { _all: true },
+    }),
+  ]);
   const products = context.store.entitlement?.loyaltyAdvancedRewardsEnabled
     ? await getDb().product.findMany({
         where: {
@@ -209,20 +194,13 @@ export async function getLoyaltyDashboard() {
       used,
       available,
       expired,
-      ordersUsing,
+      ordersUsing: value._count._all,
       benefitValueUsed: value._sum.amount ?? 0,
-      usedByType: Object.fromEntries(
-        usedByType.map((item) => [item.rewardType, item._count._all]),
-      ) as Partial<Record<LoyaltyRewardType, number>>,
     },
   };
 }
 
-export async function saveLoyaltyProgram(rawInput: LoyaltyProgramInput) {
-  const context = await requireLoyaltyContext(Permission.EDIT_STORE_OPERATIONS);
-  if (context.session.tenantRole !== 'OWNER') {
-    throw new AuthorizationError('Somente o proprietário pode alterar a fidelidade.');
-  }
+function parseProgramInput(rawInput: LoyaltyProgramInput) {
   const parsed = loyaltyProgramInputSchema.safeParse(rawInput);
   if (!parsed.success) {
     throw new ValidationError(
@@ -233,51 +211,86 @@ export async function saveLoyaltyProgram(rawInput: LoyaltyProgramInput) {
       })),
     );
   }
+  return parsed.data;
+}
 
+/** Só a regra, sem os dados de registro: serve para repetir uma versão. */
+function programTerms(program: LoyaltyProgram) {
+  return {
+    requiredOrders: program.requiredOrders,
+    rewardType: program.rewardType,
+    rewardValue: program.rewardValue,
+    percentageBasisPoints: program.percentageBasisPoints,
+    maximumDiscountValue: program.maximumDiscountValue,
+    freeProductId: program.freeProductId,
+    freeProductNameSnapshot: program.freeProductNameSnapshot,
+    freeProductBaseValue: program.freeProductBaseValue,
+    validityDays: program.validityDays,
+    minimumOrderValue: program.minimumOrderValue,
+    minimumEarningValue: program.minimumEarningValue,
+  };
+}
+
+async function requireLoyaltyOwner() {
+  const context = await requireLoyaltyContext(Permission.EDIT_STORE_OPERATIONS);
+  if (context.session.tenantRole !== 'OWNER') {
+    throw new AuthorizationError('Somente o proprietário pode alterar a fidelidade.');
+  }
+  return context;
+}
+
+export async function saveLoyaltyProgram(rawInput: LoyaltyProgramInput) {
+  const context = await requireLoyaltyOwner();
+  const input = parseProgramInput(rawInput);
+  return publishLoyaltyProgram(context, () => input);
+}
+
+/**
+ * Liga ou pausa a regra que já existe, sem depender do que está na tela. Pausar sempre
+ * funciona, mesmo com o produto do prêmio esgotado; ligar confere a regra de novo.
+ */
+export async function setLoyaltyProgramActive(isActive: boolean) {
+  const context = await requireLoyaltyOwner();
+  return publishLoyaltyProgram(context, (latest) => {
+    if (!latest) throw new ValidationError('Escolha o prêmio antes de ligar a fidelidade.');
+    if (latest.isActive === isActive) return 'unchanged';
+    if (!isActive) return 'pause';
+    return parseProgramInput({
+      requiredOrders: latest.requiredOrders,
+      rewardType: latest.rewardType,
+      rewardValue: latest.rewardValue,
+      percentageBasisPoints: latest.percentageBasisPoints,
+      maximumDiscountValue: latest.maximumDiscountValue,
+      freeProductId: latest.freeProductId,
+      validityDays: latest.validityDays as LoyaltyProgramInput['validityDays'],
+      minimumOrderValue: latest.minimumOrderValue,
+      minimumEarningValue: latest.minimumEarningValue,
+      isActive: true,
+    });
+  });
+}
+
+type StoreContext = Awaited<ReturnType<typeof requireLoyaltyContext>>;
+
+/** Toda mudança vira uma versão nova: as anteriores ficam como estavam. */
+async function publishLoyaltyProgram(
+  context: StoreContext,
+  decide: (latest: LoyaltyProgram | null) => ParsedLoyaltyProgramInput | 'pause' | 'unchanged',
+) {
   return getDb().$transaction(async (tx) => {
     await tx.$executeRaw(
       Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`loyalty-program:${context.store.id}`}, 0))`,
     );
-    const entitlement = await tx.storeEntitlement.findFirst({
-      where: {
-        tenantId: context.session.tenantId,
-        storeId: context.store.id,
-        loyaltyEnabled: true,
-        consumerIdentityEnabled: true,
-      },
-      select: { id: true, loyaltyAdvancedRewardsEnabled: true },
-    });
-    if (!entitlement) throw new NotFoundError('Página');
-    if (!entitlement.loyaltyAdvancedRewardsEnabled && parsed.data.rewardType !== 'FIXED_DISCOUNT') {
-      throw new AuthorizationError(
-        'Os benefícios avançados ainda não estão disponíveis nesta loja.',
-      );
-    }
-    let freeProduct: { id: string; name: string; basePrice: number } | null = null;
-    if (parsed.data.rewardType === 'FREE_PRODUCT') {
-      freeProduct = await tx.product.findFirst({
-        where: {
-          id: parsed.data.freeProductId ?? undefined,
-          tenantId: context.session.tenantId,
-          storeId: context.store.id,
-          archivedAt: null,
-          isAvailable: true,
-          isSoldOut: false,
-          category: { archivedAt: null, isActive: true },
-        },
-        select: { id: true, name: true, basePrice: true },
-      });
-      if (!freeProduct) {
-        throw new ValidationError('Escolha um produto disponível desta loja.', [
-          { field: 'freeProductId', message: 'Escolha um produto disponível agora.' },
-        ]);
-      }
-    }
     const latest = await tx.loyaltyProgram.findFirst({
       where: { tenantId: context.session.tenantId, storeId: context.store.id },
       orderBy: { version: 'desc' },
-      select: { version: true },
     });
+    const decision = decide(latest);
+    if (latest && decision === 'unchanged') return latest;
+    const terms =
+      latest && typeof decision === 'string'
+        ? { ...programTerms(latest), isActive: false }
+        : await resolveProgramTerms(tx, context, decision as ParsedLoyaltyProgramInput);
     await tx.loyaltyProgram.updateMany({
       where: {
         tenantId: context.session.tenantId,
@@ -288,28 +301,10 @@ export async function saveLoyaltyProgram(rawInput: LoyaltyProgramInput) {
     });
     const program = await tx.loyaltyProgram.create({
       data: {
+        ...terms,
         tenantId: context.session.tenantId,
         storeId: context.store.id,
         version: (latest?.version ?? 0) + 1,
-        requiredOrders: parsed.data.requiredOrders,
-        rewardType: parsed.data.rewardType,
-        rewardValue:
-          parsed.data.rewardType === 'FIXED_DISCOUNT' ? (parsed.data.rewardValue ?? null) : null,
-        percentageBasisPoints:
-          parsed.data.rewardType === 'PERCENT_DISCOUNT'
-            ? (parsed.data.percentageBasisPoints ?? null)
-            : null,
-        maximumDiscountValue:
-          parsed.data.rewardType === 'PERCENT_DISCOUNT'
-            ? (parsed.data.maximumDiscountValue ?? null)
-            : null,
-        freeProductId: freeProduct?.id ?? null,
-        freeProductNameSnapshot: freeProduct?.name ?? null,
-        freeProductBaseValue: freeProduct?.basePrice ?? null,
-        validityDays: entitlement.loyaltyAdvancedRewardsEnabled ? parsed.data.validityDays : null,
-        minimumOrderValue: parsed.data.minimumOrderValue,
-        minimumEarningValue: parsed.data.minimumEarningValue,
-        isActive: parsed.data.isActive,
         createdById: context.session.userId,
       },
     });
@@ -346,6 +341,62 @@ export async function saveLoyaltyProgram(rawInput: LoyaltyProgramInput) {
     );
     return program;
   });
+}
+
+async function resolveProgramTerms(
+  tx: LoyaltyTx,
+  context: StoreContext,
+  input: ParsedLoyaltyProgramInput,
+) {
+  const entitlement = await tx.storeEntitlement.findFirst({
+    where: {
+      tenantId: context.session.tenantId,
+      storeId: context.store.id,
+      loyaltyEnabled: true,
+      consumerIdentityEnabled: true,
+    },
+    select: { id: true, loyaltyAdvancedRewardsEnabled: true },
+  });
+  if (!entitlement) throw new NotFoundError('Página');
+  if (!entitlement.loyaltyAdvancedRewardsEnabled && input.rewardType !== 'FIXED_DISCOUNT') {
+    throw new AuthorizationError('Este tipo de prêmio não está disponível nesta loja.');
+  }
+  let freeProduct: { id: string; name: string; basePrice: number } | null = null;
+  if (input.rewardType === 'FREE_PRODUCT') {
+    freeProduct = await tx.product.findFirst({
+      where: {
+        id: input.freeProductId ?? undefined,
+        tenantId: context.session.tenantId,
+        storeId: context.store.id,
+        archivedAt: null,
+        isAvailable: true,
+        isSoldOut: false,
+        category: { archivedAt: null, isActive: true },
+      },
+      select: { id: true, name: true, basePrice: true },
+    });
+    if (!freeProduct) {
+      throw new ValidationError('Escolha um produto disponível desta loja.', [
+        { field: 'freeProductId', message: 'Escolha um produto disponível agora.' },
+      ]);
+    }
+  }
+  return {
+    requiredOrders: input.requiredOrders,
+    rewardType: input.rewardType,
+    rewardValue: input.rewardType === 'FIXED_DISCOUNT' ? (input.rewardValue ?? null) : null,
+    percentageBasisPoints:
+      input.rewardType === 'PERCENT_DISCOUNT' ? (input.percentageBasisPoints ?? null) : null,
+    maximumDiscountValue:
+      input.rewardType === 'PERCENT_DISCOUNT' ? (input.maximumDiscountValue ?? null) : null,
+    freeProductId: freeProduct?.id ?? null,
+    freeProductNameSnapshot: freeProduct?.name ?? null,
+    freeProductBaseValue: freeProduct?.basePrice ?? null,
+    validityDays: entitlement.loyaltyAdvancedRewardsEnabled ? input.validityDays : null,
+    minimumOrderValue: input.minimumOrderValue,
+    minimumEarningValue: input.minimumEarningValue,
+    isActive: input.isActive,
+  };
 }
 
 async function verifiedIdentityForOrder(

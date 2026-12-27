@@ -49,7 +49,7 @@ export const loyaltyProgramInputSchema = z
         context.addIssue({
           code: 'custom',
           path: ['rewardValue'],
-          message: 'Informe um benefício entre R$ 1,00 e R$ 1.000,00.',
+          message: 'Informe um prêmio entre R$ 1,00 e R$ 1.000,00.',
         });
       }
       if (
@@ -61,7 +61,7 @@ export const loyaltyProgramInputSchema = z
         context.addIssue({
           code: 'custom',
           path: ['rewardValue'],
-          message: 'O benefício não pode ser maior que o pedido mínimo.',
+          message: 'O prêmio não pode ser maior que o pedido mínimo.',
         });
       }
     }

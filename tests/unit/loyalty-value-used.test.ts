@@ -79,7 +79,10 @@ describe('valor concedido em prêmios', () => {
       },
       customerReturnCampaignOrder: emptyModel(),
       orderPriceAdjustment: {
-        aggregate: vi.fn(async (query: AdjustmentQuery) => ({ _sum: { amount: sumFor(query) } })),
+        aggregate: vi.fn(async (query: AdjustmentQuery) => ({
+          _sum: { amount: sumFor(query) },
+          _count: { _all: 1 },
+        })),
         groupBy: vi.fn(async (query: AdjustmentQuery) => [
           { sourceIdSnapshot: 'reward-a', _sum: { amount: sumFor(query) } },
         ]),
