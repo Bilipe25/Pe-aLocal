@@ -12,7 +12,7 @@ import {
   PackageOpen,
   Plus,
   RefreshCw,
-  Sparkles,
+  Info,
   Star,
   TrendingDown,
   TrendingUp,
@@ -306,7 +306,7 @@ function Highlights({ data }: { data: AdvancedReportsDTO }) {
         </ul>
       ) : (
         <div className="mt-5 flex gap-3">
-          <Sparkles className="text-tinta/70 mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <Info className="text-tinta/70 mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
           <div>
             <h3 className="font-display text-tinta text-base font-bold">
               Ainda não há dados suficientes para comparar

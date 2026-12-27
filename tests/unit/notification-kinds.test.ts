@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ALL_NOTIFICATION_KINDS,
+  listedNotificationKinds,
   needsActionFrom,
   visibleNotificationKinds,
 } from '@/domain/notifications/kinds';
+import { pushRule } from '@/domain/notifications/push';
 import { defaultTenantAccess } from '@/server/permissions';
 
 describe('quem vê cada aviso', () => {
@@ -29,6 +31,7 @@ describe('quem vê cada aviso', () => {
       'ORDER_LATE',
       'PIX_TO_CONFIRM',
       'DELIVERY_ISSUE',
+      'STALE_ORDERS',
       'REVIEW_LOW',
       'REVIEW',
     ]);
@@ -49,5 +52,12 @@ describe('quem vê cada aviso', () => {
   it('nota baixa é pendência só para quem pode responder', () => {
     expect(needsActionFrom('REVIEW_LOW', defaultTenantAccess('MANAGER'))).toBe(true);
     expect(needsActionFrom('REVIEW_LOW', defaultTenantAccess('ATTENDANT'))).toBe(false);
+  });
+
+  it('avisos agrupados não tocam no celular e tomam o lugar da avaliação avulsa na lista', () => {
+    expect(pushRule('STALE_ORDERS')).toBeNull();
+    expect(pushRule('REVIEWS_PENDING')).toBeNull();
+    expect(listedNotificationKinds(defaultTenantAccess('OWNER'))).not.toContain('REVIEW_LOW');
+    expect(listedNotificationKinds(defaultTenantAccess('ATTENDANT'))).toContain('REVIEW_LOW');
   });
 });

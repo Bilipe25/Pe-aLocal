@@ -5,6 +5,7 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import { announcementKey, type AnnouncementType } from '@/domain/notifications/announcements';
 import {
   isNotificationKind,
+  listedNotificationKinds,
   needsActionFrom,
   notificationHref,
   notificationKind,
@@ -153,8 +154,9 @@ export async function recordOrderOpening(
 
 function kindsFor(reader: NotificationReader) {
   const visible = visibleNotificationKinds(reader);
-  const pending = visible.filter((kind) => needsActionFrom(kind, reader));
-  return { visible, pending, informative: visible.filter((kind) => !pending.includes(kind)) };
+  const listed = listedNotificationKinds(reader);
+  const pending = listed.filter((kind) => needsActionFrom(kind, reader));
+  return { visible, pending, informative: listed.filter((kind) => !pending.includes(kind)) };
 }
 
 /** Tudo parte daqui: loja da sessão e só os tipos que a pessoa pode ver. */

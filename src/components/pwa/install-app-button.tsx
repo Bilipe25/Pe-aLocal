@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore, type ComponentPropsWithRef } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Download, Share, SquarePlus, X } from 'lucide-react';
+import { ChevronRight, Download, Share, SquarePlus, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -29,6 +29,54 @@ export function isIosSafariLike(userAgent: string, maxTouchPoints: number): bool
   return /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1);
 }
 
+// O navegador oferece a instalação uma vez só, ao abrir o painel: o pedido fica
+// guardado para as telas que aparecem depois, como "Mais".
+let promptEvent: BeforeInstallPromptEvent | null = null;
+const listeners = new Set<() => void>();
+
+function setPromptEvent(event: BeforeInstallPromptEvent | null) {
+  promptEvent = event;
+  for (const listener of listeners) listener();
+}
+
+function onBeforeInstall(event: Event) {
+  if (isStandaloneDisplay()) return;
+  event.preventDefault();
+  setPromptEvent(event as BeforeInstallPromptEvent);
+}
+
+function onInstalled() {
+  setPromptEvent(null);
+}
+
+function subscribe(listener: () => void) {
+  if (listeners.size === 0) {
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+  }
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size > 0) return;
+    window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+    window.removeEventListener('appinstalled', onInstalled);
+  };
+}
+
+function currentMode(): InstallMode {
+  if (isStandaloneDisplay()) return 'hidden';
+  if (promptEvent) return 'prompt';
+  return isIosSafariLike(navigator.userAgent, navigator.maxTouchPoints ?? 0) ? 'ios' : 'hidden';
+}
+
+/**
+ * O painel chama ao abrir: o navegador oferece a instalação antes de a pessoa
+ * chegar ao item "Instalar o aplicativo", que só existe com o menu aberto.
+ */
+export function useInstallMode() {
+  return useSyncExternalStore<InstallMode>(subscribe, currentMode, () => 'hidden');
+}
+
 /**
  * Oferece instalar o app da página atual (Painel, Cozinha ou Admin). No Chrome
  * usa o prompt nativo; no iPhone mostra o passo a passo do Safari. Some quando
@@ -41,40 +89,12 @@ export function InstallAppButton({
   className,
 }: {
   appName: string;
-  appearance?: 'light' | 'dark';
+  /** `row`: linha de lista, como em "Mais". `menu`: item do menu da conta. */
+  appearance?: 'light' | 'dark' | 'row' | 'menu';
   compact?: boolean;
   className?: string;
 }) {
-  const [mode, setMode] = useState<InstallMode>('hidden');
-  const [promptEvent, setPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
-
-  useEffect(() => {
-    if (isStandaloneDisplay()) return;
-
-    const onBeforeInstall = (event: Event) => {
-      event.preventDefault();
-      setPromptEvent(event as BeforeInstallPromptEvent);
-      setMode('prompt');
-    };
-    const onInstalled = () => {
-      setPromptEvent(null);
-      setMode('hidden');
-    };
-    window.addEventListener('beforeinstallprompt', onBeforeInstall);
-    window.addEventListener('appinstalled', onInstalled);
-
-    const iosTimer = window.setTimeout(() => {
-      if (isIosSafariLike(navigator.userAgent, navigator.maxTouchPoints ?? 0)) {
-        setMode((current) => (current === 'hidden' ? 'ios' : current));
-      }
-    }, 0);
-
-    return () => {
-      window.clearTimeout(iosTimer);
-      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
-      window.removeEventListener('appinstalled', onInstalled);
-    };
-  }, []);
+  const mode = useInstallMode();
 
   if (mode === 'hidden') return null;
 
@@ -85,34 +105,44 @@ export function InstallAppButton({
     className,
   );
 
-  if (mode === 'prompt') {
-    return (
-      <Button
+  const trigger = (props: ComponentPropsWithRef<'button'>) =>
+    appearance === 'row' ? (
+      <button type="button" className={cn('more-row', className)} {...props}>
+        <Download className="size-[22px]" aria-hidden="true" />
+        <span className="min-w-0 flex-1">Instalar o aplicativo</span>
+        <ChevronRight className="size-5" aria-hidden="true" />
+      </button>
+    ) : appearance === 'menu' ? (
+      <button
         type="button"
-        variant="outline"
-        size="sm"
-        className={triggerClass}
-        onClick={async () => {
-          if (!promptEvent) return;
-          await promptEvent.prompt();
-          await promptEvent.userChoice.catch(() => null);
-          // O mesmo evento não pode ser reutilizado: o navegador avisa de novo se puder.
-          setPromptEvent(null);
-          setMode('hidden');
-        }}
+        className="text-text-primary hover:bg-surface-secondary focus-visible:ring-brand-600 flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
+        {...props}
       >
+        <Download className="h-4 w-4" aria-hidden="true" />
+        Instalar o aplicativo
+      </button>
+    ) : (
+      <Button type="button" variant="outline" size="sm" className={triggerClass} {...props}>
         <Download aria-hidden="true" /> <span>{label}</span>
       </Button>
     );
+
+  if (mode === 'prompt') {
+    return trigger({
+      onClick: async () => {
+        const event = promptEvent;
+        if (!event) return;
+        await event.prompt();
+        await event.userChoice.catch(() => null);
+        // O mesmo evento não pode ser reutilizado: o navegador avisa de novo se puder.
+        setPromptEvent(null);
+      },
+    });
   }
 
   return (
     <Dialog.Root>
-      <Dialog.Trigger asChild>
-        <Button type="button" variant="outline" size="sm" className={triggerClass}>
-          <Download aria-hidden="true" /> <span>{label}</span>
-        </Button>
-      </Dialog.Trigger>
+      <Dialog.Trigger asChild>{trigger({})}</Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="order-details-overlay fixed inset-0 z-50" />
         <Dialog.Content

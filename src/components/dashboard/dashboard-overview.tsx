@@ -1,12 +1,5 @@
 import Link from 'next/link';
-import {
-  ArrowRight,
-  CalendarClock,
-  CircleAlert,
-  Settings,
-  Truck,
-  UtensilsCrossed,
-} from 'lucide-react';
+import { ArrowRight, CalendarClock, CircleAlert, Settings, Truck, Utensils } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -117,7 +110,7 @@ export function DashboardOverview({
       title: 'Catálogo',
       detail: `${plural(summary.categoryCount, 'categoria', 'categorias')} · ${plural(summary.productCount, 'produto', 'produtos')}`,
       href: '/dashboard/catalog',
-      icon: UtensilsCrossed,
+      icon: Utensils,
       complete: catalogReady,
     },
     {

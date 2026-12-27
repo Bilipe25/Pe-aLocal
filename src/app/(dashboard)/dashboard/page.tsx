@@ -14,6 +14,7 @@ import {
 } from '@/features/orders/query-actions';
 import { ClosingNotice } from '@/features/store-day/components/closing-notice';
 import { buildSetupSteps, setupAssistantHref } from '@/features/stores/setup-steps';
+import { panelAvailabilityReason } from '@/features/stores/panel-hours';
 import { getStorefrontUrl } from '@/lib/storefront/urls';
 import { getStoreLocalDate } from '@/lib/time/store-time';
 import { requireTenantMember } from '@/server/auth';
@@ -227,8 +228,9 @@ async function DashboardContent({
                 status: overview.store.status,
                 configurationVersion: overview.store.configurationVersion,
                 state: overview.availability.state,
-                reason: overview.availability.reason,
+                reason: panelAvailabilityReason(overview.availability, store.timeZone, now),
                 canChange: overview.capabilities.changeStatus,
+                canEditHours: can(Permission.EDIT_STORE_HOURS),
               }
             : null
         }
@@ -245,10 +247,7 @@ async function DashboardContent({
           (store.entitlement?.posEnabled || session.tenantRole === 'OWNER') &&
           can(Permission.OPERATE_POS),
         )}
-        canViewKds={Boolean(
-          (store.entitlement?.kdsEnabled || session.tenantRole === 'OWNER') &&
-          can(Permission.OPERATE_KITCHEN),
-        )}
+        canViewOrders={can(Permission.VIEW_ORDERS)}
         canViewReports={
           advanced || (session.tenantRole === 'OWNER' && can(Permission.VIEW_REPORTS))
         }

@@ -23,6 +23,7 @@ import { NotificationsProvider } from '@/features/notifications/components/notif
 import { AccessWatcher } from '@/features/team/components/access-watcher';
 import { AutoPrintAgent } from '@/features/printing/auto-print-agent';
 import { SetupStepBar } from '@/features/stores/components/setup-step-bar';
+import { panelAvailabilityReason } from '@/features/stores/panel-hours';
 import { getStorefrontUrl } from '@/lib/storefront/urls';
 import { getStoreAvailabilityStateForTenant } from '@/server/services/store-availability.service';
 import { hasOpenDiningSessions } from '@/server/repositories/dining-table-session.repository';
@@ -32,7 +33,8 @@ import {
 } from '@/server/services/store-context.service';
 import { areStoreNotificationsEnabled } from '@/server/services/store-notification.service';
 import { isDayClosingEnabled } from '@/server/services/store-day.service';
-import type { LockableNavKey } from '@/components/dashboard/dashboard-shell';
+import { canUseStoreStaffPush } from '@/server/services/store-staff-push-subscription.service';
+import type { LockableNavKey } from '@/components/dashboard/panel-nav';
 import { AiScopeProvider } from '@/features/ai/scope';
 import { getAiProvider } from '@/server/ai';
 import { isAiAvailable } from '@/server/services/ai-assistant.service';
@@ -160,8 +162,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
       stores={storesPage.items}
       activeStore={activeStore}
       activeStoreUrl={activeStore ? getStorefrontUrl(activeStore.slug) : null}
-      activeStoreTimeZone={activeContext?.store.timeZone ?? null}
-      initialNowIso={new Date().toISOString()}
       storeStatus={
         activeContext && availability
           ? {
@@ -170,8 +170,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
               configurationVersion: activeContext.store.configurationVersion,
               state: availability.state,
               schedulingEnabled: availability.schedulingEnabled,
-              reason: availability.reason,
+              reason: panelAvailabilityReason(availability, activeContext.store.timeZone),
               canChange: hasTenantPermission(access, Permission.CHANGE_STORE_STATUS),
+              canEditHours: hasTenantPermission(access, Permission.EDIT_STORE_HOURS),
             }
           : null
       }
@@ -180,7 +181,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
           ? lockedNavFor(activeContext.store.entitlement)
           : undefined
       }
-      canViewOrders={Boolean(activeStore && hasTenantPermission(access, Permission.VIEW_ORDERS))}
+      canViewOrders={hasTenantPermission(access, Permission.VIEW_ORDERS)}
+      canViewCatalog={hasTenantPermission(access, Permission.VIEW_CATALOG)}
+      hasDeviceAlerts={Boolean(activeStore && canUseStoreStaffPush(access))}
       canViewCoupons={hasTenantPermission(access, Permission.VIEW_COUPONS)}
       canOperatePos={Boolean(
         activeContext?.store.entitlement?.posEnabled &&

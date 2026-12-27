@@ -120,7 +120,7 @@ export function TeamDirectory({
           className={
             compact
               ? 'px-5 pt-4'
-              : 'border-border bg-surface-secondary/95 fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 border-t px-4 py-2.5 backdrop-blur-md xl:static xl:mb-4 xl:border-0 xl:bg-transparent xl:p-0'
+              : 'border-border bg-surface-secondary/95 fixed right-0 bottom-[var(--dashboard-bottom-nav-offset)] left-[var(--dashboard-rail-width,0px)] z-20 border-t px-4 py-2.5 backdrop-blur-md xl:static xl:mb-4 xl:border-0 xl:bg-transparent xl:p-0'
           }
         >
           <Button

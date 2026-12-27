@@ -14,40 +14,32 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
+  ArrowLeft,
   Bell,
-  BadgePercent,
-  ChartNoAxesCombined,
-  ChefHat,
-  Gift,
   ChevronDown,
-  CirclePlus,
-  LayoutDashboard,
-  LayoutGrid,
-  ListTree,
+  LockKeyhole,
   LogOut,
   Menu,
-  MoreHorizontal,
-  ExternalLink,
-  Store,
+  Moon,
   RefreshCw,
   Search,
-  Settings,
-  ShoppingBag,
   SlidersHorizontal,
-  TicketPercent,
-  UtensilsCrossed,
-  UsersRound,
+  Sun,
   Volume2,
   VolumeX,
   Wifi,
   X,
-  LockKeyhole,
-  Wallet,
-  Moon,
-  Sun,
 } from 'lucide-react';
-import { AiMark } from '@/features/ai/components/ai-mark';
 
+import { MoreMenuContext } from '@/components/dashboard/more-menu';
+import { MORE_HREF, MobileBottomNav, TabletRail } from '@/components/dashboard/panel-shortcuts';
+import {
+  isPanelItemActive,
+  panelActivePath,
+  panelNavItems,
+  type PanelNavAccess,
+  type PanelNavItem,
+} from '@/components/dashboard/panel-nav';
 import { StoreSwitcher, type StoreSwitcherItem } from '@/components/dashboard/store-switcher';
 import { Button } from '@/components/ui/button';
 import { NotificationBell } from '@/features/notifications/components/notification-bell';
@@ -58,21 +50,17 @@ import type { TenantRole } from '@/server/permissions';
 import { useDashboardOperations } from '@/components/dashboard/dashboard-operations-context';
 import {
   MobileStoreStatus,
-  STATE_PRESENTATION,
   type DashboardStoreStatus,
 } from '@/components/dashboard/mobile-store-status';
 import { useNewOrderBadge } from '@/components/dashboard/use-new-order-badge';
-import { InstallAppButton } from '@/components/pwa/install-app-button';
+import { InstallAppButton, useInstallMode } from '@/components/pwa/install-app-button';
 import { AiAssistantLauncher } from '@/features/ai/components/ai-assistant-launcher';
 import { useDeviceTheme } from '@/hooks/use-device-theme';
 import { useOptimisticPathname } from '@/lib/navigation/navigation-progress';
 import { useIntentPrefetch } from '@/lib/navigation/use-intent-prefetch';
-import {
-  StorePushSubscription,
-  StorePushSubscriptionProvider,
-} from '@/components/dashboard/store-push-subscription';
+import { StorePushSubscriptionProvider } from '@/components/dashboard/store-push-subscription';
 
-interface DashboardShellProps {
+interface DashboardShellProps extends PanelNavAccess {
   children: ReactNode;
   userName: string;
   tenantRole: TenantRole;
@@ -80,34 +68,15 @@ interface DashboardShellProps {
   activeStore: StoreSwitcherItem | null;
   /** Link público do cardápio da loja ativa. */
   activeStoreUrl?: string | null;
-  activeStoreTimeZone: string | null;
-  initialNowIso: string;
-  canViewCoupons?: boolean;
-  canOperatePos?: boolean;
-  canViewOffers?: boolean;
-  canViewKds?: boolean;
-  canViewDiningRoom?: boolean;
-  canViewReports?: boolean;
-  /** Dono ou gerente, em loja com o Fechamento do dia ligado. */
-  canCloseDay?: boolean;
-  canUseAssistant?: boolean;
-  canViewCustomers?: boolean;
-  canViewLoyalty?: boolean;
   merchantPush?: { publicVapidKey: string; storeId: string; storeName: string };
   /** Status efetivo da loja ativa para o atalho do cabeçalho no celular. */
   storeStatus?: DashboardStoreStatus | null;
-  /** Permite o contador de pedidos novos na barra inferior. */
-  canViewOrders?: boolean;
-  /**
-   * Recursos fora do plano que aparecem com cadeado e o nome do plano que os
-   * libera (só para quem pode mudar o plano), para o lojista saber que existem.
-   */
-  lockedNav?: Partial<Record<LockableNavKey, string>>;
+  /** Vê os pedidos: pode ligar o som e os avisos neste aparelho. */
+  hasDeviceAlerts?: boolean;
 }
 
-/** Itens do menu que podem aparecer com cadeado quando o recurso é de outro plano. */
-export type LockableNavKey =
-  'pos' | 'kds' | 'diningRoom' | 'customers' | 'loyalty' | 'offers' | 'reports';
+/** O modo escuro só cobre a Visão geral. Fica guardado até valer para todas as telas. */
+const DARK_THEME_AVAILABLE: boolean = false;
 
 const TENANT_ROLE_LABELS: Record<TenantRole, string> = {
   OWNER: 'Proprietário',
@@ -134,183 +103,39 @@ function Brand({ inverse = false }: { inverse?: boolean }) {
 }
 
 function Navigation({
+  items,
   pathname,
   activeStoreId,
-  canViewCoupons = false,
-  canOperatePos = false,
-  canViewOffers = false,
-  canViewKds = false,
-  canViewDiningRoom = false,
-  canViewReports = false,
-  canCloseDay = false,
-  canUseAssistant = false,
-  canViewCustomers = false,
-  canViewLoyalty = false,
-  lockedNav = {},
   appearance = 'light',
+  label,
   onNavigate,
 }: {
+  items: PanelNavItem[];
   pathname: string;
   activeStoreId: string | null;
-  canViewCoupons: boolean;
-  canOperatePos: boolean;
-  canViewOffers: boolean;
-  canViewKds: boolean;
-  canViewDiningRoom: boolean;
-  canViewReports: boolean;
-  canCloseDay: boolean;
-  canUseAssistant: boolean;
-  canViewCustomers: boolean;
-  canViewLoyalty: boolean;
-  lockedNav?: Partial<Record<LockableNavKey, string>>;
   appearance?: 'light' | 'dark';
+  /** Bloco de um item só: o nome vai para o leitor de tela, sem título à vista. */
+  label?: string;
   onNavigate?: () => void;
 }) {
   const prefetchOnIntent = useIntentPrefetch();
-  const fallbackHref = '/dashboard/stores';
-  const currentPath = useOptimisticPathname(pathname);
-  const activePath =
-    activeStoreId && /^\/dashboard\/(plan|delivery)(\/|$)/.test(currentPath)
-      ? '/dashboard/stores/' + activeStoreId
-      : currentPath;
-  const navItems = [
-    {
-      href: activeStoreId ? '/dashboard' : fallbackHref,
-      label: 'Visão geral',
-      icon: LayoutDashboard,
-      exact: true,
-      group: 'Operação',
-    },
-    {
-      href: activeStoreId ? '/dashboard/orders' : fallbackHref,
-      label: 'Central de pedidos',
-      group: 'Operação',
-      icon: ShoppingBag,
-    },
-    {
-      href: activeStoreId ? '/dashboard/pos' : fallbackHref,
-      label: 'PDV',
-      lockKey: 'pos' as LockableNavKey,
-      group: 'Operação',
-      icon: CirclePlus,
-      hidden: !canOperatePos,
-    },
-    {
-      href: activeStoreId ? '/dashboard/kds' : fallbackHref,
-      label: 'Cozinha',
-      lockKey: 'kds' as LockableNavKey,
-      group: 'Operação',
-      icon: ChefHat,
-      hidden: !canViewKds,
-    },
-    {
-      href: activeStoreId ? '/dashboard/dining-room' : fallbackHref,
-      label: 'Salão',
-      lockKey: 'diningRoom' as LockableNavKey,
-      group: 'Operação',
-      icon: LayoutGrid,
-      hidden: !canViewDiningRoom,
-    },
-    {
-      href: activeStoreId ? '/dashboard/closing' : fallbackHref,
-      label: 'Fechamento',
-      group: 'Operação',
-      icon: Wallet,
-      hidden: !canCloseDay,
-    },
-    {
-      href: activeStoreId ? '/dashboard/catalog' : fallbackHref,
-      label: 'Produtos',
-      group: 'Catálogo',
-      icon: UtensilsCrossed,
-    },
-    {
-      href: activeStoreId ? '/dashboard/catalog/categories' : fallbackHref,
-      label: 'Categorias',
-      group: 'Catálogo',
-      icon: ListTree,
-    },
-    {
-      href: activeStoreId ? '/dashboard/offers' : fallbackHref,
-      label: 'Ofertas',
-      lockKey: 'offers' as LockableNavKey,
-      group: 'Marketing',
-      icon: BadgePercent,
-      hidden: !canViewOffers,
-    },
-    {
-      href: activeStoreId ? '/dashboard/coupons' : fallbackHref,
-      label: 'Cupons',
-      group: 'Marketing',
-      icon: TicketPercent,
-      hidden: !canViewCoupons,
-    },
-    {
-      href: activeStoreId ? '/dashboard/loyalty' : fallbackHref,
-      label: 'Fidelidade',
-      lockKey: 'loyalty' as LockableNavKey,
-      group: 'Marketing',
-      icon: Gift,
-      hidden: !canViewLoyalty,
-    },
-    {
-      href: activeStoreId ? '/dashboard/customers' : fallbackHref,
-      label: 'Clientes',
-      lockKey: 'customers' as LockableNavKey,
-      group: 'Gestão',
-      icon: UsersRound,
-      hidden: !canViewCustomers,
-    },
-    {
-      href: activeStoreId ? '/dashboard/reports' : fallbackHref,
-      label: 'Relatórios',
-      lockKey: 'reports' as LockableNavKey,
-      group: 'Gestão',
-      icon: ChartNoAxesCombined,
-      hidden: !canViewReports,
-    },
-    {
-      href: activeStoreId ? '/dashboard/assistant' : fallbackHref,
-      label: 'Assistente',
-      group: 'Gestão',
-      icon: AiMark,
-      hidden: !canUseAssistant,
-    },
-    {
-      // Entrega, aparência, horários e pagamentos ficam todos dentro de "Minha loja".
-      href: activeStoreId ? `/dashboard/stores/${activeStoreId}` : fallbackHref,
-      label: 'Minha loja',
-      icon: Settings,
-      group: 'Gestão',
-    },
-  ]
-    .map((item) => {
-      const lockKey = 'lockKey' in item ? item.lockKey : undefined;
-      const lockedPlan = item.hidden && lockKey ? lockedNav[lockKey] : undefined;
-      // O Salão não tem tela própria de "fora do plano": leva à página de planos.
-      const href =
-        lockedPlan && lockKey === 'diningRoom' && activeStoreId ? '/dashboard/plan' : item.href;
-      return { ...item, href, lockedPlan, hidden: item.hidden && !lockedPlan };
-    })
-    .filter((item) => !item.hidden);
-
+  const activePath = panelActivePath(useOptimisticPathname(pathname), activeStoreId);
   // Marca só o item mais específico: em /dashboard/catalog/categories, "Categorias" e não "Produtos".
-  const activeHref = navItems
-    .filter((item) =>
-      item.exact
-        ? activePath === item.href
-        : activePath === item.href || activePath.startsWith(`${item.href}/`),
-    )
+  const activeHref = items
+    .filter((item) => isPanelItemActive(item.href, activePath))
     .reduce<string | null>(
       (best, item) => (best === null || item.href.length > best.length ? item.href : best),
       null,
     );
 
   return (
-    <nav aria-label="Navegação do estabelecimento" className="space-y-1.5">
-      {navItems.map((item, index) => {
+    <nav
+      aria-label={label ?? 'Navegação do estabelecimento'}
+      className={appearance === 'dark' ? 'space-y-0.5' : 'space-y-1.5'}
+    >
+      {items.map((item, index) => {
         const active = item.href === activeHref;
-        const startsGroup = index === 0 || navItems[index - 1]?.group !== item.group;
+        const startsGroup = index === 0 || items[index - 1]?.group !== item.group;
         const link = (
           <Link
             href={item.href}
@@ -318,7 +143,7 @@ function Navigation({
             aria-current={active ? 'page' : undefined}
             onClick={onNavigate}
             className={cn(
-              'relative flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-[background-color,color] duration-200 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none pointer-coarse:min-h-11',
+              'relative flex min-h-9 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-[background-color,color] duration-200 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none pointer-coarse:min-h-11',
               appearance === 'dark'
                 ? active
                   ? 'focus-visible:ring-offset-garrafa-900 bg-white/[0.11] text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)] focus-visible:ring-white/80'
@@ -331,7 +156,7 @@ function Navigation({
             <item.icon
               className={cn(
                 'h-[1.125rem] w-[1.125rem] shrink-0',
-                appearance === 'dark' && active && 'text-mostarda',
+                appearance === 'dark' && active && 'text-brand-300',
               )}
               aria-hidden="true"
             />
@@ -353,13 +178,13 @@ function Navigation({
           </Link>
         );
         return (
-          <div key={`${item.label}-${item.href}`}>
-            {startsGroup ? (
+          <div key={item.key}>
+            {startsGroup && !label ? (
               <p
                 className={cn(
-                  'px-3 pb-1.5 text-xs font-medium',
+                  'px-3 pb-1 text-xs font-medium',
                   index > 0 && 'pt-3',
-                  appearance === 'dark' ? 'text-white/50' : 'text-text-muted',
+                  appearance === 'dark' ? 'text-white/65' : 'text-text-muted',
                 )}
               >
                 {item.group}
@@ -373,14 +198,38 @@ function Navigation({
   );
 }
 
+/** Ligar, testar ou desligar os avisos deste aparelho. */
+function DevicePushLink({ onNavigate }: { onNavigate: () => void }) {
+  return (
+    <Link
+      href="/dashboard/notifications/settings"
+      onClick={onNavigate}
+      className="text-text-primary hover:bg-surface-secondary focus-visible:ring-brand-600 flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
+    >
+      <Bell className="h-4 w-4" aria-hidden="true" />
+      Avisos neste aparelho
+    </Link>
+  );
+}
+
+/** As instruções de instalação abrem por cima e ainda fazem parte do menu. */
+function isOutsideMenu(menu: Element | null, target: Element) {
+  return !menu?.contains(target) && !target.closest('[role="dialog"]');
+}
+
 function AccountMenu({
   userName,
   tenantRole,
+  hasDevicePush,
+  switcher,
   theme,
   onToggleTheme,
 }: {
   userName: string;
   tenantRole: TenantRole;
+  hasDevicePush: boolean;
+  /** Trocar de loja, só com mais de uma. */
+  switcher?: ReactNode;
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
 }) {
@@ -394,8 +243,12 @@ function AccountMenu({
     if (!open) return;
     logoutRef.current?.focus();
 
+    function isOutside(target: EventTarget | null) {
+      return target instanceof Element && isOutsideMenu(wrapperRef.current, target);
+    }
+
     function handlePointerDown(event: PointerEvent) {
-      if (!wrapperRef.current?.contains(event.target as Node)) setOpen(false);
+      if (isOutside(event.target)) setOpen(false);
     }
 
     function handleKeyDown(event: globalThis.KeyboardEvent) {
@@ -417,7 +270,9 @@ function AccountMenu({
       ref={wrapperRef}
       className="relative"
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+        // Sem destino (toque no Safari), quem decide é o toque fora do menu.
+        const next = event.relatedTarget;
+        if (next && isOutsideMenu(event.currentTarget, next)) setOpen(false);
       }}
     >
       <button
@@ -427,18 +282,17 @@ function AccountMenu({
         aria-expanded={open}
         aria-controls="dashboard-account-menu"
         onClick={() => setOpen((current) => !current)}
-        className="focus-visible:ring-brand-600 hover:bg-surface-secondary flex min-h-10 max-w-[15rem] items-center gap-2.5 rounded-lg px-2 text-left transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none pointer-coarse:min-h-11"
+        className="focus-visible:ring-brand-600 hover:bg-surface-secondary flex min-h-11 max-w-[12rem] items-center gap-2.5 rounded-lg px-1 text-left transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none xl:px-2"
       >
-        <span className="bg-garrafa-100 text-garrafa-900 flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold">
+        <span className="bg-brand-100 text-text-primary flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold">
           {getInitials(userName)}
         </span>
-        <span className="hidden min-w-0 sm:block">
-          <span className="text-text-primary block truncate text-sm font-semibold">{userName}</span>
-          <span className="text-text-muted block text-xs">{roleLabel}</span>
+        <span className="text-text-primary hidden min-w-0 truncate text-sm font-semibold xl:block">
+          {userName.trim().split(/\s+/)[0]}
         </span>
         <ChevronDown
           className={cn(
-            'text-text-muted h-4 w-4 shrink-0 transition-transform',
+            'text-text-muted hidden h-4 w-4 shrink-0 transition-transform xl:block',
             open && 'rotate-180',
           )}
           aria-hidden="true"
@@ -456,6 +310,7 @@ function AccountMenu({
             <p className="text-text-primary truncate text-sm font-semibold">{userName}</p>
             <p className="text-text-muted mt-0.5 text-xs">{roleLabel}</p>
           </div>
+          {switcher ? <div className="mb-1">{switcher}</div> : null}
           {onToggleTheme && (
             <button
               type="button"
@@ -470,11 +325,13 @@ function AccountMenu({
               {theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
             </button>
           )}
+          {hasDevicePush && <DevicePushLink onNavigate={() => setOpen(false)} />}
+          <InstallAppButton appName={PANEL_APPS.painel.shortName} appearance="menu" />
           <form action="/api/auth/logout" method="POST">
             <button
               ref={logoutRef}
               type="submit"
-              className="text-text-primary hover:bg-surface-secondary focus-visible:ring-brand-600 flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none pointer-coarse:min-h-11"
+              className="text-text-primary hover:bg-surface-secondary focus-visible:ring-brand-600 flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
               Sair da conta
@@ -500,231 +357,206 @@ function AccountFooter({ userName, tenantRole }: { userName: string; tenantRole:
   );
 }
 
-function StoreClock({ timeZone, initialNowIso }: { timeZone: string; initialNowIso: string }) {
-  const [now, setNow] = useState(() => new Date(initialNowIso));
+/**
+ * Celular e tablet: busca, filtros, som e atualização da Central, logo abaixo do
+ * topo. O topo fica igual em todas as telas.
+ */
+function OrdersMobileToolbar({ realtimeLabel }: { realtimeLabel: string }) {
+  const operations = useDashboardOperations();
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
+  const trimmedSearch = operations.search.trim();
+  const hasActiveSearch = /^#?\d+$/.test(trimmedSearch) || trimmedSearch.length >= 2;
 
   useEffect(() => {
-    const interval = window.setInterval(() => setNow(new Date()), 30_000);
-    return () => window.clearInterval(interval);
-  }, []);
+    if (typeof window.matchMedia !== 'function') return;
 
-  const dateLabel = new Intl.DateTimeFormat('pt-BR', {
-    timeZone,
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  })
-    .format(now)
-    .replace('.', '');
-  const weekdayAndTime = new Intl.DateTimeFormat('pt-BR', {
-    timeZone,
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-    .format(now)
-    .replace('.', '');
+    const desktopQuery = window.matchMedia('(min-width: 80rem)');
+    const closeOnDesktop = (event: MediaQueryListEvent) => {
+      if (event.matches) setMobileSearchOpen(false);
+    };
+
+    desktopQuery.addEventListener('change', closeOnDesktop);
+    return () => desktopQuery.removeEventListener('change', closeOnDesktop);
+  }, []);
 
   return (
     <div
-      className="text-text-secondary flex items-center gap-2 text-sm"
-      aria-label={`Data e hora da loja: ${dateLabel}, ${weekdayAndTime}`}
+      role="toolbar"
+      aria-label="Controles dos pedidos"
+      className="flex items-center gap-1 px-3 pt-3 sm:px-4 xl:hidden"
     >
-      <time className="whitespace-nowrap" dateTime={now.toISOString()}>
-        {weekdayAndTime}
-      </time>
-      <span className="text-text-muted" aria-hidden="true">
-        ·
-      </span>
-      <time className="text-text-muted whitespace-nowrap" dateTime={now.toISOString()}>
-        {dateLabel}
-      </time>
-    </div>
-  );
-}
+      <Dialog.Root open={mobileSearchOpen} onOpenChange={setMobileSearchOpen}>
+        <Dialog.Trigger asChild>
+          <button
+            type="button"
+            id="orders-mobile-search-trigger"
+            aria-label={hasActiveSearch ? 'Abrir busca, busca ativa' : 'Buscar pedidos'}
+            className="border-border bg-surface text-text-secondary focus-visible:ring-brand-500 flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-[0.625rem] border px-3 text-left text-[0.9375rem] focus-visible:ring-2 focus-visible:outline-none"
+          >
+            <Search className="size-[1.125rem] shrink-0" aria-hidden="true" />
+            <span className={cn('truncate', hasActiveSearch && 'text-text-primary font-semibold')}>
+              {hasActiveSearch ? trimmedSearch : 'Buscar pedido'}
+            </span>
+          </button>
+        </Dialog.Trigger>
+        <Dialog.Portal>
+          <Dialog.Overlay className="orders-mobile-search-overlay data-[state=open]:animate-fade fixed inset-0 z-40 bg-[rgb(20_18_15/0.45)]" />
+          <Dialog.Content
+            className="orders-mobile-search-sheet border-border bg-surface fixed top-0 right-0 left-0 z-50 mx-auto w-full max-w-xl rounded-b-2xl border border-t-0 px-4 pb-4 shadow-md focus:outline-none"
+            style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+            aria-describedby="orders-mobile-search-description"
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              mobileSearchInputRef.current?.focus();
+            }}
+            onCloseAutoFocus={(event) => {
+              if (
+                typeof window.matchMedia === 'function' &&
+                window.matchMedia('(min-width: 80rem)').matches
+              ) {
+                event.preventDefault();
+                document.getElementById('orders-desktop-search-input')?.focus();
+              }
+            }}
+          >
+            <header className="flex min-h-11 items-start justify-between gap-3">
+              <div className="min-w-0">
+                <Dialog.Title className="text-text-primary text-lg font-bold">
+                  Buscar pedidos
+                </Dialog.Title>
+                <Dialog.Description
+                  id="orders-mobile-search-description"
+                  className="text-text-secondary mt-0.5 text-sm"
+                >
+                  Localize por número, cliente, telefone ou pagamento.
+                </Dialog.Description>
+              </div>
+              <Dialog.Close asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="shrink-0"
+                  aria-label="Fechar busca"
+                >
+                  <X aria-hidden="true" />
+                </Button>
+              </Dialog.Close>
+            </header>
 
-function MobileOperationsPanel({
-  realtimeLabel,
-  realtimeDot,
-}: {
-  realtimeLabel: string;
-  realtimeDot: string;
-}) {
-  const operations = useDashboardOperations();
+            <form
+              role="search"
+              aria-label="Buscar na central de pedidos"
+              className="mt-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setMobileSearchOpen(false);
+              }}
+            >
+              <div className="relative">
+                <Search
+                  className="text-text-muted pointer-events-none absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  ref={mobileSearchInputRef}
+                  id="orders-mobile-search-input"
+                  type="search"
+                  inputMode="search"
+                  enterKeyHint="search"
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={80}
+                  value={operations.search}
+                  onChange={(event) => operations.setSearch(event.target.value)}
+                  placeholder="Pedido, cliente, telefone…"
+                  aria-label="Buscar pedidos"
+                  className="border-border bg-surface text-text-primary placeholder:text-text-muted focus-visible:ring-brand-500 h-12 w-full rounded-lg border pr-12 pl-10 text-base focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+                />
+                {operations.search ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="absolute top-1/2 right-0.5 -translate-y-1/2"
+                    aria-label="Limpar busca"
+                    onClick={() => {
+                      operations.setSearch('');
+                      mobileSearchInputRef.current?.focus();
+                    }}
+                  >
+                    <X aria-hidden="true" />
+                  </Button>
+                ) : null}
+              </div>
 
-  return (
-    <section
-      className="bg-surface shadow-card mb-5 rounded-xl p-3"
-      aria-label="Controles operacionais dos pedidos"
-    >
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-text-primary flex items-center gap-2 text-sm font-semibold">
-          <span className={cn('h-2 w-2 shrink-0 rounded-full', realtimeDot)} aria-hidden="true" />
-          <span aria-live="polite">{realtimeLabel}</span>
-        </p>
-        {operations.recentOrderCount > 0 ? (
-          <span className="bg-brand-600 rounded-full px-2 py-0.5 text-xs font-semibold text-white tabular-nums">
-            {Math.min(operations.recentOrderCount, 9)} novo(s)
+              <Button type="submit" className="mt-3 w-full">
+                Ver pedidos
+              </Button>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>{' '}
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="relative"
+        id="orders-mobile-filter-trigger"
+        aria-haspopup="dialog"
+        aria-expanded={operations.filtersOpen}
+        aria-controls="orders-mobile-filter-sheet"
+        aria-label={
+          operations.activeFilterCount > 0
+            ? `Abrir filtros avançados, ${operations.activeFilterCount} ${operations.activeFilterCount === 1 ? 'filtro ativo' : 'filtros ativos'}`
+            : 'Abrir filtros avançados'
+        }
+        disabled={!operations.onOpenFilters}
+        onClick={() => operations.onOpenFilters?.()}
+      >
+        <SlidersHorizontal aria-hidden="true" />
+        {operations.activeFilterCount > 0 ? (
+          <span className="bg-brand-600 absolute -top-0.5 -right-0.5 min-w-4 rounded-full px-1 font-mono text-[0.625rem] leading-4 text-white">
+            {Math.min(operations.activeFilterCount, 9)}
           </span>
         ) : null}
-      </div>
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={!operations.onToggleSound || operations.soundActivating}
-          aria-pressed={operations.soundEnabled}
-          onClick={() => operations.onToggleSound?.()}
-        >
-          {operations.soundEnabled ? (
-            <Volume2 aria-hidden="true" />
-          ) : (
-            <VolumeX aria-hidden="true" />
-          )}
-          {operations.soundActivating
-            ? 'Ativando…'
-            : operations.soundEnabled
-              ? 'Som ativo'
-              : 'Ativar som'}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={!operations.onRefresh || operations.isRefreshing}
-          aria-busy={operations.isRefreshing}
-          onClick={() => operations.onRefresh?.()}
-        >
-          <RefreshCw
-            className={operations.isRefreshing ? 'animate-spin' : undefined}
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label={
+          operations.soundEnabled ? 'Desativar som de novos pedidos' : 'Ativar som de novos pedidos'
+        }
+        aria-pressed={operations.soundEnabled}
+        disabled={!operations.onToggleSound || operations.soundActivating}
+        onClick={() => operations.onToggleSound?.()}
+      >
+        {operations.soundEnabled ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="relative"
+        aria-label={`Atualizar pedidos. ${realtimeLabel}`}
+        disabled={!operations.onRefresh || operations.isRefreshing}
+        aria-busy={operations.isRefreshing}
+        onClick={() => operations.onRefresh?.()}
+      >
+        <RefreshCw
+          className={operations.isRefreshing ? 'animate-spin' : undefined}
+          aria-hidden="true"
+        />
+        {operations.realtimeState === 'degraded' ? (
+          <span
+            className="bg-warning absolute top-2 right-2 size-2 rounded-full"
             aria-hidden="true"
           />
-          {operations.isRefreshing ? 'Atualizando…' : 'Atualizar'}
-        </Button>
-        {operations.recentOrderCount > 0 ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="col-span-2"
-            disabled={!operations.onOpenLatestOrder}
-            onClick={() => operations.onOpenLatestOrder?.()}
-          >
-            <Bell aria-hidden="true" /> Abrir pedido mais recente
-          </Button>
         ) : null}
-      </div>
-    </section>
-  );
-}
-
-/**
- * Barra inferior no celular: o que o lojista mais usa fica a um toque; o resto
- * continua no menu "Mais".
- */
-function MobileBottomNav({
-  pathname,
-  activeStoreId,
-  newOrderCount,
-  onOpenMenu,
-}: {
-  pathname: string;
-  activeStoreId: string | null;
-  newOrderCount: number;
-  onOpenMenu: () => void;
-}) {
-  const prefetchOnIntent = useIntentPrefetch();
-  const fallbackHref = '/dashboard/stores';
-  const currentPath = useOptimisticPathname(pathname);
-  const activePath =
-    activeStoreId && /^\/dashboard\/(plan|delivery)(\/|$)/.test(currentPath)
-      ? '/dashboard/stores/' + activeStoreId
-      : currentPath;
-  const items = [
-    {
-      href: activeStoreId ? '/dashboard' : fallbackHref,
-      label: 'Início',
-      icon: LayoutDashboard,
-      exact: true,
-    },
-    {
-      href: activeStoreId ? '/dashboard/orders' : fallbackHref,
-      label: 'Pedidos',
-      icon: ShoppingBag,
-      badge: newOrderCount,
-    },
-    {
-      href: activeStoreId ? '/dashboard/catalog' : fallbackHref,
-      label: 'Catálogo',
-      icon: UtensilsCrossed,
-    },
-    {
-      href: activeStoreId ? `/dashboard/stores/${activeStoreId}` : fallbackHref,
-      label: 'Loja',
-      icon: Store,
-    },
-  ];
-
-  const isActive = (item: (typeof items)[number]) =>
-    item.exact ? activePath === item.href : activePath.startsWith(item.href);
-  // Páginas que só existem no menu (Clientes, Cupons…) marcam o botão Mais.
-  const moreActive = !items.some(isActive);
-  const itemClass =
-    'focus-visible:ring-brand-600 flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset';
-  const iconClass = (active: boolean) =>
-    cn(
-      'relative flex h-7 w-12 items-center justify-center rounded-full transition-colors duration-200',
-      active && 'bg-brand-50',
-    );
-
-  return (
-    <nav
-      aria-label="Atalhos do painel"
-      className="dashboard-bottom-nav border-border bg-surface/95 fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur-md xl:hidden"
-    >
-      {items.map((item) => {
-        const active = isActive(item);
-        const badge = item.badge ?? 0;
-        return (
-          <Link
-            key={item.label}
-            href={item.href}
-            {...prefetchOnIntent(item.href)}
-            aria-current={active ? 'page' : undefined}
-            aria-label={
-              badge > 0
-                ? `${item.label}, ${badge} ${badge === 1 ? 'pedido novo' : 'pedidos novos'}`
-                : undefined
-            }
-            className={cn(itemClass, active ? 'text-brand-700' : 'text-text-secondary')}
-          >
-            <span className={iconClass(active)}>
-              <item.icon className="h-5 w-5" aria-hidden="true" />
-              {badge > 0 ? (
-                <span
-                  className="bg-brand-600 ring-surface animate-rise absolute -top-1 right-1 min-w-[1.125rem] rounded-full px-1 text-center text-[0.625rem] leading-[1.125rem] font-bold text-white tabular-nums ring-2"
-                  aria-hidden="true"
-                >
-                  {badge > 9 ? '9+' : badge}
-                </span>
-              ) : null}
-            </span>
-            {item.label}
-          </Link>
-        );
-      })}
-      <button
-        type="button"
-        onClick={onOpenMenu}
-        className={cn(itemClass, moreActive ? 'text-brand-700' : 'text-text-secondary')}
-      >
-        <span className={iconClass(moreActive)}>
-          <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
-        </span>
-        Mais
-      </button>
-    </nav>
+      </Button>
+    </div>
   );
 }
 
@@ -741,52 +573,34 @@ export function DashboardShell({
   stores,
   activeStore,
   activeStoreUrl = null,
-  activeStoreTimeZone,
-  initialNowIso,
-  canViewCoupons = false,
-  canOperatePos = false,
-  canViewOffers = false,
-  canViewKds = false,
-  canViewDiningRoom = false,
-  canViewReports = false,
-  canCloseDay = false,
-  canUseAssistant = false,
-  canViewCustomers = false,
-  canViewLoyalty = false,
   merchantPush,
   storeStatus = null,
-  canViewOrders = false,
-  lockedNav,
+  hasDeviceAlerts = false,
+  ...access
 }: DashboardShellProps) {
   const pathname = usePathname();
+  useInstallMode();
   const isOverview = pathname === '/dashboard';
   const storeSettings = /^\/dashboard\/(stores|delivery|plan)(\/|$)/.test(pathname);
   const storeHome = pathname === '/dashboard/stores/' + activeStore?.id;
-  const { theme, toggle: toggleTheme } = useDeviceTheme('pedidolocal:dashboard-theme');
+  const deviceTheme = useDeviceTheme('pedidolocal:dashboard-theme');
+  const theme = DARK_THEME_AVAILABLE ? deviceTheme.theme : 'light';
+  const toggleTheme = deviceTheme.toggle;
   const [menuOpen, setMenuOpen] = useState(false);
-  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
-  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
+  const isMore = pathname === MORE_HREF;
   const isOrdersWorkspace = pathname.startsWith('/dashboard/orders');
   const isKdsWorkspace = pathname.startsWith('/dashboard/kds');
-  const isPosWorkspace = pathname.startsWith('/dashboard/pos');
+  // Fora do plano, a tela do PDV é só o convite: a barra de baixo continua.
+  const isPosWorkspace = pathname.startsWith('/dashboard/pos') && access.canOperatePos === true;
   const operations = useDashboardOperations();
   const hasNotifications = useNotifications() !== null;
-  const trimmedSearch = operations.search.trim();
-  const hasActiveSearch = /^#?\d+$/.test(trimmedSearch) || trimmedSearch.length >= 2;
-  const newOrderCount = useNewOrderBadge(canViewOrders && !isKdsWorkspace, pathname);
+  const newOrderCount = useNewOrderBadge(
+    Boolean(activeStore) && access.canViewOrders !== false && !isKdsWorkspace,
+    pathname,
+  );
 
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-
-    const desktopQuery = window.matchMedia('(min-width: 80rem)');
-    const closeOnDesktop = (event: MediaQueryListEvent) => {
-      if (!event.matches) return;
-      setMobileSearchOpen(false);
-    };
-
-    desktopQuery.addEventListener('change', closeOnDesktop);
-    return () => desktopQuery.removeEventListener('change', closeOnDesktop);
-  }, []);
+  const activeStoreId = activeStore?.id ?? null;
+  const items = panelNavItems(activeStoreId, access);
 
   const realtimeLabel = {
     unavailable: 'Atualização automática',
@@ -801,414 +615,119 @@ export function DashboardShell({
     degraded: 'bg-warning',
   }[operations.realtimeState];
 
+  // No PDV, o tablet usa a tela inteira: produtos, total e botão de finalizar precisam da largura.
+  const hasRail = !isPosWorkspace;
+  const shortcuts = { items, pathname, activeStoreId, newOrderCount };
+  const share =
+    activeStore && activeStoreUrl
+      ? { storeName: activeStore.name, storeUrl: activeStoreUrl }
+      : undefined;
+
   const shell = isKdsWorkspace ? (
     <div className="kds-dashboard-shell min-h-dvh">{children}</div>
   ) : (
     <div
       className={cn(
         'dashboard-shell bg-surface-secondary min-h-dvh xl:grid xl:grid-cols-[15rem_minmax(0,1fr)]',
-        isOverview && 'overview-shell',
+        hasRail && 'md:grid md:grid-cols-[4.875rem_minmax(0,1fr)]',
+        (isOverview || isMore) && 'overview-shell',
         isOverview && theme === 'dark' && 'dark theme-dark',
       )}
       data-bottom-nav={isPosWorkspace ? 'false' : 'true'}
     >
       <aside className="dashboard-sidebar bg-garrafa-900 sticky top-0 hidden h-dvh p-4 xl:flex xl:flex-col">
-        <div className="px-1 py-1">
+        <div className="px-1">
           <Brand inverse />
         </div>
-        <div className="mt-8 flex-1 overflow-y-auto">
+        <div className="dashboard-sidebar-scroll">
           <Navigation
+            items={items.filter((item) => item.key !== 'store')}
             pathname={pathname}
-            activeStoreId={activeStore?.id ?? null}
-            canViewCoupons={canViewCoupons}
-            canOperatePos={canOperatePos}
-            canViewOffers={canViewOffers}
-            canViewKds={canViewKds}
-            canViewDiningRoom={canViewDiningRoom}
-            canViewReports={canViewReports}
-            canCloseDay={canCloseDay}
-            canUseAssistant={canUseAssistant}
-            canViewCustomers={canViewCustomers}
-            canViewLoyalty={canViewLoyalty}
-            lockedNav={lockedNav}
+            activeStoreId={activeStoreId}
             appearance="dark"
           />
         </div>
-        <InstallAppButton
-          appName={PANEL_APPS.painel.shortName}
-          appearance="dark"
-          className="mb-2 w-full"
-        />
-        {merchantPush && (
-          <div className="mb-2">
-            <StorePushSubscription storeName={merchantPush.storeName} />
-          </div>
-        )}
         {isOrdersWorkspace && (
           <div className="mb-2 px-3 py-2 text-white/65">
             <p className="flex items-center gap-2 text-xs font-medium">
               <span className={cn('h-1.5 w-1.5 rounded-full', realtimeDot)} aria-hidden="true" />
               {realtimeLabel}
             </p>
-            <p className="mt-1 text-[0.6875rem] text-white/45">
+            <p className="mt-1 text-[0.6875rem] text-white/65">
               {operations.recentOrderCount > 0
                 ? `${operations.recentOrderCount} novo(s) nesta sessão`
                 : 'Fila sincronizada automaticamente'}
             </p>
           </div>
         )}
-        <div className="mt-2 flex items-center gap-2 border-t border-white/10 px-3 pt-3">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 text-[0.6875rem] font-bold text-white/80">
-            {activeStore ? getInitials(activeStore.name) : 'P'}
-          </span>
-          <span className="min-w-0">
-            <span className="block truncate text-xs font-semibold text-white/80">
-              {activeStore?.name ?? MERCHANT_BRAND_NAME}
-            </span>
-            <span className="block text-[0.6875rem] text-white/45">Painel do estabelecimento</span>
-          </span>
+        {/* "Minha loja" fica sempre à vista, no pé do menu. */}
+        <div className="border-t border-white/10 pt-3">
+          <Navigation
+            items={items.filter((item) => item.key === 'store')}
+            pathname={pathname}
+            activeStoreId={activeStoreId}
+            appearance="dark"
+            label="Loja"
+          />
         </div>
       </aside>
+      {hasRail ? <TabletRail {...shortcuts} /> : null}
 
       <div className="min-w-0">
-        <header className="dashboard-mobile-header border-border bg-surface/95 sticky top-0 z-30 flex min-h-16 items-center gap-2 border-b px-3 backdrop-blur-md xl:hidden">
-          {activeStore ? (
-            <div className="flex min-w-0 flex-1 items-center gap-1.5">
-              <Link
-                href="/dashboard"
-                aria-label={`${MERCHANT_BRAND_NAME} — ir para a visão geral`}
-                className="focus-visible:ring-brand-500 shrink-0 rounded-md focus-visible:ring-2 focus-visible:outline-none"
-              >
-                <PratocaLogo
-                  variant="symbol"
-                  tone={isOverview && theme === 'dark' ? 'dark' : 'light'}
-                  alt=""
-                  className="size-9"
-                />
-              </Link>
-              <button
-                type="button"
-                onClick={() => setMenuOpen(true)}
-                aria-label={`Abrir menu do painel — loja ${activeStore.name}`}
-                className="focus-visible:ring-brand-500 hover:bg-surface-secondary flex min-h-11 min-w-0 items-center gap-1 rounded-lg px-1.5 text-left focus-visible:ring-2 focus-visible:outline-none"
-              >
-                <span className="text-text-primary truncate text-[0.9375rem] leading-tight font-bold">
-                  {activeStore.name}
-                </span>
-                <ChevronDown className="text-text-muted h-4 w-4 shrink-0" aria-hidden="true" />
-              </button>
-            </div>
-          ) : (
-            <div className="min-w-0 flex-1">
-              <Brand inverse={isOverview && theme === 'dark'} />
-            </div>
-          )}
-          <div className="flex shrink-0 items-center gap-1">
-            {storeStatus && !storeHome ? (
-              <MobileStoreStatus
-                storeStatus={storeStatus}
-                share={
-                  activeStore && activeStoreUrl
-                    ? { storeName: activeStore.name, storeUrl: activeStoreUrl }
-                    : undefined
-                }
-              />
-            ) : null}
-            {isOrdersWorkspace ? (
-              <Dialog.Root open={mobileSearchOpen} onOpenChange={setMobileSearchOpen}>
-                <Dialog.Trigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="relative"
-                    id="orders-mobile-search-trigger"
-                    aria-label={hasActiveSearch ? 'Abrir busca, busca ativa' : 'Buscar pedidos'}
-                  >
-                    <Search aria-hidden="true" />
-                    {hasActiveSearch ? (
-                      <span
-                        className="bg-brand-600 absolute top-1 right-1 h-2 w-2 rounded-full ring-2 ring-white"
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                  </Button>
-                </Dialog.Trigger>
-                <Dialog.Portal>
-                  <Dialog.Overlay className="orders-mobile-search-overlay data-[state=open]:animate-fade fixed inset-0 z-40 bg-[rgb(20_18_15/0.45)]" />
-                  <Dialog.Content
-                    className="orders-mobile-search-sheet border-border bg-surface fixed top-0 right-0 left-0 z-50 mx-auto w-full max-w-xl rounded-b-2xl border border-t-0 px-4 pb-4 shadow-md focus:outline-none"
-                    style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
-                    aria-describedby="orders-mobile-search-description"
-                    onOpenAutoFocus={(event) => {
-                      event.preventDefault();
-                      mobileSearchInputRef.current?.focus();
-                    }}
-                    onCloseAutoFocus={(event) => {
-                      if (
-                        typeof window.matchMedia === 'function' &&
-                        window.matchMedia('(min-width: 80rem)').matches
-                      ) {
-                        event.preventDefault();
-                        document.getElementById('orders-desktop-search-input')?.focus();
-                      }
-                    }}
-                  >
-                    <header className="flex min-h-11 items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <Dialog.Title className="text-text-primary text-lg font-bold">
-                          Buscar pedidos
-                        </Dialog.Title>
-                        <Dialog.Description
-                          id="orders-mobile-search-description"
-                          className="text-text-secondary mt-0.5 text-sm"
-                        >
-                          Localize por número, cliente, telefone ou pagamento.
-                        </Dialog.Description>
-                      </div>
-                      <Dialog.Close asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="shrink-0"
-                          aria-label="Fechar busca"
-                        >
-                          <X aria-hidden="true" />
-                        </Button>
-                      </Dialog.Close>
-                    </header>
-
-                    <form
-                      role="search"
-                      aria-label="Buscar na central de pedidos"
-                      className="mt-4"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        setMobileSearchOpen(false);
-                      }}
-                    >
-                      <div className="relative">
-                        <Search
-                          className="text-text-muted pointer-events-none absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2"
-                          aria-hidden="true"
-                        />
-                        <input
-                          ref={mobileSearchInputRef}
-                          id="orders-mobile-search-input"
-                          type="search"
-                          inputMode="search"
-                          enterKeyHint="search"
-                          autoComplete="off"
-                          spellCheck={false}
-                          maxLength={80}
-                          value={operations.search}
-                          onChange={(event) => operations.setSearch(event.target.value)}
-                          placeholder="Pedido, cliente, telefone…"
-                          aria-label="Buscar pedidos"
-                          className="border-border bg-surface text-text-primary placeholder:text-text-muted focus-visible:ring-brand-500 h-12 w-full rounded-lg border pr-12 pl-10 text-base focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
-                        />
-                        {operations.search ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="absolute top-1/2 right-0.5 -translate-y-1/2"
-                            aria-label="Limpar busca"
-                            onClick={() => {
-                              operations.setSearch('');
-                              mobileSearchInputRef.current?.focus();
-                            }}
-                          >
-                            <X aria-hidden="true" />
-                          </Button>
-                        ) : null}
-                      </div>
-
-                      <Button type="submit" className="mt-3 w-full">
-                        Ver pedidos
-                      </Button>
-                    </form>
-                  </Dialog.Content>
-                </Dialog.Portal>
-              </Dialog.Root>
-            ) : null}
-            {isOrdersWorkspace ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="relative"
-                id="orders-mobile-filter-trigger"
-                aria-haspopup="dialog"
-                aria-expanded={operations.filtersOpen}
-                aria-controls="orders-mobile-filter-sheet"
-                aria-label={
-                  operations.activeFilterCount > 0
-                    ? `Abrir filtros avançados, ${operations.activeFilterCount} ${operations.activeFilterCount === 1 ? 'filtro ativo' : 'filtros ativos'}`
-                    : 'Abrir filtros avançados'
-                }
-                disabled={!operations.onOpenFilters}
-                onClick={() => operations.onOpenFilters?.()}
-              >
-                <SlidersHorizontal aria-hidden="true" />
-                {operations.activeFilterCount > 0 ? (
-                  <span className="bg-brand-600 absolute -top-0.5 -right-0.5 min-w-4 rounded-full px-1 font-mono text-[0.625rem] leading-4 text-white">
-                    {Math.min(operations.activeFilterCount, 9)}
-                  </span>
-                ) : null}
+        {/* Um topo só para celular, tablet e computador. */}
+        <header className="dashboard-header border-border bg-surface/95 sticky top-0 z-30 flex items-center gap-1 border-b backdrop-blur-md">
+          <div className="dashboard-header-store">
+            {isPosWorkspace ? (
+              <Button asChild variant="outline" className="mr-2 hidden shrink-0 md:flex xl:hidden">
+                <Link href="/dashboard">
+                  <ArrowLeft aria-hidden="true" /> Sair do PDV
+                </Link>
               </Button>
             ) : null}
-            <NotificationBell />
-            {activeStoreUrl && !isOrdersWorkspace ? (
-              <Button asChild variant="ghost" size="icon">
-                <a
-                  href={activeStoreUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label="Ver cardápio em nova aba"
+            {activeStore ? (
+              <>
+                <Link
+                  href="/dashboard"
+                  aria-label={`${MERCHANT_BRAND_NAME} — ir para a visão geral`}
+                  className="focus-visible:ring-brand-500 -ml-1 grid size-11 shrink-0 place-items-center rounded-md focus-visible:ring-2 focus-visible:outline-none md:hidden"
                 >
-                  <ExternalLink aria-hidden="true" />
-                </a>
-              </Button>
-            ) : null}
-            <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
-              {/* Com a barra inferior, o menu abre pelo nome da loja ou pelo botão Mais. */}
-              {isPosWorkspace || !activeStore ? (
-                <Dialog.Trigger asChild>
-                  <Button variant="ghost" size="icon" aria-label="Abrir menu do painel">
-                    <Menu aria-hidden="true" />
-                  </Button>
-                </Dialog.Trigger>
-              ) : null}
-              <Dialog.Portal>
-                <Dialog.Overlay className="panel-backdrop fixed inset-0 z-40 bg-[rgb(20_18_15/0.45)]" />
-                <Dialog.Content className="bg-surface shadow-overlay panel-motion panel-motion-drawer fixed inset-y-0 right-0 z-50 flex w-[min(88vw,20rem)] flex-col rounded-l-2xl p-4 focus:outline-none">
-                  <div className="flex min-h-11 items-center justify-between">
-                    <Dialog.Title className="text-text-primary text-lg font-bold">
-                      Menu do painel
-                    </Dialog.Title>
-                    <Dialog.Close asChild>
-                      <Button variant="ghost" size="icon" aria-label="Fechar menu do painel">
-                        <X aria-hidden="true" />
-                      </Button>
-                    </Dialog.Close>
-                  </div>
-                  <div className="mt-4 flex-1 overflow-y-auto" onKeyDown={handleMenuKeyDown}>
-                    <StoreSwitcher
-                      effectiveStatus={storeStatus}
-                      stores={stores}
-                      activeStore={activeStore}
-                      returnTo={pathname}
-                      className="mb-5 w-full"
-                    />
-                    {activeStore && activeStoreUrl ? (
-                      <StoreShareCard
-                        variant="compact"
-                        className="border-border mb-5 border-b pb-5"
-                        storeName={activeStore.name}
-                        storeUrl={activeStoreUrl}
-                      />
-                    ) : null}
-                    {isOrdersWorkspace ? (
-                      <MobileOperationsPanel
-                        realtimeLabel={realtimeLabel}
-                        realtimeDot={realtimeDot}
-                      />
-                    ) : null}
-                    <Navigation
-                      pathname={pathname}
-                      activeStoreId={activeStore?.id ?? null}
-                      canViewCoupons={canViewCoupons}
-                      canOperatePos={canOperatePos}
-                      canViewOffers={canViewOffers}
-                      canViewKds={canViewKds}
-                      canViewDiningRoom={canViewDiningRoom}
-                      canViewReports={canViewReports}
-                      canCloseDay={canCloseDay}
-                      canUseAssistant={canUseAssistant}
-                      canViewCustomers={canViewCustomers}
-                      canViewLoyalty={canViewLoyalty}
-                      lockedNav={lockedNav}
-                      onNavigate={() => setMenuOpen(false)}
-                    />
-                    <InstallAppButton
-                      appName={PANEL_APPS.painel.shortName}
-                      className="mt-5 w-full"
-                    />
-                    {merchantPush && (
-                      <div className="mt-5 border-t pt-5">
-                        <StorePushSubscription
-                          storeName={merchantPush.storeName}
-                          surface="mobile-menu"
-                        />
-                      </div>
-                    )}
-                  </div>
-                  {isOverview && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={toggleTheme}
-                      className="mb-2 w-full"
-                    >
-                      {theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
-                      {theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
-                    </Button>
-                  )}
-                  <AccountFooter userName={userName} tenantRole={tenantRole} />
-                </Dialog.Content>
-              </Dialog.Portal>
-            </Dialog.Root>
+                  <PratocaLogo
+                    variant="symbol"
+                    tone={isOverview && theme === 'dark' ? 'dark' : 'light'}
+                    alt=""
+                    className="size-9"
+                  />
+                </Link>
+                {stores.length > 1 ? (
+                  <StoreSwitcher
+                    asTitle
+                    stores={stores}
+                    activeStore={activeStore}
+                    returnTo={pathname}
+                  />
+                ) : (
+                  <span className="dashboard-store-name">{activeStore.name}</span>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="md:hidden">
+                  <Brand inverse={isOverview && theme === 'dark'} />
+                </div>
+                <StoreSwitcher
+                  stores={stores}
+                  activeStore={null}
+                  returnTo={pathname}
+                  className="hidden w-64 md:block"
+                />
+              </>
+            )}
           </div>
-        </header>
-
-        <header className="dashboard-desktop-header border-border bg-surface/90 sticky top-0 z-30 hidden h-16 items-center gap-4 border-b px-5 backdrop-blur-md xl:flex">
-          {isOverview && storeStatus && activeStore && stores.length === 1 ? (
-            <MobileStoreStatus
-              storeStatus={storeStatus}
-              share={
-                activeStoreUrl
-                  ? { storeName: activeStore.name, storeUrl: activeStoreUrl }
-                  : undefined
-              }
-              trigger={
-                <button type="button" className="overview-button overview-store-header">
-                  <Store className="text-brand-500 size-[18px]" aria-hidden="true" />
-                  <span className="min-w-0 truncate text-[15px]">{activeStore.name}</span>
-                  <span
-                    className={cn(
-                      'ml-1 flex items-center gap-1.5 text-[13px]',
-                      storeStatus.state === 'OPEN' ? 'text-success' : 'text-text-secondary',
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        'size-2 rounded-full',
-                        STATE_PRESENTATION[storeStatus.state].dot,
-                      )}
-                      aria-hidden="true"
-                    />
-                    {STATE_PRESENTATION[storeStatus.state].label}
-                  </span>
-                  <ChevronDown size={16} aria-hidden="true" />
-                </button>
-              }
-            />
-          ) : (
-            <StoreSwitcher
-              effectiveStatus={storeStatus}
-              stores={stores}
-              activeStore={activeStore}
-              returnTo={pathname}
-              className="w-[min(16rem,24vw)] shrink-0"
-            />
-          )}
-          {isOverview && stores.length > 1 && storeStatus && (
-            <MobileStoreStatus storeStatus={storeStatus} />
-          )}
+          {storeStatus && !storeHome ? (
+            <MobileStoreStatus storeStatus={storeStatus} share={share} />
+          ) : null}
           {isOrdersWorkspace ? (
-            <div className="relative max-w-xl min-w-52 flex-1">
+            <div className="relative hidden max-w-xl min-w-52 flex-1 xl:block">
               <Search
                 className="text-text-muted pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
                 aria-hidden="true"
@@ -1225,19 +744,16 @@ export function DashboardShell({
               />
             </div>
           ) : (
-            <span className="flex-1" />
+            <span className="hidden flex-1 xl:block" />
           )}
-          <div className="ml-auto flex min-w-0 items-center gap-1.5">
-            {(isOverview || storeSettings) && canUseAssistant && activeStore && (
-              <AiAssistantLauncher storeId={activeStore.id} inHeader />
-            )}
-            {activeStoreTimeZone && (
-              <div className="hidden min-[1400px]:block">
-                <StoreClock timeZone={activeStoreTimeZone} initialNowIso={initialNowIso} />
+          <div className="flex shrink-0 items-center gap-1 xl:gap-1.5">
+            {(isOverview || storeSettings) && access.canUseAssistant && activeStore && (
+              <div className="hidden xl:block">
+                <AiAssistantLauncher storeId={activeStore.id} inHeader />
               </div>
             )}
             {isOrdersWorkspace && (
-              <>
+              <div className="hidden items-center gap-1.5 xl:flex">
                 {/* A central de notificações substitui este atalho. */}
                 {hasNotifications ? null : (
                   <Button
@@ -1297,46 +813,145 @@ export function DashboardShell({
                 <span className="sr-only" aria-live="polite">
                   <Wifi aria-hidden="true" /> {realtimeLabel}
                 </span>
-              </>
+              </div>
             )}
             <NotificationBell />
-            <AccountMenu
-              userName={userName}
-              tenantRole={tenantRole}
-              theme={isOverview ? theme : undefined}
-              onToggleTheme={isOverview ? toggleTheme : undefined}
-            />
+            <div className="hidden md:block">
+              <AccountMenu
+                userName={userName}
+                tenantRole={tenantRole}
+                hasDevicePush={hasDeviceAlerts}
+                switcher={
+                  stores.length > 1 ? (
+                    <StoreSwitcher
+                      effectiveStatus={storeStatus}
+                      stores={stores}
+                      activeStore={activeStore}
+                      returnTo={pathname}
+                      className="w-full"
+                    />
+                  ) : null
+                }
+                theme={isOverview ? theme : undefined}
+                onToggleTheme={DARK_THEME_AVAILABLE && isOverview ? toggleTheme : undefined}
+              />
+            </div>
+            {/* No celular, o PDV não tem a barra de baixo: a saída dele é este menu. */}
+            {isPosWorkspace ? (
+              <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
+                <Dialog.Trigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="md:hidden"
+                    aria-label="Abrir menu do painel"
+                  >
+                    <Menu aria-hidden="true" />
+                  </Button>
+                </Dialog.Trigger>
+                <Dialog.Portal>
+                  <Dialog.Overlay className="panel-backdrop fixed inset-0 z-40 bg-[rgb(20_18_15/0.45)]" />
+                  <Dialog.Content className="bg-surface shadow-overlay panel-motion panel-motion-drawer fixed inset-y-0 right-0 z-50 flex w-[min(88vw,20rem)] flex-col rounded-l-2xl p-4 focus:outline-none">
+                    <div className="flex min-h-11 items-center justify-between">
+                      <Dialog.Title className="text-text-primary text-lg font-bold">
+                        Menu do painel
+                      </Dialog.Title>
+                      <Dialog.Close asChild>
+                        <Button variant="ghost" size="icon" aria-label="Fechar menu do painel">
+                          <X aria-hidden="true" />
+                        </Button>
+                      </Dialog.Close>
+                    </div>
+                    <div className="mt-4 flex-1 overflow-y-auto" onKeyDown={handleMenuKeyDown}>
+                      <StoreSwitcher
+                        effectiveStatus={storeStatus}
+                        stores={stores}
+                        activeStore={activeStore}
+                        returnTo={pathname}
+                        className="mb-5 w-full"
+                      />
+                      {activeStore && activeStoreUrl ? (
+                        <StoreShareCard
+                          variant="compact"
+                          className="border-border mb-5 border-b pb-5"
+                          storeName={activeStore.name}
+                          storeUrl={activeStoreUrl}
+                        />
+                      ) : null}
+                      <Navigation
+                        items={items}
+                        pathname={pathname}
+                        activeStoreId={activeStoreId}
+                        onNavigate={() => setMenuOpen(false)}
+                      />
+                      <InstallAppButton
+                        appName={PANEL_APPS.painel.shortName}
+                        className="mt-5 w-full"
+                      />
+                      {hasDeviceAlerts && <DevicePushLink onNavigate={() => setMenuOpen(false)} />}
+                    </div>
+                    {DARK_THEME_AVAILABLE && isOverview && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={toggleTheme}
+                        className="mb-2 w-full"
+                      >
+                        {theme === 'dark' ? (
+                          <Sun aria-hidden="true" />
+                        ) : (
+                          <Moon aria-hidden="true" />
+                        )}
+                        {theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
+                      </Button>
+                    )}
+                    <AccountFooter userName={userName} tenantRole={tenantRole} />
+                  </Dialog.Content>
+                </Dialog.Portal>
+              </Dialog.Root>
+            ) : null}
           </div>
         </header>
 
+        {isOrdersWorkspace ? <OrdersMobileToolbar realtimeLabel={realtimeLabel} /> : null}
         <main
           className={cn(
             'w-full',
-            isOverview && 'overview-main',
+            (isOverview || isMore) && 'overview-main',
             storeSettings && 'store-workspace',
             isOrdersWorkspace
               ? 'px-3 py-4 sm:px-4 xl:max-w-none xl:px-4 xl:py-5'
               : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 xl:px-8 xl:py-8',
             // Espaço para a barra inferior do celular.
-            !isPosWorkspace && 'pb-24 xl:pb-8',
+            !isPosWorkspace && 'pb-24 md:pb-8',
           )}
         >
           {children}
         </main>
         {/* O PDV tem a própria barra inferior (carrinho) no celular. */}
-        {isPosWorkspace ? null : (
-          <MobileBottomNav
-            pathname={pathname}
-            activeStoreId={activeStore?.id ?? null}
-            newOrderCount={newOrderCount}
-            onOpenMenu={() => setMenuOpen(true)}
-          />
-        )}
-        {!isOverview && !storeSettings && canUseAssistant && activeStore ? (
+        {isPosWorkspace ? null : <MobileBottomNav {...shortcuts} />}
+        {!isOverview && !isMore && !storeSettings && access.canUseAssistant && activeStore ? (
           <AiAssistantLauncher storeId={activeStore.id} />
         ) : null}
       </div>
     </div>
+  );
+
+  const framed = (
+    <MoreMenuContext
+      value={{
+        items,
+        stores,
+        activeStore,
+        activeStoreUrl,
+        storeStatus,
+        userName,
+        roleLabel: TENANT_ROLE_LABELS[tenantRole],
+        hasDeviceAlerts,
+      }}
+    >
+      {shell}
+    </MoreMenuContext>
   );
 
   return merchantPush ? (
@@ -1344,9 +959,9 @@ export function DashboardShell({
       key={merchantPush.storeId}
       publicVapidKey={merchantPush.publicVapidKey}
     >
-      {shell}
+      {framed}
     </StorePushSubscriptionProvider>
   ) : (
-    shell
+    framed
   );
 }

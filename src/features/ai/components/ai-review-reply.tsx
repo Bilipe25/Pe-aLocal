@@ -1,12 +1,14 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Check, Copy, Loader2, MessageCircle, RefreshCw } from 'lucide-react';
 import { AiMark } from '@/features/ai/components/ai-mark';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import {
   confirmReviewReplyAction,
   generateReviewReplyAction,
@@ -83,7 +85,17 @@ export function AiReviewReply({
 
   if (!reply) {
     return (
-      <div className="flex flex-wrap items-center gap-2">
+      <div
+        className={cn(
+          'flex flex-wrap items-center gap-2',
+          overview && 'overview-reply-actions mt-3',
+        )}
+      >
+        {overview && (
+          <Button asChild variant="outline" className="overview-button">
+            <Link href="/dashboard/reviews">Responder</Link>
+          </Button>
+        )}
         {aiEnabled && (
           <button
             type="button"
@@ -91,7 +103,7 @@ export function AiReviewReply({
             disabled={loading}
             className={
               overview
-                ? 'overview-text-action mt-1.5'
+                ? 'overview-text-action px-2'
                 : 'text-brand-700 hover:bg-brand-50 focus-visible:ring-brand-500 mt-1.5 inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60'
             }
           >
@@ -100,7 +112,7 @@ export function AiReviewReply({
             ) : (
               <AiMark className={overview ? 'size-[18px]' : 'size-3.5'} aria-hidden="true" />
             )}
-            {loading ? 'Escrevendo…' : 'Responder com IA'}
+            {loading ? 'Escrevendo…' : overview ? 'Sugerir com IA' : 'Responder com IA'}
           </button>
         )}
         {!overview && (

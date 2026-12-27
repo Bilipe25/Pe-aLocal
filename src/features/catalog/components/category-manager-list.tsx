@@ -256,7 +256,7 @@ export function CategoryManagerList({
       {hasBottomBar ? (
         <div
           data-catalog-bottom-bar
-          className="bg-surface-secondary fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 border-t border-[rgb(28_25_21/0.07)]! px-4 py-2.5 xl:hidden dark:border-white/[0.07]!"
+          className="bg-surface-secondary fixed right-0 bottom-[var(--dashboard-bottom-nav-offset)] left-[var(--dashboard-rail-width,0px)] z-20 border-t border-[rgb(28_25_21/0.07)]! px-4 py-2.5 xl:hidden dark:border-white/[0.07]!"
         >
           {organizing ? (
             <button

@@ -11,10 +11,7 @@ import {
   getOrderOperationalSnapshot,
   getOrderStageAlertThresholdMinutes,
 } from '@/domain/orders/order-operations';
-import {
-  ORDER_BOARD_LANE_STATUSES,
-  STALE_ACTIVE_ORDER_HOURS,
-} from '@/domain/orders/order-board-transition';
+import { ORDER_BOARD_LANE_STATUSES } from '@/domain/orders/order-board-transition';
 import {
   ORDER_OPERATIONAL_SLA_CRITICAL_MINUTES,
   ORDER_OPERATIONAL_SLA_WARNING_MINUTES,
@@ -38,6 +35,12 @@ import { getStoreDayRangeUtc } from '@/lib/time/store-time';
 import { SCHEDULED_ORDER_RELEASE_LEAD_MINUTES } from '@/features/stores/scheduling';
 import { getDb } from '@/server/database/client';
 import { getStaffCustomerProfiles } from '@/server/services/customer-block.service';
+import {
+  releasedScheduleCondition,
+  staleActiveCondition,
+  staleActiveCutoff,
+  staleOrdersWhere,
+} from '@/server/services/store-pendings.service';
 import { NotFoundError, OrderPaymentConsistencyError } from '@/server/errors';
 import type { TenantAccess } from '@/server/permissions';
 import { hasTenantPermission, Permission } from '@/server/permissions';
@@ -126,37 +129,10 @@ const ORDER_BOARD_ITEM_SELECT = {
 const SCHEDULED_BOARD_PAGE_SIZE = 20;
 const STALE_BOARD_PAGE_SIZE = 50;
 
-/** Pedidos imediatos ou agendados que já entraram na janela de preparo. */
-function releasedScheduleCondition(now: Date): Prisma.OrderWhereInput {
-  return {
-    OR: [
-      { scheduledFor: null },
-      {
-        scheduledFor: {
-          lte: new Date(now.getTime() + SCHEDULED_ORDER_RELEASE_LEAD_MINUTES * 60_000),
-        },
-      },
-    ],
-  };
-}
-
-function staleActiveCutoff(now: Date) {
-  return new Date(now.getTime() - STALE_ACTIVE_ORDER_HOURS * 60 * 60_000);
-}
-
 /** Pedido ativo que mudou de etapa (ou cujo horário agendado foi) nas últimas 24 h. */
 function freshActiveCondition(now: Date): Prisma.OrderWhereInput {
   const cutoff = staleActiveCutoff(now);
   return { OR: [{ statusChangedAt: { gte: cutoff } }, { scheduledFor: { gte: cutoff } }] };
-}
-
-/** Pedido ativo parado há mais de 24 h: quase sempre esquecido sem concluir. */
-function staleActiveCondition(now: Date): Prisma.OrderWhereInput {
-  const cutoff = staleActiveCutoff(now);
-  return {
-    statusChangedAt: { lt: cutoff },
-    OR: [{ scheduledFor: null }, { scheduledFor: { lt: cutoff } }],
-  };
 }
 
 function awaitingScheduleCondition(now: Date): Prisma.OrderWhereInput {
@@ -1770,7 +1746,11 @@ export async function getActiveOrderCounts(
         _count: { _all: true },
       }),
       getDb().order.count({
-        where: { ...scope, AND: [releasedScheduleCondition(now), staleActiveCondition(now)] },
+        where: {
+          tenantId: context.tenantId,
+          storeId: context.storeId,
+          ...staleOrdersWhere(now),
+        },
       }),
       getDb().order.count({ where: { ...scope, AND: [awaitingScheduleCondition(now)] } }),
     ]);

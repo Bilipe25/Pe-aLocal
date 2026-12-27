@@ -6,8 +6,10 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowRight, ChevronDown, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { useNotifications } from '@/features/notifications/components/notifications-provider';
-import { StoreStatusControl } from '@/features/stores/components/store-status-control';
+import {
+  StoreStatusControl,
+  type StoreStatusChoice,
+} from '@/features/stores/components/store-status-control';
 import type { EffectiveStoreAvailabilityState } from '@/features/stores/availability';
 import { cn } from '@/lib/utils';
 
@@ -18,6 +20,8 @@ export interface DashboardStoreStatus {
   state: EffectiveStoreAvailabilityState;
   reason: string;
   canChange: boolean;
+  /** Mostra o atalho para mudar os horários. */
+  canEditHours?: boolean;
   schedulingEnabled?: boolean;
 }
 
@@ -75,15 +79,15 @@ export function MobileStoreStatus({
   storeStatus,
   share,
   trigger,
+  initialChoice,
 }: {
   storeStatus: DashboardStoreStatus;
   share?: { storeName: string; storeUrl: string };
   trigger?: ReactElement;
+  initialChoice?: StoreStatusChoice;
 }) {
   const [open, setOpen] = useState(false);
   const presentation = STATE_PRESENTATION[storeStatus.state];
-  // Em tela estreita, o texto do selo cede o lugar para o sininho caber.
-  const sharesTopBar = useNotifications() !== null;
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -93,12 +97,12 @@ export function MobileStoreStatus({
             type="button"
             aria-label={`Status da loja: ${presentation.label}. Gerenciar funcionamento`}
             className={cn(
-              'dashboard-status-pill focus-visible:ring-brand-500 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border pr-2 pl-2.5 text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none',
+              'dashboard-status-pill focus-visible:ring-brand-500 inline-flex shrink-0 items-center gap-1.5 rounded-full border font-semibold focus-visible:ring-2 focus-visible:outline-none',
               presentation.pill,
             )}
           >
             <span className={cn('h-2 w-2 rounded-full', presentation.dot)} aria-hidden="true" />
-            <span className={cn(sharesTopBar && 'max-[399px]:sr-only')}>{presentation.label}</span>
+            {presentation.label}
             <ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
           </button>
         )}
@@ -135,7 +139,9 @@ export function MobileStoreStatus({
                 storeId={storeStatus.storeId}
                 status={storeStatus.status}
                 expectedConfigurationVersion={storeStatus.configurationVersion}
+                initialChoice={initialChoice}
                 share={share}
+                onChanged={() => setOpen(false)}
               />
             ) : (
               <p className="text-text-secondary text-sm">
@@ -143,14 +149,16 @@ export function MobileStoreStatus({
               </p>
             )}
           </div>
-          <Button asChild variant="ghost" size="sm" className="mt-3 w-full">
-            <Link
-              href={`/dashboard/stores/${storeStatus.storeId}/hours`}
-              onClick={() => setOpen(false)}
-            >
-              Ver horários de funcionamento <ArrowRight aria-hidden="true" />
-            </Link>
-          </Button>
+          {storeStatus.canEditHours ? (
+            <Button asChild variant="ghost" className="mt-2 min-h-11 w-full">
+              <Link
+                href={`/dashboard/stores/${storeStatus.storeId}/hours`}
+                onClick={() => setOpen(false)}
+              >
+                Mudar horários <ArrowRight aria-hidden="true" />
+              </Link>
+            </Button>
+          ) : null}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

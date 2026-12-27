@@ -24,6 +24,8 @@ interface StoreSwitcherProps {
   activeStore: StoreSwitcherItem | null;
   returnTo: string;
   className?: string;
+  /** No topo do celular: só o nome e a seta, sem caixa. */
+  asTitle?: boolean;
 }
 
 export function StoreSwitcher({
@@ -32,6 +34,7 @@ export function StoreSwitcher({
   activeStore,
   returnTo,
   className,
+  asTitle = false,
 }: StoreSwitcherProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -66,14 +69,29 @@ export function StoreSwitcher({
   return (
     <form
       action={selectStoreAction}
-      className={cn('relative min-w-0', className)}
+      className={cn(
+        'relative min-w-0',
+        asTitle &&
+          'has-[:focus-visible]:ring-brand-500 rounded-md has-[:focus-visible]:ring-2 aria-busy:opacity-60',
+        className,
+      )}
       aria-busy={isSubmitting}
     >
       <input type="hidden" name="returnTo" value={returnTo} />
-      <Store
-        className="text-brand-600 pointer-events-none absolute top-1/2 left-3 z-10 h-4 w-4 -translate-y-1/2"
-        aria-hidden="true"
-      />
+      {asTitle ? (
+        <span
+          className="text-text-primary flex min-h-11 min-w-0 items-center gap-1"
+          aria-hidden="true"
+        >
+          <span className="dashboard-store-name">{activeStore?.name}</span>
+          <ChevronDown className="text-text-secondary size-4 shrink-0" />
+        </span>
+      ) : (
+        <Store
+          className="text-brand-600 pointer-events-none absolute top-1/2 left-3 z-10 h-4 w-4 -translate-y-1/2"
+          aria-hidden="true"
+        />
+      )}
       <select
         aria-label="Unidade ativa"
         name="storeId"
@@ -84,7 +102,11 @@ export function StoreSwitcher({
           setIsSubmitting(true);
           event.currentTarget.form?.requestSubmit();
         }}
-        className="border-border bg-surface text-text-primary focus-visible:ring-brand-500 min-h-11 w-full appearance-none truncate rounded-lg border py-2 pr-9 pl-10 text-sm font-semibold shadow-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-wait disabled:opacity-70"
+        className={
+          asTitle
+            ? 'absolute inset-0 w-full cursor-pointer opacity-0 disabled:cursor-wait'
+            : 'border-border bg-surface text-text-primary focus-visible:ring-brand-500 min-h-11 w-full appearance-none truncate rounded-lg border py-2 pr-9 pl-10 text-sm font-semibold shadow-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-wait disabled:opacity-70'
+        }
       >
         <option value="" disabled>
           Selecione uma unidade
@@ -96,10 +118,12 @@ export function StoreSwitcher({
           </option>
         ))}
       </select>
-      <ChevronDown
-        className="text-text-muted pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2"
-        aria-hidden="true"
-      />
+      {asTitle ? null : (
+        <ChevronDown
+          className="text-text-muted pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2"
+          aria-hidden="true"
+        />
+      )}
     </form>
   );
 }

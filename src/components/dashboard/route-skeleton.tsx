@@ -1,6 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
+import { MoreMenu } from '@/components/dashboard/more-menu';
 import { OverviewSkeleton } from '@/components/dashboard/overview-skeleton';
 import { cn } from '@/lib/utils';
 
@@ -348,6 +349,8 @@ const BODIES: Partial<Record<SkeletonVariant, () => React.ReactNode>> = {
 export function DashboardRouteSkeleton() {
   const pathname = usePathname() ?? '/dashboard';
   const route = resolveRouteSkeleton(pathname);
+  // O painel já sabe os itens: a página aparece pronta, sem esperar.
+  if (pathname === '/dashboard/more') return <MoreMenu />;
   if (route === 'overview') return <OverviewSkeleton />;
 
   const label = route.title ? `Carregando ${route.title}` : 'Carregando a página';
