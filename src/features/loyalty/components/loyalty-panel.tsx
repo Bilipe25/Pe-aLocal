@@ -322,9 +322,15 @@ export function LoyaltyPanel({
         </Warning>
       ) : null}
       {prizeMissing ? (
-        <Warning title={`Produto esgotado: ${program.freeProductNameSnapshot ?? 'prêmio'}`}>
-          Enquanto ele não voltar, o cliente não consegue usar o prêmio.
-        </Warning>
+        prizeProduct ? (
+          <Warning title={`Produto esgotado: ${program.freeProductNameSnapshot ?? 'prêmio'}`}>
+            Enquanto ele não voltar, o cliente não consegue usar o prêmio.
+          </Warning>
+        ) : (
+          <Warning title={`Fora do cardápio: ${program.freeProductNameSnapshot ?? 'prêmio'}`}>
+            Escolha outro prêmio em Mudar regra.
+          </Warning>
+        )
       ) : null}
 
       {program ? (

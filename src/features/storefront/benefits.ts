@@ -85,6 +85,16 @@ export function loyaltyEarningNote(minimumEarningValue: number | null | undefine
     : null;
 }
 
+/** Diz por que o prêmio de produto virou desconto. */
+export function replacedPrizeNote(productName: string) {
+  return `No lugar de ${productName}, que saiu do cardápio.`;
+}
+
+/** "Seus 2 pedidos estão guardados", para a fidelidade pausada. */
+export function savedOrdersNote(progress: number) {
+  return progress === 1 ? 'Seu pedido está guardado.' : `Seus ${progress} pedidos estão guardados.`;
+}
+
 /** Texto do prêmio da fidelidade, igual ao da aba "Loja". */
 export function loyaltyRewardLabel(program: {
   rewardType: 'FIXED_DISCOUNT' | 'PERCENT_DISCOUNT' | 'FREE_PRODUCT';

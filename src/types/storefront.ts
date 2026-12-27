@@ -390,6 +390,8 @@ export interface CheckoutLoyaltyBenefitDto {
   savings: number;
   eligible: boolean;
   reason: string | null;
+  /** Produto que saiu do cardápio e deu lugar a este desconto. */
+  replacedProductName?: string | null;
   expiresAt: string | null;
   freeProductId: string | null;
   recommended: boolean;

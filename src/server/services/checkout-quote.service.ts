@@ -68,6 +68,8 @@ export interface AuthorizedLoyaltyReward {
   expiresAt: Date | null;
   createdAt: Date;
   freeProductState?: 'AVAILABLE' | 'SOLD_OUT' | 'ARCHIVED';
+  /** Produto que saiu do cardápio e deu lugar a um desconto do mesmo valor. */
+  replacedProductName?: string | null;
 }
 
 interface LegacyAuthorizedLoyaltyReward {
@@ -407,6 +409,7 @@ export function evaluateAuthorizedLoyaltyRewards(
     savings: item.amount,
     eligible: item.eligible,
     reason: item.reason,
+    replacedProductName: item.reward.replacedProductName ?? null,
     expiresAt: item.reward.expiresAt?.toISOString() ?? null,
     freeProductId: item.reward.freeProductId,
     recommended: item.reward.id === recommended?.reward.id,

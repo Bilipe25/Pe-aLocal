@@ -1,6 +1,7 @@
 import { ReceiptText } from 'lucide-react';
 import Link from 'next/link';
 
+import { replacedPrizeNote } from '@/features/storefront/benefits';
 import { freeDeliveryAmount, summarizeAdjustments } from '@/lib/checkout/adjustment-summary';
 import { cn, formatCurrency } from '@/lib/utils';
 import type { CartItem } from '@/stores/cart-store';
@@ -68,6 +69,9 @@ function LoyaltyBenefitOption({
             {benefit.eligible
               ? `Você economiza ${formatCurrency(benefit.savings)}.`
               : benefit.reason}
+            {benefit.replacedProductName
+              ? ` ${replacedPrizeNote(benefit.replacedProductName)}`
+              : null}
           </span>
         </span>
       </label>

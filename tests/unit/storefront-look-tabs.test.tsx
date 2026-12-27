@@ -444,6 +444,33 @@ describe('vitrine: Loja, conta e fidelidade', () => {
     );
   });
 
+  it('pausada, mostra a cartela guardada e não promete ponto', async () => {
+    const { container } = await openLoyalty({
+      programActive: false,
+      paused: true,
+      cycle: { ...program, progress: 2 },
+    });
+    expect(screen.getByText('A loja pausou a fidelidade')).toBeVisible();
+    expect(screen.getByText(/Seus 2 pedidos estão guardados\./)).toBeVisible();
+    expect(screen.getByText(/Quando a loja voltar, faltam 6 pedidos/)).toBeVisible();
+    expect(container.querySelectorAll('[data-earned]')).toHaveLength(2);
+    expect(screen.queryByText('Como funciona')).toBeNull();
+  });
+
+  it('explica o prêmio cujo produto saiu do cardápio', async () => {
+    await openLoyalty({ rewards: [{ ...reward, replacedProductName: 'Batata Frita' }] });
+    expect(screen.getByText(/15,00 de desconto/)).toBeVisible();
+    expect(screen.getByText('No lugar de Batata Frita, que saiu do cardápio.')).toBeVisible();
+  });
+
+  it('avisa que pedido na mesa não conta só em loja com QR na mesa', async () => {
+    const { unmount } = await openLoyalty({});
+    expect(screen.queryByText(/Pedidos na mesa/)).toBeNull();
+    unmount();
+    await openLoyalty({ tableOrdersEnabled: true });
+    expect(screen.getByText(/Pedidos na mesa ainda não contam\./)).toBeVisible();
+  });
+
   it('marca só os pedidos já feitos no cartão de fidelidade', async () => {
     const { container } = await openLoyalty({});
     expect(container.querySelectorAll('.storefront-loyalty-stamps > span')).toHaveLength(8);

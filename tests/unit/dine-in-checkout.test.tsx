@@ -36,7 +36,10 @@ function quote(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function checkout(paymentMethods: Parameters<typeof DineInCheckout>[0]['paymentMethods']) {
+function checkout(
+  paymentMethods: Parameters<typeof DineInCheckout>[0]['paymentMethods'],
+  showLoyaltyNote?: boolean,
+) {
   return render(
     <DineInCheckout
       tableToken="table-token"
@@ -45,6 +48,7 @@ function checkout(paymentMethods: Parameters<typeof DineInCheckout>[0]['paymentM
       storeName="Loja teste"
       cartScopeId={scope}
       paymentMethods={paymentMethods}
+      showLoyaltyNote={showLoyaltyNote}
     />,
   );
 }
@@ -203,5 +207,13 @@ describe('fechamento do pedido na mesa', () => {
     await waitFor(() => expect(mocks.create.mock.calls[0]?.[3]).toBe('session-token'));
     expect(await screen.findByRole('button', { name: 'Continuar na Mesa 09' })).toBeEnabled();
     expect(useCartStore.getState().items).toHaveLength(1);
+  });
+
+  it('avisa da fidelidade só quando a página pede', () => {
+    const { unmount } = checkout([cash]);
+    expect(screen.queryByText(/fidelidade/)).toBeNull();
+    unmount();
+    checkout([cash], true);
+    expect(screen.getByText('Pedidos na mesa ainda não contam para a fidelidade.')).toBeVisible();
   });
 });

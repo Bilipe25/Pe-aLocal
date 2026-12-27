@@ -4032,9 +4032,16 @@
   font-size: 1rem;
 }
 
-.storefront-theme.storefront-theme .dine-in-checkout-total:last-child {
+.storefront-theme.storefront-theme
+  .dine-in-checkout-total:is(:last-child, :has(+ .dine-in-checkout-note)) {
   font-size: 1.0625rem;
   font-weight: 700;
+}
+
+.storefront-theme.storefront-theme .dine-in-checkout-note {
+  color: var(--store-text-muted);
+  font-size: 0.875rem;
+  line-height: 1.4;
 }
 
 .storefront-theme.storefront-theme

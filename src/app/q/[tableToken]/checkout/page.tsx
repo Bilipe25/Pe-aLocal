@@ -1,13 +1,32 @@
 import { ArrowLeft } from 'lucide-react';
+import { cookies } from 'next/headers';
 import Link from 'next/link';
 
 import { DineInCheckout } from '@/components/storefront/dine-in-checkout';
 import { DineInUnavailable } from '@/components/storefront/dine-in-unavailable';
 import { StoreClosedBanner } from '@/components/storefront/store-closed-banner';
 import { getPublicVapidKey } from '@/lib/web-push/config';
+import { getPublicLoyaltyPromise } from '@/server/queries/public-loyalty';
+import {
+  CONSUMER_SESSION_COOKIE,
+  requireConsumerForStore,
+} from '@/server/services/consumer-auth.service';
 import { getDineInStorefrontContext } from '@/server/services/dine-in-storefront.service';
 
 export const dynamic = 'force-dynamic';
+
+/** O aviso é só um complemento: se algo falhar aqui, o pedido da mesa segue sem ele. */
+async function shouldShowLoyaltyNote(store: { id: string; tenantId: string; slug: string }) {
+  const sessionToken = (await cookies()).get(CONSUMER_SESSION_COOKIE)?.value;
+  if (!sessionToken) return false;
+  try {
+    if (!(await getPublicLoyaltyPromise(store.id, store.tenantId))) return false;
+    await requireConsumerForStore({ storeSlug: store.slug, sessionToken });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export default async function DineInCheckoutPage({
   params,
@@ -39,6 +58,7 @@ export default async function DineInCheckoutPage({
       cartScopeId={context.cartScopeId}
       paymentMethods={context.paymentMethods}
       publicVapidKey={getPublicVapidKey()}
+      showLoyaltyNote={await shouldShowLoyaltyNote(context.store)}
     />
   );
 }

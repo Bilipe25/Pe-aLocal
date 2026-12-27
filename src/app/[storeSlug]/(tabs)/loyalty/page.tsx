@@ -6,7 +6,11 @@ import { notFound, redirect } from 'next/navigation';
 
 import { StorePurchaseHeader } from '@/components/storefront/store-purchase-header';
 import { Button } from '@/components/ui/button';
-import { loyaltyEarningNote } from '@/features/storefront/benefits';
+import {
+  loyaltyEarningNote,
+  replacedPrizeNote,
+  savedOrdersNote,
+} from '@/features/storefront/benefits';
 import { formatCurrency } from '@/lib/utils';
 import { isConsumerVerificationReady } from '@/server/consumer-verification/provider';
 import { AuthenticationError, NotFoundError } from '@/server/errors';
@@ -82,6 +86,7 @@ export default async function ConsumerLoyaltyPage({
   const minimum = state.cycle?.minimumOrderValue ?? state.program.minimumOrderValue;
   const earningNote = loyaltyEarningNote(promisedBenefit.minimumEarningValue);
   const missing = Math.max(0, required - progress);
+  const pausedProgress = state.paused && state.cycle !== null;
 
   return (
     <div className="storefront-page-bottom-safe">
@@ -161,6 +166,11 @@ export default async function ConsumerLoyaltyPage({
                       className="rounded-xl border border-[var(--store-border)] bg-[var(--store-surface)] p-4"
                     >
                       <p className="font-bold text-[var(--store-text)]">{benefitLabel(reward)}</p>
+                      {reward.replacedProductName ? (
+                        <p className="mt-1 text-sm text-[var(--store-muted-text)]">
+                          {replacedPrizeNote(reward.replacedProductName)}
+                        </p>
+                      ) : null}
                       <p className="mt-1 text-sm text-[var(--store-muted-text)]">
                         {reward.minimumOrderValue > 0
                           ? `Use em pedidos a partir de ${formatCurrency(reward.minimumOrderValue)}.`
@@ -180,11 +190,20 @@ export default async function ConsumerLoyaltyPage({
               </section>
             ) : null}
 
-            {state.programActive ? (
+            {state.programActive || pausedProgress ? (
               <section
                 className={`${state.rewards.length > 0 ? 'mt-5' : ''} rounded-2xl border border-[var(--store-border)] bg-[var(--store-surface)] p-5`}
                 aria-labelledby="loyalty-progress-title"
               >
+                {pausedProgress ? (
+                  <div
+                    className="mb-5 rounded-xl border border-[var(--store-border)] bg-[color-mix(in_srgb,var(--store-button-background)_10%,var(--store-surface))] p-4 text-sm text-[var(--store-text)]"
+                    role="status"
+                  >
+                    <p className="font-bold">A loja pausou a fidelidade</p>
+                    <p>{savedOrdersNote(progress)} Pedidos novos não contam por enquanto.</p>
+                  </div>
+                ) : null}
                 {state.rewardOnHold ? (
                   <p
                     className="mb-5 rounded-xl border border-[var(--store-border)] bg-[color-mix(in_srgb,var(--store-button-background)_10%,var(--store-surface))] p-4 text-sm text-[var(--store-text)]"
@@ -235,8 +254,12 @@ export default async function ConsumerLoyaltyPage({
                   {progress} de {required} pedidos
                 </p>
                 <p className="mt-2 text-[var(--store-muted-text)]">
-                  {missing === 1 ? 'Falta só 1 pedido' : `Faltam ${missing} pedidos`} para você
-                  ganhar {benefitLabel(promisedBenefit)}.
+                  {pausedProgress
+                    ? `Quando a loja voltar, ${missing === 1 ? 'falta só 1 pedido' : `faltam ${missing} pedidos`}`
+                    : missing === 1
+                      ? 'Falta só 1 pedido'
+                      : `Faltam ${missing} pedidos`}{' '}
+                  para você ganhar {benefitLabel(promisedBenefit)}.
                 </p>
                 {earningNote ? (
                   <p className="mt-1 text-sm text-[var(--store-muted-text)]">{earningNote}</p>
@@ -244,7 +267,7 @@ export default async function ConsumerLoyaltyPage({
               </section>
             ) : null}
 
-            {!state.programActive && state.rewards.length > 0 ? (
+            {!state.programActive && !pausedProgress && state.rewards.length > 0 ? (
               <p
                 className="mt-5 rounded-xl border border-[var(--store-border)] bg-[var(--store-surface)] p-4 text-sm text-[var(--store-muted-text)]"
                 role="status"
@@ -254,34 +277,37 @@ export default async function ConsumerLoyaltyPage({
               </p>
             ) : null}
 
-            <section className="mt-7" aria-labelledby="how-loyalty-works">
-              <h2 id="how-loyalty-works" className="text-lg font-bold text-[var(--store-text)]">
-                Como funciona
-              </h2>
-              <ul className="mt-3 grid gap-3 text-sm text-[var(--store-muted-text)]">
-                <li className="flex gap-3">
-                  <Check
-                    className="storefront-action-text mt-0.5 size-4 shrink-0"
-                    aria-hidden="true"
-                  />
-                  Faça seus pedidos normalmente.
-                </li>
-                <li className="flex gap-3">
-                  <Check
-                    className="storefront-action-text mt-0.5 size-4 shrink-0"
-                    aria-hidden="true"
-                  />
-                  O pedido conta quando for concluído.
-                </li>
-                <li className="flex gap-3">
-                  <Check
-                    className="storefront-action-text mt-0.5 size-4 shrink-0"
-                    aria-hidden="true"
-                  />
-                  Use no máximo um benefício por pedido.
-                </li>
-              </ul>
-            </section>
+            {state.paused ? null : (
+              <section className="mt-7" aria-labelledby="how-loyalty-works">
+                <h2 id="how-loyalty-works" className="text-lg font-bold text-[var(--store-text)]">
+                  Como funciona
+                </h2>
+                <ul className="mt-3 grid gap-3 text-sm text-[var(--store-muted-text)]">
+                  <li className="flex gap-3">
+                    <Check
+                      className="storefront-action-text mt-0.5 size-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    Faça seus pedidos normalmente.
+                  </li>
+                  <li className="flex gap-3">
+                    <Check
+                      className="storefront-action-text mt-0.5 size-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    O pedido conta quando for concluído.
+                    {state.tableOrdersEnabled ? ' Pedidos na mesa ainda não contam.' : null}
+                  </li>
+                  <li className="flex gap-3">
+                    <Check
+                      className="storefront-action-text mt-0.5 size-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    Use no máximo um benefício por pedido.
+                  </li>
+                </ul>
+              </section>
+            )}
           </>
         )}
       </main>

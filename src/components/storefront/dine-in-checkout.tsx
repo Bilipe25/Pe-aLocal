@@ -42,6 +42,8 @@ interface DineInCheckoutProps {
   storeName: string;
   cartScopeId: string;
   publicVapidKey?: string | null;
+  /** Cliente na conta, em loja com Fidelidade ligada: pedido de mesa ainda não conta. */
+  showLoyaltyNote?: boolean;
   paymentMethods: Array<{
     method: DineInPaymentMethod;
     processing: 'ONLINE' | 'MANUAL';
@@ -71,6 +73,7 @@ export function DineInCheckout({
   cartScopeId,
   paymentMethods,
   publicVapidKey = null,
+  showLoyaltyNote = false,
 }: DineInCheckoutProps) {
   const items = useCartStore((state) => state.items);
   const activeStoreId = useCartStore((state) => state.storeId);
@@ -349,6 +352,11 @@ export function DineInCheckout({
             {quote.isLoading ? 'Atualizando…' : formatCurrency(quote.quote?.total ?? 0)}
           </strong>
         </div>
+        {showLoyaltyNote ? (
+          <p className="dine-in-checkout-note">
+            Pedidos na mesa ainda não contam para a fidelidade.
+          </p>
+        ) : null}
       </section>
 
       <section className="dine-in-checkout-fields" aria-label="Seus dados e pagamento">

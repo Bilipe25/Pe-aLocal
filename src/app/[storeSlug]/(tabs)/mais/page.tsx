@@ -77,6 +77,7 @@ async function getLoyaltyProgress(
   if (!state) return null;
   const promise = state.cycle ?? state.program;
   return {
+    paused: state.paused,
     cycle: promise
       ? {
           progress: state.cycle?.progress ?? 0,

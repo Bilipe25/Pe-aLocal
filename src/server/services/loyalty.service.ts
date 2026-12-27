@@ -870,6 +870,63 @@ export async function restoreLoyaltyRewardForCancelledOrder(
   return returned;
 }
 
+type PrizeProductFields = Pick<
+  AuthorizedLoyaltyReward,
+  'rewardType' | 'value' | 'freeProductId' | 'freeProductNameSnapshot' | 'freeProductBaseValue'
+>;
+
+/**
+ * Confere o produto de cada prêmio. Se ele saiu do cardápio, o prêmio passa a valer como
+ * desconto do valor guardado nele, que já era o máximo que o cliente receberia. O registro
+ * do prêmio não muda: se o produto voltar antes do uso, o prêmio volta a ser o produto.
+ */
+async function withCurrentPrizeProduct<T extends PrizeProductFields>(
+  client: LoyaltyTx | ReturnType<typeof getDb>,
+  scope: { tenantId: string; storeId: string },
+  rewards: T[],
+) {
+  const productIds = rewards.flatMap((reward) =>
+    reward.freeProductId ? [reward.freeProductId] : [],
+  );
+  const products = productIds.length
+    ? await client.product.findMany({
+        where: { id: { in: productIds }, tenantId: scope.tenantId, storeId: scope.storeId },
+        select: {
+          id: true,
+          isAvailable: true,
+          isSoldOut: true,
+          archivedAt: true,
+          category: { select: { isActive: true, archivedAt: true } },
+        },
+      })
+    : [];
+  const productById = new Map(products.map((product) => [product.id, product]));
+  return rewards.map((reward) => {
+    if (reward.rewardType !== 'FREE_PRODUCT') {
+      return { ...reward, freeProductState: undefined, replacedProductName: null };
+    }
+    const product = reward.freeProductId ? productById.get(reward.freeProductId) : null;
+    if (!product || product.archivedAt || product.category.archivedAt) {
+      if (!reward.freeProductBaseValue) {
+        return { ...reward, freeProductState: 'ARCHIVED' as const, replacedProductName: null };
+      }
+      return {
+        ...reward,
+        rewardType: 'FIXED_DISCOUNT' as const,
+        value: reward.freeProductBaseValue,
+        freeProductId: null,
+        freeProductState: undefined,
+        replacedProductName: reward.freeProductNameSnapshot ?? 'um produto',
+      };
+    }
+    const freeProductState =
+      product.isSoldOut || !product.isAvailable || !product.category.isActive
+        ? ('SOLD_OUT' as const)
+        : ('AVAILABLE' as const);
+    return { ...reward, freeProductState, replacedProductName: null };
+  });
+}
+
 export async function getCheckoutLoyaltyRewards(
   tx: LoyaltyTx,
   input: { tenantId: string; storeId: string; consumerIdentityId: string },
@@ -907,32 +964,8 @@ export async function getCheckoutLoyaltyRewards(
       createdAt: true,
     },
   });
-  const productIds = rewards.flatMap((reward) =>
-    reward.freeProductId ? [reward.freeProductId] : [],
-  );
-  const products = productIds.length
-    ? await tx.product.findMany({
-        where: { id: { in: productIds }, tenantId: input.tenantId, storeId: input.storeId },
-        select: {
-          id: true,
-          isAvailable: true,
-          isSoldOut: true,
-          archivedAt: true,
-          category: { select: { isActive: true, archivedAt: true } },
-        },
-      })
-    : [];
-  const productById = new Map(products.map((product) => [product.id, product]));
-  return rewards.map((reward) => {
-    const product = reward.freeProductId ? productById.get(reward.freeProductId) : null;
-    const freeProductState =
-      reward.rewardType !== 'FREE_PRODUCT'
-        ? undefined
-        : !product || product.archivedAt || product.category.archivedAt
-          ? ('ARCHIVED' as const)
-          : product.isSoldOut || !product.isAvailable || !product.category.isActive
-            ? ('SOLD_OUT' as const)
-            : ('AVAILABLE' as const);
+  const currentRewards = await withCurrentPrizeProduct(tx, input, rewards);
+  return currentRewards.map((reward) => {
     // A sacola compara com a hora atual, então recebe o fim do dia do vencimento.
     const expiresAt = reward.expiresAt
       ? new Date(
@@ -942,7 +975,7 @@ export async function getCheckoutLoyaltyRewards(
           ).end.getTime() - 1,
         )
       : null;
-    return { ...reward, expiresAt, freeProductState };
+    return { ...reward, expiresAt };
   });
 }
 
@@ -958,7 +991,12 @@ export async function getConsumerLoyaltyState(input: {
       storeId: input.storeId,
       consumerIdentityEnabled: true,
     },
-    select: { id: true, loyaltyEnabled: true, loyaltyAdvancedRewardsEnabled: true },
+    select: {
+      id: true,
+      loyaltyEnabled: true,
+      loyaltyAdvancedRewardsEnabled: true,
+      dineInQrEnabled: true,
+    },
   });
   if (!entitlement) return null;
   // Fidelidade fora do plano: sem programa nem progresso, só as recompensas
@@ -986,6 +1024,8 @@ export async function getConsumerLoyaltyState(input: {
       ? {
           program: activeProgram,
           programActive: true,
+          paused: false,
+          tableOrdersEnabled: entitlement.dineInQrEnabled,
           advancedEnabled: entitlement.loyaltyAdvancedRewardsEnabled,
           cycle: null,
           rewardOnHold: false,
@@ -1029,7 +1069,10 @@ export async function getConsumerLoyaltyState(input: {
       },
     }),
   ]);
-  if (!activeProgram && rewards.length === 0) return null;
+  // Pausada pela loja, e não fora do plano: o que o cliente juntou continua à vista.
+  const paused = entitlement.loyaltyEnabled && !activeProgram;
+  const savedCycle = paused && cycle && cycle.progress > 0 ? cycle : null;
+  if (!activeProgram && !savedCycle && rewards.length === 0) return null;
   const program =
     activeProgram ??
     (await db.loyaltyProgram.findFirst({
@@ -1040,11 +1083,13 @@ export async function getConsumerLoyaltyState(input: {
   return {
     program,
     programActive: Boolean(activeProgram),
+    paused,
+    tableOrdersEnabled: entitlement.dineInQrEnabled,
     advancedEnabled: entitlement.loyaltyAdvancedRewardsEnabled,
-    cycle: activeProgram ? cycle : null,
+    cycle: activeProgram ? cycle : savedCycle,
     /** Um reembolso suspendeu o prêmio e o saldo dele está nesta cartela. */
     rewardOnHold: Boolean(activeProgram && cycle?.reversals.length),
-    rewards,
+    rewards: await withCurrentPrizeProduct(db, input, rewards),
   };
 }
 
@@ -1134,8 +1179,16 @@ export async function getConsumerLoyaltySummaryState(input: {
         })
       : null,
   ]);
-  if (!program && !cycle && availableRewards === 0) return null;
-  return { program, cycle, availableRewards, nearestExpiry: nearestReward?.expiresAt ?? null };
+  const paused = entitlement.loyaltyEnabled && !program;
+  const visibleCycle = paused && !cycle?.progress ? null : cycle;
+  if (!program && !visibleCycle && availableRewards === 0) return null;
+  return {
+    program,
+    paused,
+    cycle: visibleCycle,
+    availableRewards,
+    nearestExpiry: nearestReward?.expiresAt ?? null,
+  };
 }
 
 export async function getCustomerLoyaltySummary(input: {
