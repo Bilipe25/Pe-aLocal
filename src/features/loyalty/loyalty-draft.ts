@@ -194,6 +194,56 @@ export function draftPreview(draft: LoyaltyDraft, products: LoyaltyProductOption
   };
 }
 
+/** Valor de um prêmio em centavos. Em porcentagem, depende do pedido em que ele é usado. */
+function prizeValue(
+  draft: LoyaltyDraft,
+  products: LoyaltyProductOption[],
+  averageOrderValue: number | null,
+) {
+  if (draft.rewardType === 'FIXED_DISCOUNT') return inputToCents(draft.rewardValue);
+  if (draft.rewardType === 'FREE_PRODUCT') {
+    return products.find((product) => product.id === draft.freeProductId)?.basePrice ?? null;
+  }
+  const percentage = inputToPercentage(draft.percentage);
+  const maximum = inputToCents(draft.maximumDiscount);
+  if (!percentage || averageOrderValue == null) return maximum;
+  const orderValue = Math.max(averageOrderValue, inputToCents(draft.minimumOrderValue) ?? 0);
+  const discount = Math.floor((orderValue * percentage) / 100);
+  return maximum == null ? discount : Math.min(discount, maximum);
+}
+
+/**
+ * Quanto o prêmio pesa nas vendas a quem participa. Sem pedido médio confiável, diz só o
+ * valor. O produto grátis entra pelo preço do cardápio: a loja não cadastra o custo dele.
+ */
+export function draftCost(
+  draft: LoyaltyDraft,
+  products: LoyaltyProductOption[],
+  averageOrderValue: number | null,
+) {
+  const prize = prizeValue(draft, products, averageOrderValue);
+  if (!prize) return null;
+  const upTo = draft.rewardType === 'PERCENT_DISCOUNT' && averageOrderValue == null ? 'até ' : '';
+  const menuPrice = draft.rewardType === 'FREE_PRODUCT' ? ', pelo preço do cardápio,' : '';
+  const prizeText = `Um prêmio de ${upTo}${formatCurrency(prize)}${menuPrice}`;
+  if (averageOrderValue == null) {
+    return { headline: `${prizeText} a cada ${draft.requiredOrders} pedidos`, detail: null };
+  }
+  // Pedido abaixo do mínimo não conta, então os que contam valem pelo menos o mínimo.
+  const minimumEarning = inputToCents(draft.minimumEarningValue) ?? 0;
+  const orderValue = Math.max(averageOrderValue, minimumEarning);
+  const sales = orderValue * draft.requiredOrders;
+  const share = (prize / sales) * 100;
+  const basis =
+    minimumEarning > averageOrderValue
+      ? `pedidos de ${formatCurrency(minimumEarning)}, o mínimo para contar.`
+      : `o pedido médio da loja, ${formatCurrency(averageOrderValue)}.`;
+  return {
+    headline: `${share < 1 ? 'Menos de 1%' : `Cerca de ${Math.round(share)}%`} das vendas a quem participa`,
+    detail: `${prizeText} a cada ${formatCurrency(sales)} em pedidos. Conta feita com ${basis}`,
+  };
+}
+
 /** A regra publicada, com o nome do produto guardado nela. */
 export function programSummary(program: LoyaltyProgramView) {
   const reward =

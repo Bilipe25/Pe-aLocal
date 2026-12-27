@@ -12,6 +12,7 @@ import {
   MAIN,
   PAGE,
   PAGE_TITLE,
+  PrizeCost,
   ProductField,
   SaveError,
   SIDE,
@@ -19,6 +20,7 @@ import {
   ValueField,
 } from '@/features/loyalty/components/loyalty-fields';
 import {
+  draftCost,
   draftPreview,
   type LoyaltyDraft,
   type LoyaltyFieldErrors,
@@ -42,6 +44,7 @@ export function LoyaltyRuleEditor({
   draft,
   products,
   advancedEnabled,
+  averageOrderValue,
   firstTime,
   errors,
   failure,
@@ -53,6 +56,7 @@ export function LoyaltyRuleEditor({
   draft: LoyaltyDraft;
   products: LoyaltyProductOption[];
   advancedEnabled: boolean;
+  averageOrderValue: number | null;
   firstTime: boolean;
   errors: LoyaltyFieldErrors;
   failure: { title: string; detail?: string } | null;
@@ -213,6 +217,7 @@ export function LoyaltyRuleEditor({
 
         <div className={SIDE}>
           <CustomerPreview preview={draftPreview(draft, products)} />
+          <PrizeCost cost={draftCost(draft, products, averageOrderValue)} />
           {firstTime ? null : (
             <p className="text-text-secondary text-[0.8125rem]">
               Quem já começou a juntar continua com a regra antiga até ganhar o prêmio.

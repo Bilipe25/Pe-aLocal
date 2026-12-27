@@ -15,6 +15,7 @@ import {
   PAGE,
   PAGE_TITLE,
   PresetOption,
+  PrizeCost,
   ProductField,
   SaveError,
   SIDE,
@@ -23,6 +24,7 @@ import { FIELD_IDS, LoyaltyRuleEditor } from '@/features/loyalty/components/loya
 import {
   buildInput,
   connectionError,
+  draftCost,
   draftFromProgram,
   draftPreview,
   presetDraft,
@@ -57,12 +59,15 @@ export function LoyaltyPanel({
   canEdit,
   advancedEnabled,
   products,
+  averageOrderValue,
   metrics,
 }: {
   program: LoyaltyProgramView | null;
   canEdit: boolean;
   advancedEnabled: boolean;
   products: LoyaltyProductOption[];
+  /** Só para o dono, e só quando há pedidos bastantes para a média valer. */
+  averageOrderValue: number | null;
   metrics: Metrics;
 }) {
   const params = useSearchParams();
@@ -254,6 +259,7 @@ export function LoyaltyPanel({
         draft={draft}
         products={products}
         advancedEnabled={advancedEnabled}
+        averageOrderValue={averageOrderValue}
         firstTime={!program}
         errors={errors}
         failure={failure}
@@ -367,6 +373,7 @@ export function LoyaltyPanel({
           />
           <div className={SIDE}>
             <CustomerPreview preview={draftPreview(draft, products)} />
+            <PrizeCost cost={draftCost(draft, products, averageOrderValue)} />
             {failure ? <SaveError {...failure} /> : null}
             <div className="grid gap-1">
               <Button

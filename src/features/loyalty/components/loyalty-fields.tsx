@@ -289,6 +289,20 @@ export function CustomerPreview({
   );
 }
 
+export function PrizeCost({ cost }: { cost: { headline: string; detail: string | null } | null }) {
+  if (!cost) return null;
+  return (
+    <section
+      aria-label="Quanto custa"
+      className="bg-surface-tertiary rounded-xl p-3.5 wrap-anywhere"
+    >
+      <p className="text-text-secondary text-sm">Quanto custa</p>
+      <p className="font-bold">{cost.headline}</p>
+      {cost.detail ? <p className="text-text-secondary mt-1 text-sm">{cost.detail}</p> : null}
+    </section>
+  );
+}
+
 export function SaveError({ title, detail }: { title: string; detail?: ReactNode }) {
   return (
     <div

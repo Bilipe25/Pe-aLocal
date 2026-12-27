@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { randomUUID } from 'node:crypto';
 
+import type { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resolveTestDatabaseUrl } from '../support/local-database';
@@ -30,7 +31,7 @@ describe.skipIf(!databaseUrl)('regra da Fidelidade', { timeout: 30_000 }, async 
   if (!databaseUrl) return;
 
   const { getDb } = await import('@/server/database/client');
-  const { saveLoyaltyProgram, setLoyaltyProgramActive } =
+  const { getLoyaltyDashboard, saveLoyaltyProgram, setLoyaltyProgramActive } =
     await import('@/server/services/loyalty.service');
   const db = getDb();
   let tenantId: string;
@@ -149,5 +150,75 @@ describe.skipIf(!databaseUrl)('regra da Fidelidade', { timeout: 30_000 }, async 
     actAs('MANAGER');
     await expect(setLoyaltyProgramActive(false)).rejects.toThrow('Somente o proprietário');
     expect((await versions())[0]?.isActive).toBe(true);
+  });
+
+  describe('pedido médio da loja', () => {
+    const DAY = 24 * 60 * 60 * 1_000;
+    const sell = async (
+      count: number,
+      subtotal: number,
+      { paymentStatus = 'PAID', ...data }: Partial<Prisma.OrderUncheckedCreateInput> = {},
+    ) => {
+      for (let index = 0; index < count; index += 1) {
+        await db.order.create({
+          data: {
+            tenantId,
+            storeId,
+            customerName: 'Ana',
+            customerPhone: '79999999999',
+            status: 'DELIVERED',
+            paymentStatus,
+            paymentMethod: 'CASH',
+            modality: 'PICKUP',
+            subtotal,
+            total: subtotal,
+            idempotencyKey: randomUUID(),
+            ...data,
+            payment: {
+              create: {
+                method: 'CASH',
+                status: paymentStatus,
+                amount: data.total ?? subtotal,
+                paidAt:
+                  paymentStatus === 'PAID' || paymentStatus === 'REFUNDED' ? new Date() : null,
+                cancelledAt: paymentStatus === 'CANCELLED' ? new Date() : null,
+                ...(paymentStatus === 'REFUNDED'
+                  ? {
+                      refundedAt: new Date(),
+                      refundAmount: subtotal,
+                      refundMethod: 'CASH',
+                      refundReasonCode: 'CUSTOMER_REQUEST',
+                    }
+                  : {}),
+              },
+            },
+          },
+        });
+      }
+    };
+    const average = async () => (await getLoyaltyDashboard()).averageOrderValue;
+
+    it('só aparece a partir de 10 pedidos', async () => {
+      expect(await average()).toBeNull();
+      await sell(9, 3_000);
+      expect(await average()).toBeNull();
+      await sell(1, 4_000);
+      expect(await average()).toBe(3_100);
+    });
+
+    it('conta os itens de pedidos concluídos, pagos e recentes', async () => {
+      await sell(10, 3_000, { deliveryFee: 900, discount: 500, total: 3_400 });
+      await sell(1, 90_000, { status: 'CANCELLED', paymentStatus: 'CANCELLED' });
+      await sell(1, 90_000, { paymentStatus: 'REFUNDED' });
+      await sell(1, 90_000, { paymentStatus: 'PENDING' });
+      await sell(1, 90_000, { createdAt: new Date(Date.now() - 91 * DAY) });
+      expect(await average()).toBe(3_000);
+    });
+
+    it('vai só para o dono', async () => {
+      await sell(10, 3_000);
+      actAs('MANAGER');
+      expect(await average()).toBeNull();
+    });
   });
 });

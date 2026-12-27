@@ -71,6 +71,7 @@ const panel = (props: Props = {}) => (
     canEdit
     advancedEnabled
     products={products}
+    averageOrderValue={3_180}
     metrics={metrics}
     {...props}
   />
@@ -276,6 +277,59 @@ describe('tela da Fidelidade do lojista', () => {
       screen.getByText('Use em pedidos a partir de R$ 50,00. Sem prazo para usar.'),
     ).toBeVisible();
     expect(screen.getByLabelText('Só contar pedidos a partir de')).toBeVisible();
+  });
+
+  describe('quanto custa', () => {
+    const cost = () => screen.getByRole('region', { name: 'Quanto custa' });
+
+    it('mostra o peso do prêmio nas vendas antes de ligar', () => {
+      render(panel({ program: null }));
+      expect(cost()).toHaveTextContent('Cerca de 6% das vendas a quem participa');
+      expect(cost()).toHaveTextContent(
+        'Um prêmio de R$ 10,00 a cada R$ 159,00 em pedidos. Conta feita com o pedido médio da loja, R$ 31,80.',
+      );
+      // 15% de um pedido de R$ 40,00, o mínimo para usar.
+      fireEvent.click(screen.getByLabelText(/15% de desconto/));
+      expect(cost()).toHaveTextContent('Cerca de 2% das vendas');
+      expect(cost()).toHaveTextContent('Um prêmio de R$ 6,00 a cada R$ 254,40');
+    });
+
+    it('produto grátis entra pelo preço do cardápio, só depois de escolhido', () => {
+      render(panel({ program: null }));
+      fireEvent.click(screen.getByLabelText(/Um produto grátis/));
+      expect(screen.queryByRole('region', { name: 'Quanto custa' })).toBeNull();
+      type('Produto que ele ganha', BROWNIE);
+      expect(cost()).toHaveTextContent('Um prêmio de R$ 8,00, pelo preço do cardápio, a cada');
+    });
+
+    it('com poucos pedidos, diz o valor sem porcentagem', () => {
+      render(panel({ program: null, averageOrderValue: null }));
+      expect(cost()).toHaveTextContent(/^Quanto custaUm prêmio de R\$\s10,00 a cada 5 pedidos$/);
+      fireEvent.click(screen.getByLabelText(/15% de desconto/));
+      expect(cost()).toHaveTextContent('Um prêmio de até R$ 20,00 a cada 8 pedidos');
+    });
+
+    it('acompanha a mudança da regra e o mínimo para contar', () => {
+      render(panel());
+      click('Mudar regra');
+      expect(cost()).toHaveTextContent('Um prêmio de R$ 12,00 a cada R$ 190,80');
+      type('Valor do desconto', '1,00');
+      expect(cost()).toHaveTextContent('Menos de 1% das vendas');
+      type('Valor do desconto', '15,00');
+      click(/Mais opções/);
+      type('Só contar pedidos a partir de', '50,00');
+      expect(cost()).toHaveTextContent('Cerca de 5% das vendas');
+      expect(cost()).toHaveTextContent(
+        'Conta feita com pedidos de R$ 50,00, o mínimo para contar.',
+      );
+      type('Valor do desconto', '');
+      expect(screen.queryByRole('region', { name: 'Quanto custa' })).toBeNull();
+    });
+
+    it('não aparece para o gerente', () => {
+      render(panel({ program: null, canEdit: false, averageOrderValue: null }));
+      expect(screen.queryByText('Quanto custa')).toBeNull();
+    });
   });
 
   describe('primeira vez', () => {

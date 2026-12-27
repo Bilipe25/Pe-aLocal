@@ -19,6 +19,9 @@ import { createLoyaltyNotificationEvent } from '@/server/services/operational-ou
 type LoyaltyTx = Prisma.TransactionClient;
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const RETURNED_REWARD_GRACE_DAYS = 7;
+const AVERAGE_ORDER_DAYS = 90;
+// Com poucos pedidos, a média diria mais sobre o acaso do que sobre a loja.
+const AVERAGE_ORDER_MINIMUM_COUNT = 10;
 // O mesmo padrão da coluna `timeZone` de `Store`.
 const DEFAULT_TIME_ZONE = 'America/Fortaleza';
 
@@ -113,62 +116,84 @@ function rewardSnapshot(input: {
   };
 }
 
+/** Valor médio dos itens por pedido concluído e pago, para estimar quanto o prêmio custa. */
+async function averageOrderItemsValue(tenantId: string, storeId: string) {
+  const db = getDb();
+  const now = await databaseNow(db);
+  const recent = await db.order.aggregate({
+    where: {
+      tenantId,
+      storeId,
+      status: 'DELIVERED',
+      paymentStatus: 'PAID',
+      createdAt: { gte: new Date(now.getTime() - AVERAGE_ORDER_DAYS * DAY_MS) },
+    },
+    _avg: { subtotal: true },
+    _count: { _all: true },
+  });
+  const average = Math.round(recent._avg.subtotal ?? 0);
+  return recent._count._all >= AVERAGE_ORDER_MINIMUM_COUNT && average > 0 ? average : null;
+}
+
 export async function getLoyaltyDashboard() {
   const context = await requireLoyaltyContext(Permission.VIEW_LOYALTY);
   await expireAvailableLoyaltyRewards(getDb(), {
     tenantId: context.session.tenantId,
     storeId: context.store.id,
   });
-  const [program, participating, earned, used, available, expired, value] = await Promise.all([
-    getDb().loyaltyProgram.findFirst({
-      where: { tenantId: context.session.tenantId, storeId: context.store.id },
-      orderBy: [{ version: 'desc' }],
-    }),
-    getDb().loyaltyCycle.groupBy({
-      by: ['consumerIdentityId'],
-      where: { tenantId: context.session.tenantId, storeId: context.store.id },
-    }),
-    // Prêmio suspenso por reembolso não conta: se voltar, volta como outro prêmio.
-    getDb().loyaltyReward.count({
-      where: {
-        tenantId: context.session.tenantId,
-        storeId: context.store.id,
-        status: { not: 'CANCELLED' },
-      },
-    }),
-    getDb().loyaltyReward.count({
-      where: {
-        tenantId: context.session.tenantId,
-        storeId: context.store.id,
-        status: 'REDEEMED',
-      },
-    }),
-    getDb().loyaltyReward.count({
-      where: {
-        tenantId: context.session.tenantId,
-        storeId: context.store.id,
-        status: 'AVAILABLE',
-      },
-    }),
-    getDb().loyaltyReward.count({
-      where: {
-        tenantId: context.session.tenantId,
-        storeId: context.store.id,
-        status: 'EXPIRED',
-      },
-    }),
-    getDb().orderPriceAdjustment.aggregate({
-      where: {
-        tenantId: context.session.tenantId,
-        storeId: context.store.id,
-        adjustmentType: 'LOYALTY',
-        // Pedido cancelado ou reembolsado devolve o prêmio: o desconto não custou nada.
-        order: { status: { not: 'CANCELLED' }, paymentStatus: { not: 'REFUNDED' } },
-      },
-      _sum: { amount: true },
-      _count: { _all: true },
-    }),
-  ]);
+  const canEdit = context.session.tenantRole === 'OWNER';
+  const [program, participating, earned, used, available, expired, value, averageOrderValue] =
+    await Promise.all([
+      getDb().loyaltyProgram.findFirst({
+        where: { tenantId: context.session.tenantId, storeId: context.store.id },
+        orderBy: [{ version: 'desc' }],
+      }),
+      getDb().loyaltyCycle.groupBy({
+        by: ['consumerIdentityId'],
+        where: { tenantId: context.session.tenantId, storeId: context.store.id },
+      }),
+      // Prêmio suspenso por reembolso não conta: se voltar, volta como outro prêmio.
+      getDb().loyaltyReward.count({
+        where: {
+          tenantId: context.session.tenantId,
+          storeId: context.store.id,
+          status: { not: 'CANCELLED' },
+        },
+      }),
+      getDb().loyaltyReward.count({
+        where: {
+          tenantId: context.session.tenantId,
+          storeId: context.store.id,
+          status: 'REDEEMED',
+        },
+      }),
+      getDb().loyaltyReward.count({
+        where: {
+          tenantId: context.session.tenantId,
+          storeId: context.store.id,
+          status: 'AVAILABLE',
+        },
+      }),
+      getDb().loyaltyReward.count({
+        where: {
+          tenantId: context.session.tenantId,
+          storeId: context.store.id,
+          status: 'EXPIRED',
+        },
+      }),
+      getDb().orderPriceAdjustment.aggregate({
+        where: {
+          tenantId: context.session.tenantId,
+          storeId: context.store.id,
+          adjustmentType: 'LOYALTY',
+          // Pedido cancelado ou reembolsado devolve o prêmio: o desconto não custou nada.
+          order: { status: { not: 'CANCELLED' }, paymentStatus: { not: 'REFUNDED' } },
+        },
+        _sum: { amount: true },
+        _count: { _all: true },
+      }),
+      canEdit ? averageOrderItemsValue(context.session.tenantId, context.store.id) : null,
+    ]);
   const products = context.store.entitlement?.loyaltyAdvancedRewardsEnabled
     ? await getDb().product.findMany({
         where: {
@@ -187,7 +212,8 @@ export async function getLoyaltyDashboard() {
     program,
     products,
     advancedEnabled: Boolean(context.store.entitlement?.loyaltyAdvancedRewardsEnabled),
-    canEdit: context.session.tenantRole === 'OWNER',
+    canEdit,
+    averageOrderValue,
     metrics: {
       participating: participating.length,
       earned,

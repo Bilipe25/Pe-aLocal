@@ -66,6 +66,9 @@ describe('valor concedido em prêmios', () => {
     mocks.db = {
       $queryRaw: vi.fn().mockResolvedValue([{ now: new Date('2026-12-27T12:00:00.000Z') }]),
       loyaltyProgram: emptyModel(),
+      order: {
+        aggregate: vi.fn().mockResolvedValue({ _avg: { subtotal: null }, _count: { _all: 0 } }),
+      },
       loyaltyCycle: emptyModel(),
       loyaltyReward: emptyModel(),
       customerRelationshipSnapshot: emptyModel(),
