@@ -1,55 +1,91 @@
 import { describe, expect, it } from 'vitest';
 
 import { resolveReportPeriod } from '@/domain/reports/report-period';
+import type { StoreSchedule } from '@/features/stores/next-business-day';
 import { reportsPeriodInputSchema } from '@/features/reports/schemas';
 
+const schedule: StoreSchedule = {
+  timeZone: 'America/Fortaleza',
+  openingHours: (
+    ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'] as const
+  ).map((dayOfWeek) => ({ dayOfWeek, openTime: '17:00', closeTime: '02:00' })),
+  scheduleExceptions: [],
+};
+const iso = ({ start, end }: { start: Date; end: Date }) => [
+  start.toISOString(),
+  end.toISOString(),
+];
+/** Terça-feira, 19h34 em Fortaleza. */
+const NOW = new Date('2026-08-18T22:34:00.000Z');
+
 describe('períodos dos relatórios avançados', () => {
-  it('compara Hoje somente com o mesmo tempo decorrido de ontem na timezone da loja', () => {
-    const period = resolveReportPeriod(
-      { preset: 'TODAY' },
-      'America/Fortaleza',
-      new Date('2026-08-18T15:34:00.000Z'),
-    );
+  it('compara Hoje com o mesmo dia da semana passada até a mesma hora', () => {
+    const period = resolveReportPeriod({ preset: 'TODAY' }, schedule, NOW);
 
     expect(period.startLocalDate).toBe('2026-08-18');
-    expect(period.current.start.toISOString()).toBe('2026-08-18T03:00:00.000Z');
-    expect(period.current.end.toISOString()).toBe('2026-08-18T15:34:00.000Z');
-    expect(period.previous.start.toISOString()).toBe('2026-08-17T03:00:00.000Z');
-    expect(period.previous.end.toISOString()).toBe('2026-08-17T15:34:00.000Z');
-    expect(period.comparisonLabel).toBe('Mesmo horário de ontem');
+    // O dia da loja vira às 5h, não à meia-noite.
+    expect(iso(period.current)).toEqual(['2026-08-18T08:00:00.000Z', NOW.toISOString()]);
+    expect(iso(period.previous)).toEqual(['2026-08-11T08:00:00.000Z', '2026-08-11T22:34:00.000Z']);
+    expect(period.label).toBe('Hoje, até 19:34');
+    expect(period.comparisonLabel).toBe('Terça passada, até a mesma hora');
     expect(period.granularity).toBe('HOUR');
   });
 
-  it('resolve os últimos sete dias e uma janela anterior com a mesma duração', () => {
-    const period = resolveReportPeriod(
-      { preset: 'LAST_7_DAYS' },
-      'America/Fortaleza',
-      new Date('2026-08-18T15:34:00.000Z'),
-    );
-
-    expect(period.startLocalDate).toBe('2026-08-12');
-    expect(period.endLocalDate).toBe('2026-08-18');
-    expect(period.current.end.toISOString()).toBe('2026-08-18T15:34:00.000Z');
-    expect(period.previous.start.toISOString()).toBe('2026-08-05T14:26:00.000Z');
-    expect(period.previous.end.toISOString()).toBe('2026-08-12T03:00:00.000Z');
-    expect(period.comparisonLabel).toBe('Mesmo intervalo imediatamente anterior');
-    expect(period.durationDays).toBe(7);
-    expect(period.granularity).toBe('DAY');
+  it('de madrugada, com a loja aberta, Hoje ainda é a noite que começou ontem', () => {
+    const night = new Date('2026-08-19T04:30:00.000Z');
+    const period = resolveReportPeriod({ preset: 'TODAY' }, schedule, night);
+    expect(period.startLocalDate).toBe('2026-08-18');
+    expect(iso(period.current)).toEqual(['2026-08-18T08:00:00.000Z', night.toISOString()]);
+    expect(iso(period.previous)).toEqual(['2026-08-11T08:00:00.000Z', '2026-08-12T04:30:00.000Z']);
   });
 
-  it('resume trinta dias em semanas sem alterar a duração comparada', () => {
-    const period = resolveReportPeriod(
-      { preset: 'LAST_30_DAYS' },
-      'America/Fortaleza',
-      new Date('2026-08-18T15:34:00.000Z'),
-    );
+  it('7 e 30 dias voltam semanas inteiras: cada dia enfrenta o mesmo dia da semana', () => {
+    const week = resolveReportPeriod({ preset: 'LAST_7_DAYS' }, schedule, NOW);
+    expect([week.startLocalDate, week.endLocalDate]).toEqual(['2026-08-12', '2026-08-18']);
+    expect([week.previousStartLocalDate, week.previousEndLocalDate]).toEqual([
+      '2026-08-05',
+      '2026-08-11',
+    ]);
+    expect(week.previous.end.toISOString()).toBe('2026-08-11T22:34:00.000Z');
+    expect(week.comparisonLabel).toBe('05 de ago–11 de ago de 2026, até a mesma hora');
 
-    expect(period.durationDays).toBe(30);
-    expect(period.granularity).toBe('WEEK');
-    expect(period.previous.end.toISOString()).toBe(period.current.start.toISOString());
-    expect(period.previous.end.getTime() - period.previous.start.getTime()).toBe(
-      period.current.end.getTime() - period.current.start.getTime(),
+    const month = resolveReportPeriod({ preset: 'LAST_30_DAYS' }, schedule, NOW);
+    expect([month.startLocalDate, month.previousStartLocalDate]).toEqual([
+      '2026-07-20',
+      '2026-06-15',
+    ]);
+    expect(month.previousEndLocalDate).toBe('2026-07-14');
+    expect([month.durationDays, month.granularity]).toEqual([30, 'WEEK']);
+  });
+
+  it('período fechado usa os dias inteiros; com hoje dentro, para na hora de agora', () => {
+    const closed = resolveReportPeriod(
+      { preset: 'CUSTOM', startLocalDate: '2026-08-08', endLocalDate: '2026-08-09' },
+      schedule,
+      NOW,
     );
+    expect(iso(closed.current)).toEqual(['2026-08-08T08:00:00.000Z', '2026-08-10T08:00:00.000Z']);
+    expect(iso(closed.previous)).toEqual(['2026-08-01T08:00:00.000Z', '2026-08-03T08:00:00.000Z']);
+    expect(closed.comparisonLabel).not.toContain('mesma hora');
+
+    const running = resolveReportPeriod(
+      { preset: 'CUSTOM', startLocalDate: '2026-08-17', endLocalDate: '2026-08-31' },
+      schedule,
+      NOW,
+    );
+    expect(running.current.end).toEqual(NOW);
+    // 15 dias voltam 21: o "hoje" anterior é outra terça-feira.
+    expect(running.previous.end.toISOString()).toBe('2026-07-28T22:34:00.000Z');
+  });
+
+  it('período todo no futuro fica vazio, sem intervalo invertido', () => {
+    const future = resolveReportPeriod(
+      { preset: 'CUSTOM', startLocalDate: '2026-09-01', endLocalDate: '2026-09-02' },
+      schedule,
+      NOW,
+    );
+    expect(future.current.start).toEqual(future.current.end);
+    expect(future.previous.start).toEqual(future.previous.end);
   });
 
   it('aceita no máximo 365 dias personalizados e rejeita datas invertidas', () => {

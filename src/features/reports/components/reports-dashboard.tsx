@@ -201,27 +201,37 @@ function ReportsHeader({
 function KpiBand({ data }: { data: AdvancedReportsDTO }) {
   const metrics = [
     {
-      label: 'Valor em pedidos concluídos',
-      value: formatCurrency(data.summary.completedValueCents),
-      detail: `${formatInteger(data.summary.completedPaidOrders)} concluídos e pagos`,
-      comparison: data.summary.comparisons.completedValue,
+      label: 'Vendas',
+      value: formatCurrency(data.summary.salesCents),
+      detail:
+        data.summary.pendingCents > 0
+          ? `Falta receber ${formatCurrency(data.summary.pendingCents)}`
+          : 'Tudo recebido',
+      comparison: data.summary.comparisons.sales,
     },
     {
       label: 'Pedidos',
-      value: formatInteger(data.summary.operationalOrders),
-      detail: 'que entraram em operação',
-      comparison: data.summary.comparisons.operationalOrders,
+      value: formatInteger(data.summary.orderCount),
+      detail: 'Sem cancelados e devolvidos',
+      comparison: data.summary.comparisons.orderCount,
     },
     {
-      label: 'Ticket médio',
+      label: 'Média por pedido',
       value: formatCurrency(data.summary.averageTicketCents),
-      detail: 'por pedido concluído e pago',
+      detail: 'Vendas ÷ pedidos',
       comparison: data.summary.comparisons.averageTicket,
     },
     {
-      label: 'Cancelamentos',
+      label: 'Cancelados',
       value: formatInteger(data.summary.cancelledOrders),
-      detail: `${formatPercent(data.summary.cancelledRatePercent)} dos pedidos`,
+      detail: [
+        `${formatPercent(data.summary.cancelledRatePercent)} dos pedidos`,
+        data.summary.refundedOrders > 0
+          ? `${formatInteger(data.summary.refundedOrders)} ${data.summary.refundedOrders === 1 ? 'devolvido' : 'devolvidos'} (${formatCurrency(data.summary.refundedCents)})`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' · '),
       comparison: data.summary.comparisons.cancelledOrders,
     },
   ];
@@ -492,7 +502,7 @@ function ProductsPanel({ data }: { data: AdvancedReportsDTO }) {
           </ol>
         ) : (
           <p className="text-text-secondary border-border border-t py-4 text-sm">
-            Nenhum produto concluído no período.
+            Nenhum produto vendido no período.
           </p>
         )}
       </div>
@@ -730,7 +740,7 @@ function ModalitiesSection({ data }: { data: AdvancedReportsDTO }) {
         <p className="text-text-secondary mt-3 text-sm leading-6">
           {dominant.label} representou {formatPercent(dominant.sharePercent)} dos pedidos
           {delivery && pickup && ticketDifference > 0
-            ? `; a diferença de ticket médio foi ${formatCurrency(ticketDifference)}.`
+            ? `; a diferença na média por pedido foi ${formatCurrency(ticketDifference)}.`
             : '.'}
         </p>
       ) : null}
@@ -754,7 +764,7 @@ function ModalitiesSection({ data }: { data: AdvancedReportsDTO }) {
             Participação
           </span>
           <span role="columnheader" className="border-border border-l px-4 py-3">
-            Ticket médio
+            Média por pedido
           </span>
         </div>
         {data.modalities.map((modality) => (
@@ -782,7 +792,7 @@ function ModalitiesSection({ data }: { data: AdvancedReportsDTO }) {
               </span>
             </span>
             <span role="cell" className="border-border border-l px-3 py-3 text-xs sm:px-4">
-              <span className="text-text-secondary block text-xs sm:hidden">Ticket médio</span>
+              <span className="text-text-secondary block text-xs sm:hidden">Média por pedido</span>
               <span className="text-text-primary font-mono font-bold">
                 {formatCurrency(modality.averageTicketCents)}
               </span>
@@ -902,7 +912,12 @@ export function ReportsDashboard({ initialData }: { initialData: AdvancedReports
     setLastInput(input);
     setError(null);
     startTransition(async () => {
-      const result = await getAdvancedReportsAction(input);
+      // Sem internet a chamada falha antes de chegar ao servidor: a tela fica como está.
+      const result = await getAdvancedReportsAction(input).catch(() => null);
+      if (!result) {
+        setError('Sem resposta do servidor. Confira a internet e tente de novo.');
+        return;
+      }
       if (!result.success) {
         setError(result.error.message);
         return;
@@ -919,7 +934,7 @@ export function ReportsDashboard({ initialData }: { initialData: AdvancedReports
         key={contentKey}
         className={cn('transition-opacity', isPending && 'pointer-events-none opacity-50')}
       >
-        {data.summary.operationalOrders === 0 ? (
+        {data.summary.orderCount === 0 ? (
           <ReportsEmptyState periodLabel={data.period.label} />
         ) : (
           <>
@@ -934,10 +949,11 @@ export function ReportsDashboard({ initialData }: { initialData: AdvancedReports
                 <Plus className="h-4 w-4" aria-hidden="true" />
               </summary>
               <p className="text-text-secondary mt-2 max-w-3xl text-sm leading-6">
-                As comparações usam intervalos equivalentes. Tendências só aparecem com amostra e
-                mudança relevantes. Produtos consideram pedidos concluídos e pagos. Recorrência de
-                clientes e combinações de itens permanecem ocultas até terem cobertura e performance
-                comprovadas.
+                Vendas somam os pedidos feitos no período, pagos ou não, com a taxa de entrega e já
+                com os descontos. Cancelados, devolvidos e Pix online não pago ficam fora. O dia é o
+                da loja: a madrugada conta para a noite anterior. A comparação usa os mesmos dias da
+                semana e para na mesma hora. O Fechamento conta o dinheiro recebido no dia, com a
+                taxa de serviço das mesas, por isso pode ser diferente.
               </p>
             </details>
           </>

@@ -16,7 +16,7 @@ import { ClosingNotice } from '@/features/store-day/components/closing-notice';
 import { buildSetupSteps, setupAssistantHref } from '@/features/stores/setup-steps';
 import { panelAvailabilityReason } from '@/features/stores/panel-hours';
 import { getStorefrontUrl } from '@/lib/storefront/urls';
-import { getStoreLocalDate } from '@/lib/time/store-time';
+import { getStoreSchedule } from '@/server/services/store-sales.service';
 import { requireTenantMember } from '@/server/auth';
 import {
   hasTenantPermission,
@@ -85,7 +85,7 @@ async function DashboardContent({
 }) {
   const { store, session } = activeStore;
   const now = new Date();
-  const localDate = getStoreLocalDate(now, store.timeZone);
+  const scheduleQuery = getStoreSchedule({ tenantId: session.tenantId, storeId: store.id });
   const can = (permission: Permission) => hasTenantPermission(session, permission);
   const canReply = can(Permission.VIEW_BASIC_REPORTS);
   const aiEnabled = canReply && isAiAvailable();
@@ -103,13 +103,16 @@ async function DashboardContent({
     paymentAlertCount,
     stock,
     extraPrep,
+    schedule,
   ] = await Promise.all([
     getActiveOrderCountsAction().catch(() => null),
-    getDailyOrderMetricsAction({ localDate }).catch(() => null),
+    getDailyOrderMetricsAction({}).catch(() => null),
     listSoldOutProducts(session.tenantId, store.id).catch(() => null),
     getDashboardReviewSummary(session.tenantId, store.id).catch(() => null),
     aiEnabled
-      ? readSavedDailySummary(store.id, store.timeZone, advanced).catch(() => null)
+      ? scheduleQuery
+          .then((schedule) => readSavedDailySummary(store.id, schedule, advanced))
+          .catch(() => null)
       : Promise.resolve(null),
     can(Permission.VIEW_PAYMENT_SETTINGS)
       ? countOpenStorePaymentAlerts(session.tenantId, store.id).catch(() => 0)
@@ -120,6 +123,7 @@ async function DashboardContent({
     can(Permission.ADD_PREP_TIME)
       ? getExtraPrepSummary({ tenantId: session.tenantId, storeId: store.id }).catch(() => null)
       : Promise.resolve(null),
+    scheduleQuery,
   ]);
   const orderCounts = ordersResult?.success ? ordersResult.data : null;
   const dailyMetrics = metricsResult?.success ? metricsResult.data : null;
@@ -218,6 +222,7 @@ async function DashboardContent({
           url: getStorefrontUrl(store.slug),
           timeZone: store.timeZone,
         }}
+        schedule={schedule}
         initialNow={now.toISOString()}
         authorizationScope={tenantAccessScope(session.userId, session)}
         availability={overview?.availability ?? null}

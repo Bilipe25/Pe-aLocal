@@ -32,11 +32,13 @@ import {
   ORDER_NOTIFICATION_SEEN_EVENT_LIMIT,
 } from '@/features/orders/query-constants';
 import type { OrderBoardLaneInput, OrderHistoryInput } from '@/features/orders/query-schemas';
+import { averageSaleCents } from '@/domain/reports/store-sales';
+import { businessDate } from '@/features/stores/next-business-day';
 import { normalizePhone } from '@/lib/brazil';
 import { decodeOrderCursor, encodeOrderCursor } from '@/lib/orders/cursor';
-import { getStoreDayRangeUtc } from '@/lib/time/store-time';
 import { SCHEDULED_ORDER_RELEASE_LEAD_MINUTES } from '@/features/stores/scheduling';
 import { getDb } from '@/server/database/client';
+import { sumSaleTotal } from '@/server/repositories/store-sales.repository';
 import { getStaffCustomerProfiles } from '@/server/services/customer-block.service';
 import {
   freshActiveCondition,
@@ -46,6 +48,11 @@ import {
   staleActiveCondition,
   staleOrdersWhere,
 } from '@/server/services/store-pendings.service';
+import {
+  getSalesOfDay,
+  getStoreSchedule,
+  storeDayWindow,
+} from '@/server/services/store-sales.service';
 import { NotFoundError, OrderPaymentConsistencyError } from '@/server/errors';
 import type { TenantAccess } from '@/server/permissions';
 import { hasTenantPermission, Permission } from '@/server/permissions';
@@ -161,7 +168,7 @@ type OrderBoardGroup = {
   paymentStatus: PaymentStatus;
   _count: { _all: number };
 };
-type OrderReadClient = Pick<Prisma.TransactionClient, 'order' | 'auditLog' | '$queryRaw'>;
+type OrderReadClient = Pick<Prisma.TransactionClient, 'order' | 'auditLog' | 'store' | '$queryRaw'>;
 
 export interface OrderBoardBootstrapDTO {
   notificationBaseline: OrderNotificationSignalsDTO;
@@ -520,11 +527,23 @@ function boardStatusesForLane(
   return laneStatuses.filter((status) => selectedStatuses.has(status));
 }
 
+type DayRange = { start: Date; end: Date };
+
+/** Dia do Histórico, da abertura ao fim da madrugada. Só é buscado quando ele aparece. */
+async function historyDay(
+  context: OrderQueryContext,
+  filters: OrderBoardFilters,
+  client: Pick<OrderReadClient, 'store'>,
+): Promise<DayRange | null> {
+  if (!boardStatusesForLane('FINISHED', filters).length) return null;
+  return storeDayWindow(await getStoreSchedule(context, client), filters.localDate);
+}
+
 function orderBoardWhere(
   context: OrderQueryContext,
   filters: OrderBoardFilters,
   statuses: OrderStatus[],
-  options: { lane: OrderBoardLaneKey; cursor?: string; now?: Date },
+  options: { lane: OrderBoardLaneKey; cursor?: string; now?: Date; day?: DayRange | null },
 ): Prisma.OrderWhereInput {
   const prioritizeOldest = options.lane !== 'FINISHED';
   const timestampField =
@@ -532,8 +551,8 @@ function orderBoardWhere(
   const and: Prisma.OrderWhereInput[] = [];
 
   if (options.lane === 'FINISHED') {
-    const range = getStoreDayRangeUtc(filters.localDate, context.timeZone);
-    and.push({ statusChangedAt: { gte: range.start, lt: range.end } });
+    if (!options.day) throw new RangeError('O Histórico precisa do dia da loja.');
+    and.push({ statusChangedAt: { gte: options.day.start, lt: options.day.end } });
   } else {
     and.push(releasedScheduleCondition(options.now ?? new Date()));
     and.push(freshActiveCondition(options.now ?? new Date()));
@@ -720,7 +739,7 @@ function orderBoardLaneQuery(
   filters: OrderBoardFilters,
   lane: OrderBoardLaneKey,
   pageSize: number,
-  options: { cursor?: string; now: Date },
+  options: { cursor?: string; now: Date; day: DayRange | null },
 ) {
   return {
     where: orderBoardWhere(context, filters, boardStatusesForLane(lane, filters), {
@@ -828,7 +847,7 @@ export async function getStaleOrders(
 }
 
 async function loadOrderBoardSnapshot(
-  database: Pick<OrderReadClient, 'order'>,
+  database: Pick<OrderReadClient, 'order' | 'store'>,
   context: OrderQueryContext,
   filters: OrderBoardFilters,
   boardNow: Date,
@@ -872,13 +891,8 @@ async function loadOrderBoardSnapshot(
       awaitingScheduleCondition(boardNow),
     ],
   } satisfies Prisma.OrderWhereInput;
-  const finishedRange = getStoreDayRangeUtc(filters.localDate, context.timeZone);
-  const finishedWhere = {
-    ...boardSummaryWhere(context, filters),
-    // Os dois estados sempre: o filtro escolhe a lista, não os números do dia.
-    status: { in: [...ORDER_BOARD_LANE_STATUSES.FINISHED] },
-    statusChangedAt: { gte: finishedRange.start, lt: finishedRange.end },
-  } satisfies Prisma.OrderWhereInput;
+  const day = await historyDay(context, filters, database);
+  const showSales = day && hasTenantPermission(context, Permission.VIEW_BASIC_REPORTS);
 
   const groupActive = (where: Prisma.OrderWhereInput) =>
     database.order.groupBy({
@@ -891,6 +905,7 @@ async function loadOrderBoardSnapshot(
     activeGroups,
     lateGroups,
     finishedGroups,
+    salesTotal,
     delayed,
     lanePages,
     scheduledRows,
@@ -905,14 +920,19 @@ async function loadOrderBoardSnapshot(
           AND: [...activeWhere.AND, lateOrdersCondition(boardNow)],
         })
       : null,
-    !filters.onlyActive && !filters.delayedOnly && finishedLaneStatuses.length
+    day
       ? database.order.groupBy({
           by: ['status'],
-          where: finishedWhere,
+          where: {
+            ...boardSummaryWhere(context, filters),
+            // Os dois estados sempre: o filtro escolhe a lista, não os números do dia.
+            status: { in: [...ORDER_BOARD_LANE_STATUSES.FINISHED] },
+            statusChangedAt: { gte: day.start, lt: day.end },
+          },
           _count: { _all: true },
-          _sum: { total: true },
         })
       : [],
+    showSales ? sumSaleTotal(database, boardSummaryWhere(context, filters), day) : null,
     filters.delayedOnly && !selectedStatuses
       ? null
       : database.order.count({ where: delayedOperationalWhere(context, filters, boardNow) }),
@@ -921,7 +941,7 @@ async function loadOrderBoardSnapshot(
         if (!boardStatusesForLane(lane, filters).length) return { rows: [], nextCursor: null };
         const pageSize = lane === 'FINISHED' ? ORDER_HISTORY_PAGE_SIZE : ORDER_BOARD_LANE_PAGE_SIZE;
         const rows = await database.order.findMany({
-          ...orderBoardLaneQuery(context, filters, lane, pageSize, { now: boardNow }),
+          ...orderBoardLaneQuery(context, filters, lane, pageSize, { now: boardNow, day }),
           select: { id: true, createdAt: true, statusChangedAt: true },
         });
         return orderBoardLanePage(lane, rows, pageSize);
@@ -994,9 +1014,7 @@ async function loadOrderBoardSnapshot(
           history: {
             completed: finished('DELIVERED')?._count._all ?? 0,
             cancelled: finished('CANCELLED')?._count._all ?? 0,
-            completedTotal: hasTenantPermission(context, Permission.VIEW_BASIC_REPORTS)
-              ? (finished('DELIVERED')?._sum?.total ?? 0)
-              : null,
+            salesTotal,
           },
         }
       : {}),
@@ -1068,16 +1086,22 @@ export async function getOrderBoardLane(
       if (!statuses.length) {
         return { key: input.lane, items: [], total: 0, nextCursor: null };
       }
+      const day = input.lane === 'FINISHED' ? await historyDay(context, input, tx) : null;
       const [rows, total] = await Promise.all([
         tx.order.findMany({
           ...orderBoardLaneQuery(context, input, input.lane, input.pageSize, {
             cursor: input.cursor,
             now: boardNow,
+            day,
           }),
           select: ORDER_BOARD_ITEM_SELECT,
         }),
         tx.order.count({
-          where: orderBoardWhere(context, input, statuses, { lane: input.lane, now: boardNow }),
+          where: orderBoardWhere(context, input, statuses, {
+            lane: input.lane,
+            now: boardNow,
+            day,
+          }),
         }),
       ]);
       const page = orderBoardLanePage(input.lane, rows, input.pageSize);
@@ -1104,7 +1128,7 @@ export async function getOrderQueue(
       selectedStatuses.every((status) => ACTIVE_STATUSES.includes(status));
 
     if (filters.date) {
-      const range = getStoreDayRangeUtc(filters.date, context.timeZone);
+      const range = storeDayWindow(await getStoreSchedule(context), filters.date);
       and.push({ createdAt: { gte: range.start, lt: range.end } });
     } else if (filters.query) {
       and.push({ createdAt: { gte: new Date(Date.now() - MAX_UNDATED_SEARCH_DAYS * 86_400_000) } });
@@ -1714,40 +1738,19 @@ interface DurationMetricsRow {
   averagePreparationMinutes: number | null;
 }
 
+/** Números do dia da loja. As vendas vêm da mesma conta dos Relatórios, do Histórico e da IA. */
 export async function getDailyOrderMetrics(
   context: OrderQueryContext,
-  localDate: string,
+  localDate?: string,
 ): Promise<DailyOrderMetricsDTO> {
   return measured('getDailyOrderMetrics', context, async () => {
-    const range = getStoreDayRangeUtc(localDate, context.timeZone);
     const financialMetricsVisible = hasTenantPermission(context, Permission.VIEW_BASIC_REPORTS);
-    const scope = {
-      tenantId: context.tenantId,
-      storeId: context.storeId,
-      createdAt: { gte: range.start, lt: range.end },
-    } satisfies Prisma.OrderWhereInput;
+    const schedule = await getStoreSchedule(context);
+    const date = localDate ?? businessDate(schedule, new Date());
+    const range = storeDayWindow(schedule, date);
 
-    const [statusGroups, gross, paymentGroups, durations] = await Promise.all([
-      getDb().order.groupBy({
-        by: ['status'],
-        where: scope,
-        _count: { _all: true },
-      }),
-      financialMetricsVisible
-        ? getDb().order.aggregate({
-            where: { ...scope, status: { not: 'CANCELLED' } },
-            _count: { _all: true },
-            _sum: { total: true },
-          })
-        : Promise.resolve(null),
-      financialMetricsVisible
-        ? getDb().order.groupBy({
-            by: ['paymentStatus'],
-            where: { ...scope, status: { not: 'CANCELLED' } },
-            _count: { _all: true },
-            _sum: { total: true },
-          })
-        : Promise.resolve([]),
+    const [sales, durations] = await Promise.all([
+      getSalesOfDay(context, schedule, date),
       getDb().$queryRaw<DurationMetricsRow[]>`
         SELECT
           -- Agendados e PDV não esperam a loja aceitar: ficam fora da média de aceite.
@@ -1762,41 +1765,20 @@ export async function getDailyOrderMetrics(
           AND "createdAt" < ${range.end}
       `,
     ]);
-
-    const countByStatus = new Map(statusGroups.map((group) => [group.status, group._count._all]));
-    const paymentByStatus = new Map(
-      paymentGroups.map((group) => [
-        group.paymentStatus,
-        { count: group._count._all, total: group._sum.total ?? 0 },
-      ]),
-    );
-    const grossSales = gross?._sum.total ?? null;
-    const nonCancelledCount = gross?._count._all ?? 0;
     const duration = durations[0];
+    const money = <T>(value: T) => (financialMetricsVisible ? value : null);
 
     return {
       financialMetricsVisible,
-      orderCount: statusGroups.reduce((total, group) => total + group._count._all, 0),
-      activeCount: ACTIVE_STATUSES.reduce(
-        (total, status) => total + (countByStatus.get(status) ?? 0),
-        0,
-      ),
-      completedCount: countByStatus.get('DELIVERED') ?? 0,
-      cancelledCount: countByStatus.get('CANCELLED') ?? 0,
-      grossSales,
-      paidRevenue: financialMetricsVisible ? (paymentByStatus.get('PAID')?.total ?? 0) : null,
-      pendingRevenue: financialMetricsVisible
-        ? (paymentByStatus.get('PENDING')?.total ?? 0) +
-          (paymentByStatus.get('CUSTOMER_REPORTED_PAID')?.total ?? 0)
-        : null,
-      averageTicket:
-        financialMetricsVisible && grossSales !== null && nonCancelledCount > 0
-          ? Math.round(grossSales / nonCancelledCount)
-          : null,
-      pendingPaymentCount: financialMetricsVisible
-        ? (paymentByStatus.get('PENDING')?.count ?? 0) +
-          (paymentByStatus.get('CUSTOMER_REPORTED_PAID')?.count ?? 0)
-        : null,
+      orderCount: sales.orderCount,
+      activeCount: sales.orderCount - sales.completedCount,
+      completedCount: sales.completedCount,
+      cancelledCount: sales.cancelledCount,
+      grossSales: money(sales.salesCents),
+      paidRevenue: money(sales.salesCents - sales.pendingCents),
+      pendingRevenue: money(sales.pendingCents),
+      averageTicket: money(averageSaleCents(sales)),
+      pendingPaymentCount: money(sales.pendingCount),
       averageAcceptanceMinutes: duration?.averageAcceptanceMinutes ?? null,
       averagePreparationMinutes: duration?.averagePreparationMinutes ?? null,
     };

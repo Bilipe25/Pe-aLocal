@@ -141,11 +141,11 @@ export function DashboardOverview({
         ...(dailyMetrics.financialMetricsVisible
           ? [
               {
-                label: 'Vendas do dia',
+                label: 'Vendas hoje',
                 value: formatCurrency(dailyMetrics.grossSales ?? 0),
               },
               {
-                label: 'Ticket médio',
+                label: 'Média por pedido',
                 value:
                   dailyMetrics.averageTicket === null
                     ? '—'

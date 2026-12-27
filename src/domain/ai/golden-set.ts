@@ -14,11 +14,11 @@ import {
 
 export const GOLDEN_FACTS = [
   'Loja: Lanchonete Exemplo. Hoje é quinta-feira, 17/12/2026.',
-  'Vendas concluídas = pedidos concluídos e pagos. Valores em reais.',
-  'HOJE até agora: 18 pedidos, vendas concluídas R$ 742,50, ticket médio R$ 41,25, 1 cancelado.',
-  'ÚLTIMOS 7 DIAS: 126 pedidos (+12% contra os 7 anteriores), vendas concluídas R$ 5.180,00 (+8%), ticket médio R$ 41,11, 4 cancelados.',
-  'ÚLTIMOS 30 DIAS: 498 pedidos, vendas concluídas R$ 20.340,00, ticket médio R$ 40,84, 15 cancelados.',
-  'Previsão para hoje (quintas-feiras, média das últimas 4 semanas): cerca de 21 pedidos e R$ 860,00 em vendas concluídas. Previsão para amanhã (sextas-feiras, média das últimas 4 semanas): cerca de 29 pedidos e R$ 1.190,00 em vendas concluídas',
+  'Vendas = pedidos feitos no período, pagos ou não, sem cancelados nem devolvidos. O dia da loja inclui a madrugada seguinte. Valores em reais.',
+  'HOJE até agora: 18 pedidos, vendas R$ 742,50, média por pedido R$ 41,25, 1 cancelado.',
+  'ÚLTIMOS 7 DIAS: 126 pedidos (+12% contra os 7 anteriores), vendas R$ 5.180,00 (+8%), média por pedido R$ 41,11, 4 cancelados.',
+  'ÚLTIMOS 30 DIAS: 498 pedidos, vendas R$ 20.340,00, média por pedido R$ 40,84, 15 cancelados.',
+  'Previsão para hoje (quintas-feiras, média das últimas 4 semanas): cerca de 21 pedidos e R$ 860,00 em vendas. Previsão para amanhã (sextas-feiras, média das últimas 4 semanas): cerca de 29 pedidos e R$ 1.190,00 em vendas',
   'Mais vendidos em 30 dias: X-Bacon (212), Coca-Cola Lata (180), Batata Frita Média (151), X-Salada (98)',
   'Avaliações: nota média 4,6 (37 avaliações).',
   'Cardápio: 42 produtos ativos, 9 sem foto, 14 sem descrição, 2 indisponíveis, 6 categorias.',

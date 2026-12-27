@@ -38,13 +38,13 @@ import { toggleStoreStatusAction } from '@/features/stores/actions';
 import { ExtraPrepSheet } from '@/features/stores/components/extra-prep-sheet';
 import { StoreShareCard } from '@/features/stores/components/store-share-card';
 import type { EffectiveStoreAvailability } from '@/features/stores/availability';
+import { businessDate, type StoreSchedule } from '@/features/stores/next-business-day';
 import { panelTransition } from '@/features/stores/panel-hours';
 import { useMinuteClock } from '@/hooks/use-minute-clock';
 import { useOrderRealtime } from '@/hooks/use-order-realtime';
 import { orderPollingInterval } from '@/hooks/use-orders';
 import { runOrderQuery } from '@/features/orders/query-client';
 import { orderQueryKeys } from '@/lib/query/keys/orders';
-import { getStoreLocalDate } from '@/lib/time/store-time';
 import { cn, formatCurrency } from '@/lib/utils';
 import type { ExtraPrepSummaryDto } from '@/types/extra-prep';
 import type { OptionStockSummaryDto } from '@/types/option-stock';
@@ -55,6 +55,8 @@ type Reviews = Awaited<ReturnType<typeof getDashboardReviewSummary>>;
 type SoldOutProduct = { id: string; name: string; version: number };
 type OverviewProps = {
   store: { id: string; name: string; url: string; timeZone: string };
+  /** Horários da loja: a madrugada conta para a noite anterior. */
+  schedule: StoreSchedule;
   initialNow: string;
   authorizationScope: string;
   availability: EffectiveStoreAvailability | null;
@@ -492,8 +494,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 function StatGrid({ data, onRetry }: { data: OverviewProps; onRetry: () => void }) {
   const metrics = data.dailyMetrics;
   if (!data.canViewOrders) return null;
-  // Os cancelados ficam fora: assim Vendas ÷ Pedidos dá a Média.
-  const orders = metrics ? metrics.orderCount - metrics.cancelledCount : 0;
+  const orders = metrics?.orderCount ?? 0;
   return (
     <section className="overview-card" aria-labelledby="overview-today">
       <header className="overview-card-heading">
@@ -515,9 +516,11 @@ function StatGrid({ data, onRetry }: { data: OverviewProps; onRetry: () => void 
                   <dt>Vendas</dt>
                   <dd className="overview-stat-value">{formatCurrency(metrics.grossSales ?? 0)}</dd>
                   <dd className="overview-stat-caption">
-                    {orders > 0
-                      ? 'Pedidos feitos hoje, sem os cancelados'
-                      : 'Os números aparecem com o primeiro pedido.'}
+                    {orders === 0
+                      ? 'Os números aparecem com o primeiro pedido.'
+                      : metrics.pendingRevenue
+                        ? `Falta receber ${formatCurrency(metrics.pendingRevenue)}`
+                        : 'Tudo recebido'}
                   </dd>
                 </div>
                 <Stat label="Pedidos" value={String(orders)} />
@@ -539,7 +542,7 @@ function StatGrid({ data, onRetry }: { data: OverviewProps; onRetry: () => void 
           </dl>
           {data.aiEnabled && orders > 0 && (
             <AiDailySummary
-              key={getStoreLocalDate(new Date(data.initialNow), data.store.timeZone)}
+              key={businessDate(data.schedule, new Date(data.initialNow))}
               overview
               initialSummary={data.savedSummary}
             />
@@ -763,9 +766,9 @@ export function MerchantOverview(initial: OverviewProps) {
   const [selling, setSelling] = useState(false);
   const [restored, setRestored] = useState<SoldOutProduct | null>(null);
   const minute = useMinuteClock();
-  const { id: storeId, timeZone } = initial.store;
-  const initialDate = getStoreLocalDate(new Date(initial.initialNow), timeZone);
-  const localDate = minute ? getStoreLocalDate(new Date(minute), timeZone) : initialDate;
+  const storeId = initial.store.id;
+  const initialDate = businessDate(initial.schedule, new Date(initial.initialNow));
+  const localDate = minute ? businessDate(initial.schedule, new Date(minute)) : initialDate;
   const timeout = useRef<number | null>(null);
   const refreshOrders = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['orders', storeId, 'overview'] });

@@ -1,4 +1,8 @@
-import { getStoreDayRangeUtc, getStoreLocalDate } from '@/lib/time/store-time';
+import {
+  businessDate,
+  businessDayStart,
+  type StoreSchedule,
+} from '@/features/stores/next-business-day';
 import type { ReportSeriesGranularity, ReportsPeriodInput } from '@/types/reports';
 
 const DAY_IN_MS = 86_400_000;
@@ -38,24 +42,41 @@ function formatPeriodLabel(startLocalDate: string, endLocalDate: string): string
   return `${start}–${end}`;
 }
 
+const LAST_WEEKDAY = [
+  'Domingo passado',
+  'Segunda passada',
+  'Terça passada',
+  'Quarta passada',
+  'Quinta passada',
+  'Sexta passada',
+  'Sábado passado',
+] as const;
+
 export interface ResolvedReportPeriod {
   preset: ReportsPeriodInput['preset'];
   label: string;
   comparisonLabel: string;
   startLocalDate: string;
   endLocalDate: string;
+  previousStartLocalDate: string;
+  previousEndLocalDate: string;
   durationDays: number;
   granularity: ReportSeriesGranularity;
   current: { start: Date; end: Date };
   previous: { start: Date; end: Date };
 }
 
+/**
+ * O dia é o de funcionamento da loja, como no Fechamento: a madrugada fica com a noite
+ * anterior. O período anterior volta semanas inteiras e para na mesma hora, então cada dia
+ * é comparado com o mesmo dia da semana e nenhum dia pela metade enfrenta um dia inteiro.
+ */
 export function resolveReportPeriod(
   input: ReportsPeriodInput,
-  timeZone: string,
+  schedule: StoreSchedule,
   now: Date = new Date(),
 ): ResolvedReportPeriod {
-  const today = getStoreLocalDate(now, timeZone);
+  const today = businessDate(schedule, now);
   let startLocalDate: string;
   let endLocalDate: string;
 
@@ -73,52 +94,46 @@ export function resolveReportPeriod(
     throw new RangeError('O período de relatórios deve ter entre 1 e 365 dias.');
   }
 
-  const currentStart = getStoreDayRangeUtc(startLocalDate, timeZone).start;
-  const requestedEnd = getStoreDayRangeUtc(endLocalDate, timeZone).end;
-  const currentEnd = input.preset !== 'CUSTOM' && requestedEnd > now ? now : requestedEnd;
-  const previousEnd = currentStart;
-  const previousStartLocalDate = addLocalDays(startLocalDate, -durationDays);
-  let previousStart = getStoreDayRangeUtc(previousStartLocalDate, timeZone).start;
+  const shiftDays = Math.ceil(durationDays / 7) * 7;
+  const dayStart = (date: string) => businessDayStart(schedule, date);
+  const back = (date: string) => addLocalDays(date, -shiftDays);
+  const start = dayStart(startLocalDate);
+  const fullEnd = dayStart(addLocalDays(endLocalDate, 1));
+  const previousStart = dayStart(back(startLocalDate));
+  const inProgress = now < fullEnd;
 
-  if (input.preset === 'TODAY') {
-    const elapsed = Math.max(0, currentEnd.getTime() - currentStart.getTime());
-    const previousDayEnd = getStoreDayRangeUtc(addLocalDays(startLocalDate, -1), timeZone).end;
-    const matchedEnd = new Date(previousStart.getTime() + elapsed);
-    return {
-      preset: input.preset,
-      label: `Hoje, até ${new Intl.DateTimeFormat('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit' }).format(now)}`,
-      comparisonLabel: 'Mesmo horário de ontem',
-      startLocalDate,
-      endLocalDate,
-      durationDays,
-      granularity: 'HOUR',
-      current: { start: currentStart, end: currentEnd },
-      previous: {
-        start: previousStart,
-        end: matchedEnd < previousDayEnd ? matchedEnd : previousDayEnd,
-      },
-    };
+  let end = fullEnd;
+  let previousEnd = dayStart(addLocalDays(back(endLocalDate), 1));
+  if (inProgress) {
+    end = now > start ? now : start;
+    const elapsedToday = now.getTime() - dayStart(today).getTime();
+    const sameMoment = new Date(dayStart(back(today)).getTime() + elapsedToday);
+    const dayAfter = dayStart(addLocalDays(back(today), 1));
+    const matched = sameMoment < dayAfter ? sameMoment : dayAfter;
+    previousEnd = now > start ? matched : previousStart;
   }
 
-  if (input.preset === 'CUSTOM') {
-    previousStart = getStoreDayRangeUtc(previousStartLocalDate, timeZone).start;
-  } else {
-    const elapsed = Math.max(0, currentEnd.getTime() - currentStart.getTime());
-    previousStart = new Date(previousEnd.getTime() - elapsed);
-  }
+  const previousStartLocalDate = back(startLocalDate);
+  const previousEndLocalDate = back(endLocalDate);
+  const isToday = startLocalDate === today && endLocalDate === today;
+  const previousLabel = isToday
+    ? LAST_WEEKDAY[localDateToUtc(today).getUTCDay()]!
+    : formatPeriodLabel(previousStartLocalDate, previousEndLocalDate);
 
   return {
     preset: input.preset,
-    label: formatPeriodLabel(startLocalDate, endLocalDate),
-    comparisonLabel:
-      input.preset === 'CUSTOM'
-        ? formatPeriodLabel(previousStartLocalDate, addLocalDays(startLocalDate, -1))
-        : 'Mesmo intervalo imediatamente anterior',
+    label:
+      input.preset === 'TODAY'
+        ? `Hoje, até ${new Intl.DateTimeFormat('pt-BR', { timeZone: schedule.timeZone, hour: '2-digit', minute: '2-digit' }).format(now)}`
+        : formatPeriodLabel(startLocalDate, endLocalDate),
+    comparisonLabel: inProgress ? `${previousLabel}, até a mesma hora` : previousLabel,
     startLocalDate,
     endLocalDate,
+    previousStartLocalDate,
+    previousEndLocalDate,
     durationDays,
     granularity: durationDays === 1 ? 'HOUR' : durationDays <= 14 ? 'DAY' : 'WEEK',
-    current: { start: currentStart, end: currentEnd },
+    current: { start, end },
     previous: { start: previousStart, end: previousEnd },
   };
 }

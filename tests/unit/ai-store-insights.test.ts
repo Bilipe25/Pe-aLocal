@@ -26,15 +26,17 @@ function report(overrides: Partial<StoreFactsReport> = {}): StoreFactsReport {
       granularity: 'DAY',
     },
     summary: {
-      completedValueCents: 123450,
-      operationalOrders: 30,
-      completedPaidOrders: 28,
+      salesCents: 123450,
+      orderCount: 30,
       averageTicketCents: 4409,
       cancelledOrders: 2,
       cancelledRatePercent: 6.7,
+      pendingCents: 2880,
+      refundedOrders: 0,
+      refundedCents: 0,
       comparisons: {
-        completedValue: up,
-        operationalOrders: up,
+        sales: up,
+        orderCount: up,
         averageTicket: none,
         cancelledOrders: none,
       },
@@ -45,7 +47,7 @@ function report(overrides: Partial<StoreFactsReport> = {}): StoreFactsReport {
         label: '16/12',
         fullLabel: 'ter, 16/12',
         orderCount: 5,
-        completedValueCents: 20000,
+        salesCents: 20000,
       },
     ],
     products: {
@@ -93,7 +95,7 @@ function report(overrides: Partial<StoreFactsReport> = {}): StoreFactsReport {
         label: 'Entrega',
         orderCount: 20,
         sharePercent: 66.7,
-        completedPaidOrders: 19,
+        salesCents: 96000,
         averageTicketCents: 4800,
         cancelledOrders: 1,
         cancelledRatePercent: 5,
@@ -149,7 +151,7 @@ describe('ficha da loja para a IA', () => {
   it('só resume quando houve pedidos na semana', () => {
     expect(hasActivityToSummarize(facts())).toBe(true);
     const empty = report();
-    empty.summary = { ...empty.summary, operationalOrders: 0 };
+    empty.summary = { ...empty.summary, orderCount: 0 };
     expect(hasActivityToSummarize(facts({ last7: empty }))).toBe(false);
   });
 });
@@ -187,9 +189,11 @@ describe('prompts do resumo e do chat', () => {
     ).toBe('Resumo\n**Vendas** subiram.\n\n- item um\n- item dois');
   });
 
-  it('o resumo do dia pede as três linhas com rótulo', () => {
+  it('o resumo do dia pede só os comentários: os números são do sistema', () => {
     const content = buildDailySummaryPrompt('FICHA').messages[0]!.content;
-    expect(content).toContain('- **Movimento:**');
+    expect(content).not.toContain('Movimento');
+    expect(content).toContain('- **Destaque:**');
+    expect(content).toContain('Não escreva quantidades, valores nem porcentagens');
     expect(content).toContain('- **Para hoje:**');
   });
 });

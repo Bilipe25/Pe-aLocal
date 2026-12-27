@@ -151,10 +151,13 @@ export function closedDayRows(day: ClosedDayDto) {
     });
   }
   return {
-    total: sales.totalCents,
-    forms: MONEY_FORMS.map((form) => ({ label: FORM_LABEL[form], cents: sales.forms[form] })),
+    /** Nulo para quem não vê as vendas da loja. */
+    total: day.salesHidden ? null : sales.totalCents,
+    forms: day.salesHidden
+      ? []
+      : MONEY_FORMS.map((form) => ({ label: FORM_LABEL[form], cents: sales.forms[form] })),
     cash,
-    details,
+    details: day.salesHidden ? [] : details,
     pending: pendingLabels(summary.pending),
   };
 }
@@ -171,13 +174,16 @@ export function summaryMessage(storeName: string, day: ClosedDayDto) {
     `*Fechamento de ${dayLabel(day.date)}*`,
     storeName,
     '',
-    `*Total vendido: ${formatCurrency(total)}*`,
-    ...forms.map((form) => `${form.label}: ${formatCurrency(form.cents)}`),
-    plural(orderCount, 'pedido', 'pedidos'),
-    '',
+    ...(total === null
+      ? []
+      : [
+          `*Total recebido: ${formatCurrency(total)}*`,
+          ...forms.map((form) => `${form.label}: ${formatCurrency(form.cents)}`),
+          plural(orderCount, 'pedido', 'pedidos'),
+          '',
+        ]),
     ...cash.map((row) => `${row.label}: ${row.value}`),
-    '',
-    ...details.map((row) => `${row.label}: ${row.value}`),
+    ...(details.length ? ['', ...details.map((row) => `${row.label}: ${row.value}`)] : []),
     ...(pending.length ? ['', `Ficou pendente: ${pending.join(', ')}`] : []),
     ...(day.note ? ['', `Explicação: ${day.note}`] : []),
     ...(day.corrected ? ['', 'Valores com os ajustes feitos depois de fechar.'] : []),

@@ -164,7 +164,8 @@ export const orderInternalNotesInputSchema = orderDetailsInputSchema.extend({
 
 export const dailyMetricsInputSchema = z
   .object({
-    localDate: localDateSchema,
+    /** Sem a data, vale o dia da loja em curso. */
+    localDate: localDateSchema.optional(),
   })
   .strict();
 

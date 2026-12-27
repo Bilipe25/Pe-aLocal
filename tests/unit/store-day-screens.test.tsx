@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { hideClosedDaySales, hideListSales, hideViewSales } from '@/domain/store-day/visibility';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -337,6 +338,55 @@ describe('Fechamento', () => {
   });
 });
 
+describe('Gerente sem acesso às vendas', () => {
+  // O total de R$ 1.842,50, as formas e os cancelados não podem chegar ao aparelho.
+  const SECRET = /1\.842|184250|812,00|81200|486,10|48610|87,00/;
+
+  it('o servidor apaga os totais e deixa a conta do caixa', () => {
+    const hidden = hideViewSales(view());
+    expect(JSON.stringify(hidden)).not.toMatch(/184250|81200|48610/);
+    expect(hidden.summary.drawer).toEqual(summary.drawer);
+    const day = hideClosedDaySales({
+      ...closed,
+      corrected: { sales: summary.sales, countedCents: 660_00, check: closed.check },
+    });
+    expect(JSON.stringify(day)).not.toMatch(/184250|81200|48610/);
+    expect(day.countedCents).toBe(660_00);
+    expect(
+      hideListSales([
+        {
+          date: '2026-12-26',
+          status: 'CLOSED',
+          totalCents: 1,
+          check: closed.check,
+          adjusted: false,
+        },
+      ])[0],
+    ).toMatchObject({ totalCents: null, check: closed.check });
+  });
+
+  it('vê o que falta e fecha o caixa, sem o total nem zeros no lugar', () => {
+    const initial = hideViewSales(view());
+    mocks.view.mockResolvedValue({ success: true, data: initial });
+    show(<ClosingOverview storeId="loja" initial={initial} />);
+    expect(screen.getByRole('region', { name: 'Para fechar o dia' })).toBeVisible();
+    expect(screen.queryByText('Total recebido')).toBeNull();
+    expect(screen.queryByText(/Nenhum pagamento confirmado/)).toBeNull();
+    expect(document.body.textContent).not.toMatch(SECRET);
+  });
+
+  it('no dia fechado e no texto do WhatsApp fica só o caixa', () => {
+    const day = hideClosedDaySales(closed);
+    show(<ClosedDay storeId="loja" storeName="Burger do Zé" day={day} stillOpen={null} />);
+    expect(screen.getByText('Faltaram R$ 4,40')).toBeVisible();
+    expect(screen.queryByText('Total recebido')).toBeNull();
+    expect(document.body.textContent).not.toMatch(SECRET);
+    const text = summaryMessage('Burger do Zé', day);
+    expect(text).toContain('Dinheiro no caixa: R$ 660,00');
+    expect(text).not.toMatch(/Total|pedidos|Cancelados/);
+  });
+});
+
 describe('Retirada ou entrada', () => {
   it('repetir depois de uma queda usa o mesmo número e não mostra nenhum total', async () => {
     const onOpenChange = vi.fn();
@@ -405,7 +455,7 @@ describe('Dia fechado', () => {
       "*Fechamento de sáb, 26 de dez*
       Burger do Zé
 
-      *Total vendido: R$ 1.842,50*
+      *Total recebido: R$ 1.842,50*
       Pix: R$ 812,00
       Cartão: R$ 486,10
       Dinheiro: R$ 544,40

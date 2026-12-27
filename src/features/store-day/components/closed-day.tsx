@@ -90,24 +90,28 @@ export function ClosedDay({
       />
       {stillOpen ? <StillOpen storeId={storeId} version={stillOpen.configurationVersion} /> : null}
 
-      <section
-        aria-label="Total vendido"
-        className="bg-garrafa-900 rounded-2xl px-4 py-4 text-white"
-      >
-        <p className="text-sm">{day.corrected ? 'Total vendido, corrigido' : 'Total vendido'}</p>
-        <p className="mt-0.5 text-4xl font-bold tracking-tight">{formatCurrency(total)}</p>
-        <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(5.75rem,1fr))] gap-2">
-          {forms.map((form) => (
-            <div
-              key={form.label}
-              className="rounded-xl border border-white/15 bg-white/10 px-2 py-2.5"
-            >
-              <dt className="text-sm">{form.label}</dt>
-              <dd className="font-semibold">{formatCurrency(form.cents)}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
+      {total === null ? null : (
+        <section
+          aria-label="Total recebido"
+          className="bg-garrafa-900 rounded-2xl px-4 py-4 text-white"
+        >
+          <p className="text-sm">
+            {day.corrected ? 'Total recebido, corrigido' : 'Total recebido'}
+          </p>
+          <p className="mt-0.5 text-4xl font-bold tracking-tight">{formatCurrency(total)}</p>
+          <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(5.75rem,1fr))] gap-2">
+            {forms.map((form) => (
+              <div
+                key={form.label}
+                className="rounded-xl border border-white/15 bg-white/10 px-2 py-2.5"
+              >
+                <dt className="text-sm">{form.label}</dt>
+                <dd className="font-semibold">{formatCurrency(form.cents)}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
 
       <Card label="Caixa e entregadores">
         {cash.map((row) => (
@@ -125,11 +129,13 @@ export function ClosedDay({
         ))}
       </Card>
       {day.note ? <Notice tone="neutral">Explicação: {day.note}</Notice> : null}
-      <Card label="Taxas, descontos e cancelados">
-        {details.map((row) => (
-          <MoneyRow key={row.label} {...row} />
-        ))}
-      </Card>
+      {details.length ? (
+        <Card label="Taxas, descontos e cancelados">
+          {details.map((row) => (
+            <MoneyRow key={row.label} {...row} />
+          ))}
+        </Card>
+      ) : null}
       {pending.length ? <Notice>Ficou pendente ao fechar: {pending.join(', ')}.</Notice> : null}
 
       <div className="grid grid-cols-2 gap-3">
@@ -164,14 +170,16 @@ export function ClosedDay({
         {day.corrected ? (
           <>
             <MoneyRow
-              label="Total ao fechar"
-              value={formatCurrency(summary.sales.totalCents)}
+              label={day.salesHidden ? 'Contado ao fechar' : 'Total ao fechar'}
+              value={formatCurrency(day.salesHidden ? day.countedCents : summary.sales.totalCents)}
               hint={`Contado ${formatCurrency(day.countedCents)} · ${checkLabel(day.check, true)}`}
             />
             <MoneyRow
               strong
-              label="Total corrigido"
-              value={formatCurrency(day.corrected.sales.totalCents)}
+              label={day.salesHidden ? 'Contado corrigido' : 'Total corrigido'}
+              value={formatCurrency(
+                day.salesHidden ? day.corrected.countedCents : day.corrected.sales.totalCents,
+              )}
               hint={`Contado ${formatCurrency(day.corrected.countedCents)} · ${checkLabel(day.corrected.check, true)}`}
             />
           </>

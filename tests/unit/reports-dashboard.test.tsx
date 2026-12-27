@@ -34,19 +34,21 @@ function reportData(overrides: Partial<AdvancedReportsDTO> = {}): AdvancedReport
       granularity: 'DAY',
     },
     summary: {
-      completedValueCents: 842050,
-      operationalOrders: 186,
-      completedPaidOrders: 172,
+      salesCents: 842050,
+      orderCount: 186,
       averageTicketCents: 4896,
       cancelledOrders: 7,
       cancelledRatePercent: 3.8,
+      pendingCents: 2880,
+      refundedOrders: 1,
+      refundedCents: 2890,
       comparisons: {
-        completedValue: {
+        sales: {
           direction: 'UP',
           changePercent: 12,
           label: '12% acima do intervalo anterior',
         },
-        operationalOrders: {
+        orderCount: {
           direction: 'UP',
           changePercent: 8,
           label: '8% acima do intervalo anterior',
@@ -75,21 +77,21 @@ function reportData(overrides: Partial<AdvancedReportsDTO> = {}): AdvancedReport
         label: 'qua',
         fullLabel: 'quarta-feira, 12 de agosto',
         orderCount: 22,
-        completedValueCents: 98200,
+        salesCents: 98200,
       },
       {
         key: '2026-08-13',
         label: 'qui',
         fullLabel: 'quinta-feira, 13 de agosto',
         orderCount: 31,
-        completedValueCents: 147500,
+        salesCents: 147500,
       },
       {
         key: '2026-08-14',
         label: 'sex',
         fullLabel: 'sexta-feira, 14 de agosto',
         orderCount: 42,
-        completedValueCents: 191300,
+        salesCents: 191300,
       },
     ],
     products: {
@@ -155,7 +157,7 @@ function reportData(overrides: Partial<AdvancedReportsDTO> = {}): AdvancedReport
         label: 'Entrega',
         orderCount: 121,
         sharePercent: 65.1,
-        completedPaidOrders: 110,
+        salesCents: 570000,
         averageTicketCents: 5182,
         cancelledOrders: 5,
         cancelledRatePercent: 4.1,
@@ -165,7 +167,7 @@ function reportData(overrides: Partial<AdvancedReportsDTO> = {}): AdvancedReport
         label: 'Retirada',
         orderCount: 65,
         sharePercent: 34.9,
-        completedPaidOrders: 62,
+        salesCents: 272050,
         averageTicketCents: 4388,
         cancelledOrders: 2,
         cancelledRatePercent: 3.1,
@@ -219,7 +221,7 @@ describe('interface dos relatórios avançados V2', () => {
     expect(screen.getByRole('heading', { name: 'O que mudou na sua loja' })).toBeInTheDocument();
     expect(screen.getByText('R$ 8.420,50')).toBeInTheDocument();
     expect(screen.getByText('R$ 48,96')).toBeInTheDocument();
-    expect(screen.getByText('3,8% dos pedidos')).toBeInTheDocument();
+    expect(screen.getByText(/^3,8% dos pedidos · 1 devolvido \(R\$\s28,90\)$/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Destaques do período' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Tendência e produtos' })).toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Pedidos por intervalo' })).toBeInTheDocument();
@@ -241,7 +243,7 @@ describe('interface dos relatórios avançados V2', () => {
         timeZone: 'America/Fortaleza',
         granularity: 'HOUR',
       },
-      summary: { ...reportData().summary, operationalOrders: 24 },
+      summary: { ...reportData().summary, orderCount: 24 },
     });
     mocks.getAdvancedReportsAction.mockResolvedValue({ success: true, data: today });
     render(<ReportsDashboard initialData={reportData()} />);
@@ -259,9 +261,8 @@ describe('interface dos relatórios avançados V2', () => {
     const empty = reportData({
       summary: {
         ...reportData().summary,
-        operationalOrders: 0,
-        completedPaidOrders: 0,
-        completedValueCents: 0,
+        orderCount: 0,
+        salesCents: 0,
         averageTicketCents: 0,
         cancelledOrders: 0,
         cancelledRatePercent: 0,
@@ -285,6 +286,25 @@ describe('interface dos relatórios avançados V2', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível atualizar agora.'),
     );
     expect(screen.getByRole('button', { name: 'Tentar novamente' })).toHaveClass('min-h-11');
+  });
+
+  it('sem internet avisa e mantém os números que já estavam na tela', async () => {
+    mocks.getAdvancedReportsAction.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(<ReportsDashboard initialData={reportData()} />);
+    fireEvent.click(screen.getByRole('button', { name: '30 dias' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Sem resposta do servidor. Confira a internet e tente de novo. Os dados anteriores continuam visíveis.',
+      ),
+    );
+    expect(screen.getByRole('heading', { name: 'Vendas' }).parentElement).toHaveTextContent(
+      /R\$\s8\.420,50.*Falta receber R\$\s28,80/,
+    );
+
+    mocks.getAdvancedReportsAction.mockResolvedValueOnce({ success: true, data: reportData() });
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(mocks.getAdvancedReportsAction).toHaveBeenLastCalledWith({ preset: 'LAST_30_DAYS' });
   });
 
   it('explica por que não há destaques quando a amostra é insuficiente', () => {

@@ -3,8 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import type { z } from 'zod';
 
+import { hideClosedDaySales, hideViewSales } from '@/domain/store-day/visibility';
 import { actionError, actionSuccess, ValidationError, type ActionResult } from '@/server/errors';
-import { Permission } from '@/server/permissions';
+import { hasTenantPermission, Permission } from '@/server/permissions';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
 import type { DayActor } from '@/server/services/store-day-context';
 import { setDayClosingEnabled } from '@/server/services/store-day-settings.service';
@@ -27,7 +28,7 @@ async function run<T extends { storeId: string }, R>(
   permission: Permission,
   schema: z.ZodType<T>,
   input: unknown,
-  operation: (actor: DayActor, data: T) => Promise<R>,
+  operation: (actor: DayActor, data: T, seesSales: boolean) => Promise<R>,
 ): Promise<ActionResult<R>> {
   try {
     const parsed = schema.safeParse(input);
@@ -36,21 +37,34 @@ async function run<T extends { storeId: string }, R>(
     }
     const { session, store } = await requireActiveStoreContext(permission, parsed.data.storeId);
     const actor = { tenantId: session.tenantId, storeId: store.id, userId: session.userId };
-    return actionSuccess(await operation(actor, parsed.data));
+    const seesSales = hasTenantPermission(session, Permission.VIEW_BASIC_REPORTS);
+    return actionSuccess(await operation(actor, parsed.data, seesSales));
   } catch (error) {
     return actionError(error);
   }
 }
 
 export async function getStoreDayAction(input: unknown): Promise<ActionResult<StoreDayView>> {
-  return run(Permission.CLOSE_STORE_DAY, schemas.viewSchema, input, (actor, { date }) =>
-    storeDay.getStoreDayView(actor, date),
+  return run(
+    Permission.CLOSE_STORE_DAY,
+    schemas.viewSchema,
+    input,
+    async (actor, { date }, seesSales) => {
+      const view = await storeDay.getStoreDayView(actor, date);
+      return seesSales ? view : hideViewSales(view);
+    },
   );
 }
 
 export async function getClosedDayAction(input: unknown): Promise<ActionResult<ClosedDayDto>> {
-  return run(Permission.CLOSE_STORE_DAY, schemas.daySchema, input, (actor, { date }) =>
-    storeDay.getClosedDay(actor, date),
+  return run(
+    Permission.CLOSE_STORE_DAY,
+    schemas.daySchema,
+    input,
+    async (actor, { date }, seesSales) => {
+      const day = await storeDay.getClosedDay(actor, date);
+      return seesSales ? day : hideClosedDaySales(day);
+    },
   );
 }
 
@@ -74,17 +88,23 @@ export async function undoCashMovementAction(input: unknown): Promise<ActionResu
 }
 
 export async function closeStoreDayAction(input: unknown): Promise<ActionResult<CloseDayResult>> {
-  const result = await run(Permission.CLOSE_STORE_DAY, schemas.closeSchema, input, (actor, data) =>
-    storeDay.closeStoreDay(actor, data).then(async (closed) => {
-      if (closed.status !== 'CHANGED') {
-        const { tenantId, storeId } = actor;
-        await notifyAfterCommit(async (db) => {
-          const notice = await storeDay.getStoreDayNotice({ tenantId, storeId });
-          return syncClosingNotifications(db, { tenantId, storeId }, notice?.forgotten ?? []);
-        });
-      }
-      return closed;
-    }),
+  const result = await run(
+    Permission.CLOSE_STORE_DAY,
+    schemas.closeSchema,
+    input,
+    (actor, data, seesSales) =>
+      storeDay.closeStoreDay(actor, data).then(async (closed) => {
+        if (closed.status !== 'CHANGED') {
+          const { tenantId, storeId } = actor;
+          await notifyAfterCommit(async (db) => {
+            const notice = await storeDay.getStoreDayNotice({ tenantId, storeId });
+            return syncClosingNotifications(db, { tenantId, storeId }, notice?.forgotten ?? []);
+          });
+        } else if (!seesSales) {
+          return { ...closed, view: hideViewSales(closed.view) };
+        }
+        return closed;
+      }),
   );
   if (result.success && result.data.status !== 'CHANGED') revalidatePath('/dashboard');
   return result;

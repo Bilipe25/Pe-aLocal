@@ -45,7 +45,7 @@ export async function getStoreAlerts(
       unavailable,
       movements: last7?.products.movements ?? [],
       today: {
-        operationalOrders: today.summary.operationalOrders,
+        orderCount: today.summary.orderCount,
         cancelledOrders: today.summary.cancelledOrders,
         cancelledRatePercent: today.summary.cancelledRatePercent,
       },

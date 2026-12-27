@@ -32,7 +32,12 @@ import { useOrderRealtime } from '@/hooks/use-order-realtime';
 import { collectOrderSignals, type IncomingOrderSignal } from '@/lib/orders/order-notifications';
 import { invalidateOperationalOrderData } from '@/lib/query/invalidation';
 import { isOrderVersionOnBoard } from '@/lib/query/order-cache';
-import { getNextStoreMidnight, getStoreLocalDate } from '@/lib/time/store-time';
+import { addLocalDays } from '@/features/stores/availability';
+import {
+  businessDate,
+  businessDayStart,
+  type StoreSchedule,
+} from '@/features/stores/next-business-day';
 import { cn } from '@/lib/utils';
 import { runOrderQuery } from '@/features/orders/query-client';
 import {
@@ -315,7 +320,7 @@ function uniqueOrders(first: OrderQueueItemDTO[], extra: OrderQueueItemDTO[]) {
 
 export function OrdersPanel({
   storeId,
-  timeZone,
+  schedule,
   initialLocalDate,
   authorizationScope,
   notificationBaseline,
@@ -323,7 +328,7 @@ export function OrdersPanel({
 }: {
   storeId: string;
   storeName: string;
-  timeZone: string;
+  schedule: StoreSchedule;
   initialLocalDate: string;
   authorizationScope: string;
   notificationBaseline: OrderNotificationSignalsDTO;
@@ -339,6 +344,7 @@ export function OrdersPanel({
     () => filtersFromUrl(new URLSearchParams(searchParams.toString()), initialLocalDate),
     [initialLocalDate, searchParams],
   );
+  const { timeZone } = schedule;
   const [localDate, setLocalDate] = useState(initialLocalDate);
   const [filterState, setFilterState] = useState(() => ({
     filters: initialFilters,
@@ -577,26 +583,29 @@ export function OrdersPanel({
 
   useEffect(() => {
     let timeout: number;
-    const scheduleMidnight = () => {
+    const scheduleNextDay = () => {
       const currentDate = new Date();
-      const nextMidnight = getNextStoreMidnight(currentDate, timeZone);
+      const nextDay = businessDayStart(
+        schedule,
+        addLocalDays(businessDate(schedule, currentDate), 1),
+      );
       timeout = window.setTimeout(
         () => {
-          const nextLocalDate = getStoreLocalDate(new Date(), timeZone);
+          const nextLocalDate = businessDate(schedule, new Date());
           setLocalDate((previous) => {
             updateFilters((current) =>
               current.localDate === previous ? { ...current, localDate: nextLocalDate } : current,
             );
             return nextLocalDate;
           });
-          scheduleMidnight();
+          scheduleNextDay();
         },
-        Math.max(1_000, nextMidnight.getTime() - currentDate.getTime() + 1_000),
+        Math.max(1_000, nextDay.getTime() - currentDate.getTime() + 1_000),
       );
     };
-    scheduleMidnight();
+    scheduleNextDay();
     return () => window.clearTimeout(timeout);
-  }, [timeZone, updateFilters]);
+  }, [schedule, updateFilters]);
 
   useEffect(
     () => () => {

@@ -35,7 +35,7 @@ const baseInput = {
       label: 'Entrega',
       orderCount: 70,
       sharePercent: 70,
-      completedPaidOrders: 65,
+      salesCents: 350000,
       averageTicketCents: 5000,
       cancelledOrders: 3,
       cancelledRatePercent: 4.3,

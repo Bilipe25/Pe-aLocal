@@ -31,6 +31,7 @@ const openData: ComponentProps<typeof MerchantOverview> = {
     url: 'https://pedidolocal.test/burger-do-ze',
     timeZone: 'America/Fortaleza',
   },
+  schedule: { timeZone: 'America/Fortaleza', openingHours: [], scheduleExceptions: [] },
   initialNow: new Date().toISOString(),
   authorizationScope: 'owner:OWNER',
   availability: {
@@ -164,17 +165,18 @@ describe('visão geral operacional', () => {
     expect(screen.getByText('Gabriel · pedido #68')).toBeInTheDocument();
   });
 
-  it('Hoje conta só os não cancelados e só oferece o resumo quando há pedido', () => {
+  it('Hoje mostra as vendas com o que falta receber e só oferece o resumo quando há pedido', () => {
     const metrics = {
       ...openData.dailyMetrics!,
-      orderCount: 5,
+      orderCount: 4,
       cancelledCount: 1,
       grossSales: 12000,
+      pendingRevenue: 2880,
       averageTicket: 3000,
     };
     const { unmount } = mount({ dailyMetrics: metrics });
     expect(screen.getByText('Pedidos', { selector: 'dt' }).nextSibling).toHaveTextContent('4');
-    expect(screen.getByText('Pedidos feitos hoje, sem os cancelados')).toBeInTheDocument();
+    expect(screen.getByText(/^Falta receber R\$\s28,80$/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Resumir' })).toBeInTheDocument();
     unmount();
     mount();

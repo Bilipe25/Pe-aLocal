@@ -127,8 +127,8 @@ export interface OrderBoardFilterCountsDTO {
 export interface OrderHistorySummaryDTO {
   completed: number;
   cancelled: number;
-  /** Soma só dos concluídos, em centavos; null para quem não vê relatórios. */
-  completedTotal: number | null;
+  /** Vendas do dia, em centavos, como na Visão geral; null para quem não vê relatórios. */
+  salesTotal: number | null;
 }
 
 /** Pedidos abertos há mais de 24 h. */
@@ -375,6 +375,7 @@ export interface OrderDetailsDTO {
 
 export interface DailyOrderMetricsDTO {
   financialMetricsVisible: boolean;
+  /** Pedidos que formam as vendas: sem cancelados, devolvidos e Pix online não pago. */
   orderCount: number;
   activeCount: number;
   completedCount: number;

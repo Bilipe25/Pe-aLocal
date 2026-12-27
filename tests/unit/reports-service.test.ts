@@ -1,25 +1,48 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { NO_SALES, type StoreSales } from '@/domain/reports/store-sales';
+import type { StoreSchedule } from '@/features/stores/next-business-day';
 import { getAdvancedReports, getPartialReports } from '@/server/services/reports.service';
 
 const mocks = vi.hoisted(() => ({
-  getReportsSummary: vi.fn(),
-  getReportsSeries: vi.fn(),
+  getReportsHourSeries: vi.fn(),
   getReportsProductTrends: vi.fn(),
   getReportsHourDistribution: vi.fn(),
-  getReportsWeekdayDistribution: vi.fn(),
   getReportsDurations: vi.fn(),
   getReportsDurationsByHour: vi.fn(),
   getReportsModalities: vi.fn(),
   getReportsSlaCounts: vi.fn(),
 }));
 
+const salesMocks = vi.hoisted(() => ({ querySales: vi.fn(), firstOrderAt: vi.fn() }));
+
 vi.mock('@/server/repositories/reports.repository', () => mocks);
+vi.mock('@/server/repositories/store-sales.repository', () => salesMocks);
 vi.mock('next/cache', () => ({
   unstable_cache: <T extends (...args: never[]) => unknown>(fn: T) => fn,
 }));
 
+const schedule: StoreSchedule = {
+  timeZone: 'America/Fortaleza',
+  openingHours: [],
+  scheduleExceptions: [],
+};
+const sales = (orderCount: number, salesCents: number, more: Partial<StoreSales> = {}) => ({
+  ...NO_SALES,
+  orderCount,
+  salesCents,
+  ...more,
+});
+/** Primeiro os dias do período atual (0 = primeiro dia), depois o anterior inteiro. */
+function mockSales(days: Array<[number, StoreSales]>, previous: StoreSales) {
+  salesMocks.querySales
+    .mockReset()
+    .mockResolvedValueOnce(new Map(days))
+    .mockResolvedValueOnce(new Map([[0, previous]]));
+}
+
 const context = {
+  schedule,
   tenantId: 'tenant-a',
   storeId: 'store-a',
   timeZone: 'America/Fortaleza',
@@ -29,23 +52,14 @@ const context = {
 describe('serviço agregado de relatórios V2', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.getReportsSummary
-      .mockResolvedValueOnce({
-        operationalOrders: 186,
-        cancelledOrders: 7,
-        completedPaidOrders: 172,
-        completedValueCents: BigInt(842050),
-      })
-      .mockResolvedValueOnce({
-        operationalOrders: 160,
-        cancelledOrders: 8,
-        completedPaidOrders: 150,
-        completedValueCents: BigInt(720000),
-      });
-    mocks.getReportsSeries.mockResolvedValue([
-      { key: '2026-08-12', orderCount: 22, completedValueCents: BigInt(98200) },
-      { key: '2026-08-13', orderCount: 31, completedValueCents: BigInt(147500) },
-    ]);
+    mockSales(
+      [
+        [0, sales(22, 98200)],
+        [1, sales(164, 743850, { cancelledCount: 7, pendingCount: 2, pendingCents: 9000 })],
+      ],
+      sales(160, 720000, { cancelledCount: 8 }),
+    );
+    salesMocks.firstOrderAt.mockReset().mockResolvedValue(new Date('2026-01-10T15:00:00.000Z'));
     mocks.getReportsProductTrends.mockResolvedValue([
       {
         productId: 'product-a',
@@ -66,7 +80,6 @@ describe('serviço agregado de relatórios V2', () => {
       { hour: 20, orderCount: 22 },
       { hour: 21, orderCount: 10 },
     ]);
-    mocks.getReportsWeekdayDistribution.mockResolvedValue([]);
     mocks.getReportsDurations
       .mockResolvedValueOnce({
         averageAcceptanceSeconds: 132,
@@ -101,15 +114,13 @@ describe('serviço agregado de relatórios V2', () => {
         modality: 'DELIVERY',
         orderCount: 121,
         cancelledOrders: 5,
-        completedPaidOrders: 110,
-        completedValueCents: BigInt(570000),
+        salesCents: BigInt(570000),
       },
       {
         modality: 'PICKUP',
         orderCount: 65,
         cancelledOrders: 2,
-        completedPaidOrders: 62,
-        completedValueCents: BigInt(272050),
+        salesCents: BigInt(272050),
       },
     ]);
     mocks.getReportsSlaCounts
@@ -125,12 +136,12 @@ describe('serviço agregado de relatórios V2', () => {
     );
 
     expect(result.summary).toMatchObject({
-      completedValueCents: 842050,
-      operationalOrders: 186,
-      completedPaidOrders: 172,
-      averageTicketCents: 4896,
+      salesCents: 842050,
+      orderCount: 186,
+      averageTicketCents: 4527,
+      pendingCents: 9000,
       cancelledOrders: 7,
-      cancelledRatePercent: 3.8,
+      cancelledRatePercent: 3.6,
     });
     expect(result.trend).toMatchObject({ direction: 'GROWING', sampleSize: 186 });
     expect(result.products.top[0]).toEqual({
@@ -151,8 +162,9 @@ describe('serviço agregado de relatórios V2', () => {
       modality: 'DELIVERY',
       orderCount: 121,
       sharePercent: 65.1,
-      averageTicketCents: 5182,
-      cancelledRatePercent: 4.1,
+      salesCents: 570000,
+      averageTicketCents: 4711,
+      cancelledRatePercent: 4,
     });
     expect(result.series).toHaveLength(7);
     expect(result.series[2]).toMatchObject({ key: '2026-08-14', orderCount: 0 });
@@ -160,20 +172,7 @@ describe('serviço agregado de relatórios V2', () => {
   });
 
   it('omite SLA desligado e não cria conclusões com amostra menor que cinco', async () => {
-    mocks.getReportsSummary.mockReset();
-    mocks.getReportsSummary
-      .mockResolvedValueOnce({
-        operationalOrders: 4,
-        cancelledOrders: 0,
-        completedPaidOrders: 3,
-        completedValueCents: BigInt(12000),
-      })
-      .mockResolvedValueOnce({
-        operationalOrders: 2,
-        cancelledOrders: 0,
-        completedPaidOrders: 2,
-        completedValueCents: BigInt(8000),
-      });
+    mockSales([[0, sales(4, 12000)]], sales(2, 8000));
 
     const result = await getAdvancedReports(
       { ...context, operationalSlaEnabled: false },
@@ -225,20 +224,7 @@ describe('serviço agregado de relatórios V2', () => {
   });
 
   it('mantém tendência e durações estáveis quando a mudança é apenas ruído', async () => {
-    mocks.getReportsSummary.mockReset();
-    mocks.getReportsSummary
-      .mockResolvedValueOnce({
-        operationalOrders: 100,
-        cancelledOrders: 3,
-        completedPaidOrders: 90,
-        completedValueCents: BigInt(450000),
-      })
-      .mockResolvedValueOnce({
-        operationalOrders: 98,
-        cancelledOrders: 3,
-        completedPaidOrders: 88,
-        completedValueCents: BigInt(440000),
-      });
+    mockSales([[0, sales(100, 450000)]], sales(98, 440000));
     mocks.getReportsProductTrends.mockReset().mockResolvedValue([
       {
         productId: 'stable',
@@ -266,15 +252,13 @@ describe('serviço agregado de relatórios V2', () => {
         modality: 'DELIVERY',
         orderCount: 60,
         cancelledOrders: 2,
-        completedPaidOrders: 54,
-        completedValueCents: BigInt(270000),
+        salesCents: BigInt(270000),
       },
       {
         modality: 'PICKUP',
         orderCount: 40,
         cancelledOrders: 1,
-        completedPaidOrders: 36,
-        completedValueCents: BigInt(180000),
+        salesCents: BigInt(180000),
       },
     ]);
 
@@ -329,10 +313,6 @@ describe('serviço agregado de relatórios V2', () => {
       { hour: 19, orderCount: 10 },
       { hour: 20, orderCount: 10 },
     ]);
-    mocks.getReportsWeekdayDistribution.mockReset().mockResolvedValue([
-      { weekday: 6, orderCount: 40 },
-      { weekday: 5, orderCount: 35 },
-    ]);
 
     const short = await getAdvancedReports(
       context,
@@ -341,21 +321,17 @@ describe('serviço agregado de relatórios V2', () => {
     );
     expect(short.hours.peak?.label).toBe('18h–20h');
     expect(short.hours.strongestWeekday).toBeNull();
-    expect(mocks.getReportsWeekdayDistribution).not.toHaveBeenCalled();
 
-    mocks.getReportsSummary
-      .mockResolvedValueOnce({
-        operationalOrders: 186,
-        cancelledOrders: 7,
-        completedPaidOrders: 172,
-        completedValueCents: BigInt(842050),
-      })
-      .mockResolvedValueOnce({
-        operationalOrders: 160,
-        cancelledOrders: 8,
-        completedPaidOrders: 150,
-        completedValueCents: BigInt(720000),
-      });
+    // 30 dias a partir de segunda, 20/07: os sábados são o 6º dia de cada semana.
+    const saturdays = () =>
+      mockSales(
+        [
+          [4, sales(35, 100000)],
+          ...[5, 12, 19, 26].map((day): [number, StoreSales] => [day, sales(10, 40000)]),
+        ],
+        sales(60, 250000),
+      );
+    saturdays();
     mocks.getReportsDurations
       .mockResolvedValueOnce({
         averageAcceptanceSeconds: 132,
@@ -378,7 +354,25 @@ describe('serviço agregado de relatórios V2', () => {
       { preset: 'LAST_30_DAYS' },
       new Date('2026-08-18T15:34:00.000Z'),
     );
-    expect(long.hours.strongestWeekday).toMatchObject({ weekday: 6, label: 'Sábado' });
+    expect(long.hours.strongestWeekday).toMatchObject({
+      weekday: 6,
+      label: 'Sábado',
+      orderCount: 40,
+    });
+
+    // Loja com menos de quatro semanas ainda não tem "dia mais forte".
+    saturdays();
+    salesMocks.firstOrderAt.mockResolvedValue(new Date('2026-07-24T15:00:00.000Z'));
+    mocks.getReportsSlaCounts.mockResolvedValue({ attentionOrders: 0, criticalOrders: 0 });
+    const newStore = await getPartialReports(
+      context,
+      { preset: 'LAST_30_DAYS' },
+      { hours: true, products: true },
+      new Date('2026-08-18T15:34:00.000Z'),
+    );
+    expect(newStore.hours.strongestWeekday).toBeNull();
+    expect(newStore.summary.comparisons.sales.direction).toBe('NO_BASE');
+    expect(newStore.products.movements).toEqual([]);
   });
 
   it('mantém a modalidade ausente como zero sem divisão inválida', async () => {
@@ -387,8 +381,7 @@ describe('serviço agregado de relatórios V2', () => {
         modality: 'DELIVERY',
         orderCount: 186,
         cancelledOrders: 7,
-        completedPaidOrders: 172,
-        completedValueCents: BigInt(842050),
+        salesCents: BigInt(842050),
       },
     ]);
 
@@ -403,7 +396,7 @@ describe('serviço agregado de relatórios V2', () => {
       label: 'Retirada',
       orderCount: 0,
       sharePercent: 0,
-      completedPaidOrders: 0,
+      salesCents: 0,
       averageTicketCents: 0,
       cancelledOrders: 0,
       cancelledRatePercent: 0,
@@ -417,7 +410,7 @@ describe('serviço agregado de relatórios V2', () => {
       new Date('2026-08-18T15:34:00.000Z'),
     );
 
-    const currentScope = mocks.getReportsSeries.mock.calls[0]?.[0];
+    const currentScope = mocks.getReportsHourDistribution.mock.calls[0]?.[0];
     expect(currentScope).toMatchObject({
       tenantId: 'tenant-a',
       storeId: 'store-a',
@@ -425,6 +418,9 @@ describe('serviço agregado de relatórios V2', () => {
     });
     expect(currentScope.start).toBeInstanceOf(Date);
     expect(currentScope.end).toBeInstanceOf(Date);
+    for (const [scope] of salesMocks.querySales.mock.calls) {
+      expect(scope).toMatchObject({ tenantId: 'tenant-a', storeId: 'store-a' });
+    }
     expect(mocks.getReportsProductTrends).toHaveBeenCalledWith(
       expect.objectContaining({ tenantId: 'tenant-a', storeId: 'store-a' }),
       expect.objectContaining({ tenantId: 'tenant-a', storeId: 'store-a' }),
@@ -439,12 +435,11 @@ describe('serviço agregado de relatórios V2', () => {
       new Date('2026-08-18T15:34:00.000Z'),
     );
 
-    expect(mocks.getReportsSummary).toHaveBeenCalledTimes(2);
+    expect(salesMocks.querySales).toHaveBeenCalledTimes(2);
     expect(mocks.getReportsProductTrends).toHaveBeenCalledTimes(1);
     for (const skipped of [
-      mocks.getReportsSeries,
+      mocks.getReportsHourSeries,
       mocks.getReportsHourDistribution,
-      mocks.getReportsWeekdayDistribution,
       mocks.getReportsDurations,
       mocks.getReportsDurationsByHour,
       mocks.getReportsModalities,
@@ -452,7 +447,7 @@ describe('serviço agregado de relatórios V2', () => {
     ]) {
       expect(skipped).not.toHaveBeenCalled();
     }
-    expect(result.summary.operationalOrders).toBe(186);
+    expect(result.summary.orderCount).toBe(186);
     expect(result.products.top[0]?.name).toBe('X-Bacon da Casa');
     expect(result.hours.peak).toBeNull();
     expect(result.operation.averageAcceptanceSeconds).toBeNull();
@@ -461,7 +456,7 @@ describe('serviço agregado de relatórios V2', () => {
 
   it('relatório parcial sem partes extras faz só o resumo', async () => {
     await getPartialReports(context, { preset: 'TODAY' }, {}, new Date('2026-08-18T15:34:00.000Z'));
-    expect(mocks.getReportsSummary).toHaveBeenCalledTimes(2);
+    expect(salesMocks.querySales).toHaveBeenCalledTimes(2);
     expect(mocks.getReportsProductTrends).not.toHaveBeenCalled();
     expect(mocks.getReportsDurations).not.toHaveBeenCalled();
   });

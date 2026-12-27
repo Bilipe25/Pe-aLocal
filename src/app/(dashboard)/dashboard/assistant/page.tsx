@@ -5,7 +5,6 @@ import { AssistantToday } from '@/features/ai/components/assistant-today';
 import { AiStoreChat } from '@/features/ai/components/ai-store-chat';
 import { AiStoreMemory } from '@/features/ai/components/ai-store-memory';
 import { getDailyOrderMetricsAction } from '@/features/orders/query-actions';
-import { getStoreLocalDate } from '@/lib/time/store-time';
 import { hasTenantPermission, Permission } from '@/server/permissions';
 import { getAiQuotaStatus, isAiAvailable } from '@/server/services/ai-assistant.service';
 import { listStoreMemories } from '@/server/services/ai-memory.service';
@@ -38,9 +37,7 @@ export default async function AssistantPage() {
         }),
         listStoreMemories(session.tenantId, store.id),
         can(Permission.VIEW_ORDERS)
-          ? getDailyOrderMetricsAction({
-              localDate: getStoreLocalDate(new Date(), store.timeZone),
-            }).then((result) => (result.success ? result.data : null))
+          ? getDailyOrderMetricsAction({}).then((result) => (result.success ? result.data : null))
           : Promise.resolve(null),
       ])
     : [null, [], null];
