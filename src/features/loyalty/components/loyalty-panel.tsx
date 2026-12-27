@@ -9,10 +9,15 @@ import { Button } from '@/components/ui/button';
 import { saveLoyaltyProgramAction, setLoyaltyActiveAction } from '@/features/loyalty/actions';
 import {
   CARD,
+  COLUMNS,
   CustomerPreview,
+  MAIN,
+  PAGE,
+  PAGE_TITLE,
   PresetOption,
   ProductField,
   SaveError,
+  SIDE,
 } from '@/features/loyalty/components/loyalty-fields';
 import { FIELD_IDS, LoyaltyRuleEditor } from '@/features/loyalty/components/loyalty-rule-editor';
 import {
@@ -273,7 +278,7 @@ export function LoyaltyPanel({
 
   const results = <Results metrics={metrics} active={Boolean(program?.isActive)} />;
   const rule = program ? (
-    <>
+    <div className={SIDE}>
       <RuleCard
         program={program}
         canEdit={canEdit}
@@ -284,15 +289,13 @@ export function LoyaltyPanel({
         onResume={() => setActive(true)}
       />
       {failure ? <SaveError {...failure} /> : null}
-    </>
+    </div>
   ) : null;
 
   return (
-    <div className="grid max-w-2xl gap-3 text-[0.9375rem]">
+    <div className={PAGE}>
       <div className="mb-1 flex min-h-11 items-center justify-between gap-3">
-        <h1 className="font-display text-[1.75rem] leading-[1.1] font-semibold tracking-[-0.01em]">
-          Fidelidade
-        </h1>
+        <h1 className={PAGE_TITLE}>Fidelidade</h1>
         <span
           className={cn(
             'rounded-full px-3 py-1.5 text-[0.8125rem] font-semibold',
@@ -325,62 +328,67 @@ export function LoyaltyPanel({
       ) : null}
 
       {program ? (
-        program.isActive && metrics.participating > 0 ? (
-          <>
-            {results}
-            {rule}
-          </>
-        ) : (
-          <>
-            {rule}
-            {results}
-          </>
-        )
+        <div className={COLUMNS}>
+          {/* No celular, a regra vem antes quando ainda não há resultado para acompanhar. */}
+          {program.isActive && metrics.participating > 0 ? (
+            <>
+              {results}
+              {rule}
+            </>
+          ) : (
+            <>
+              {rule}
+              {results}
+            </>
+          )}
+        </div>
       ) : canEdit ? (
-        <FirstTime
-          // Regra ajustada à mão não é nenhuma das prontas.
-          preset={dirty ? null : preset}
-          draft={draft}
-          products={products}
-          advancedEnabled={advancedEnabled}
-          errors={errors}
-          pending={pending}
-          onPreset={choosePreset}
-          onProduct={(freeProductId) => {
-            setDraft((current) => ({ ...current, freeProductId }));
-            setErrors({});
-            setFailure(null);
-          }}
-        />
+        <div className={COLUMNS}>
+          <FirstTime
+            // Regra ajustada à mão não é nenhuma das prontas.
+            preset={dirty ? null : preset}
+            draft={draft}
+            products={products}
+            advancedEnabled={advancedEnabled}
+            errors={errors}
+            pending={pending}
+            onPreset={choosePreset}
+            onProduct={(freeProductId) => {
+              setDraft((current) => ({ ...current, freeProductId }));
+              setErrors({});
+              setFailure(null);
+            }}
+          />
+          <div className={SIDE}>
+            <CustomerPreview preview={draftPreview(draft, products)} />
+            {failure ? <SaveError {...failure} /> : null}
+            <div className="grid gap-1">
+              <Button
+                type="button"
+                disabled={pending}
+                onClick={save}
+                className="h-12 w-full rounded-[0.625rem] text-base"
+              >
+                {pending ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null}
+                {pending ? 'Ligando…' : 'Ligar fidelidade'}
+              </Button>
+              <Button
+                type="button"
+                variant="link"
+                disabled={pending}
+                onClick={openEditor}
+                className="min-h-11 w-full"
+              >
+                Ajustar antes de ligar
+              </Button>
+            </div>
+          </div>
+        </div>
       ) : (
         <p className={cn(CARD, 'text-text-secondary')}>
           Só o dono da loja pode ligar a fidelidade.
         </p>
       )}
-
-      {failure && !program ? <SaveError {...failure} /> : null}
-      {!program && canEdit ? (
-        <div className="grid gap-1">
-          <Button
-            type="button"
-            disabled={pending}
-            onClick={save}
-            className="h-12 w-full rounded-[0.625rem] text-base"
-          >
-            {pending ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null}
-            {pending ? 'Ligando…' : 'Ligar fidelidade'}
-          </Button>
-          <Button
-            type="button"
-            variant="link"
-            disabled={pending}
-            onClick={openEditor}
-            className="min-h-11 w-full"
-          >
-            Ajustar antes de ligar
-          </Button>
-        </div>
-      ) : null}
 
       <PauseSheet
         open={pauseOpen}
@@ -420,8 +428,11 @@ function RuleCard({
 }) {
   const summary = programSummary(program);
   return (
-    <section aria-label="Regra da fidelidade" className={CARD}>
-      <div className="flex gap-3">
+    <section
+      aria-label="Regra da fidelidade"
+      className={cn(CARD, canEdit && 'md:max-lg:flex md:max-lg:items-center md:max-lg:gap-5')}
+    >
+      <div className="flex gap-3 md:max-lg:flex-1">
         <Gift className="text-brand-600 mt-0.5 size-5 shrink-0" aria-hidden="true" />
         <div className="min-w-0 wrap-anywhere">
           <p className="mb-1 text-[1.0625rem] leading-snug font-bold">{summary.promise}</p>
@@ -432,7 +443,7 @@ function RuleCard({
         </div>
       </div>
       {canEdit ? (
-        <div className="mt-3.5 grid grid-cols-2 gap-2">
+        <div className="mt-3.5 grid grid-cols-2 gap-2 md:max-lg:mt-0 md:max-lg:w-72 md:max-lg:shrink-0">
           <Button
             type="button"
             variant="outline"
@@ -464,7 +475,7 @@ function RuleCard({
 function Results({ metrics, active }: { metrics: Metrics; active: boolean }) {
   if (metrics.participating === 0) {
     return (
-      <section aria-labelledby="loyalty-results-title" className={CARD}>
+      <section aria-labelledby="loyalty-results-title" className={`${CARD} ${MAIN}`}>
         <h2 id="loyalty-results-title" className="text-[1.0625rem] font-bold">
           Resultados
         </h2>
@@ -484,20 +495,21 @@ function Results({ metrics, active }: { metrics: Metrics; active: boolean }) {
     ['Ainda para usar', metrics.available],
   ] as const;
   return (
-    <section aria-labelledby="loyalty-results-title" className={CARD}>
+    <section aria-labelledby="loyalty-results-title" className={`${CARD} ${MAIN}`}>
       <h2 id="loyalty-results-title" className="text-[1.0625rem] font-bold">
         Resultados
       </h2>
-      <dl className="mt-3">
-        <div className="grid grid-cols-2">
-          {numbers.map(([label, value]) => (
-            <div key={label} className="border-border border-t py-3 even:border-l even:pl-4">
-              <dt className="text-text-secondary text-sm">{label}</dt>
-              <dd className="mt-0.5 text-2xl font-semibold tracking-[-0.02em]">{value}</dd>
-            </div>
-          ))}
-        </div>
-        <div className="border-border flex items-baseline justify-between gap-3 border-t py-3">
+      <dl className="mt-3 grid grid-cols-2 md:grid-cols-4">
+        {numbers.map(([label, value]) => (
+          <div
+            key={label}
+            className="border-border border-t py-3 even:border-l even:pl-4 md:not-first:border-l md:not-first:pl-4"
+          >
+            <dt className="text-text-secondary text-sm">{label}</dt>
+            <dd className="mt-0.5 text-2xl font-semibold tracking-[-0.02em]">{value}</dd>
+          </div>
+        ))}
+        <div className="border-border col-span-2 flex items-baseline justify-between gap-3 border-t py-3 md:pr-4 md:pb-0">
           <dt>
             Descontos dados
             <span className="text-text-secondary block text-sm">
@@ -508,7 +520,7 @@ function Results({ metrics, active }: { metrics: Metrics; active: boolean }) {
             {formatCurrency(metrics.benefitValueUsed)}
           </dd>
         </div>
-        <div className="border-border flex items-baseline justify-between gap-3 border-t pt-3">
+        <div className="border-border col-span-2 flex items-baseline justify-between gap-3 border-t pt-3 md:border-l md:pl-4">
           <dt>Prêmios que venceram</dt>
           <dd className="text-lg font-bold">{metrics.expired}</dd>
         </div>
@@ -538,57 +550,54 @@ function FirstTime({
 }) {
   const hasProduct = products.some((product) => !product.isSoldOut);
   return (
-    <>
-      <fieldset disabled={pending} className={`${CARD} min-w-0`}>
-        <legend className="float-left mb-2 w-full text-[1.0625rem] font-bold">
-          Escolha o prêmio de quem volta
-        </legend>
-        <div className="clear-both grid gap-2">
-          <PresetOption
-            name="loyalty-preset"
-            title={`${formatCurrency(1_000)} de desconto`}
-            description="A cada 5 pedidos"
-            checked={preset === 'FIXED'}
-            onSelect={() => onPreset('FIXED')}
-          />
-          {advancedEnabled ? (
-            <>
-              <PresetOption
-                name="loyalty-preset"
-                title="Um produto grátis"
-                description={
-                  hasProduct
-                    ? 'A cada 5 pedidos, você escolhe o produto'
-                    : 'Deixe um produto disponível no catálogo para usar'
-                }
-                checked={preset === 'PRODUCT'}
-                disabled={!hasProduct}
-                onSelect={() => onPreset('PRODUCT')}
-              />
-              {preset === 'PRODUCT' ? (
-                <div className="py-2">
-                  <ProductField
-                    id={FIELD_IDS.freeProductId!}
-                    value={draft.freeProductId}
-                    products={products}
-                    onChange={onProduct}
-                    errors={errors.freeProductId}
-                  />
-                </div>
-              ) : null}
-              <PresetOption
-                name="loyalty-preset"
-                title="15% de desconto"
-                description={`A cada 8 pedidos, até ${formatCurrency(2_000)}`}
-                checked={preset === 'PERCENT'}
-                onSelect={() => onPreset('PERCENT')}
-              />
-            </>
-          ) : null}
-        </div>
-      </fieldset>
-      <CustomerPreview preview={draftPreview(draft, products)} />
-    </>
+    <fieldset disabled={pending} className={`${CARD} ${MAIN}`}>
+      <legend className="float-left mb-2 w-full text-[1.0625rem] font-bold">
+        Escolha o prêmio de quem volta
+      </legend>
+      <div className={cn('clear-both grid gap-2', advancedEnabled && 'md:grid-cols-3')}>
+        <PresetOption
+          name="loyalty-preset"
+          title={`${formatCurrency(1_000)} de desconto`}
+          description="A cada 5 pedidos"
+          checked={preset === 'FIXED'}
+          onSelect={() => onPreset('FIXED')}
+        />
+        {advancedEnabled ? (
+          <>
+            <PresetOption
+              name="loyalty-preset"
+              title="Um produto grátis"
+              description={
+                hasProduct
+                  ? 'A cada 5 pedidos, você escolhe o produto'
+                  : 'Deixe um produto disponível no catálogo para usar'
+              }
+              checked={preset === 'PRODUCT'}
+              disabled={!hasProduct}
+              onSelect={() => onPreset('PRODUCT')}
+            />
+            {preset === 'PRODUCT' ? (
+              <div className="py-2 md:order-last md:col-span-full">
+                <ProductField
+                  id={FIELD_IDS.freeProductId!}
+                  value={draft.freeProductId}
+                  products={products}
+                  onChange={onProduct}
+                  errors={errors.freeProductId}
+                />
+              </div>
+            ) : null}
+            <PresetOption
+              name="loyalty-preset"
+              title="15% de desconto"
+              description={`A cada 8 pedidos, até ${formatCurrency(2_000)}`}
+              checked={preset === 'PERCENT'}
+              onSelect={() => onPreset('PERCENT')}
+            />
+          </>
+        ) : null}
+      </div>
+    </fieldset>
   );
 }
 

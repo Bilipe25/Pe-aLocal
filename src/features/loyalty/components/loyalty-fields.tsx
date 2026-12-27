@@ -9,6 +9,14 @@ import type { LoyaltyProductOption } from '@/features/loyalty/loyalty-draft';
 import { cn, formatCurrency } from '@/lib/utils';
 
 export const CARD = 'border-border bg-surface rounded-[0.875rem] border p-4';
+export const PAGE = 'grid max-w-2xl gap-3 text-[0.9375rem] md:max-w-none md:gap-4';
+export const PAGE_TITLE =
+  'font-display text-[1.75rem] leading-[1.1] font-semibold tracking-[-0.01em] lg:text-4xl';
+/** Tablet deitado e computador: bloco principal à esquerda, apoio e botões à direita. */
+export const COLUMNS =
+  'grid gap-3 md:gap-4 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:items-start';
+export const MAIN = 'min-w-0 lg:col-start-1 lg:row-start-1';
+export const SIDE = 'grid min-w-0 gap-3 lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1';
 const SELECTED = 'border-brand-600 bg-brand-50 ring-brand-600 ring-1 ring-inset';
 const FOCUS =
   'has-focus-visible:ring-brand-600 has-focus-visible:ring-2 has-focus-visible:ring-offset-2';
@@ -118,7 +126,7 @@ export function PresetOption({
   return (
     <label
       className={cn(
-        'relative flex min-h-16 items-center gap-3 rounded-xl border px-3.5 py-2.5',
+        'relative flex min-h-16 items-center gap-3 rounded-xl border px-3.5 py-2.5 md:items-start md:py-3.5',
         FOCUS,
         checked ? SELECTED : 'border-border-strong bg-surface',
         disabled ? 'bg-surface-secondary cursor-not-allowed' : 'cursor-pointer',

@@ -7,9 +7,14 @@ import { Button } from '@/components/ui/button';
 import {
   CARD,
   Chips,
+  COLUMNS,
   CustomerPreview,
+  MAIN,
+  PAGE,
+  PAGE_TITLE,
   ProductField,
   SaveError,
+  SIDE,
   Stepper,
   ValueField,
 } from '@/features/loyalty/components/loyalty-fields';
@@ -20,6 +25,8 @@ import {
   type LoyaltyProductOption,
 } from '@/features/loyalty/loyalty-draft';
 import { formatCurrency } from '@/lib/utils';
+
+const FIELDS = 'grid gap-[1.125rem] md:grid-cols-2 md:items-start md:gap-x-8';
 
 export const FIELD_IDS: Record<string, string> = {
   rewardValue: 'loyalty-reward-value',
@@ -77,7 +84,7 @@ export function LoyaltyRuleEditor({
   return (
     <form
       noValidate
-      className="grid max-w-2xl gap-3 text-[0.9375rem]"
+      className={PAGE}
       onSubmit={(event) => {
         event.preventDefault();
         onSave();
@@ -93,125 +100,135 @@ export function LoyaltyRuleEditor({
         >
           <ArrowLeft className="size-5" aria-hidden="true" />
         </button>
-        <h1
-          ref={titleRef}
-          tabIndex={-1}
-          className="font-display text-[1.75rem] leading-[1.1] font-semibold tracking-[-0.01em] outline-none"
-        >
+        <h1 ref={titleRef} tabIndex={-1} className={`${PAGE_TITLE} outline-none`}>
           {firstTime ? 'Ajustar regra' : 'Mudar regra'}
         </h1>
       </div>
 
-      <fieldset disabled={pending} className={`${CARD} grid min-w-0 gap-[1.125rem]`}>
-        <legend className="sr-only">Regra da fidelidade</legend>
-        <Stepper
-          label="Pedidos para ganhar"
-          min={2}
-          max={20}
-          value={draft.requiredOrders}
-          onChange={(requiredOrders) => onChange({ requiredOrders })}
-        />
-        {advancedEnabled ? (
-          <Chips
-            legend="Prêmio"
-            name="rewardType"
-            value={draft.rewardType}
-            onChange={(rewardType) => onChange({ rewardType })}
-            options={[
-              { value: 'FIXED_DISCOUNT', label: 'Em reais', spoken: 'Desconto em reais' },
-              { value: 'PERCENT_DISCOUNT', label: 'Em %', spoken: 'Desconto em porcentagem' },
-              { value: 'FREE_PRODUCT', label: 'Produto grátis' },
-            ]}
+      <div className={COLUMNS}>
+        <fieldset disabled={pending} className={`${CARD} ${MAIN} ${FIELDS}`}>
+          <legend className="sr-only">Regra da fidelidade</legend>
+          <Stepper
+            label="Pedidos para ganhar"
+            min={2}
+            max={20}
+            value={draft.requiredOrders}
+            onChange={(requiredOrders) => onChange({ requiredOrders })}
           />
-        ) : null}
-        {draft.rewardType === 'FIXED_DISCOUNT' ? (
+          {advancedEnabled ? (
+            <div className="md:col-span-full">
+              <Chips
+                legend="Prêmio"
+                name="rewardType"
+                value={draft.rewardType}
+                onChange={(rewardType) => onChange({ rewardType })}
+                options={[
+                  { value: 'FIXED_DISCOUNT', label: 'Em reais', spoken: 'Desconto em reais' },
+                  { value: 'PERCENT_DISCOUNT', label: 'Em %', spoken: 'Desconto em porcentagem' },
+                  { value: 'FREE_PRODUCT', label: 'Produto grátis' },
+                ]}
+              />
+            </div>
+          ) : null}
+          {draft.rewardType === 'FIXED_DISCOUNT' ? (
+            <ValueField
+              id={FIELD_IDS.rewardValue!}
+              label="Valor do desconto"
+              value={draft.rewardValue}
+              onChange={(rewardValue) => onChange({ rewardValue }, 'rewardValue')}
+              errors={errors.rewardValue}
+            />
+          ) : draft.rewardType === 'PERCENT_DISCOUNT' ? (
+            <>
+              <ValueField
+                id={FIELD_IDS.percentageBasisPoints!}
+                label="Porcentagem"
+                unit="%"
+                value={draft.percentage}
+                onChange={(percentage) => onChange({ percentage }, 'percentageBasisPoints')}
+                errors={errors.percentageBasisPoints}
+              />
+              <ValueField
+                id={FIELD_IDS.maximumDiscountValue!}
+                label="Desconto até"
+                hint="Opcional"
+                value={draft.maximumDiscount}
+                onChange={(maximumDiscount) =>
+                  onChange({ maximumDiscount }, 'maximumDiscountValue')
+                }
+                errors={errors.maximumDiscountValue}
+              />
+            </>
+          ) : (
+            <div className="md:col-span-full">
+              <ProductField
+                id={FIELD_IDS.freeProductId!}
+                value={draft.freeProductId}
+                products={products}
+                onChange={(freeProductId) => onChange({ freeProductId }, 'freeProductId')}
+                errors={errors.freeProductId}
+              />
+            </div>
+          )}
           <ValueField
-            id={FIELD_IDS.rewardValue!}
-            label="Valor do desconto"
-            value={draft.rewardValue}
-            onChange={(rewardValue) => onChange({ rewardValue }, 'rewardValue')}
-            errors={errors.rewardValue}
+            id={FIELD_IDS.minimumOrderValue!}
+            label="Pedido mínimo para usar"
+            value={draft.minimumOrderValue}
+            onChange={(value) => onChange({ minimumOrderValue: value }, 'minimumOrderValue')}
+            errors={errors.minimumOrderValue}
           />
-        ) : draft.rewardType === 'PERCENT_DISCOUNT' ? (
-          <>
-            <ValueField
-              id={FIELD_IDS.percentageBasisPoints!}
-              label="Porcentagem"
-              unit="%"
-              value={draft.percentage}
-              onChange={(percentage) => onChange({ percentage }, 'percentageBasisPoints')}
-              errors={errors.percentageBasisPoints}
-            />
-            <ValueField
-              id={FIELD_IDS.maximumDiscountValue!}
-              label="Desconto até"
-              hint="Opcional"
-              value={draft.maximumDiscount}
-              onChange={(maximumDiscount) => onChange({ maximumDiscount }, 'maximumDiscountValue')}
-              errors={errors.maximumDiscountValue}
-            />
-          </>
-        ) : (
-          <ProductField
-            id={FIELD_IDS.freeProductId!}
-            value={draft.freeProductId}
-            products={products}
-            onChange={(freeProductId) => onChange({ freeProductId }, 'freeProductId')}
-            errors={errors.freeProductId}
-          />
-        )}
-        <ValueField
-          id={FIELD_IDS.minimumOrderValue!}
-          label="Pedido mínimo para usar"
-          value={draft.minimumOrderValue}
-          onChange={(value) => onChange({ minimumOrderValue: value }, 'minimumOrderValue')}
-          errors={errors.minimumOrderValue}
-        />
-        {!advancedEnabled ? (
-          minimumEarning
-        ) : showMore ? (
-          <div className="border-border grid gap-[1.125rem] border-t pt-4">
-            <Chips
-              legend="Validade do prêmio"
-              name="validityDays"
-              value={draft.validityDays}
-              onChange={(validityDays) => onChange({ validityDays })}
-              options={[
-                { value: 30, label: '30 dias' },
-                { value: 60, label: '60', spoken: '60 dias' },
-                { value: 90, label: '90', spoken: '90 dias' },
-                { value: null, label: 'Sem prazo' },
-              ]}
-            />
-            {minimumEarning}
-          </div>
-        ) : (
-          <button
-            type="button"
-            aria-expanded={false}
-            onClick={() => setMoreOpen(true)}
-            className="border-border focus-visible:ring-brand-600 flex min-h-11 w-full items-center justify-between gap-3 border-t pt-3 text-left focus-visible:ring-2 focus-visible:outline-none"
-          >
-            <span>
-              <span className="block font-semibold">Mais opções</span>
-              <span className="text-text-secondary block text-sm">{moreSummary(draft)}</span>
-            </span>
-            <ChevronDown className="size-5 shrink-0" aria-hidden="true" />
-          </button>
-        )}
-      </fieldset>
+          {!advancedEnabled ? (
+            minimumEarning
+          ) : showMore ? (
+            <div className={`border-border border-t pt-4 md:col-span-full ${FIELDS}`}>
+              <Chips
+                legend="Validade do prêmio"
+                name="validityDays"
+                value={draft.validityDays}
+                onChange={(validityDays) => onChange({ validityDays })}
+                options={[
+                  { value: 30, label: '30 dias' },
+                  { value: 60, label: '60', spoken: '60 dias' },
+                  { value: 90, label: '90', spoken: '90 dias' },
+                  { value: null, label: 'Sem prazo' },
+                ]}
+              />
+              {minimumEarning}
+            </div>
+          ) : (
+            <button
+              type="button"
+              aria-expanded={false}
+              onClick={() => setMoreOpen(true)}
+              className="border-border focus-visible:ring-brand-600 flex min-h-11 w-full items-center justify-between gap-3 border-t pt-3 text-left focus-visible:ring-2 focus-visible:outline-none md:col-span-full"
+            >
+              <span>
+                <span className="block font-semibold">Mais opções</span>
+                <span className="text-text-secondary block text-sm">{moreSummary(draft)}</span>
+              </span>
+              <ChevronDown className="size-5 shrink-0" aria-hidden="true" />
+            </button>
+          )}
+        </fieldset>
 
-      <CustomerPreview preview={draftPreview(draft, products)} />
-      {firstTime ? null : (
-        <p className="text-text-secondary text-[0.8125rem]">
-          Quem já começou a juntar continua com a regra antiga até ganhar o prêmio.
-        </p>
-      )}
-      {failure ? <SaveError {...failure} /> : null}
-      <Button type="submit" disabled={pending} className="h-12 w-full rounded-[0.625rem] text-base">
-        {pending ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null}
-        {pending ? 'Salvando…' : firstTime ? 'Ligar fidelidade' : 'Salvar'}
-      </Button>
+        <div className={SIDE}>
+          <CustomerPreview preview={draftPreview(draft, products)} />
+          {firstTime ? null : (
+            <p className="text-text-secondary text-[0.8125rem]">
+              Quem já começou a juntar continua com a regra antiga até ganhar o prêmio.
+            </p>
+          )}
+          {failure ? <SaveError {...failure} /> : null}
+          <Button
+            type="submit"
+            disabled={pending}
+            className="h-12 w-full rounded-[0.625rem] text-base"
+          >
+            {pending ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null}
+            {pending ? 'Salvando…' : firstTime ? 'Ligar fidelidade' : 'Salvar'}
+          </Button>
+        </div>
+      </div>
     </form>
   );
 }
