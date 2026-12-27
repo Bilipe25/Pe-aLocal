@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { BarChart3, ClipboardList, Gift, UtensilsCrossed } from 'lucide-react';
+import { BarChart3, ClipboardList, Gift, Utensils } from 'lucide-react';
 
 import { formatCurrency } from '@/lib/utils';
 import type { DailyOrderMetricsDTO } from '@/types/order-query';
@@ -40,7 +40,7 @@ export function AssistantToday({
   const links = [
     shortcuts.orders && { href: '/dashboard/orders', label: 'Pedidos', icon: ClipboardList },
     shortcuts.reports && { href: '/dashboard/reports', label: 'Relatórios', icon: BarChart3 },
-    shortcuts.catalog && { href: '/dashboard/catalog', label: 'Catálogo', icon: UtensilsCrossed },
+    shortcuts.catalog && { href: '/dashboard/catalog', label: 'Catálogo', icon: Utensils },
     shortcuts.offers && { href: '/dashboard/offers', label: 'Ofertas', icon: Gift },
   ].filter((item) => item !== false);
 

@@ -53,6 +53,13 @@ export const NOTIFICATION_KINDS = {
     action: 'Resolver',
     href: orderHref,
   },
+  /** Agrupado: um aviso só, com o número que muda. Não toca no celular. */
+  STALE_ORDERS: {
+    needsAction: true,
+    permissions: ORDER_ACCESS,
+    action: 'Revisar',
+    href: () => '/dashboard/orders?stale=1',
+  },
   PRINTING_STOPPED: {
     needsAction: true,
     permissions: [Permission.MANAGE_ORDER_PRINTING],
@@ -94,9 +101,16 @@ export const NOTIFICATION_KINDS = {
     href: (refId) =>
       refId ? `/dashboard/closing?date=${encodeURIComponent(refId)}` : '/dashboard/closing',
   },
+  /** Agrupado, só para quem pode responder. Não toca no celular. */
+  REVIEWS_PENDING: {
+    needsAction: true,
+    permissions: [Permission.VIEW_STORE_OVERVIEW, Permission.VIEW_BASIC_REPORTS],
+    action: 'Responder',
+    href: () => '/dashboard/reviews?pending=1',
+  },
+  /** Avaliação que pede resposta. Toca no celular; no sininho, só para quem não vê o agrupado. */
   REVIEW_LOW: {
     needsAction: true,
-    // Responder exige os relatórios básicos; quem não os tem recebe a nota como informação.
     permissions: [Permission.VIEW_STORE_OVERVIEW],
     action: 'Responder',
     href: () => '/dashboard/reviews?unanswered=1',
@@ -162,6 +176,14 @@ export function visibleNotificationKinds(access: TenantAccess): NotificationKind
       permissions.every((permission) => hasTenantPermission(access, permission))
     );
   });
+}
+
+/** O que aparece na lista e no número do sininho: um aviso por assunto. */
+export function listedNotificationKinds(access: TenantAccess): NotificationKind[] {
+  const visible = visibleNotificationKinds(access);
+  return visible.includes('REVIEWS_PENDING')
+    ? visible.filter((kind) => kind !== 'REVIEW_LOW')
+    : visible;
 }
 
 /** Para onde o aviso leva esta pessoa. Nulo se ela não tem acesso à tela do anúncio. */

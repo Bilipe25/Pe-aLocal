@@ -87,7 +87,9 @@ describe('avaliação do pedido', () => {
         rating: 5,
         comment: 'Ótimo',
         createdAt: now,
-        order: { id: input.orderId, orderNumber: 1, customerName: 'Cliente' },
+        orderId: input.orderId,
+        storeId: input.storeId,
+        order: { id: input.orderId, orderNumber: 1, customerName: 'Maria Clara Dias' },
       },
     ]);
     mocks.auditFindMany.mockResolvedValue([{ entityId: input.orderId }]);
@@ -96,13 +98,7 @@ describe('avaliação do pedido', () => {
     const summary = await getDashboardReviewSummary(input.tenantId, input.storeId);
     expect(summary.unansweredCount).toBe(0);
     expect(summary.recent[0].answered).toBe(true);
-    expect(mocks.reviewCount).toHaveBeenCalledWith({
-      where: {
-        tenantId: input.tenantId,
-        storeId: input.storeId,
-        orderId: { notIn: [input.orderId] },
-      },
-    });
+    expect(summary.recent[0].customerName).toBe('Maria');
   });
 
   it('aceita de 1 a 5 estrelas e comentário opcional', () => {

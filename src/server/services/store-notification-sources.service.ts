@@ -10,6 +10,7 @@ import {
   dateToBillingDay,
   type BillingDay,
 } from '@/domain/billing/invoice-dates';
+import { asksForReply } from '@/domain/notifications/pendings';
 import { formatBillingDay, invoiceTitle } from '@/domain/billing/store-billing-status';
 import { formatCurrency } from '@/lib/utils';
 import { getDb } from '@/server/database/client';
@@ -17,6 +18,10 @@ import {
   areStoreNotificationsEnabled,
   type NotificationScope,
 } from '@/server/services/store-notification.service';
+import {
+  REVIEW_REPLY_ENTITY,
+  syncPendingReviewsNotice,
+} from '@/server/services/store-pendings.service';
 import {
   publishMissing,
   RECENT_MS,
@@ -195,9 +200,6 @@ export async function syncBillingNotifications(
   return new Set([...changed, ...trialChanges, ...paidChanges]);
 }
 
-/** A partir daqui a nota pede resposta. */
-const LOW_RATING = 3;
-
 /** Avaliações novas e, das que pediam resposta, as que já foram respondidas. */
 export async function syncReviewNotifications(
   db: Db,
@@ -225,7 +227,7 @@ export async function syncReviewNotifications(
     reviews.map((review) => ({
       tenantId: review.tenantId,
       storeId: review.storeId,
-      kind: review.rating <= LOW_RATING ? 'REVIEW_LOW' : 'REVIEW',
+      kind: asksForReply(review) ? 'REVIEW_LOW' : 'REVIEW',
       dedupeKey: `review:${review.id}`,
       title: `Avaliação de ${review.rating} ${review.rating === 1 ? 'estrela' : 'estrelas'} no pedido #${review.order.orderNumber}`,
       body: review.comment,
@@ -251,7 +253,7 @@ export async function syncReviewNotifications(
           await db.auditLog.findMany({
             where: {
               storeId: { in: [...new Set(open.map((row) => row.storeId))] },
-              entity: 'OrderReviewReply',
+              entity: REVIEW_REPLY_ENTITY,
               action: 'UPDATE',
               entityId: { in: open.flatMap((row) => (row.refId ? [row.refId] : [])) },
             },
@@ -267,6 +269,7 @@ export async function syncReviewNotifications(
     });
     for (const row of done) changed.add(row.storeId);
   }
+  for (const storeId of await syncPendingReviewsNotice(db, scope, now)) changed.add(storeId);
   return changed;
 }
 

@@ -140,7 +140,7 @@ export function AiAssistantLauncher({
                 ? 'overview-button overview-assistant-trigger border-border bg-surface text-text-primary inline-flex items-center gap-2 rounded-lg border'
                 : [
                     'ai-launcher bg-garrafa-900 hover:bg-garrafa-800 focus-visible:ring-brand-600 shadow-raised fixed right-4 z-30 inline-flex items-center gap-2 rounded-full text-white transition-[background-color,transform] duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.97]',
-                    'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] size-12 justify-center',
+                    'bottom-[calc(var(--dashboard-bottom-nav-offset)+1rem)] size-12 justify-center',
                     'xl:right-6 xl:bottom-6 xl:size-auto xl:py-3 xl:pr-4 xl:pl-3.5',
                   ],
             )}

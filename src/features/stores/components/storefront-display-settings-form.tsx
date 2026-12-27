@@ -11,7 +11,7 @@ import {
   MapPin,
   PackageCheck,
   ShieldAlert,
-  Sparkles,
+  Award,
 } from 'lucide-react';
 
 import { FormActions } from '@/components/shared/form-actions';
@@ -175,7 +175,7 @@ export function StorefrontDisplaySettingsForm({
 
             <div className="flex min-h-24 items-center gap-3 px-4 py-3 sm:px-5">
               <span className="bg-brand-50 text-brand-700 rounded-lg p-2">
-                <Sparkles className="h-5 w-5" aria-hidden="true" />
+                <Award className="h-5 w-5" aria-hidden="true" />
               </span>
               <div className="min-w-0 flex-1">
                 <Label htmlFor="showFeaturedProductsSection">Mostrar produtos em destaque</Label>
@@ -219,7 +219,7 @@ export function StorefrontDisplaySettingsForm({
               {settings.showFeaturedProductsSection ? (
                 <div>
                   <p className="text-text-primary flex items-center gap-2 text-sm font-semibold">
-                    <Sparkles className="text-brand-700 h-4 w-4" aria-hidden="true" />
+                    <Award className="text-brand-700 h-4 w-4" aria-hidden="true" />
                     Destaques
                   </p>
                   <div className="mt-2 flex gap-2" aria-hidden="true">

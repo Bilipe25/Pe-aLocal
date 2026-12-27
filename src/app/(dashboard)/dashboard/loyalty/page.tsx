@@ -1,4 +1,4 @@
-import { CircleCheck, Clock3, Gift, Sparkles, UsersRound } from 'lucide-react';
+import { CircleCheck, Clock3, Gift, Trophy, UsersRound } from 'lucide-react';
 
 import { PageHeader } from '@/components/shared/page-header';
 import { LoyaltyProgramForm } from '@/features/loyalty/components/loyalty-program-form';
@@ -42,7 +42,7 @@ export default async function LoyaltyPage() {
   const result = await getLoyaltyDashboard();
   const metrics = [
     { label: 'Clientes participando', value: result.metrics.participating, icon: UsersRound },
-    { label: 'Benefícios conquistados', value: result.metrics.earned, icon: Sparkles },
+    { label: 'Benefícios conquistados', value: result.metrics.earned, icon: Trophy },
     { label: 'Benefícios usados', value: result.metrics.used, icon: Gift },
     { label: 'Benefícios disponíveis', value: result.metrics.available, icon: CircleCheck },
     { label: 'Benefícios expirados', value: result.metrics.expired, icon: Clock3 },

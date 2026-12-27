@@ -1076,7 +1076,7 @@ export function CustomizationEditor({
 
       <div
         data-store-actions={dirty ? '' : undefined}
-        className="border-border bg-surface fixed inset-x-0 bottom-[var(--dashboard-bottom-nav-offset,0px)] z-30 border-t px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_8px_rgba(0,0,0,0.08)] xl:hidden"
+        className="border-border bg-surface fixed right-0 bottom-[var(--dashboard-bottom-nav-offset,0px)] left-[var(--dashboard-rail-width,0px)] z-30 border-t px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_8px_rgba(0,0,0,0.08)] xl:hidden"
       >
         <p className="text-text-secondary mb-2 text-center text-xs" role="status">
           {isPending

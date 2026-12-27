@@ -11,6 +11,22 @@ import { getActiveStoreContext } from '@/server/services/store-context.service';
 
 export const metadata = { title: 'Avaliações' };
 
+const TABS = [
+  { filter: 'all', href: '/dashboard/reviews', label: 'Todas', empty: 'Ainda sem avaliações.' },
+  {
+    filter: 'pending',
+    href: '/dashboard/reviews?pending=1',
+    label: 'Precisam de resposta',
+    empty: 'Nenhuma avaliação precisa de resposta.',
+  },
+  {
+    filter: 'unanswered',
+    href: '/dashboard/reviews?unanswered=1',
+    label: 'Sem resposta',
+    empty: 'Nenhuma avaliação sem resposta.',
+  },
+] as const;
+
 export default async function ReviewsPage({
   searchParams,
 }: {
@@ -20,17 +36,18 @@ export default async function ReviewsPage({
   if (!context) redirect('/dashboard/stores');
   const params = await searchParams;
   const page = Math.max(1, Math.min(10000, Number.parseInt(String(params.page), 10) || 1));
-  const unanswered = params.unanswered === '1';
+  const filter =
+    params.pending === '1' ? 'pending' : params.unanswered === '1' ? 'unanswered' : 'all';
   const { count, items } = await listDashboardReviews(
     context.session.tenantId,
     context.store.id,
     page,
-    unanswered,
+    filter,
   );
   const canReply = hasTenantPermission(context.session, Permission.VIEW_BASIC_REPORTS);
   const aiEnabled = canReply && isAiAvailable();
   const pageHref = (n: number) =>
-    `/dashboard/reviews?page=${n}${unanswered ? '&unanswered=1' : ''}`;
+    `/dashboard/reviews?page=${n}${filter === 'all' ? '' : `&${filter}=1`}`;
   return (
     <div>
       <PageHeader
@@ -43,17 +60,18 @@ export default async function ReviewsPage({
         }
       />
       <div className="mb-4 flex flex-wrap gap-2">
-        <Button asChild variant={unanswered ? 'outline' : 'default'}>
-          <Link href="/dashboard/reviews">Todas</Link>
-        </Button>
-        <Button asChild variant={unanswered ? 'default' : 'outline'}>
-          <Link href="/dashboard/reviews?unanswered=1">Sem resposta</Link>
-        </Button>
+        {TABS.map((tab) => (
+          <Button key={tab.filter} asChild variant={filter === tab.filter ? 'default' : 'outline'}>
+            <Link href={tab.href} aria-current={filter === tab.filter ? 'page' : undefined}>
+              {tab.label}
+            </Link>
+          </Button>
+        ))}
       </div>
       <section className="bg-surface divide-y rounded-xl border">
         {items.length === 0 && (
           <p className="text-text-secondary p-4">
-            {unanswered ? 'Nenhuma avaliação sem resposta.' : 'Ainda sem avaliações.'}
+            {TABS.find((tab) => tab.filter === filter)?.empty}
           </p>
         )}
         {items.map((review) => (

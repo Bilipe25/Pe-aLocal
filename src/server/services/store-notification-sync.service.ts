@@ -13,6 +13,7 @@ import {
   type NotificationInput,
   type NotificationScope,
 } from '@/server/services/store-notification.service';
+import { refreshStaleOrdersNotice } from '@/server/services/store-pendings.service';
 
 // =============================================================================
 // Avisos de pedido, tirados da situação atual do pedido
@@ -233,6 +234,7 @@ export async function syncOrdersAfterCommit(orderIds: string[], db: Db = getDb()
   if (!areStoreNotificationsEnabled()) return;
   try {
     await syncOrderNotifications(db, orderIds);
+    await refreshStaleOrdersNotice(db, orderIds);
   } catch (error) {
     logFailure(error);
   }
@@ -247,10 +249,9 @@ export async function syncOrderEventsAfterCommit(eventIds: string[]) {
       where: { id: { in: eventIds } },
       select: { orderId: true },
     });
-    await syncOrderNotifications(
-      db,
-      events.map((event) => event.orderId),
-    );
+    const orderIds = events.map((event) => event.orderId);
+    await syncOrderNotifications(db, orderIds);
+    await refreshStaleOrdersNotice(db, orderIds);
   } catch (error) {
     logFailure(error);
   }

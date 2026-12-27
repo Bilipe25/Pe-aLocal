@@ -46,6 +46,8 @@ describe.skipIf(!databaseUrl)('avisos ligados aos eventos', { timeout: 30_000 },
     await import('@/server/services/order-review.service');
   const { recordPaymentProviderAlert } =
     await import('@/server/services/payment-provider-alert.service');
+  const { findPendingReviews, refreshStaleOrdersNotice, syncStaleOrdersNotice } =
+    await import('@/server/services/store-pendings.service');
   const db = getDb();
 
   let scope: { tenantId: string; storeId: string };
@@ -240,18 +242,63 @@ describe.skipIf(!databaseUrl)('avisos ligados aos eventos', { timeout: 30_000 },
     expect(await notices()).toHaveLength(1);
   });
 
-  it('avaliação: nota até 3 pede resposta e encerra ao responder; 4 e 5 só informam', async () => {
+  it('avaliação: nota baixa ou comentário pede resposta, num aviso agrupado que acompanha o número', async () => {
     const low = await createOrder({ status: 'DELIVERED' });
     const high = await createOrder({ status: 'DELIVERED' });
-    const send = (publicToken: string, rating: number) =>
-      submitOrderReview({ publicToken, storeSlug: slug, rating, comment: 'Chegou frio' });
-    await send(low.publicToken, 3);
-    await send(high.publicToken, 4);
-    expect((await notices()).map((row) => row.kind).sort()).toEqual(['REVIEW', 'REVIEW_LOW']);
-    expect(pusher.triggerNotificationsChanged).toHaveBeenCalledTimes(2);
+    const plain = await createOrder({ status: 'DELIVERED' });
+    const send = (publicToken: string, rating: number, comment: string | null) =>
+      submitOrderReview({ publicToken, storeSlug: slug, rating, comment });
+    await send(low.publicToken, 3, null);
+    await send(high.publicToken, 5, 'Adorei');
+    await send(plain.publicToken, 5, null);
+    expect(await open()).toEqual(['REVIEW', 'REVIEWS_PENDING', 'REVIEW_LOW', 'REVIEW_LOW']);
+    const grouped = async () => (await notices('REVIEWS_PENDING')).map((row) => row.title);
+    expect(await grouped()).toEqual(['2 avaliações']);
+    expect(pusher.triggerNotificationsChanged).toHaveBeenCalledTimes(3);
+    expect(await findPendingReviews(db, scope)).toHaveLength(2);
+    // Fora dos 30 dias, deixa de ser pendência.
+    const later = new Date(Date.now() + 31 * 24 * 60 * MINUTE);
+    expect(await findPendingReviews(db, scope, later)).toEqual([]);
+
     const user = await createUser('Dona');
     await confirmDashboardReviewReply({ ...scope, userId: user.id, orderId: low.id });
+    expect(await grouped()).toEqual(['1 avaliação']);
+    await confirmDashboardReviewReply({ ...scope, userId: user.id, orderId: high.id });
     expect(await open()).toEqual(['REVIEW']);
+  });
+
+  it('pedidos antigos: um aviso silencioso, que só volta a ficar não lido no dia seguinte', async () => {
+    const DAY = 24 * 60;
+    const first = await createOrder({ statusChangedAt: ago(2 * DAY) });
+    const second = await createOrder({ statusChangedAt: ago(3 * DAY), status: 'PREPARING' });
+    await createOrder({ statusChangedAt: ago(DAY - 5) });
+    await Promise.all([1, 2, 3].map(() => syncStaleOrdersNotice(db, null)));
+    const [notice, ...others] = await notices('STALE_ORDERS');
+    expect(others).toEqual([]);
+    expect(notice).toMatchObject({ title: '2 pedidos antigos', pushDueAt: null });
+
+    const user = await createUser('Dona');
+    const read = { notificationId: notice.id, userId: user.id };
+    const reads = () => db.storeNotificationRead.count({ where: read });
+    await db.storeNotificationRead.create({ data: read });
+    // O número muda sem voltar a chamar quem já leu.
+    await db.order.update({ where: { id: first.id }, data: { status: 'CANCELLED' } });
+    expect(await refreshStaleOrdersNotice(db, [first.id])).toEqual(new Set([scope.storeId]));
+    expect((await notices('STALE_ORDERS'))[0].title).toBe('1 pedido antigo');
+    expect(await reads()).toBe(1);
+    await db.storeNotificationRead.updateMany({ where: read, data: { readAt: ago(DAY + 1) } });
+    await syncStaleOrdersNotice(db, [scope.storeId]);
+    expect(await reads()).toBe(0);
+    expect(await syncStaleOrdersNotice(db, [scope.storeId])).toEqual(new Set());
+
+    // Zerou, encerra. Se aparecer outro depois, é um aviso novo.
+    await db.order.update({ where: { id: second.id }, data: { status: 'DELIVERED' } });
+    await refreshStaleOrdersNotice(db, [second.id]);
+    expect(await open()).toEqual([]);
+    await createOrder({ statusChangedAt: ago(2 * DAY) });
+    await syncStaleOrdersNotice(db, [scope.storeId]);
+    expect(await notices('STALE_ORDERS')).toHaveLength(2);
+    expect(await open()).toEqual(['STALE_ORDERS']);
   });
 
   it('fatura: um aviso que muda de fase, encerra ao avisar que pagou e volta se não acharem', async () => {

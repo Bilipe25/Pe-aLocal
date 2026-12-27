@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { useEffect } from 'react';
+import { useEffect, type ComponentProps } from 'react';
 
 import { DashboardShell } from '@/components/dashboard/dashboard-shell';
 import {
@@ -35,16 +35,15 @@ const store = {
   isActive: true,
 };
 
-function renderShell() {
+function renderShell(props: Partial<ComponentProps<typeof DashboardShell>> = {}) {
   return render(
     <DashboardShell
       userName="Rafael Lima"
       tenantRole="OWNER"
       stores={[store]}
       activeStore={store}
-      activeStoreTimeZone="America/Fortaleza"
-      initialNowIso="2026-07-31T14:30:00.000Z"
       canViewCoupons
+      {...props}
     >
       <p>Conteúdo operacional</p>
     </DashboardShell>,
@@ -85,8 +84,6 @@ function RegisteredShell({
       tenantRole="OWNER"
       stores={[store]}
       activeStore={store}
-      activeStoreTimeZone="America/Fortaleza"
-      initialNowIso="2026-07-31T14:30:00.000Z"
       canViewCoupons
     >
       <p>Conteúdo operacional</p>
@@ -94,6 +91,11 @@ function RegisteredShell({
     </DashboardShell>
   );
 }
+
+/** O menu do computador; o do tablet e a barra do celular repetem alguns itens. */
+const sidebar = () =>
+  within(screen.getByRole('navigation', { name: 'Navegação do estabelecimento' }));
+const rail = () => within(screen.getByRole('navigation', { name: 'Menu do painel' }));
 
 describe('shell operacional do painel do tenant', () => {
   beforeEach(() => {
@@ -104,12 +106,10 @@ describe('shell operacional do painel do tenant', () => {
   it('expõe somente a navegação real e identifica a Central de pedidos', () => {
     renderShell();
 
-    expect(screen.getAllByRole('link', { name: 'Central de pedidos' })).toHaveLength(1);
-    expect(
-      screen
-        .getAllByRole('link', { name: 'Central de pedidos' })
-        .every((link) => link.getAttribute('aria-current') === 'page'),
-    ).toBe(true);
+    expect(sidebar().getByRole('link', { name: 'Pedidos' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
     expect(screen.queryByRole('link', { name: 'Clientes' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Relatórios' })).not.toBeInTheDocument();
   });
@@ -121,8 +121,6 @@ describe('shell operacional do painel do tenant', () => {
         tenantRole="OWNER"
         stores={[store]}
         activeStore={store}
-        activeStoreTimeZone="America/Fortaleza"
-        initialNowIso="2026-07-31T14:30:00.000Z"
       >
         <p>Painel</p>
       </DashboardShell>,
@@ -135,14 +133,13 @@ describe('shell operacional do painel do tenant', () => {
         tenantRole="OWNER"
         stores={[store]}
         activeStore={store}
-        activeStoreTimeZone="America/Fortaleza"
-        initialNowIso="2026-07-31T14:30:00.000Z"
         canViewKds
       >
         <p>Painel</p>
       </DashboardShell>,
     );
-    expect(screen.getAllByRole('link', { name: 'Cozinha' })).toHaveLength(1);
+    expect(sidebar().getByRole('link', { name: 'Cozinha' })).toBeInTheDocument();
+    expect(rail().getByRole('link', { name: 'Cozinha' })).toBeInTheDocument();
   });
 
   it('mostra recurso de outro plano com cadeado e o plano que libera', () => {
@@ -152,19 +149,20 @@ describe('shell operacional do painel do tenant', () => {
         tenantRole="OWNER"
         stores={[store]}
         activeStore={store}
-        activeStoreTimeZone="America/Fortaleza"
-        initialNowIso="2026-07-31T14:30:00.000Z"
         lockedNav={{ kds: 'Profissional', diningRoom: 'Profissional' }}
       >
         <p>Painel</p>
       </DashboardShell>,
     );
-    const kitchen = screen.getByRole('link', {
+    const kitchen = sidebar().getByRole('link', {
       name: /Cozinha.*Disponível no plano.*Profissional/,
     });
     expect(kitchen).toHaveAttribute('href', '/dashboard/kds');
     // O Salão não tem tela própria de "fora do plano": leva à página de planos.
-    expect(screen.getByRole('link', { name: /Salão/ })).toHaveAttribute('href', '/dashboard/plan');
+    expect(sidebar().getByRole('link', { name: /Salão/ })).toHaveAttribute(
+      'href',
+      '/dashboard/plan',
+    );
   });
 
   it('expõe Relatórios somente quando acesso avançado já foi autorizado', () => {
@@ -174,8 +172,6 @@ describe('shell operacional do painel do tenant', () => {
         tenantRole="OWNER"
         stores={[store]}
         activeStore={store}
-        activeStoreTimeZone="America/Fortaleza"
-        initialNowIso="2026-07-31T14:30:00.000Z"
       >
         <p>Painel</p>
       </DashboardShell>,
@@ -188,8 +184,6 @@ describe('shell operacional do painel do tenant', () => {
         tenantRole="OWNER"
         stores={[store]}
         activeStore={store}
-        activeStoreTimeZone="America/Fortaleza"
-        initialNowIso="2026-07-31T14:30:00.000Z"
         canViewReports
       >
         <p>Painel</p>
@@ -208,8 +202,6 @@ describe('shell operacional do painel do tenant', () => {
         tenantRole="OWNER"
         stores={[store]}
         activeStore={store}
-        activeStoreTimeZone="America/Fortaleza"
-        initialNowIso="2026-07-31T14:30:00.000Z"
         canCloseDay
       >
         <p>Conteúdo operacional</p>
@@ -229,8 +221,6 @@ describe('shell operacional do painel do tenant', () => {
         tenantRole="OWNER"
         stores={[store]}
         activeStore={store}
-        activeStoreTimeZone="America/Fortaleza"
-        initialNowIso="2026-07-31T14:30:00.000Z"
         canViewKds
       >
         <p>Tela operacional do KDS</p>
@@ -257,8 +247,6 @@ describe('shell operacional do painel do tenant', () => {
         tenantRole="OWNER"
         stores={[store]}
         activeStore={store}
-        activeStoreTimeZone="America/Fortaleza"
-        initialNowIso="2026-07-31T14:30:00.000Z"
       >
         <p>Catálogo</p>
       </DashboardShell>,
@@ -287,7 +275,7 @@ describe('shell operacional do painel do tenant', () => {
     expect(accountTrigger).toHaveFocus();
   });
 
-  it('mantém som, atualização e pedido recente disponíveis no menu responsivo', async () => {
+  it('mantém busca, filtros, som e atualização da Central logo abaixo do topo', async () => {
     const onRefresh = vi.fn();
     const onToggleSound = vi.fn();
     const onOpenLatestOrder = vi.fn();
@@ -306,20 +294,14 @@ describe('shell operacional do painel do tenant', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Abrir filtros avançados, 2 filtros ativos' }),
     );
-    fireEvent.click(screen.getByRole('button', { name: /Abrir menu do painel/ }));
-    expect(
-      await screen.findByRole('region', { name: 'Controles operacionais dos pedidos' }),
-    ).toHaveTextContent('Conexão degradada');
-
-    const soundButton = screen.getByRole('button', { name: 'Ativar som' });
+    const controls = within(screen.getByRole('toolbar', { name: 'Controles dos pedidos' }));
+    const soundButton = controls.getByRole('button', { name: 'Ativar som de novos pedidos' });
     await waitFor(() => expect(soundButton).toBeEnabled());
     fireEvent.click(soundButton);
-    fireEvent.click(screen.getByRole('button', { name: 'Atualizar' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir pedido mais recente' }));
+    fireEvent.click(controls.getByRole('button', { name: 'Atualizar pedidos. Conexão degradada' }));
 
     expect(onToggleSound).toHaveBeenCalledOnce();
     expect(onRefresh).toHaveBeenCalledOnce();
-    expect(onOpenLatestOrder).toHaveBeenCalledOnce();
     expect(onOpenFilters).toHaveBeenCalledOnce();
   });
 
@@ -364,51 +346,34 @@ describe('shell operacional do painel do tenant', () => {
     expect(screen.getByTestId('dashboard-search-value')).toHaveTextContent('Pedido 42');
   });
 
-  it('informa a data e a hora no fuso ativo da loja', () => {
-    renderShell();
-
-    expect(screen.getByLabelText(/Data e hora da loja:/)).toHaveTextContent('31 de jul de 2026');
-    expect(screen.getByLabelText(/Data e hora da loja:/)).toHaveTextContent('11:30');
-  });
-
-  it('mantém os alertas da loja disponíveis globalmente no desktop e no menu mobile', async () => {
+  it('leva aos avisos deste aparelho pelo menu da conta', async () => {
     render(
       <DashboardShell
         userName="Rafael Lima"
         tenantRole="OWNER"
         stores={[store]}
         activeStore={store}
-        activeStoreTimeZone="America/Fortaleza"
-        initialNowIso="2026-07-31T14:30:00.000Z"
-        merchantPush={{
-          publicVapidKey: 'vapid-public-key',
-          storeId: store.id,
-          storeName: store.name,
-        }}
+        hasDeviceAlerts
       >
         <p>Catálogo</p>
       </DashboardShell>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Alertas de pedidos/ }));
-    expect(
-      screen.getByRole('region', { name: `Alertas de novos pedidos — ${store.name}` }),
-    ).toHaveTextContent(`Loja: ${store.name}`);
-
-    fireEvent.click(screen.getByRole('button', { name: /Abrir menu do painel/ }));
-    expect(
-      within(screen.getByRole('dialog', { name: 'Menu do painel' })).getByRole('button', {
-        name: /Alertas de pedidos/,
-      }),
-    ).toBeInTheDocument();
+    const settings = { name: 'Avisos neste aparelho' };
+    fireEvent.click(screen.getByRole('button', { name: /Abrir menu da conta/ }));
+    expect(screen.getByRole('link', settings)).toHaveAttribute(
+      'href',
+      '/dashboard/notifications/settings',
+    );
+    expect(screen.queryByRole('button', { name: /Modo escuro/ })).toBeNull();
   });
 
   it('organiza o menu em grupos e leva Entrega para dentro de Minha loja', () => {
-    renderShell();
+    renderShell({ canViewReports: true });
 
     expect(screen.getAllByText('Operação').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Catálogo').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Marketing').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Vender mais').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Gestão').length).toBeGreaterThan(0);
     expect(screen.getAllByRole('link', { name: 'Categorias' })[0]).toHaveAttribute(
       'href',
@@ -421,47 +386,104 @@ describe('shell operacional do painel do tenant', () => {
     );
   });
 
-  it('tem barra inferior no celular com atalhos e o botão Mais abre o menu', async () => {
+  it('tem barra inferior com Início, Pedidos, PDV, Catálogo e Mais, sem repetir no topo', () => {
     mocks.pathname = '/dashboard';
-    render(
-      <DashboardShell
-        userName="Rafael Lima"
-        tenantRole="OWNER"
-        stores={[store]}
-        activeStore={store}
-        activeStoreUrl="https://pedido.local/burger-do-ze"
-        activeStoreTimeZone="America/Fortaleza"
-        initialNowIso="2026-07-31T14:30:00.000Z"
-      >
-        <p>Conteúdo</p>
-      </DashboardShell>,
-    );
+    renderShell({ canOperatePos: true });
 
-    const bottomNav = screen.getByRole('navigation', { name: 'Atalhos do painel' });
-    expect(within(bottomNav).getByRole('link', { name: 'Início' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-    expect(within(bottomNav).getByRole('link', { name: 'Pedidos' })).toHaveAttribute(
-      'href',
-      '/dashboard/orders',
-    );
-    expect(screen.getByRole('link', { name: 'Ver cardápio em nova aba' })).toHaveAttribute(
-      'href',
-      'https://pedido.local/burger-do-ze',
-    );
+    const links = within(screen.getByRole('navigation', { name: 'Atalhos do painel' }))
+      .getAllByRole('link')
+      .map((link) => [link.textContent, link.getAttribute('href')]);
+    expect(links).toEqual([
+      ['Início', '/dashboard'],
+      ['Pedidos', '/dashboard/orders'],
+      ['PDV', '/dashboard/pos'],
+      ['Catálogo', '/dashboard/catalog'],
+      ['Mais', '/dashboard/more'],
+    ]);
+    expect(rail().getByRole('link', { name: 'Início' })).toHaveAttribute('aria-current', 'page');
+    // Uma loja só: o nome não tem seta nem abre nada.
+    expect(screen.queryByRole('button', { name: /Abrir menu do painel/ })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Unidade ativa' })).toBeNull();
+  });
 
-    fireEvent.click(within(bottomNav).getByRole('button', { name: 'Mais' }));
-    const menu = await screen.findByRole('dialog', { name: 'Menu do painel' });
-    expect(within(menu).getByText('pedido.local/burger-do-ze')).toBeVisible();
-    expect(within(menu).getByRole('button', { name: /QR Code/ })).toBeVisible();
+  it('tira da barra o que a pessoa não pode abrir e mostra cadeado só no fora do plano', () => {
+    mocks.pathname = '/dashboard';
+    const { unmount } = renderShell({ canViewOrders: false });
+    const names = () =>
+      within(screen.getByRole('navigation', { name: 'Atalhos do painel' }))
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('aria-label') ?? link.textContent);
+    expect(names()).toEqual(['Início', 'Catálogo', 'Mais']);
+    unmount();
+
+    renderShell({ lockedNav: { pos: 'Pro' } });
+    expect(names()).toEqual([
+      'Início',
+      'Pedidos',
+      'PDV, disponível no plano Pro',
+      'Catálogo',
+      'Mais',
+    ]);
+  });
+
+  it('troca de loja pelo nome no topo só com mais de uma loja', () => {
+    mocks.pathname = '/dashboard';
+    renderShell({ stores: [store, { ...store, id: 'loja-2', name: 'Burger do Zé — Praia' }] });
+
+    expect(screen.getAllByRole('combobox', { name: 'Unidade ativa' })).toHaveLength(1);
+    // No tablet e no computador, também pelo menu da conta.
+    fireEvent.click(screen.getByRole('button', { name: /Abrir menu da conta/ }));
+    const account = within(screen.getByRole('group', { name: 'Ações da conta' }));
+    expect(account.getByRole('combobox', { name: 'Unidade ativa' })).toBeInTheDocument();
   });
 
   it('não sobrepõe a barra do PDV no celular', () => {
     mocks.pathname = '/dashboard/pos';
-    renderShell();
+    renderShell({ canOperatePos: true });
 
     expect(screen.queryByRole('navigation', { name: 'Atalhos do painel' })).toBeNull();
+    // No tablet, o PDV usa a tela inteira e tem uma saída com nome.
+    expect(screen.queryByRole('navigation', { name: 'Menu do painel' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Sair do PDV' })).toHaveAttribute('href', '/dashboard');
+  });
+
+  it('abre o Mais ao lado do menu do tablet, fecha com Esc e devolve o foco', async () => {
+    mocks.pathname = '/dashboard';
+    renderShell({ canViewKds: true, canCloseDay: true });
+
+    const more = rail().getByRole('button', { name: 'Mais' });
+    fireEvent.click(more);
+    const panel = within(await screen.findByRole('dialog', { name: 'Mais' }));
+    // Cozinha já está no menu ao lado; Fechamento só existe aqui.
+    expect(panel.queryByRole('link', { name: 'Cozinha' })).toBeNull();
+    expect(panel.getByRole('link', { name: 'Fechamento do dia' })).toBeInTheDocument();
+    expect(panel.getByRole('link', { name: 'Cupons' })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Mais' })).toBeNull());
+    expect(more).toHaveFocus();
+  });
+
+  it('guarda a oferta de instalação feita antes de abrir o menu da conta', () => {
+    renderShell();
+    const offer = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+      prompt: vi.fn(),
+      userChoice: Promise.resolve({ outcome: 'dismissed' as const }),
+    });
+    fireEvent(window, offer);
+    fireEvent.click(screen.getByRole('button', { name: /Abrir menu da conta/ }));
+    expect(screen.getByRole('button', { name: 'Instalar o aplicativo' })).toBeInTheDocument();
+    fireEvent(window, new Event('appinstalled'));
+    expect(screen.queryByRole('button', { name: 'Instalar o aplicativo' })).toBeNull();
+  });
+
+  it('deixa Minha loja separada no menu do computador, sem repetir a loja no rodapé', () => {
+    renderShell();
+    const store = within(screen.getByRole('navigation', { name: 'Loja' }));
+    expect(store.getByRole('link', { name: 'Minha loja' })).toBeInTheDocument();
+    expect(sidebar().queryByRole('link', { name: 'Minha loja' })).toBeNull();
+    expect(screen.queryByText('Painel do estabelecimento')).toBeNull();
+    expect(screen.queryByLabelText(/Data e hora da loja/)).toBeNull();
   });
 
   it('mostra loja, status e pedidos novos no celular e marca Mais nas páginas do menu', async () => {
@@ -473,8 +495,6 @@ describe('shell operacional do painel do tenant', () => {
         tenantRole="OWNER"
         stores={[store]}
         activeStore={store}
-        activeStoreTimeZone="America/Fortaleza"
-        initialNowIso="2026-07-31T14:30:00.000Z"
         canViewOrders
         storeStatus={{
           storeId: store.id,
@@ -489,14 +509,11 @@ describe('shell operacional do painel do tenant', () => {
       </DashboardShell>,
     );
 
-    expect(
-      screen.getByRole('button', { name: `Abrir menu do painel — loja ${store.name}` }),
-    ).toBeInTheDocument();
     const bottomNav = screen.getByRole('navigation', { name: 'Atalhos do painel' });
     expect(
       await within(bottomNav).findByRole('link', { name: 'Pedidos, 3 pedidos novos' }),
     ).toBeInTheDocument();
-    expect(within(bottomNav).getByRole('button', { name: 'Mais' })).toHaveClass('text-brand-700');
+    expect(within(bottomNav).getByRole('link', { name: 'Mais' })).toHaveClass('text-brand-700');
 
     fireEvent.click(screen.getByRole('button', { name: /Status da loja: Pausada/ }));
     const sheet = await screen.findByRole('dialog', { name: 'Status da loja' });

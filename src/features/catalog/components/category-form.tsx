@@ -180,7 +180,7 @@ export function CategoryForm({
       {/* Celular: barra fixa embaixo. Computador: Cancelar e Criar no fim do formulário. */}
       <div
         data-catalog-bottom-bar
-        className="bg-surface-secondary fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 border-t border-[rgb(28_25_21/0.07)]! px-4 py-2.5 xl:static xl:z-auto xl:flex xl:max-w-[68.75rem] xl:justify-end xl:gap-2 xl:border-0! xl:bg-transparent xl:px-0 xl:pt-5 xl:pb-0 dark:border-white/[0.07]!"
+        className="bg-surface-secondary fixed right-0 bottom-[var(--dashboard-bottom-nav-offset)] left-[var(--dashboard-rail-width,0px)] z-20 border-t border-[rgb(28_25_21/0.07)]! px-4 py-2.5 xl:static xl:z-auto xl:flex xl:max-w-[68.75rem] xl:justify-end xl:gap-2 xl:border-0! xl:bg-transparent xl:px-0 xl:pt-5 xl:pb-0 dark:border-white/[0.07]!"
       >
         <Button
           asChild

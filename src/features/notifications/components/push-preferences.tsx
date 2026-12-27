@@ -8,7 +8,7 @@ import {
   QrCode,
   ReceiptText,
   ShoppingBag,
-  Sparkles,
+  Megaphone,
   Star,
   type LucideIcon,
 } from 'lucide-react';
@@ -31,7 +31,7 @@ const CATEGORY_TEXT: Record<PushCategory, { icon: LucideIcon; title: string; hel
   billing: { icon: ReceiptText, title: 'Faturas', help: 'Fatura nova e vencimento' },
   reviews: { icon: Star, title: 'Avaliações', help: 'Quando um cliente avalia' },
   news: {
-    icon: Sparkles,
+    icon: Megaphone,
     title: `Novidades do ${MERCHANT_BRAND_NAME}`,
     help: 'Recursos novos e dicas',
   },
