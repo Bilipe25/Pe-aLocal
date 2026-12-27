@@ -83,7 +83,7 @@ describe('observacoes internas do pedido', () => {
     });
     const { invalidate, onOrderChanged } = renderNotes();
 
-    fireEvent.click(screen.getByRole('button', { name: /internas/i }));
+    fireEvent.click(screen.getByRole('button', { name: /interna/i }));
     fireEvent.change(screen.getByLabelText(/Nova observa/i), {
       target: { value: 'Confirmar retirada por telefone.' },
     });
@@ -99,7 +99,7 @@ describe('observacoes internas do pedido', () => {
     mocks.addNote.mockRejectedValue(new Error('offline'));
     renderNotes();
 
-    fireEvent.click(screen.getByRole('button', { name: /internas/i }));
+    fireEvent.click(screen.getByRole('button', { name: /interna/i }));
     fireEvent.change(screen.getByLabelText(/Nova observa/i), {
       target: { value: 'Cliente aguardando contato.' },
     });

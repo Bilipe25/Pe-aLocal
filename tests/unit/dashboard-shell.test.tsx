@@ -51,32 +51,22 @@ function renderShell(props: Partial<ComponentProps<typeof DashboardShell>> = {})
 }
 
 function RegisteredShell({
-  onRefresh,
   onToggleSound,
   onOpenLatestOrder,
-  onOpenFilters,
 }: {
-  onRefresh: () => void;
   onToggleSound: () => void;
   onOpenLatestOrder: () => void;
-  onOpenFilters: () => void;
 }) {
   const { register, search } = useDashboardOperations();
   useEffect(() => {
     register({
-      realtimeState: 'degraded',
       recentOrderCount: 2,
-      activeFilterCount: 2,
-      filtersOpen: false,
-      isRefreshing: false,
       soundEnabled: false,
       soundActivating: false,
-      onRefresh,
       onToggleSound,
       onOpenLatestOrder,
-      onOpenFilters,
     });
-  }, [onOpenFilters, onOpenLatestOrder, onRefresh, onToggleSound, register]);
+  }, [onOpenLatestOrder, onToggleSound, register]);
 
   return (
     <DashboardShell
@@ -275,75 +265,29 @@ describe('shell operacional do painel do tenant', () => {
     expect(accountTrigger).toHaveFocus();
   });
 
-  it('mantém busca, filtros, som e atualização da Central logo abaixo do topo', async () => {
-    const onRefresh = vi.fn();
-    const onToggleSound = vi.fn();
-    const onOpenLatestOrder = vi.fn();
-    const onOpenFilters = vi.fn();
+  it('não mostra o estado do tempo real nem botão fixo de atualizar', () => {
     render(
       <DashboardOperationsProvider>
-        <RegisteredShell
-          onRefresh={onRefresh}
-          onToggleSound={onToggleSound}
-          onOpenLatestOrder={onOpenLatestOrder}
-          onOpenFilters={onOpenFilters}
-        />
+        <RegisteredShell onToggleSound={vi.fn()} onOpenLatestOrder={vi.fn()} />
       </DashboardOperationsProvider>,
     );
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Abrir filtros avançados, 2 filtros ativos' }),
-    );
-    const controls = within(screen.getByRole('toolbar', { name: 'Controles dos pedidos' }));
-    const soundButton = controls.getByRole('button', { name: 'Ativar som de novos pedidos' });
-    await waitFor(() => expect(soundButton).toBeEnabled());
-    fireEvent.click(soundButton);
-    fireEvent.click(controls.getByRole('button', { name: 'Atualizar pedidos. Conexão degradada' }));
-
-    expect(onToggleSound).toHaveBeenCalledOnce();
-    expect(onRefresh).toHaveBeenCalledOnce();
-    expect(onOpenFilters).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('toolbar', { name: 'Controles dos pedidos' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Atualizar pedidos/ })).toBeNull();
+    expect(screen.queryByText(/nesta sessão|Ao vivo/)).toBeNull();
   });
 
-  it('abre a busca pela topbar compacta e compartilha o estado sem manter o campo na página', async () => {
+  it('compartilha a busca do topo com a tela de pedidos', () => {
     render(
       <DashboardOperationsProvider>
-        <RegisteredShell
-          onRefresh={vi.fn()}
-          onToggleSound={vi.fn()}
-          onOpenLatestOrder={vi.fn()}
-          onOpenFilters={vi.fn()}
-        />
+        <RegisteredShell onToggleSound={vi.fn()} onOpenLatestOrder={vi.fn()} />
       </DashboardOperationsProvider>,
     );
 
-    const trigger = screen.getByRole('button', { name: 'Buscar pedidos' });
-    expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    expect(document.querySelectorAll('input[type="search"]')).toHaveLength(1);
-
-    fireEvent.click(trigger);
-    const dialog = screen.getByRole('dialog', { name: 'Buscar pedidos' });
-    const input = within(dialog).getByRole('searchbox', { name: 'Buscar pedidos' });
-    expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    expect(dialog).toHaveAttribute('id', trigger.getAttribute('aria-controls'));
-    expect(input).toHaveFocus();
-    expect(document.querySelectorAll('input[type="search"]')).toHaveLength(2);
-
-    fireEvent.change(input, { target: { value: 'Mariana' } });
-    expect(screen.getByTestId('dashboard-search-value')).toHaveTextContent('Mariana');
-    expect(document.getElementById('orders-desktop-search-input')).toHaveValue('Mariana');
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Limpar busca' }));
-    expect(input).toHaveValue('');
-    expect(input).toHaveFocus();
-
-    fireEvent.change(input, { target: { value: 'Pedido 42' } });
-    fireEvent.keyDown(document, { key: 'Escape' });
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Buscar pedidos' })).not.toBeInTheDocument();
+    fireEvent.change(document.getElementById('orders-desktop-search-input')!, {
+      target: { value: 'Mariana' },
     });
-    expect(screen.getByRole('button', { name: 'Abrir busca, busca ativa' })).toHaveFocus();
-    expect(screen.getByTestId('dashboard-search-value')).toHaveTextContent('Pedido 42');
+    expect(screen.getByTestId('dashboard-search-value')).toHaveTextContent('Mariana');
   });
 
   it('leva aos avisos deste aparelho pelo menu da conta', async () => {

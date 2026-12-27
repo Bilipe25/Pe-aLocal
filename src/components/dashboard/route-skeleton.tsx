@@ -22,7 +22,7 @@ interface RouteSkeleton {
 }
 
 const EXACT_ROUTES: Record<string, RouteSkeleton> = {
-  '/dashboard/orders': { title: 'Central de Pedidos', variant: 'board' },
+  '/dashboard/orders': { title: 'Pedidos', variant: 'board' },
   '/dashboard/pos': { title: null, variant: 'pos' },
   '/dashboard/kds': { title: null, variant: 'kds' },
   '/dashboard/dining-room': { title: 'Salão', variant: 'cards' },
@@ -218,11 +218,10 @@ function BoardSkeleton() {
   return (
     <div>
       <h1 className="font-display text-text-primary text-[1.875rem] leading-9 font-semibold tracking-[-0.01em] xl:text-4xl xl:leading-11">
-        <span className="xl:hidden">Pedidos</span>
-        <span className="hidden xl:inline">Central de Pedidos</span>
+        Pedidos
       </h1>
       <Bone className="mt-2 h-4 w-44" />
-      <div className="mt-4 flex gap-2 xl:hidden">
+      <div className="mt-4 flex gap-2 md:hidden">
         <Bone className="h-12 flex-1 rounded-xl" />
       </div>
       <div className="mt-4 hidden gap-2 xl:flex">
@@ -236,7 +235,7 @@ function BoardSkeleton() {
             key={index}
             className={cn(
               'bg-surface-tertiary/60 min-w-0 flex-1 rounded-[0.875rem] p-2.5',
-              index > 0 && 'hidden xl:block',
+              index > 0 && (index > 2 ? 'hidden xl:block' : 'hidden md:block'),
             )}
           >
             <Bone className="bg-surface h-10" />

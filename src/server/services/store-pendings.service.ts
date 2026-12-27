@@ -5,12 +5,13 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import type { NotificationKind } from '@/domain/notifications/kinds';
 import {
   asksForReply,
+  lateOrdersCopy,
   LOW_RATING,
   PENDING_REVIEW_DAYS,
   pendingReviewsCopy,
   staleOrdersCopy,
 } from '@/domain/notifications/pendings';
-import { STALE_ACTIVE_ORDER_HOURS } from '@/domain/orders/order-board-transition';
+import { STALE_ACTIVE_ORDER_HOURS } from '@/domain/orders/order-lateness';
 import { SCHEDULED_ORDER_RELEASE_LEAD_MINUTES } from '@/features/stores/scheduling';
 import { ORDER_ACTIVE_STATUSES } from '@/features/orders/query-constants';
 
@@ -45,12 +46,34 @@ export function staleActiveCutoff(now: Date) {
   return new Date(now.getTime() - STALE_ACTIVE_ORDER_HOURS * HOUR);
 }
 
-/** Pedido ativo parado há mais de 24 h: quase sempre esquecido sem concluir. */
+/**
+ * Pedido em aberto feito há mais de 24 h, ou agendado para antes disso: quase sempre
+ * esquecido sem concluir. Mexer nele hoje não o traz de volta para as colunas.
+ */
 export function staleActiveCondition(now: Date): Prisma.OrderWhereInput {
   const cutoff = staleActiveCutoff(now);
   return {
-    statusChangedAt: { lt: cutoff },
-    OR: [{ scheduledFor: null }, { scheduledFor: { lt: cutoff } }],
+    OR: [{ scheduledFor: null, createdAt: { lt: cutoff } }, { scheduledFor: { lt: cutoff } }],
+  };
+}
+
+export function freshActiveCondition(now: Date): Prisma.OrderWhereInput {
+  const cutoff = staleActiveCutoff(now);
+  return {
+    OR: [{ scheduledFor: null, createdAt: { gte: cutoff } }, { scheduledFor: { gte: cutoff } }],
+  };
+}
+
+/** Regra única de atraso, a mesma de `isOrderLate`: passou do fim da previsão. */
+export function lateOrdersCondition(now: Date): Prisma.OrderWhereInput {
+  return { promisedFulfillmentMaxAt: { lt: now } };
+}
+
+/** Atrasados de agora; os antigos têm lista e aviso próprios. */
+export function lateOrdersWhere(now: Date): Prisma.OrderWhereInput {
+  return {
+    status: { in: ORDER_ACTIVE_STATUSES },
+    AND: [releasedScheduleCondition(now), freshActiveCondition(now), lateOrdersCondition(now)],
   };
 }
 
@@ -100,6 +123,13 @@ export async function findPendingReviews(db: Db, scope: StoreScope | null, now =
   return asking.filter((review) => !answered.has(review.orderId));
 }
 
+type GroupedOrderKind = 'LATE_ORDERS' | 'STALE_ORDERS';
+
+const ORDER_NOTICES = {
+  LATE_ORDERS: { where: lateOrdersWhere, copy: lateOrdersCopy },
+  STALE_ORDERS: { where: staleOrdersWhere, copy: staleOrdersCopy },
+};
+
 interface Pending extends StoreScope {
   count: number;
 }
@@ -111,7 +141,7 @@ interface Pending extends StoreScope {
  */
 async function syncGrouped(
   db: Db,
-  kind: Extract<NotificationKind, 'STALE_ORDERS' | 'REVIEWS_PENDING'>,
+  kind: Extract<NotificationKind, GroupedOrderKind | 'REVIEWS_PENDING'>,
   storeIds: string[] | null,
   pendings: Pending[],
   copy: (count: number) => { title: string; body: string },
@@ -120,7 +150,7 @@ async function syncGrouped(
   const changed = new Set<string>();
   const open = await db.storeNotification.findMany({
     where: { kind, resolvedAt: null, ...(storeIds ? { storeId: { in: storeIds } } : {}) },
-    select: { id: true, storeId: true, title: true },
+    select: { id: true, storeId: true, title: true, body: true },
   });
   const wanted = new Map(pendings.map((pending) => [pending.storeId, pending]));
   const current = new Map(open.map((row) => [row.storeId, row]));
@@ -138,7 +168,7 @@ async function syncGrouped(
     const row = current.get(pending.storeId);
     const { title, body } = copy(pending.count);
     if (row) {
-      if (row.title === title) continue;
+      if (row.title === title && row.body === body) continue;
       await db.storeNotification.updateMany({
         where: { id: row.id, resolvedAt: null },
         data: { title, body },
@@ -188,19 +218,25 @@ async function syncGrouped(
 }
 
 /** `storeIds` nulo: todas as lojas, na varredura. */
-export async function syncStaleOrdersNotice(db: Db, storeIds: string[] | null, now = new Date()) {
+export async function syncOrdersNotice(
+  db: Db,
+  kind: GroupedOrderKind,
+  storeIds: string[] | null,
+  now = new Date(),
+) {
+  const { where, copy } = ORDER_NOTICES[kind];
   if (storeIds?.length === 0) return new Set<string>();
   const groups = await db.order.groupBy({
     by: ['tenantId', 'storeId'],
-    where: { ...staleOrdersWhere(now), ...(storeIds ? { storeId: { in: storeIds } } : {}) },
+    where: { ...where(now), ...(storeIds ? { storeId: { in: storeIds } } : {}) },
     _count: { _all: true },
   });
   return syncGrouped(
     db,
-    'STALE_ORDERS',
+    kind,
     storeIds,
     groups.map(({ tenantId, storeId, _count }) => ({ tenantId, storeId, count: _count._all })),
-    staleOrdersCopy,
+    copy,
     now,
   );
 }
@@ -222,8 +258,8 @@ export async function syncPendingReviewsNotice(db: Db, scope: StoreScope | null,
   );
 }
 
-/** Depois de mexer em pedidos: só confere de novo a loja que já tem o aviso aberto. */
-export async function refreshStaleOrdersNotice(db: Db, orderIds: string[], now = new Date()) {
+/** Depois de mexer em pedidos: só confere de novo a loja que já tem um dos avisos abertos. */
+export async function refreshOrdersNotices(db: Db, orderIds: string[], now = new Date()) {
   if (orderIds.length === 0) return new Set<string>();
   const orders = await db.order.findMany({
     where: { id: { in: [...new Set(orderIds)] } },
@@ -232,15 +268,16 @@ export async function refreshStaleOrdersNotice(db: Db, orderIds: string[], now =
   });
   const open = await db.storeNotification.findMany({
     where: {
-      kind: 'STALE_ORDERS',
+      kind: { in: Object.keys(ORDER_NOTICES) },
       resolvedAt: null,
       storeId: { in: orders.map((order) => order.storeId) },
     },
-    select: { storeId: true },
+    select: { kind: true, storeId: true },
   });
-  return syncStaleOrdersNotice(
-    db,
-    open.map((row) => row.storeId),
-    now,
-  );
+  const changed = new Set<string>();
+  for (const kind of Object.keys(ORDER_NOTICES) as GroupedOrderKind[]) {
+    const storeIds = open.filter((row) => row.kind === kind).map((row) => row.storeId);
+    for (const storeId of await syncOrdersNotice(db, kind, storeIds, now)) changed.add(storeId);
+  }
+  return changed;
 }

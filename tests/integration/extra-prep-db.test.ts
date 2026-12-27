@@ -425,8 +425,8 @@ describe.skipIf(!databaseUrl)('Mais tempo no banco', { timeout: 30_000 }, async 
     expect(await delayed()).toBe(0);
     await preparing(20, ago(2)); // Prometido já vencido.
     expect(await delayed()).toBe(1);
-    await preparing(45, null); // Pedido antigo, sem promessa: vale o prazo da loja.
-    expect(await delayed()).toBe(2);
+    await preparing(45, null); // Sem previsão gravada nunca conta como atrasado.
+    expect(await delayed()).toBe(1);
   });
 
   it('fechar a loja encerra; pausar mantém; reabrir não traz de volta', async () => {

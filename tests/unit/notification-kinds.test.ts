@@ -31,6 +31,7 @@ describe('quem vê cada aviso', () => {
       'ORDER_LATE',
       'PIX_TO_CONFIRM',
       'DELIVERY_ISSUE',
+      'LATE_ORDERS',
       'STALE_ORDERS',
       'REVIEW_LOW',
       'REVIEW',
@@ -55,6 +56,7 @@ describe('quem vê cada aviso', () => {
   });
 
   it('avisos agrupados não tocam no celular e tomam o lugar da avaliação avulsa na lista', () => {
+    expect(pushRule('LATE_ORDERS')).toBeNull();
     expect(pushRule('STALE_ORDERS')).toBeNull();
     expect(pushRule('REVIEWS_PENDING')).toBeNull();
     expect(listedNotificationKinds(defaultTenantAccess('OWNER'))).not.toContain('REVIEW_LOW');

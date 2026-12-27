@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Loader2, X } from 'lucide-react';
 
@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import type { CancelOrderInput } from '@/features/orders/schemas';
 
-const REASONS: Array<{ value: CancelOrderInput['reasonCode']; label: string }> = [
+export const CANCEL_REASONS: Array<{ value: CancelOrderInput['reasonCode']; label: string }> = [
   { value: 'CUSTOMER_REQUEST', label: 'Solicitação do cliente' },
   { value: 'PRODUCT_UNAVAILABLE', label: 'Produto indisponível' },
   { value: 'STORE_UNABLE_TO_FULFILL', label: 'Loja não consegue atender' },
@@ -22,7 +22,11 @@ const REASONS: Array<{ value: CancelOrderInput['reasonCode']; label: string }> =
 
 interface CancelOrderDialogProps {
   orderNumber: number;
-  trigger: ReactNode;
+  /** Aberto pelo menu do pedido ou pelo "Recusar" do rodapé. */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Pedido novo: a loja recusa em vez de cancelar. */
+  refusing?: boolean;
   /** Pix automático pago: o cancelamento reembolsa o cliente no Mercado Pago. */
   refundOnline?: boolean;
   onConfirm: (
@@ -33,11 +37,13 @@ interface CancelOrderDialogProps {
 
 export function CancelOrderDialog({
   orderNumber,
-  trigger,
+  open,
+  onOpenChange: setOpen,
   onConfirm,
   refundOnline = false,
+  refusing = false,
 }: CancelOrderDialogProps) {
-  const [open, setOpen] = useState(false);
+  const verb = refusing ? 'recusar' : 'cancelar';
   const [pending, setPending] = useState(false);
   const [reasonCode, setReasonCode] = useState<CancelOrderInput['reasonCode'] | ''>('');
   const [note, setNote] = useState('');
@@ -61,7 +67,6 @@ export function CancelOrderDialog({
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgb(20_18_15/0.5)]" />
         <Dialog.Content className="bg-surface fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-xl p-5 shadow-lg focus:outline-none">
@@ -69,17 +74,17 @@ export function CancelOrderDialog({
             <div>
               <Dialog.Title className="text-text-primary text-lg font-semibold">
                 {refundOnline
-                  ? `Reembolsar e cancelar o pedido #${orderNumber}?`
-                  : `Cancelar o pedido #${orderNumber}?`}
+                  ? `Devolver o Pix e ${verb} o pedido #${orderNumber}?`
+                  : `${refusing ? 'Recusar' : 'Cancelar'} o pedido #${orderNumber}?`}
               </Dialog.Title>
               <Dialog.Description className="text-text-secondary mt-2 text-sm">
                 {refundOnline
                   ? 'O valor total do Pix volta para o cliente pelo Mercado Pago e o pedido é encerrado. Não dá para desfazer.'
-                  : 'O pedido será encerrado. Pagamentos pendentes também serão cancelados; pedidos pagos exigem reembolso antes desta ação.'}
+                  : 'O pedido é encerrado e o cliente vê o cancelamento. O que ainda não foi pago deixa de ser cobrado.'}
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
-              <Button variant="ghost" size="icon" aria-label="Fechar cancelamento">
+              <Button variant="ghost" size="icon" aria-label="Fechar sem cancelar">
                 <X aria-hidden="true" />
               </Button>
             </Dialog.Close>
@@ -98,7 +103,7 @@ export function CancelOrderDialog({
                 disabled={pending}
               >
                 <option value="">Selecione um motivo</option>
-                {REASONS.map((reason) => (
+                {CANCEL_REASONS.map((reason) => (
                   <option key={reason.value} value={reason.value}>
                     {reason.label}
                   </option>
@@ -138,11 +143,13 @@ export function CancelOrderDialog({
               {pending && <Loader2 className="animate-spin" aria-hidden="true" />}
               {pending
                 ? refundOnline
-                  ? 'Reembolsando…'
-                  : 'Cancelando…'
+                  ? 'Devolvendo…'
+                  : 'Enviando…'
                 : refundOnline
-                  ? 'Reembolsar e cancelar'
-                  : 'Confirmar cancelamento'}
+                  ? `Devolver e ${verb}`
+                  : refusing
+                    ? 'Recusar pedido'
+                    : 'Cancelar pedido'}
             </Button>
           </div>
         </Dialog.Content>

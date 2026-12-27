@@ -175,17 +175,14 @@ test.describe.serial('compra publica e acompanhamento', () => {
       stage: RegExp,
       actionName: string,
       customerStatus: string,
-      confirmation = false,
+      confirmation?: string | RegExp,
     ) {
       await operatorPage.goto('/dashboard/orders');
-      await operatorPage.getByRole('button', { name: /Buscar pedidos|Abrir busca/ }).click();
-      const mobileSearch = operatorPage.getByRole('dialog', { name: 'Buscar pedidos' });
+      await operatorPage.getByRole('button', { name: /^Buscar e filtrar/ }).click();
+      const mobileSearch = operatorPage.getByRole('dialog', { name: 'Buscar e filtrar' });
       await mobileSearch.getByRole('searchbox', { name: 'Buscar pedidos' }).fill(`#${orderNumber}`);
-      await mobileSearch.getByRole('button', { name: 'Ver pedidos' }).click();
-      await operatorPage
-        .getByRole('navigation', { name: 'Etapa visível do quadro' })
-        .getByRole('button', { name: stage })
-        .click();
+      await mobileSearch.getByRole('button', { name: /^Ver \d+ pedido/ }).click();
+      await operatorPage.getByRole('tab', { name: stage }).click();
       const card = operatorPage.getByRole('button', {
         name: `Abrir pedido ${orderNumber}`,
         exact: true,
@@ -197,7 +194,7 @@ test.describe.serial('compra publica e acompanhamento', () => {
       await details.getByRole('button', { name: actionName, exact: true }).click();
       if (confirmation) {
         const confirmationDialog = operatorPage.getByRole('dialog').last();
-        await confirmationDialog.getByRole('button', { name: actionName, exact: true }).click();
+        await confirmationDialog.getByRole('button', { name: confirmation }).click();
       }
       await expect(details).toBeHidden({ timeout: 30_000 });
 
@@ -210,8 +207,13 @@ test.describe.serial('compra publica e acompanhamento', () => {
 
     await advanceOrder(/^Novos/, 'Aceitar pedido', 'A loja aceitou seu pedido');
     await advanceOrder(/^Preparo/, 'Iniciar preparo', 'Seu pedido está em preparo');
-    await advanceOrder(/^Preparo/, 'Marcar como pronto', 'Pronto para retirar');
-    await advanceOrder(/^Saída/, 'Concluir pedido', 'Pedido retirado', true);
+    await advanceOrder(/^Preparo/, 'Marcar pronto', 'Pronto para retirar');
+    await advanceOrder(
+      /^Saída/,
+      'Cliente retirou',
+      'Pedido retirado',
+      /^(Sim, recebi|Concluir pedido)$/,
+    );
     await operatorPage.close();
   });
 });

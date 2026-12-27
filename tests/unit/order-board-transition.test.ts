@@ -88,7 +88,7 @@ describe('transição confirmada no quadro de pedidos', () => {
       'order-new',
     ]);
     expect(result.lanes.READY_AND_DELIVERY.total).toBe(3);
-    expect(result.summary).toMatchObject({ preparingCount: 0, readyCount: 2, delayedCount: 0 });
+    expect(result.summary).toMatchObject({ preparingCount: 0, readyCount: 2, delayedCount: 1 });
     expect(result.lanes.READY_AND_DELIVERY.items[1]).toMatchObject({
       status: 'READY',
       version: 4,
@@ -110,6 +110,19 @@ describe('transição confirmada no quadro de pedidos', () => {
 
     expect(result.lanes.READY_AND_DELIVERY.items).toHaveLength(0);
     expect(result.lanes.FINISHED.items).toHaveLength(0);
+  });
+
+  it('só a conclusão tira o pedido da conta de atrasados, e só se ele estava nela', () => {
+    const deliver = { ...ready, status: 'DELIVERED' as const, paymentStatus: 'PAID' as const };
+    const delayed = (promisedFulfillmentMaxAt: string) =>
+      applyConfirmedBoardTransition(
+        board({
+          READY_AND_DELIVERY: [item({ status: 'OUT_FOR_DELIVERY', promisedFulfillmentMaxAt })],
+        }),
+        deliver,
+      ).summary.delayedCount;
+    expect(delayed('2020-01-01T00:00:00.000Z')).toBe(0);
+    expect(delayed('2999-01-01T00:00:00.000Z')).toBe(1);
   });
 
   it('ignora resposta mais antiga do que o card já exibido', () => {
@@ -172,7 +185,7 @@ describe('pedidos antigos sem conclusão', () => {
     expect(result.lanes.FINISHED.items).toEqual([]);
   });
 
-  it('movido para outra etapa volta para a coluna e conta de novo', () => {
+  it('movido para outra etapa continua nos antigos, sem voltar para as colunas', () => {
     const result = applyConfirmedBoardTransition(withStale([staleReady]), {
       orderId: 'order-stale',
       status: 'OUT_FOR_DELIVERY',
@@ -180,9 +193,10 @@ describe('pedidos antigos sem conclusão', () => {
       version: 4,
       statusChangedAt: '2026-12-07T12:00:00.000Z',
     });
-    expect(result.stale?.total).toBe(3);
-    expect(result.lanes.READY_AND_DELIVERY.items.map((order) => order.id)).toEqual(['order-stale']);
-    expect(result.summary.deliveryCount).toBe(1);
+    expect(result.stale?.total).toBe(4);
+    expect(result.stale?.items[0]).toMatchObject({ id: 'order-stale', status: 'OUT_FOR_DELIVERY' });
+    expect(result.lanes.READY_AND_DELIVERY.items).toEqual([]);
+    expect(result.summary.deliveryCount).toBe(0);
   });
 
   it('só o pagamento mudou: fica na seção com o card atualizado', () => {

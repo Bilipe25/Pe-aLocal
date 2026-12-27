@@ -50,7 +50,7 @@ export function OrderCourierRow({ order, storeId }: { order: OrderDetailsDTO; st
   }
 
   return (
-    <div className="flex items-center gap-2 p-3">
+    <div className="border-border mt-3 flex items-center gap-2 border-t pt-3 text-sm">
       <Bike className="text-text-muted h-4 w-4 shrink-0" aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <p className="text-text-secondary text-xs font-medium">Entregador</p>

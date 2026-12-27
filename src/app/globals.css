@@ -852,16 +852,6 @@ body {
 
 /* O painel lateral do computador é estreito (440 px): contato e ações empilham como no celular. */
 
-@keyframes orders-live-pulse {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-success) 55%, transparent);
-  }
-  70%,
-  100% {
-    box-shadow: 0 0 0 8px transparent;
-  }
-}
-
 @keyframes order-details-drawer-in {
   from {
     transform: translateX(100%);
@@ -875,12 +865,6 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .orders-toolbar-chevron,
-  .order-detail-disclosure > summary svg,
-  .orders-filter-sheet-overlay,
-  .orders-filter-sheet,
-  .orders-mobile-search-overlay,
-  .orders-mobile-search-sheet,
   .order-details-overlay,
   .order-details-drawer {
     transition: none;

@@ -24,10 +24,13 @@ export interface OrderQueueFilters {
 
 export type OrderBoardLaneKey = 'NEW' | 'PREPARATION' | 'READY_AND_DELIVERY' | 'FINISHED';
 
+/** `TO_COLLECT`: "A receber", tudo o que ainda não entrou, em qualquer forma de pagamento. */
+export type OrderBoardPaymentFilter = PaymentStatus | 'TO_COLLECT';
+
 export interface OrderBoardFilters {
   localDate: string;
   statuses?: OrderStatus[];
-  paymentStatus?: PaymentStatus;
+  paymentStatus?: OrderBoardPaymentFilter;
   modality?: OrderModality;
   query?: string;
   onlyActive?: boolean;
@@ -46,6 +49,8 @@ export interface OrderBoardItemPreviewDTO {
   productName: string;
   quantity: number;
   notes: string | null;
+  /** Adicionais escolhidos, sem o nome do grupo. */
+  options?: string[];
 }
 
 export interface OrderQueueItemDTO {
@@ -76,6 +81,12 @@ export interface OrderQueueItemDTO {
 }
 
 export interface OrderBoardItemDTO extends OrderQueueItemDTO {
+  /** Troco a levar, em centavos, calculado no servidor; null quando não há. */
+  change?: number | null;
+  /** Primeiro nome de quem está levando. */
+  courierName?: string | null;
+  /** Observações do cliente no pedido e nos itens. */
+  customerNotes?: string[];
   itemPreview: OrderBoardItemPreviewDTO[];
   promisedFulfillmentMinAt: string | null;
   promisedFulfillmentMaxAt: string | null;
@@ -104,12 +115,42 @@ export interface OrderBoardSummaryDTO {
   delayedCount: number;
 }
 
+/** Quantos pedidos cada filtro rápido mostra, já somado aos outros filtros ligados. */
+export interface OrderBoardFilterCountsDTO {
+  all: number;
+  delivery: number;
+  pickup: number;
+  toCollect: number;
+}
+
+/** Dia do Histórico, sem olhar o filtro de concluídos ou cancelados. */
+export interface OrderHistorySummaryDTO {
+  completed: number;
+  cancelled: number;
+  /** Soma só dos concluídos, em centavos; null para quem não vê relatórios. */
+  completedTotal: number | null;
+}
+
+/** Pedidos abertos há mais de 24 h. */
+export interface StaleOrdersDTO {
+  /** Saíram para entrega e já estão pagos: falta só concluir. */
+  ready: OrderBoardItemDTO[];
+  readyTotal: number;
+  pending: OrderBoardItemDTO[];
+  pendingTotal: number;
+}
+
 export interface OrderBoardSnapshotDTO {
   summary: OrderBoardSummaryDTO;
+  history?: OrderHistorySummaryDTO;
+  filterCounts?: OrderBoardFilterCountsDTO;
   lanes: Record<OrderBoardLaneKey, OrderBoardLaneDTO>;
   operationalSla: OrderOperationalSlaConfigDTO;
   scheduled?: OrderBoardScheduledDTO;
-  /** Pedidos ativos parados há mais de 24 h, fora das colunas e dos contadores. */
+  /**
+   * Pedidos em aberto há mais de 24 h, fora das colunas. Sem busca vem só o total,
+   * o mesmo da página de antigos; com busca vêm os encontrados.
+   */
   stale?: OrderBoardScheduledDTO;
 }
 
@@ -272,6 +313,8 @@ export interface OrderDetailsDTO {
     method: PaymentMethodType;
     status: PaymentStatus;
     changeFor: number | null;
+    /** Troco a levar, em centavos, calculado no servidor enquanto há o que receber. */
+    change: number | null;
     amount: number | null;
     paidAt: string | null;
     reportedAt: string | null;
@@ -350,7 +393,9 @@ export interface ActiveOrderCountsDTO {
   pending: number;
   preparing: number;
   ready: number;
-  /** Ativos parados há mais de 24 h, fora das colunas da Central. */
+  /** Passaram do fim da previsão prometida. */
+  late: number;
+  /** Em aberto há mais de 24 h, fora das colunas da Central. */
   stale: number;
   /** Agendados que ainda não entraram no quadro. */
   scheduled: number;

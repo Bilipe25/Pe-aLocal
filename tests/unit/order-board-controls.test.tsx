@@ -1,51 +1,70 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { OrderFilters } from '@/components/dashboard/order-filters';
 import { OrderLaneLoadMoreButton } from '@/components/dashboard/order-lane-load-more-button';
 import {
+  OrdersActiveFilters,
+  OrdersConnectionNotice,
   OrdersEmptyState,
   OrdersLiveLine,
   OrdersQuickFilters,
+  OrdersSearchButton,
   OrdersSoundNotice,
   OrdersStageTabs,
+  OrdersStaleLine,
   OrdersViewSwitch,
 } from '@/components/dashboard/orders-board-parts';
+import {
+  describeActiveFilters,
+  OrdersSearchSheet,
+} from '@/components/dashboard/orders-search-sheet';
+import type { OrderBoardFilters } from '@/types/order-query';
 
-function MobileOrderFiltersHarness() {
+function SearchSheetHarness({ resultCount = 4 }: { resultCount?: number | null }) {
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [filters, setFilters] = useState<OrderBoardFilters>({ localDate: '2026-07-31' });
+  const active = describeActiveFilters(filters, search, false);
+  const clear = () => {
+    setSearch('');
+    setFilters({ localDate: '2026-07-31' });
+  };
 
   return (
     <>
-      <button
-        id="orders-mobile-filter-trigger"
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls="orders-mobile-filter-sheet"
-        onClick={() => setOpen(true)}
-      >
-        Abrir filtros avançados
-      </button>
-      <OrderFilters
-        filters={{
-          localDate: '2026-07-31',
-          statuses: ['PENDING', 'CONFIRMED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY'],
-        }}
-        localDate="2026-07-31"
-        timeZone="America/Fortaleza"
+      <OrdersSearchButton active={active.length > 0} open={open} onOpen={() => setOpen(true)} />
+      {active.length > 0 ? <OrdersActiveFilters descriptions={active} onClear={clear} /> : null}
+      <OrdersSearchSheet
+        open={open}
+        onOpenChange={setOpen}
+        search={search}
+        onSearchChange={setSearch}
+        filters={filters}
         historyMode={false}
-        mobileOpen={open}
-        desktopOpen
-        onMobileOpenChange={setOpen}
-        onChange={vi.fn()}
+        resultCount={resultCount}
+        onChange={(patch) => setFilters((current) => ({ ...current, ...patch }))}
+        onClear={clear}
+        onShowResults={vi.fn()}
       />
     </>
   );
 }
 
 describe('controles do board operacional', () => {
+  beforeAll(() => {
+    // O interruptor mede o próprio tamanho; o jsdom não tem esse observador.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+  });
+
   const summary = {
     newCount: 1,
     preparingCount: 12,
@@ -54,17 +73,23 @@ describe('controles do board operacional', () => {
     delayedCount: 3,
   };
 
-  it('mostra "Ao vivo" com a contagem e troca por "atrasado" quando há pedido atrasado', () => {
-    const { rerender } = render(<OrdersLiveLine activeCount={6} delayedCount={0} />);
-    expect(screen.getByText('Ao vivo')).toBeInTheDocument();
-    expect(screen.getByText(/6 em andamento/)).toBeInTheDocument();
+  it('mostra a contagem e os atrasados, sem falar de tempo real', () => {
+    const { container, rerender } = render(<OrdersLiveLine activeCount={6} delayedCount={0} />);
+    expect(container).toHaveTextContent(/^6 em andamento$/);
 
     rerender(<OrdersLiveLine activeCount={6} delayedCount={2} />);
-    expect(screen.queryByText('Ao vivo')).not.toBeInTheDocument();
-    expect(screen.getByText('2 atrasados')).toBeInTheDocument();
+    expect(container).toHaveTextContent('2 atrasados · 6 em andamento');
 
     rerender(<OrdersLiveLine activeCount={1} delayedCount={1} />);
-    expect(screen.getByText('1 atrasado')).toBeInTheDocument();
+    expect(container).toHaveTextContent('1 atrasado · 1 em andamento');
+  });
+
+  it('sem conexão oferece Atualizar', () => {
+    const onRefresh = vi.fn();
+    render(<OrdersConnectionNotice refreshing={false} onRefresh={onRefresh} />);
+    expect(screen.getByText('Sem conexão')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Atualizar' }));
+    expect(onRefresh).toHaveBeenCalledOnce();
   });
 
   it('usa abas Novos, Preparo e Saída no celular e junta prontos com entregas', () => {
@@ -78,24 +103,37 @@ describe('controles do board operacional', () => {
     expect(onChange).toHaveBeenCalledWith('READY_AND_DELIVERY');
   });
 
+  it('no computador, os antigos cabem ao lado dos filtros', () => {
+    render(<OrdersStaleLine inline total={25} />);
+    const link = screen.getByRole('link', { name: 'Revisar 25 pedidos antigos' });
+    expect(link).toHaveTextContent('25 antigos');
+    expect(link).toHaveAttribute('href', '/dashboard/orders/antigos');
+  });
+
   it('filtros rápidos usam os filtros do servidor e "Todos" limpa os dois', () => {
     const onChange = vi.fn((update: (filters: Record<string, unknown>) => unknown) =>
-      update({ localDate: '2026-07-31', modality: 'DELIVERY', paymentStatus: 'PENDING' }),
+      update({ localDate: '2026-07-31', modality: 'DELIVERY', paymentStatus: 'TO_COLLECT' }),
     );
     render(
       <OrdersQuickFilters
         filters={{ localDate: '2026-07-31', modality: 'DELIVERY' }}
-        totalCount={6}
+        counts={{ all: 6, delivery: 4, pickup: 1, toCollect: 3 }}
         onChange={onChange as never}
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Entrega' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: /^Todos/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: /^Entrega\s*4$/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: /^Todos\s*6$/ })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Retirada' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Retirada\s*1$/ }));
     expect(onChange.mock.results[0]?.value).toMatchObject({ modality: 'PICKUP' });
-    fireEvent.click(screen.getByRole('button', { name: 'Pagamento pendente' }));
+    fireEvent.click(screen.getByRole('button', { name: /^A receber\s*3$/ }));
     expect(onChange.mock.results[1]?.value).toMatchObject({ paymentStatus: undefined });
     fireEvent.click(screen.getByRole('button', { name: /^Todos/ }));
     expect(onChange.mock.results[2]?.value).toMatchObject({
@@ -113,12 +151,9 @@ describe('controles do board operacional', () => {
           statuses: ['PENDING', 'CONFIRMED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY'],
           delayedOnly: true,
         }}
-        localDate="2026-07-31"
         timeZone="America/Fortaleza"
         historyMode={false}
-        mobileOpen={false}
-        desktopOpen
-        onMobileOpenChange={vi.fn()}
+        open
         onChange={onChange}
       />,
     );
@@ -128,7 +163,7 @@ describe('controles do board operacional', () => {
     ).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole('switch', {
-        name: 'Mostrar somente pedidos que precisam de atenção',
+        name: 'Mostrar somente pedidos atrasados',
       }),
     );
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ delayedOnly: undefined }));
@@ -138,7 +173,7 @@ describe('controles do board operacional', () => {
     const onEnable = vi.fn();
     render(<OrdersSoundNotice activating={false} onEnable={onEnable} />);
 
-    expect(screen.getByText(/Som de novos pedidos desligado/)).toBeInTheDocument();
+    expect(screen.getByText('Som desligado')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Ativar' }));
     expect(onEnable).toHaveBeenCalledOnce();
   });
@@ -155,26 +190,39 @@ describe('controles do board operacional', () => {
     expect(onShowHistory).toHaveBeenCalledOnce();
   });
 
-  it('abre e fecha o bottom sheet mobile restaurando o foco no gatilho', async () => {
-    const { container } = render(<MobileOrderFiltersHarness />);
-    const trigger = screen.getByRole('button', { name: 'Abrir filtros avançados' });
-
+  it('busca e filtra na mesma folha, marca a lupa e devolve o foco a ela', async () => {
+    render(<SearchSheetHarness />);
+    const trigger = screen.getByRole('button', { name: 'Buscar e filtrar' });
     fireEvent.click(trigger);
 
-    expect(screen.getByRole('dialog', { name: 'Filtros avançados' })).toBeInTheDocument();
-    expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByLabelText('Pagamento', { selector: '#orders-mobile-filter-payment' })).toBe(
-      document.activeElement,
-    );
-    expect(container.querySelectorAll('#orders-inline-filter-payment')).toHaveLength(1);
-    expect(document.querySelectorAll('#orders-mobile-filter-payment')).toHaveLength(1);
-
-    fireEvent.keyDown(document, { key: 'Escape' });
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Filtros avançados' })).not.toBeInTheDocument();
+    const sheet = within(screen.getByRole('dialog', { name: 'Buscar e filtrar' }));
+    fireEvent.change(sheet.getByRole('searchbox', { name: 'Buscar pedidos' }), {
+      target: { value: 'Ana' },
     });
-    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(sheet.getByRole('button', { name: 'Entrega' }));
+    fireEvent.click(sheet.getByRole('button', { name: 'A receber' }));
+    expect(sheet.getByRole('button', { name: 'A receber' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.click(sheet.getByRole('button', { name: 'Ver 4 pedidos' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAccessibleName('Buscar e filtrar, filtro ligado');
+    expect(screen.getByText('“Ana” · Entrega · A receber')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar' }));
+    expect(trigger).toHaveAccessibleName('Buscar e filtrar');
+  });
+
+  it('não deixa ver resultado enquanto busca nem quando não achou', () => {
+    const { rerender } = render(<SearchSheetHarness resultCount={null} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar e filtrar' }));
+    expect(screen.getByRole('button', { name: 'Buscando…' })).toBeDisabled();
+    rerender(<SearchSheetHarness resultCount={0} />);
+    expect(screen.getByRole('button', { name: 'Nenhum pedido encontrado' })).toBeDisabled();
+    rerender(<SearchSheetHarness resultCount={1} />);
+    expect(screen.getByRole('button', { name: 'Ver 1 pedido' })).toBeEnabled();
   });
 
   it('separa a operação do histórico sem misturar finalizados no kanban ativo', () => {

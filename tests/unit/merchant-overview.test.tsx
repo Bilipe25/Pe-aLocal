@@ -47,7 +47,7 @@ const openData: ComponentProps<typeof MerchantOverview> = {
     configurationVersion: 2,
     canChange: true,
   },
-  orderCounts: { total: 1, pending: 1, preparing: 0, ready: 0, stale: 10, scheduled: 0 },
+  orderCounts: { total: 1, pending: 1, preparing: 0, ready: 0, late: 0, stale: 10, scheduled: 0 },
   dailyMetrics: {
     financialMetricsVisible: true,
     orderCount: 0,
@@ -244,7 +244,7 @@ describe('visão geral operacional', () => {
     expect(todos.getByText('10 pedidos antigos')).toBeInTheDocument();
     expect(todos.getByRole('link', { name: 'Revisar' })).toHaveAttribute(
       'href',
-      '/dashboard/orders?stale=1',
+      '/dashboard/orders/antigos',
     );
     expect(todos.getByRole('link', { name: 'Responder' })).toHaveAttribute(
       'href',
@@ -266,9 +266,27 @@ describe('visão geral operacional', () => {
     expect(mocks.refresh).toHaveBeenCalled();
   });
 
+  it('mostra os atrasados com atalho para a lista filtrada', () => {
+    mount({ orderCounts: { ...openData.orderCounts!, late: 2 } });
+    expect(screen.getAllByText('2 pedidos atrasados')[0]).toBeInTheDocument();
+    expect(screen.getAllByText('Passaram da previsão')[0]).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Ver' })[0]).toHaveAttribute(
+      'href',
+      '/dashboard/orders?delayed=1',
+    );
+  });
+
   it('mostra a fila vazia e encaminha vários esgotados para o filtro do catálogo', () => {
     mount({
-      orderCounts: { total: 0, pending: 0, preparing: 0, ready: 0, stale: 0, scheduled: 0 },
+      orderCounts: {
+        total: 0,
+        pending: 0,
+        preparing: 0,
+        ready: 0,
+        late: 0,
+        stale: 0,
+        scheduled: 0,
+      },
       soldOut: [...openData.soldOut!, { id: 'product-2', name: 'X-Salada', version: 1 }],
     });
     expect(screen.getByRole('heading', { name: 'Nenhum pedido esperando' })).toBeInTheDocument();
@@ -291,7 +309,15 @@ describe('visão geral operacional', () => {
         nextTransitionAt: null,
       },
       storeStatus: { ...openData.storeStatus!, status: 'CLOSED', state: 'MANUALLY_CLOSED' },
-      orderCounts: { total: 0, pending: 0, preparing: 0, ready: 0, stale: 0, scheduled: 0 },
+      orderCounts: {
+        total: 0,
+        pending: 0,
+        preparing: 0,
+        ready: 0,
+        late: 0,
+        stale: 0,
+        scheduled: 0,
+      },
       soldOut: [],
       reviews: { average: null, count: 0, recent: [], unansweredCount: 0 },
     });

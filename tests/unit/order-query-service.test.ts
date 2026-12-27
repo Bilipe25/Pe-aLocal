@@ -12,6 +12,7 @@ import {
   getOrderHistory,
   getOrderNotificationSignals,
   getOrderQueue,
+  getStaleOrders,
   type OrderQueryContext,
 } from '@/server/services/order-query.service';
 
@@ -143,6 +144,48 @@ describe('OrderQueryService', () => {
     );
   });
 
+  it('conta cada filtro rápido com os outros filtros ligados', async () => {
+    mocks.orderGroupBy.mockImplementation(({ by }: { by: string[] }) =>
+      Promise.resolve(
+        by.includes('modality')
+          ? [
+              { modality: 'DELIVERY', paymentStatus: 'PENDING', _count: { _all: 2 } },
+              { modality: 'DELIVERY', paymentStatus: 'PAID', _count: { _all: 3 } },
+              { modality: 'PICKUP', paymentStatus: 'CUSTOMER_REPORTED_PAID', _count: { _all: 4 } },
+              { modality: 'DINE_IN', paymentStatus: 'PENDING', _count: { _all: 5 } },
+            ]
+          : [],
+      ),
+    );
+    mocks.orderCount.mockResolvedValue(0);
+    mocks.orderFindMany.mockResolvedValue([]);
+    const counts = async (filters: object) =>
+      (await getOrderBoardSnapshot(context, { localDate: '2026-07-21', ...filters })).filterCounts;
+
+    expect(await counts({})).toEqual({ all: 14, delivery: 5, pickup: 4, toCollect: 11 });
+    expect(await counts({ modality: 'DELIVERY' })).toEqual({
+      all: 14,
+      delivery: 5,
+      pickup: 4,
+      toCollect: 2,
+    });
+    expect(await counts({ paymentStatus: 'TO_COLLECT' })).toEqual({
+      all: 14,
+      delivery: 2,
+      pickup: 4,
+      toCollect: 11,
+    });
+    const grouped = mocks.orderGroupBy.mock.calls
+      .map(([input]) => input)
+      .filter((input) => input.by.includes('modality'));
+    for (const input of grouped) {
+      expect(input.where).toMatchObject({ tenantId: 'tenant-a', storeId: 'store-a' });
+      expect(input.where.modality).toBeUndefined();
+      expect(input.where.paymentStatus).toBeUndefined();
+    }
+    mocks.orderGroupBy.mockReset();
+  });
+
   it('monta o board com totais exatos, quatro colunas e dez itens iniciais', async () => {
     mocks.orderGroupBy
       .mockResolvedValueOnce([
@@ -160,10 +203,16 @@ describe('OrderQueryService', () => {
     const newOrder = {
       ...queueOrder('order-1', '2026-07-21T12:00:00.000Z'),
       items: [
-        { id: 'item-a', productName: 'X-Burguer', quantity: 2, notes: 'Sem cebola' },
-        { id: 'item-b', productName: 'Batata', quantity: 1, notes: null },
-        { id: 'item-c', productName: 'Refrigerante', quantity: 1, notes: null },
-        { id: 'item-d', productName: 'Sobremesa', quantity: 1, notes: null },
+        {
+          id: 'item-a',
+          productName: 'X-Burguer',
+          quantity: 2,
+          notes: 'Sem cebola',
+          options: [{ optionName: 'Bacon' }],
+        },
+        { id: 'item-b', productName: 'Batata', quantity: 1, notes: null, options: [] },
+        { id: 'item-c', productName: 'Refrigerante', quantity: 1, notes: null, options: [] },
+        { id: 'item-d', productName: 'Sobremesa', quantity: 1, notes: null, options: [] },
       ],
     };
     mocks.orderFindMany
@@ -207,17 +256,24 @@ describe('OrderQueryService', () => {
     expect(result.lanes.FINISHED.total).toBe(8);
     expect(result.lanes.NEW.items[0]).toMatchObject({
       itemCount: 4,
+      customerNotes: ['X-Burguer: Sem cebola'],
       itemPreview: [
-        { id: 'item-a', productName: 'X-Burguer', quantity: 2, notes: 'Sem cebola' },
-        { id: 'item-b', productName: 'Batata', quantity: 1, notes: null },
-        { id: 'item-c', productName: 'Refrigerante', quantity: 1, notes: null },
+        {
+          id: 'item-a',
+          productName: 'X-Burguer',
+          quantity: 2,
+          notes: 'Sem cebola',
+          options: ['Bacon'],
+        },
+        { id: 'item-b', productName: 'Batata', quantity: 1, notes: null, options: [] },
+        { id: 'item-c', productName: 'Refrigerante', quantity: 1, notes: null, options: [] },
       ],
       promisedFulfillmentMinAt: '2026-07-21T13:30:00.000Z',
       promisedFulfillmentMaxAt: '2026-07-21T14:00:00.000Z',
     });
     expect(result.lanes.NEW.items[0]).not.toHaveProperty('customerPhone');
     expect(result.lanes.NEW.items[0]).not.toHaveProperty('deliveryAddress');
-    expect(mocks.orderGroupBy).toHaveBeenCalledTimes(2);
+    expect(mocks.orderGroupBy).toHaveBeenCalledTimes(3);
     expect(mocks.orderFindMany).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
@@ -252,16 +308,14 @@ describe('OrderQueryService', () => {
     );
   });
 
-  it('separa pedidos ativos parados há mais de 24 h das colunas', async () => {
+  it('separa pedidos abertos há mais de 24 h das colunas', async () => {
     // "Agora" do quadro vem da marca d'água do banco (12:00): corte 24 h antes.
     const cutoff = new Date('2026-07-20T12:00:00.000Z');
     const isStaleQuery = (args: { where?: { AND?: unknown[] } }) =>
       args.where?.AND?.some(
         (condition) =>
-          // Sem "gte": a coluna de concluídos também filtra por statusChangedAt.
-          (condition as { statusChangedAt?: { lt?: Date; gte?: Date } }).statusChangedAt
-            ?.lt instanceof Date &&
-          !(condition as { statusChangedAt?: { gte?: Date } }).statusChangedAt?.gte,
+          (condition as { OR?: { createdAt?: { lt?: Date } }[] }).OR?.[0]?.createdAt?.lt instanceof
+          Date,
       ) ?? false;
     mocks.orderGroupBy.mockResolvedValue([]);
     mocks.orderCount.mockImplementation(async (args) => (isStaleQuery(args) ? 7 : 0));
@@ -273,6 +327,7 @@ describe('OrderQueryService', () => {
       localDate: '2026-07-21',
       onlyActive: false,
       delayedOnly: false,
+      query: 'Cliente',
     });
 
     expect(result.stale?.total).toBe(7);
@@ -280,12 +335,14 @@ describe('OrderQueryService', () => {
     const staleCall = mocks.orderFindMany.mock.calls.find(([args]) => isStaleQuery(args));
     expect(staleCall?.[0]).toMatchObject({
       take: 50,
-      orderBy: [{ statusChangedAt: 'asc' }, { id: 'asc' }],
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       where: {
         AND: expect.arrayContaining([
           {
-            statusChangedAt: { lt: cutoff },
-            OR: [{ scheduledFor: null }, { scheduledFor: { lt: cutoff } }],
+            OR: [
+              { scheduledFor: null, createdAt: { lt: cutoff } },
+              { scheduledFor: { lt: cutoff } },
+            ],
           },
         ]),
       },
@@ -293,8 +350,85 @@ describe('OrderQueryService', () => {
     // As colunas e os contadores só olham os pedidos das últimas 24 h.
     const summaryCall = mocks.orderGroupBy.mock.calls[0]?.[0];
     expect(summaryCall?.where.AND).toContainEqual({
-      OR: [{ statusChangedAt: { gte: cutoff } }, { scheduledFor: { gte: cutoff } }],
+      OR: [{ scheduledFor: null, createdAt: { gte: cutoff } }, { scheduledFor: { gte: cutoff } }],
     });
+  });
+
+  it('conta os antigos sem olhar os filtros e só traz a lista na busca', async () => {
+    mocks.orderGroupBy.mockResolvedValue([]);
+    mocks.orderCount.mockResolvedValue(3);
+    mocks.orderFindMany.mockResolvedValue([]);
+
+    const result = await getOrderBoardSnapshot(context, {
+      localDate: '2026-07-21',
+      statuses: ['PENDING'],
+      modality: 'PICKUP',
+      paymentStatus: 'PAID',
+    });
+
+    expect(result.stale).toEqual({ items: [], total: 3 });
+    const staleCount = mocks.orderCount.mock.calls.at(-1)?.[0].where;
+    expect(staleCount).toMatchObject({ tenantId: 'tenant-a', storeId: 'store-a' });
+    expect(staleCount.status.in).toContain('OUT_FOR_DELIVERY');
+    expect(staleCount.modality).toBeUndefined();
+    expect(staleCount.paymentStatus).toBeUndefined();
+  });
+
+  it.each([
+    ['OWNER', 13790],
+    ['ATTENDANT', null],
+  ] as const)('soma só os concluídos no histórico (%s)', async (tenantRole, completedTotal) => {
+    mocks.orderGroupBy.mockImplementation(async (args) =>
+      args._sum
+        ? [
+            { status: 'DELIVERED', _count: { _all: 3 }, _sum: { total: 13790 } },
+            { status: 'CANCELLED', _count: { _all: 1 }, _sum: { total: 4400 } },
+          ]
+        : [],
+    );
+    mocks.orderCount.mockResolvedValue(0);
+    mocks.orderFindMany.mockResolvedValue([]);
+
+    const result = await getOrderBoardSnapshot(
+      { ...context, tenantRole },
+      { localDate: '2026-07-21', statuses: ['CANCELLED'] },
+    );
+
+    // A lista segue o filtro; os números do dia, não.
+    expect(result.lanes.FINISHED.total).toBe(1);
+    expect(result.history).toEqual({ completed: 3, cancelled: 1, completedTotal });
+  });
+
+  it('separa os antigos já pagos e em entrega dos que precisam de alguém', async () => {
+    mocks.orderFindMany
+      .mockResolvedValueOnce([
+        {
+          ...queueOrder('order-1', '2026-07-18T12:00:00.000Z'),
+          status: 'OUT_FOR_DELIVERY',
+          paymentStatus: 'PAID',
+          modality: 'DELIVERY',
+        },
+      ])
+      .mockResolvedValueOnce([
+        queueOrder('order-2', '2026-07-18T12:00:00.000Z'),
+        queueOrder('order-3', '2026-07-19T12:00:00.000Z'),
+      ]);
+    mocks.orderCount.mockResolvedValue(9);
+
+    const result = await getStaleOrders(context, 2);
+
+    expect(result).toMatchObject({ readyTotal: 1, pendingTotal: 9 });
+    expect(result.ready.map((order) => order.id)).toEqual(['order-1']);
+    expect(result.pending).toHaveLength(2);
+    const delivered = { status: 'OUT_FOR_DELIVERY', paymentStatus: 'PAID' };
+    expect(mocks.orderFindMany.mock.calls[0]?.[0].where.AND).toEqual([
+      expect.objectContaining({ tenantId: 'tenant-a', storeId: 'store-a' }),
+      delivered,
+    ]);
+    expect(mocks.orderFindMany.mock.calls[1]?.[0].where.AND).toEqual([
+      expect.objectContaining({ tenantId: 'tenant-a', storeId: 'store-a' }),
+      { NOT: delivered },
+    ]);
   });
 
   it('carrega board e baseline no mesmo snapshot autoritativo do banco', async () => {
@@ -328,7 +462,7 @@ describe('OrderQueryService', () => {
       maxWait: 5_000,
       timeout: 15_000,
     });
-    expect(mocks.orderGroupBy).toHaveBeenCalledTimes(2);
+    expect(mocks.orderGroupBy).toHaveBeenCalledTimes(3);
     expect(mocks.queryRaw).toHaveBeenCalledTimes(1);
     expect(mocks.auditFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -490,7 +624,19 @@ describe('OrderQueryService', () => {
     );
   });
 
-  it('filtra atrasos apenas por alertas operacionais e oculta finalizados', async () => {
+  it('filtra o que falta receber em todas as formas de pagamento', async () => {
+    mocks.orderGroupBy.mockResolvedValue([]);
+    mocks.orderFindMany.mockResolvedValue([]);
+
+    await getOrderBoardSnapshot(context, { localDate: '2026-07-21', paymentStatus: 'TO_COLLECT' });
+
+    expect(JSON.stringify(mocks.orderFindMany.mock.calls[0]?.[0]?.where)).toContain(
+      '"paymentStatus":{"in":["PENDING","CUSTOMER_REPORTED_PAID","FAILED"]}',
+    );
+    expect(JSON.stringify(mocks.orderFindMany.mock.calls)).not.toContain('TO_COLLECT');
+  });
+
+  it('filtra atrasos só pela previsão vencida e oculta finalizados', async () => {
     mocks.orderGroupBy
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ status: 'PENDING', _count: { _all: 4 } }]);
@@ -512,7 +658,9 @@ describe('OrderQueryService', () => {
     const delayedWhere = mocks.orderGroupBy.mock.calls[1]?.[0]?.where;
     expect(JSON.stringify(delayedWhere)).not.toContain('CUSTOMER_REPORTED_PAID');
     expect(JSON.stringify(delayedWhere)).not.toContain('paymentStatus');
-    expect(JSON.stringify(delayedWhere)).toContain('OUT_FOR_DELIVERY');
+    expect(delayedWhere.AND).toContainEqual({
+      promisedFulfillmentMaxAt: { lt: new Date('2026-07-21T12:00:00.000Z') },
+    });
     expect(mocks.orderCount).not.toHaveBeenCalled();
     expect(mocks.orderFindMany).toHaveBeenCalledTimes(3);
   });
@@ -795,6 +943,8 @@ describe('OrderQueryService', () => {
     expect(result.customer.phone).toBe('(85) 99999-9999');
     expect(result.payment.amount).toBeNull();
     expect(result.payment.changeFor).toBeNull();
+    // Sem ver os detalhes do pagamento, a equipe ainda precisa saber o troco.
+    expect(result.payment.change).toBe(2500);
     expect(result.allowedActions.complete).toBe(true);
     expect(result.allowedActions.cancel).toBe(false);
     expect(result.allowedActions.undo).toBe(true);
@@ -895,13 +1045,14 @@ describe('OrderQueryService', () => {
       { status: 'READY', _count: { _all: 10 } },
       { status: 'OUT_FOR_DELIVERY', _count: { _all: 5 } },
     ]);
-    mocks.orderCount.mockResolvedValueOnce(4).mockResolvedValueOnce(2);
+    mocks.orderCount.mockResolvedValueOnce(4).mockResolvedValueOnce(2).mockResolvedValueOnce(3);
 
     await expect(getActiveOrderCounts(context)).resolves.toEqual({
       total: 165,
       pending: 120,
       preparing: 30,
       ready: 15,
+      late: 3,
       stale: 4,
       scheduled: 2,
     });

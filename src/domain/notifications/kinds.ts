@@ -53,12 +53,18 @@ export const NOTIFICATION_KINDS = {
     action: 'Resolver',
     href: orderHref,
   },
-  /** Agrupado: um aviso só, com o número que muda. Não toca no celular. */
+  /** Agrupados: um aviso só, com o número que muda. Não tocam no celular. */
+  LATE_ORDERS: {
+    needsAction: true,
+    permissions: ORDER_ACCESS,
+    action: 'Ver atrasados',
+    href: () => '/dashboard/orders?delayed=1',
+  },
   STALE_ORDERS: {
     needsAction: true,
     permissions: ORDER_ACCESS,
     action: 'Revisar',
-    href: () => '/dashboard/orders?stale=1',
+    href: () => '/dashboard/orders/antigos',
   },
   PRINTING_STOPPED: {
     needsAction: true,

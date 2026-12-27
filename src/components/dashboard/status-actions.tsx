@@ -18,20 +18,11 @@ import {
   type OrderActionData,
 } from '@/features/orders/admin-actions';
 import { Button } from '@/components/ui/button';
-import {
-  AlertTriangle,
-  Check,
-  CheckCircle2,
-  Package,
-  RotateCcw,
-  Truck,
-  UtensilsCrossed,
-} from 'lucide-react';
+import { Check, Loader2, RotateCcw } from 'lucide-react';
 import type { OrderDetailsDTO } from '@/types/order-query';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { Loader2 } from 'lucide-react';
 import type { ActionResult } from '@/server/errors';
 import type {
   CancelOrderInput,
@@ -47,27 +38,39 @@ import {
 } from '@/lib/query/order-cache';
 import { CourierDialog } from './courier-dialog';
 import { PaymentDecisionDialog } from './payment-decision-dialog';
-import { NETWORK_ERROR, paymentConfirmationCopy, showOrderActionError } from './order-action-error';
+import {
+  completionCopy,
+  NETWORK_ERROR,
+  paymentConfirmationCopy,
+  showOrderActionError,
+} from './order-action-error';
+import { cn } from '@/lib/utils';
 import { ORDER_ACTION_PRESENTATION } from './order-action-presentation';
 
-interface StatusActionsProps {
+interface OrderActionsInput {
   order: OrderDetailsDTO;
   storeId: string;
-  authorizationScope: string;
+  /** O pedido mudou no servidor: o quadro atualiza a coluna dele. */
   onOrderChanged?: (orderId: string) => void;
+  /** Mudou de etapa ou foi cancelado: o detalhe já pode fechar. */
+  onDone?: () => void;
 }
+
+export type OrderActions = ReturnType<typeof useOrderActions>;
 
 type OrderMutation = (input: {
   orderId: string;
   expectedVersion: number;
 }) => Promise<ActionResult<OrderActionData>>;
 
-export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsProps) {
+/** Ações do pedido aberto, divididas entre rodapé, pagamento e menu do topo. */
+export function useOrderActions({ order, storeId, onOrderChanged, onDone }: OrderActionsInput) {
   const cash = useCashHolder();
   const [loading, setLoading] = useState(false);
   const queryClient = useQueryClient();
   const { couriers, loadCouriers } = useCouriers(storeId, order.allowedActions.dispatch);
   const [choosingCourier, setChoosingCourier] = useState(false);
+  const [canceling, setCanceling] = useState(false);
 
   function refreshOrderData() {
     return invalidateOperationalOrderData(queryClient, { storeId, orderId: order.id });
@@ -124,6 +127,7 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
           : undefined,
       );
       onOrderChanged?.(order.id);
+      onDone?.();
       return true;
     } catch {
       showOrderActionError({
@@ -181,15 +185,6 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
     setLoading(false);
     if (available.length > 0) setChoosingCourier(true);
     else await dispatch();
-  }
-
-  async function handleConfirmPayment() {
-    return handleFinancialMutation(
-      confirmPaymentAction,
-      { orderId: order.id, expectedVersion: order.version },
-      'Pagamento confirmado.',
-      ORDER_ACTION_PRESENTATION.CONFIRM_PAYMENT.errorVerb,
-    );
   }
 
   async function handleFinancialMutation(
@@ -257,22 +252,10 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
     );
   }
 
-  const pixNeedsPayment = order.payment.method === 'PIX' && order.payment.status !== 'PAID';
-  const paymentConfirmationTakesPriority = Boolean(
-    pixNeedsPayment &&
-    order.allowedActions.confirmPayment &&
-    (order.status === 'READY' || order.status === 'OUT_FOR_DELIVERY'),
-  );
-
   const refundOnline = Boolean(order.allowedActions.refundOnlineAndCancel);
-  const hasWorkflowAction = Boolean(
-    order.allowedActions.accept ||
-    order.allowedActions.startPreparation ||
-    order.allowedActions.markReady ||
-    order.allowedActions.dispatch ||
-    order.allowedActions.complete,
-  );
-
+  const canCancel = order.allowedActions.cancel || refundOnline;
+  // Pedido novo é recusado no rodapé; depois do aceite, cancelar fica no menu.
+  const refusing = order.allowedActions.accept;
   async function handleCancel(
     reasonCode: CancelOrderInput['reasonCode'],
     note: string | undefined,
@@ -286,7 +269,7 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
       if (!result.success) {
         showOrderActionError({
           orderNumber: order.orderNumber,
-          actionLabel: 'cancelar o pedido',
+          actionLabel: refusing ? 'recusar o pedido' : 'cancelar o pedido',
           error: result.error,
         });
         if (result.error.code === 'CONFLICT') {
@@ -302,16 +285,21 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
         return true;
       }
       await settleConfirmed(result.data);
-      toast.success(refundOnline ? 'Pix reembolsado e pedido cancelado.' : 'Pedido cancelado.');
+      toast.success(
+        refundOnline
+          ? `Pix devolvido e pedido ${refusing ? 'recusado' : 'cancelado'}.`
+          : `Pedido ${refusing ? 'recusado' : 'cancelado'}.`,
+      );
       if (result.data.notificationPending) {
         toast.warning('Cancelamento salvo. A atualização em tempo real está pendente.');
       }
       onOrderChanged?.(order.id);
+      onDone?.();
       return true;
     } catch {
       showOrderActionError({
         orderNumber: order.orderNumber,
-        actionLabel: 'cancelar o pedido',
+        actionLabel: refusing ? 'recusar o pedido' : 'cancelar o pedido',
         error: NETWORK_ERROR,
       });
       return false;
@@ -320,201 +308,58 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
     }
   }
 
-  return (
-    <div className="order-detail-status-actions flex flex-col gap-2">
-      {paymentConfirmationTakesPriority ? (
-        <p
-          id="pix-payment-priority-hint"
-          className="bg-warning-light text-warning order-1 flex items-start gap-2 rounded-lg px-2.5 py-2 text-sm"
-        >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>
-            {order.allowedActions.dispatch
-              ? 'O Pix ainda está pendente. Confirme o pagamento antes do despacho sempre que possível; o pedido não poderá ser concluído sem essa confirmação.'
-              : 'O Pix ainda está pendente. Confirme o pagamento para liberar a conclusão do pedido.'}
-          </span>
-        </p>
-      ) : null}
-
-      {/* Payment Action */}
-      <div
-        className={`order-detail-action-group order-detail-payment-actions flex flex-wrap items-center gap-2 ${
-          paymentConfirmationTakesPriority ? 'order-2' : 'order-3'
-        }`}
-      >
-        {order.allowedActions.confirmPayment && (
-          <ConfirmDialog
-            {...paymentConfirmationCopy({
-              orderNumber: order.orderNumber,
-              total: order.payment.amount ?? order.totals.total,
-              paymentMethod: order.payment.method,
-            })}
-            onConfirm={handleConfirmPayment}
-            trigger={
-              <Button
-                type="button"
-                disabled={loading}
-                aria-describedby={
-                  paymentConfirmationTakesPriority ? 'pix-payment-priority-hint' : undefined
-                }
-                // Um só botão principal por vez: com "Aceitar"/"Iniciar preparo" na
-                // tela, confirmar o pagamento fica secundário (contorno).
-                variant={
-                  paymentConfirmationTakesPriority || !hasWorkflowAction ? 'default' : 'outline'
-                }
-                className={
-                  paymentConfirmationTakesPriority || !hasWorkflowAction
-                    ? ORDER_ACTION_PRESENTATION.CONFIRM_PAYMENT.className
-                    : undefined
-                }
-              >
-                <CheckCircle2 aria-hidden="true" />
-                {ORDER_ACTION_PRESENTATION.CONFIRM_PAYMENT.label}
-              </Button>
-            }
-          />
-        )}
-        {order.allowedActions.markPaymentFailed && (
-          <PaymentDecisionDialog
-            kind="failure"
-            orderNumber={order.orderNumber}
-            total={order.totals.total}
-            onConfirm={handlePaymentFailed}
-            trigger={
-              <Button type="button" variant="outline" className="text-error" disabled={loading}>
-                Pagamento não identificado
-              </Button>
-            }
-          />
-        )}
-        {order.allowedActions.retryPayment && (
-          <ConfirmDialog
-            title="Reabrir análise do pagamento?"
-            description="O pagamento voltará a ficar pendente para uma nova análise."
-            confirmLabel="Reabrir análise"
-            onConfirm={() =>
-              handleFinancialMutation(
-                retryFailedPaymentAction,
-                { orderId: order.id, expectedVersion: order.version },
-                'Pagamento reaberto para análise.',
-              )
-            }
-            trigger={
-              <Button type="button" variant="outline" disabled={loading}>
-                <RotateCcw aria-hidden="true" /> Reabrir pagamento
-              </Button>
-            }
-          />
-        )}
-        {order.allowedActions.refundPayment && (
-          <PaymentDecisionDialog
-            kind="refund"
-            askMethod={order.allowedActions.askRefundMethod}
-            orderNumber={order.orderNumber}
-            total={order.payment.amount ?? order.totals.total}
-            onConfirm={handleRefund}
-            trigger={
-              <Button type="button" variant="outline" className="text-error" disabled={loading}>
-                Registrar reembolso
-              </Button>
-            }
-          />
-        )}
-      </div>
-
-      {/* Status Actions */}
-      <div
-        className={`order-detail-action-group order-detail-primary-actions flex flex-wrap items-center gap-2 ${
-          paymentConfirmationTakesPriority ? 'order-3' : 'order-1'
-        }`}
-      >
-        {order.allowedActions.accept && (
-          <Button
-            onClick={() =>
-              handleMutation(
-                acceptOrderAction,
-                'Pedido aceito.',
-                true,
-                ORDER_ACTION_PRESENTATION.CONFIRM_ORDER.errorVerb,
-              )
-            }
-            disabled={loading}
-            variant={paymentConfirmationTakesPriority ? 'outline' : 'default'}
-            className={
-              paymentConfirmationTakesPriority
-                ? undefined
-                : ORDER_ACTION_PRESENTATION.CONFIRM_ORDER.className
-            }
-          >
-            <Check className="mr-2 h-4 w-4" />
-            {ORDER_ACTION_PRESENTATION.CONFIRM_ORDER.label}
-          </Button>
-        )}
-
-        {order.allowedActions.startPreparation && (
-          <Button
-            onClick={() =>
-              handleMutation(
-                startOrderPreparationAction,
-                'Preparo iniciado.',
-                true,
-                ORDER_ACTION_PRESENTATION.START_PREPARATION.errorVerb,
-              )
-            }
-            disabled={loading}
-            variant={paymentConfirmationTakesPriority ? 'outline' : 'default'}
-            className={
-              paymentConfirmationTakesPriority
-                ? undefined
-                : ORDER_ACTION_PRESENTATION.START_PREPARATION.className
-            }
-          >
-            <UtensilsCrossed className="mr-2 h-4 w-4" />
-            {ORDER_ACTION_PRESENTATION.START_PREPARATION.label}
-          </Button>
-        )}
-
-        {order.allowedActions.markReady && (
-          <Button
-            onClick={() =>
-              handleMutation(
-                markOrderReadyAction,
-                'Pedido marcado como pronto.',
-                true,
-                ORDER_ACTION_PRESENTATION.MARK_ORDER_READY.errorVerb,
-              )
-            }
-            disabled={loading}
-            variant={paymentConfirmationTakesPriority ? 'outline' : 'default'}
-            className={
-              paymentConfirmationTakesPriority
-                ? undefined
-                : ORDER_ACTION_PRESENTATION.MARK_ORDER_READY.className
-            }
-          >
-            <Package className="mr-2 h-4 w-4" />
-            {ORDER_ACTION_PRESENTATION.MARK_ORDER_READY.label}
-          </Button>
-        )}
-
-        {order.allowedActions.dispatch && (
-          <Button
-            onClick={() => void startDispatch()}
-            disabled={loading}
-            variant={paymentConfirmationTakesPriority ? 'outline' : 'default'}
-            aria-describedby={
-              paymentConfirmationTakesPriority ? 'pix-payment-priority-hint' : undefined
-            }
-            className={
-              paymentConfirmationTakesPriority
-                ? undefined
-                : ORDER_ACTION_PRESENTATION.DISPATCH_FOR_DELIVERY.className
-            }
-          >
-            <Truck className="mr-2 h-4 w-4" />
-            {ORDER_ACTION_PRESENTATION.DISPATCH_FOR_DELIVERY.label}
-          </Button>
-        )}
+  return {
+    loading,
+    refundOnline,
+    canRefuse: canCancel && refusing,
+    canCancelFromMenu: canCancel && !refusing,
+    openCancel: () => setCanceling(true),
+    accept: () =>
+      handleMutation(
+        acceptOrderAction,
+        'Pedido aceito.',
+        true,
+        ORDER_ACTION_PRESENTATION.CONFIRM_ORDER.errorVerb,
+      ),
+    startPreparation: () =>
+      handleMutation(
+        startOrderPreparationAction,
+        'Preparo iniciado.',
+        true,
+        ORDER_ACTION_PRESENTATION.START_PREPARATION.errorVerb,
+      ),
+    markReady: () =>
+      handleMutation(
+        markOrderReadyAction,
+        'Pedido marcado como pronto.',
+        true,
+        ORDER_ACTION_PRESENTATION.MARK_ORDER_READY.errorVerb,
+      ),
+    dispatch: startDispatch,
+    complete: () =>
+      handleMutation(
+        order.modality === 'DELIVERY' ? cash.complete : completeOrderAction,
+        order.modality === 'DINE_IN' ? 'Pedido servido na mesa.' : 'Pedido concluído.',
+        false,
+        ORDER_ACTION_PRESENTATION.COMPLETE_DELIVERY.errorVerb,
+      ),
+    confirmPayment: () =>
+      handleFinancialMutation(
+        confirmPaymentAction,
+        { orderId: order.id, expectedVersion: order.version },
+        'Pagamento confirmado.',
+        ORDER_ACTION_PRESENTATION.CONFIRM_PAYMENT.errorVerb,
+      ),
+    paymentFailed: handlePaymentFailed,
+    retryPayment: () =>
+      handleFinancialMutation(
+        retryFailedPaymentAction,
+        { orderId: order.id, expectedVersion: order.version },
+        'Pagamento reaberto para análise.',
+      ),
+    refund: handleRefund,
+    dialogs: (
+      <>
         {cash.dialog}
         <CourierDialog
           open={choosingCourier}
@@ -524,77 +369,236 @@ export function StatusActions({ order, storeId, onOrderChanged }: StatusActionsP
           noneLabel="Despachar sem entregador"
           onChoose={dispatch}
         />
-
-        {order.allowedActions.complete && (
-          <ConfirmDialog
-            title={`Concluir o pedido ${order.orderNumber}?`}
-            description={
-              pixNeedsPayment
-                ? 'Confirme o pagamento Pix antes de concluir o pedido.'
-                : 'Confirme depois que o cliente receber o pedido ou concluir a retirada.'
-            }
-            confirmLabel="Concluir pedido"
-            onConfirm={() =>
-              handleMutation(
-                order.modality === 'DELIVERY' ? cash.complete : completeOrderAction,
-                'Pedido concluído.',
-                false,
-                'concluir o pedido',
-              )
-            }
-            trigger={
-              <Button
-                type="button"
-                disabled={loading || pixNeedsPayment}
-                variant={paymentConfirmationTakesPriority ? 'outline' : 'default'}
-                className={
-                  paymentConfirmationTakesPriority
-                    ? undefined
-                    : order.modality === 'PICKUP'
-                      ? ORDER_ACTION_PRESENTATION.COMPLETE_PICKUP.className
-                      : order.modality === 'DINE_IN'
-                        ? ORDER_ACTION_PRESENTATION.COMPLETE_DINE_IN.className
-                        : ORDER_ACTION_PRESENTATION.COMPLETE_DELIVERY.className
-                }
-              >
-                <CheckCircle2 className="mr-2 h-4 w-4" aria-hidden="true" />
-                {order.modality === 'PICKUP'
-                  ? ORDER_ACTION_PRESENTATION.COMPLETE_PICKUP.label
-                  : order.modality === 'DINE_IN'
-                    ? ORDER_ACTION_PRESENTATION.COMPLETE_DINE_IN.label
-                    : ORDER_ACTION_PRESENTATION.COMPLETE_DELIVERY.label}
-              </Button>
-            }
-          />
-        )}
-      </div>
-      {loading && (
-        <span
-          role="status"
-          className="text-text-secondary order-4 inline-flex items-center gap-2 text-sm"
-        >
-          <Loader2 className="animate-spin" aria-hidden="true" /> Atualizando pedido…
-        </span>
-      )}
-      {order.allowedActions.cancel || refundOnline ? (
-        <div className="order-detail-cancel-action border-border order-5 flex justify-end border-t pt-1.5">
+        {canCancel ? (
           <CancelOrderDialog
+            open={canceling}
+            onOpenChange={setCanceling}
             orderNumber={order.orderNumber}
             onConfirm={handleCancel}
             refundOnline={refundOnline}
-            trigger={
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={loading}
-                className="text-error hover:bg-error-light hover:text-error"
-              >
-                {refundOnline ? 'Reembolsar e cancelar' : 'Cancelar pedido'}
-              </Button>
-            }
+            refusing={refusing}
           />
+        ) : null}
+      </>
+    ),
+  };
+}
+
+const COMPLETE_PRESENTATION = {
+  DELIVERY: ORDER_ACTION_PRESENTATION.COMPLETE_DELIVERY,
+  PICKUP: ORDER_ACTION_PRESENTATION.COMPLETE_PICKUP,
+  DINE_IN: ORDER_ACTION_PRESENTATION.COMPLETE_DINE_IN,
+};
+
+const FOOTER_BUTTON = 'h-12 min-h-12 rounded-xl text-base font-bold';
+
+/** Por que o pedido não avança por aqui, quando falta algo antes. */
+function footerNote(order: OrderDetailsDTO, courierRecorded: boolean) {
+  const pixPending = order.payment.method === 'PIX' && order.payment.status !== 'PAID';
+  if (courierRecorded) {
+    const courier = order.courier?.name.trim().split(/\s+/)[0] ?? 'O entregador';
+    return `${courier} já registrou esta entrega. Ela é concluída sozinha em instantes.`;
+  }
+  if (order.status === 'AWAITING_PAYMENT') return 'Aguardando o cliente pagar o Pix.';
+  if (!pixPending || !['READY', 'OUT_FOR_DELIVERY'].includes(order.status)) return null;
+  if (order.allowedActions.dispatch) return 'O Pix deste pedido ainda não foi confirmado.';
+  return order.allowedActions.confirmPayment
+    ? 'Confira o Pix, na parte de pagamento, para concluir o pedido.'
+    : 'Falta confirmar o Pix para concluir o pedido.';
+}
+
+/** Rodapé do detalhe: uma ação principal e, no pedido novo, "Recusar". */
+export function OrderFooterActions({
+  order,
+  actions,
+  courierRecorded = false,
+}: {
+  order: OrderDetailsDTO;
+  actions: OrderActions;
+  /** O entregador já registrou a entrega: vale o registro dele. */
+  courierRecorded?: boolean;
+}) {
+  const { allowedActions } = order;
+  const note = footerNote(order, courierRecorded);
+  const complete = allowedActions.complete && !courierRecorded;
+  const direct = allowedActions.accept
+    ? { ...ORDER_ACTION_PRESENTATION.CONFIRM_ORDER, icon: Check, run: actions.accept }
+    : allowedActions.startPreparation
+      ? { ...ORDER_ACTION_PRESENTATION.START_PREPARATION, run: actions.startPreparation }
+      : allowedActions.markReady
+        ? { ...ORDER_ACTION_PRESENTATION.MARK_ORDER_READY, run: actions.markReady }
+        : allowedActions.dispatch
+          ? { ...ORDER_ACTION_PRESENTATION.DISPATCH_FOR_DELIVERY, run: actions.dispatch }
+          : null;
+  const main = direct ?? (complete ? COMPLETE_PRESENTATION[order.modality] : null);
+  if (!main && !note) return null;
+
+  const Icon = direct && 'icon' in direct ? direct.icon : null;
+  const button = main ? (
+    <Button
+      type="button"
+      disabled={actions.loading}
+      aria-busy={actions.loading}
+      onClick={direct ? () => void direct.run() : undefined}
+      className={cn(FOOTER_BUTTON, 'min-w-0 flex-1', main.className)}
+    >
+      {actions.loading ? (
+        <Loader2 className="animate-spin" aria-hidden="true" />
+      ) : Icon ? (
+        <Icon aria-hidden="true" />
+      ) : null}
+      {actions.loading ? 'Enviando…' : main.label}
+    </Button>
+  ) : null;
+
+  return (
+    <footer
+      className="order-detail-footer border-border bg-surface sticky bottom-0 z-10 shrink-0 space-y-2 border-t px-3 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:px-4 print:hidden"
+      data-order-print-hide
+    >
+      {note ? <p className="text-text-secondary text-sm">{note}</p> : null}
+      {button ? (
+        <div className="flex gap-2.5">
+          {actions.canRefuse ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={actions.loading}
+              onClick={actions.openCancel}
+              className={cn(FOOTER_BUTTON, 'shrink-0 px-5')}
+            >
+              Recusar
+            </Button>
+          ) : null}
+          {direct ? (
+            button
+          ) : (
+            <ConfirmDialog
+              {...completionCopy({
+                orderNumber: order.orderNumber,
+                modality: order.modality,
+                total: order.payment.amount ?? order.totals.total,
+                paymentMethod: order.payment.method,
+                paymentStatus: order.payment.status,
+                change: order.payment.change,
+                courierName: order.courier?.name,
+              })}
+              confirmClassName={main?.className}
+              onConfirm={actions.complete}
+              trigger={button}
+            />
+          )}
         </div>
+      ) : null}
+    </footer>
+  );
+}
+
+/**
+ * Pix: conferir aqui. Dinheiro e cartão entram ao concluir; só a mesa e o cartão
+ * no balcão podem ser recebidos antes, por fora da conclusão.
+ */
+export function OrderPaymentActions({
+  order,
+  actions,
+}: {
+  order: OrderDetailsDTO;
+  actions: OrderActions;
+}) {
+  const { allowedActions, payment } = order;
+  const pix = payment.method === 'PIX';
+  const registersHere =
+    order.modality === 'DINE_IN' || (order.modality === 'PICKUP' && payment.method !== 'CASH');
+  const canConfirm = allowedActions.confirmPayment && (pix || registersHere);
+  if (
+    !canConfirm &&
+    !allowedActions.markPaymentFailed &&
+    !allowedActions.retryPayment &&
+    !allowedActions.refundPayment
+  ) {
+    return null;
+  }
+  const total = payment.amount ?? order.totals.total;
+  return (
+    <div className="mt-3 flex flex-wrap gap-2" data-order-print-hide>
+      {canConfirm ? (
+        <ConfirmDialog
+          {...paymentConfirmationCopy({
+            orderNumber: order.orderNumber,
+            total,
+            paymentMethod: payment.method,
+          })}
+          confirmClassName={ORDER_ACTION_PRESENTATION.CONFIRM_PAYMENT.className}
+          onConfirm={actions.confirmPayment}
+          trigger={
+            <Button
+              type="button"
+              disabled={actions.loading}
+              className={cn(
+                'h-11 flex-1 font-bold',
+                ORDER_ACTION_PRESENTATION.CONFIRM_PAYMENT.className,
+              )}
+            >
+              {pix ? 'Conferir' : 'Registrar recebimento'}
+            </Button>
+          }
+        />
+      ) : null}
+      {allowedActions.markPaymentFailed ? (
+        <PaymentDecisionDialog
+          kind="failure"
+          orderNumber={order.orderNumber}
+          total={order.totals.total}
+          onConfirm={actions.paymentFailed}
+          trigger={
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 flex-1"
+              disabled={actions.loading}
+            >
+              Não encontrei
+            </Button>
+          }
+        />
+      ) : null}
+      {allowedActions.retryPayment ? (
+        <ConfirmDialog
+          title="Reabrir análise do pagamento?"
+          description="O pagamento voltará a ficar pendente para uma nova análise."
+          confirmLabel="Reabrir análise"
+          confirmClassName={ORDER_ACTION_PRESENTATION.CONFIRM_PAYMENT.className}
+          onConfirm={actions.retryPayment}
+          trigger={
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 flex-1"
+              disabled={actions.loading}
+            >
+              <RotateCcw aria-hidden="true" /> Reabrir pagamento
+            </Button>
+          }
+        />
+      ) : null}
+      {allowedActions.refundPayment ? (
+        <PaymentDecisionDialog
+          kind="refund"
+          askMethod={allowedActions.askRefundMethod}
+          orderNumber={order.orderNumber}
+          total={total}
+          onConfirm={actions.refund}
+          trigger={
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 flex-1"
+              disabled={actions.loading}
+            >
+              Registrar reembolso
+            </Button>
+          }
+        />
       ) : null}
     </div>
   );

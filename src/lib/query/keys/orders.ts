@@ -30,6 +30,9 @@ export const orderQueryKeys = {
       safeOrderBoardFilterKey(filters),
       searchToken,
     ] as const,
+  /** Dentro de `board`: toda ação que recarrega o quadro recarrega os antigos. */
+  stale: (storeId: string | null, authorizationScope: string, limit: number) =>
+    ['orders', storeId, 'board', 'stale', authorizationScope, limit] as const,
   boardTemporalStore: (storeId: string | null) =>
     ['orders', storeId, 'board-temporal-summary'] as const,
   boardTemporalSummary: (
