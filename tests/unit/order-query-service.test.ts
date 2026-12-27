@@ -601,6 +601,26 @@ describe('OrderQueryService', () => {
     });
   });
 
+  it('não conta concluídos nem cancelados como atrasados', async () => {
+    mocks.orderGroupBy.mockResolvedValue([]);
+    mocks.orderFindMany.mockResolvedValue([]);
+    mocks.orderCount.mockResolvedValue(0);
+    const filters = { localDate: '2026-07-21' };
+
+    await getOrderBoardSnapshot(context, filters);
+    await getOrderBoardTemporalSummary(context, filters);
+
+    const late = mocks.orderCount.mock.calls
+      .map(([args]) => args.where)
+      .filter((where) => JSON.stringify(where).includes('promisedFulfillmentMaxAt'));
+    expect(late).toHaveLength(2);
+    for (const where of late) {
+      expect(where.status).toEqual({
+        in: ['PENDING', 'CONFIRMED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY'],
+      });
+    }
+  });
+
   it('pagina cada coluna com cursor e total próprios', async () => {
     mocks.orderFindMany.mockResolvedValue([
       queueOrder('order-1', '2026-07-21T12:00:00.000Z'),

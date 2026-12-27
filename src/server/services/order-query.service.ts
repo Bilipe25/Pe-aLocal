@@ -634,6 +634,7 @@ function delayedOperationalWhere(
 
   return {
     ...base,
+    status: { in: ACTIVE_STATUSES },
     AND: [
       ...(Array.isArray(base.AND) ? base.AND : []),
       lateOrdersCondition(now),
