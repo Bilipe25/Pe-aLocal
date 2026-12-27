@@ -21,13 +21,10 @@ import {
   LogOut,
   Menu,
   Moon,
-  RefreshCw,
   Search,
-  SlidersHorizontal,
   Sun,
   Volume2,
   VolumeX,
-  Wifi,
   X,
 } from 'lucide-react';
 
@@ -357,209 +354,6 @@ function AccountFooter({ userName, tenantRole }: { userName: string; tenantRole:
   );
 }
 
-/**
- * Celular e tablet: busca, filtros, som e atualização da Central, logo abaixo do
- * topo. O topo fica igual em todas as telas.
- */
-function OrdersMobileToolbar({ realtimeLabel }: { realtimeLabel: string }) {
-  const operations = useDashboardOperations();
-  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
-  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
-  const trimmedSearch = operations.search.trim();
-  const hasActiveSearch = /^#?\d+$/.test(trimmedSearch) || trimmedSearch.length >= 2;
-
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-
-    const desktopQuery = window.matchMedia('(min-width: 80rem)');
-    const closeOnDesktop = (event: MediaQueryListEvent) => {
-      if (event.matches) setMobileSearchOpen(false);
-    };
-
-    desktopQuery.addEventListener('change', closeOnDesktop);
-    return () => desktopQuery.removeEventListener('change', closeOnDesktop);
-  }, []);
-
-  return (
-    <div
-      role="toolbar"
-      aria-label="Controles dos pedidos"
-      className="flex items-center gap-1 px-3 pt-3 sm:px-4 xl:hidden"
-    >
-      <Dialog.Root open={mobileSearchOpen} onOpenChange={setMobileSearchOpen}>
-        <Dialog.Trigger asChild>
-          <button
-            type="button"
-            id="orders-mobile-search-trigger"
-            aria-label={hasActiveSearch ? 'Abrir busca, busca ativa' : 'Buscar pedidos'}
-            className="border-border bg-surface text-text-secondary focus-visible:ring-brand-500 flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-[0.625rem] border px-3 text-left text-[0.9375rem] focus-visible:ring-2 focus-visible:outline-none"
-          >
-            <Search className="size-[1.125rem] shrink-0" aria-hidden="true" />
-            <span className={cn('truncate', hasActiveSearch && 'text-text-primary font-semibold')}>
-              {hasActiveSearch ? trimmedSearch : 'Buscar pedido'}
-            </span>
-          </button>
-        </Dialog.Trigger>
-        <Dialog.Portal>
-          <Dialog.Overlay className="orders-mobile-search-overlay data-[state=open]:animate-fade fixed inset-0 z-40 bg-[rgb(20_18_15/0.45)]" />
-          <Dialog.Content
-            className="orders-mobile-search-sheet border-border bg-surface fixed top-0 right-0 left-0 z-50 mx-auto w-full max-w-xl rounded-b-2xl border border-t-0 px-4 pb-4 shadow-md focus:outline-none"
-            style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
-            aria-describedby="orders-mobile-search-description"
-            onOpenAutoFocus={(event) => {
-              event.preventDefault();
-              mobileSearchInputRef.current?.focus();
-            }}
-            onCloseAutoFocus={(event) => {
-              if (
-                typeof window.matchMedia === 'function' &&
-                window.matchMedia('(min-width: 80rem)').matches
-              ) {
-                event.preventDefault();
-                document.getElementById('orders-desktop-search-input')?.focus();
-              }
-            }}
-          >
-            <header className="flex min-h-11 items-start justify-between gap-3">
-              <div className="min-w-0">
-                <Dialog.Title className="text-text-primary text-lg font-bold">
-                  Buscar pedidos
-                </Dialog.Title>
-                <Dialog.Description
-                  id="orders-mobile-search-description"
-                  className="text-text-secondary mt-0.5 text-sm"
-                >
-                  Localize por número, cliente, telefone ou pagamento.
-                </Dialog.Description>
-              </div>
-              <Dialog.Close asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0"
-                  aria-label="Fechar busca"
-                >
-                  <X aria-hidden="true" />
-                </Button>
-              </Dialog.Close>
-            </header>
-
-            <form
-              role="search"
-              aria-label="Buscar na central de pedidos"
-              className="mt-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                setMobileSearchOpen(false);
-              }}
-            >
-              <div className="relative">
-                <Search
-                  className="text-text-muted pointer-events-none absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2"
-                  aria-hidden="true"
-                />
-                <input
-                  ref={mobileSearchInputRef}
-                  id="orders-mobile-search-input"
-                  type="search"
-                  inputMode="search"
-                  enterKeyHint="search"
-                  autoComplete="off"
-                  spellCheck={false}
-                  maxLength={80}
-                  value={operations.search}
-                  onChange={(event) => operations.setSearch(event.target.value)}
-                  placeholder="Pedido, cliente, telefone…"
-                  aria-label="Buscar pedidos"
-                  className="border-border bg-surface text-text-primary placeholder:text-text-muted focus-visible:ring-brand-500 h-12 w-full rounded-lg border pr-12 pl-10 text-base focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
-                />
-                {operations.search ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="absolute top-1/2 right-0.5 -translate-y-1/2"
-                    aria-label="Limpar busca"
-                    onClick={() => {
-                      operations.setSearch('');
-                      mobileSearchInputRef.current?.focus();
-                    }}
-                  >
-                    <X aria-hidden="true" />
-                  </Button>
-                ) : null}
-              </div>
-
-              <Button type="submit" className="mt-3 w-full">
-                Ver pedidos
-              </Button>
-            </form>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>{' '}
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="relative"
-        id="orders-mobile-filter-trigger"
-        aria-haspopup="dialog"
-        aria-expanded={operations.filtersOpen}
-        aria-controls="orders-mobile-filter-sheet"
-        aria-label={
-          operations.activeFilterCount > 0
-            ? `Abrir filtros avançados, ${operations.activeFilterCount} ${operations.activeFilterCount === 1 ? 'filtro ativo' : 'filtros ativos'}`
-            : 'Abrir filtros avançados'
-        }
-        disabled={!operations.onOpenFilters}
-        onClick={() => operations.onOpenFilters?.()}
-      >
-        <SlidersHorizontal aria-hidden="true" />
-        {operations.activeFilterCount > 0 ? (
-          <span className="bg-brand-600 absolute -top-0.5 -right-0.5 min-w-4 rounded-full px-1 font-mono text-[0.625rem] leading-4 text-white">
-            {Math.min(operations.activeFilterCount, 9)}
-          </span>
-        ) : null}
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label={
-          operations.soundEnabled ? 'Desativar som de novos pedidos' : 'Ativar som de novos pedidos'
-        }
-        aria-pressed={operations.soundEnabled}
-        disabled={!operations.onToggleSound || operations.soundActivating}
-        onClick={() => operations.onToggleSound?.()}
-      >
-        {operations.soundEnabled ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="relative"
-        aria-label={`Atualizar pedidos. ${realtimeLabel}`}
-        disabled={!operations.onRefresh || operations.isRefreshing}
-        aria-busy={operations.isRefreshing}
-        onClick={() => operations.onRefresh?.()}
-      >
-        <RefreshCw
-          className={operations.isRefreshing ? 'animate-spin' : undefined}
-          aria-hidden="true"
-        />
-        {operations.realtimeState === 'degraded' ? (
-          <span
-            className="bg-warning absolute top-2 right-2 size-2 rounded-full"
-            aria-hidden="true"
-          />
-        ) : null}
-      </Button>
-    </div>
-  );
-}
-
 function handleMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
   if (event.key === 'Home') {
     event.currentTarget.querySelector<HTMLAnchorElement>('a')?.focus();
@@ -588,7 +382,8 @@ export function DashboardShell({
   const toggleTheme = deviceTheme.toggle;
   const [menuOpen, setMenuOpen] = useState(false);
   const isMore = pathname === MORE_HREF;
-  const isOrdersWorkspace = pathname.startsWith('/dashboard/orders');
+  // Busca e som são da Central; a página de antigos é uma página comum.
+  const isOrdersWorkspace = pathname === '/dashboard/orders';
   const isKdsWorkspace = pathname.startsWith('/dashboard/kds');
   // Fora do plano, a tela do PDV é só o convite: a barra de baixo continua.
   const isPosWorkspace = pathname.startsWith('/dashboard/pos') && access.canOperatePos === true;
@@ -601,19 +396,6 @@ export function DashboardShell({
 
   const activeStoreId = activeStore?.id ?? null;
   const items = panelNavItems(activeStoreId, access);
-
-  const realtimeLabel = {
-    unavailable: 'Atualização automática',
-    connecting: 'Conectando…',
-    connected: 'Tempo real ativo',
-    degraded: 'Conexão degradada',
-  }[operations.realtimeState];
-  const realtimeDot = {
-    unavailable: 'bg-info',
-    connecting: 'bg-warning',
-    connected: 'bg-success',
-    degraded: 'bg-warning',
-  }[operations.realtimeState];
 
   // No PDV, o tablet usa a tela inteira: produtos, total e botão de finalizar precisam da largura.
   const hasRail = !isPosWorkspace;
@@ -647,19 +429,6 @@ export function DashboardShell({
             appearance="dark"
           />
         </div>
-        {isOrdersWorkspace && (
-          <div className="mb-2 px-3 py-2 text-white/65">
-            <p className="flex items-center gap-2 text-xs font-medium">
-              <span className={cn('h-1.5 w-1.5 rounded-full', realtimeDot)} aria-hidden="true" />
-              {realtimeLabel}
-            </p>
-            <p className="mt-1 text-[0.6875rem] text-white/65">
-              {operations.recentOrderCount > 0
-                ? `${operations.recentOrderCount} novo(s) nesta sessão`
-                : 'Fila sincronizada automaticamente'}
-            </p>
-          </div>
-        )}
         {/* "Minha loja" fica sempre à vista, no pé do menu. */}
         <div className="border-t border-white/10 pt-3">
           <Navigation
@@ -738,7 +507,7 @@ export function DashboardShell({
                 maxLength={80}
                 value={operations.search}
                 onChange={(event) => operations.setSearch(event.target.value)}
-                placeholder="Buscar pedido, cliente, telefone ou pagamento"
+                placeholder="Buscar número, nome ou telefone"
                 aria-label="Buscar na central de pedidos"
                 className="border-border bg-surface text-text-primary placeholder:text-text-muted focus-visible:ring-brand-500 h-11 w-full rounded-lg border px-10 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
               />
@@ -796,23 +565,6 @@ export function DashboardShell({
                     <VolumeX aria-hidden="true" />
                   )}
                 </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Atualizar pedidos"
-                  disabled={!operations.onRefresh || operations.isRefreshing}
-                  aria-busy={operations.isRefreshing}
-                  onClick={() => operations.onRefresh?.()}
-                >
-                  <RefreshCw
-                    className={operations.isRefreshing ? 'animate-spin' : undefined}
-                    aria-hidden="true"
-                  />
-                </Button>
-                <span className="sr-only" aria-live="polite">
-                  <Wifi aria-hidden="true" /> {realtimeLabel}
-                </span>
               </div>
             )}
             <NotificationBell />
@@ -913,14 +665,13 @@ export function DashboardShell({
           </div>
         </header>
 
-        {isOrdersWorkspace ? <OrdersMobileToolbar realtimeLabel={realtimeLabel} /> : null}
         <main
           className={cn(
             'w-full',
             (isOverview || isMore) && 'overview-main',
             storeSettings && 'store-workspace',
             isOrdersWorkspace
-              ? 'px-3 py-4 sm:px-4 xl:max-w-none xl:px-4 xl:py-5'
+              ? 'px-3 py-4 sm:px-4 xl:max-w-none xl:px-4 xl:py-4'
               : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 xl:px-8 xl:py-8',
             // Espaço para a barra inferior do celular.
             !isPosWorkspace && 'pb-24 md:pb-8',

@@ -2,7 +2,7 @@
 
 import { useCashHolder } from '@/features/deliveries/components/cash-holder';
 import { useState } from 'react';
-import { Check, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
@@ -22,17 +22,18 @@ import { useCouriers } from '@/hooks/use-couriers';
 import { invalidateOperationalOrderData } from '@/lib/query/invalidation';
 import { applyConfirmedOrderTransition } from '@/lib/query/order-cache';
 import {
-  describePaymentCollectionOnCompletion,
-  getPaymentCollection,
-} from '@/domain/orders/payment-collection';
-import {
   getNextOperationalAction,
   type OrderOperationalAction,
 } from '@/domain/orders/order-workflow';
-import type { OrderQueueItemDTO } from '@/types/order-query';
+import type { OrderBoardItemDTO, OrderQueueItemDTO } from '@/types/order-query';
 import type { ActionResult } from '@/server/errors';
 import { CourierDialog } from './courier-dialog';
-import { NETWORK_ERROR, paymentConfirmationCopy, showOrderActionError } from './order-action-error';
+import {
+  completionCopy,
+  NETWORK_ERROR,
+  paymentConfirmationCopy,
+  showOrderActionError,
+} from './order-action-error';
 import { ORDER_ACTION_PRESENTATION } from './order-action-presentation';
 
 type OrderMutation = (input: {
@@ -63,14 +64,11 @@ export function OrderCardPrimaryAction({
   storeId,
   onChanged,
   onOrderChanged,
-  onStatusChanged,
 }: {
-  order: OrderQueueItemDTO;
+  order: OrderQueueItemDTO & Pick<OrderBoardItemDTO, 'change' | 'courierName'>;
   storeId: string;
   authorizationScope: string;
   onChanged?: () => void;
-  /** Avisado com a nova etapa, para o quadro no celular seguir o pedido. */
-  onStatusChanged?: (orderId: string, status: OrderQueueItemDTO['status']) => void;
   onOrderChanged?: (orderId: string) => void;
 }) {
   const cash = useCashHolder();
@@ -178,7 +176,6 @@ export function OrderCardPrimaryAction({
             },
       );
       onOrderChanged?.(order.id);
-      onStatusChanged?.(order.id, result.data.status);
       onChanged?.();
       return true;
     } catch {
@@ -202,22 +199,21 @@ export function OrderCardPrimaryAction({
       type="button"
       size="sm"
       disabled={loading}
+      aria-busy={loading}
       aria-label={loading ? undefined : `${presentation.label} #${order.orderNumber}`}
       onClick={needsConfirmation(action) ? undefined : () => void start()}
-      className={`h-12 min-h-12 w-full rounded-[0.625rem] text-[0.9375rem] font-bold xl:h-11 xl:min-h-11 xl:text-sm ${presentation.className}`}
+      className={`h-12 min-h-12 w-full rounded-[0.625rem] px-1.5 text-[0.9375rem] font-bold md:h-11 md:min-h-11 md:text-sm ${presentation.className}`}
     >
+      {loading ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
       {loading ? (
-        <Loader2 className="animate-spin" aria-hidden="true" />
-      ) : (
-        <Check className="size-[1.125rem] xl:hidden" aria-hidden="true" />
-      )}
-      {loading ? (
-        'Atualizando…'
-      ) : (
+        'Enviando…'
+      ) : presentation.shortLabel ? (
         <>
-          <span className="xl:hidden">{presentation.label}</span>
-          <span className="hidden xl:inline">{presentation.compactLabel}</span>
+          <span className="@min-[13rem]:hidden">{presentation.shortLabel}</span>
+          <span className="hidden @min-[13rem]:inline">{presentation.label}</span>
         </>
+      ) : (
+        presentation.label
       )}
     </Button>
   );
@@ -239,23 +235,15 @@ export function OrderCardPrimaryAction({
   }
   if (!needsConfirmation(action)) return button;
 
-  const collection = action === 'CONFIRM_PAYMENT' ? null : getPaymentCollection(order);
-  const paymentCopy = action === 'CONFIRM_PAYMENT' ? paymentConfirmationCopy(order) : null;
+  const copy =
+    action === 'CONFIRM_PAYMENT' ? paymentConfirmationCopy(order) : completionCopy(order);
 
   return (
     <>
-      {' '}
       {cash.dialog}
       <ConfirmDialog
-        title={paymentCopy ? paymentCopy.title : 'Concluir este pedido?'}
-        description={
-          paymentCopy
-            ? paymentCopy.description
-            : collection
-              ? describePaymentCollectionOnCompletion(collection)
-              : 'Confirme somente depois da entrega ou retirada pelo cliente.'
-        }
-        confirmLabel={paymentCopy ? paymentCopy.confirmLabel : 'Concluir pedido'}
+        {...copy}
+        confirmClassName={presentation.className}
         onConfirm={() => execute()}
         trigger={button}
       />

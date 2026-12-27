@@ -10,7 +10,7 @@ import { findStoppedStores } from '@/server/services/printing-stopped-push.servi
 import { sweepAnnouncements } from '@/server/services/platform-announcement-delivery.service';
 import { getStoreDayNotice } from '@/server/services/store-day.service';
 import { areStoreNotificationsEnabled } from '@/server/services/store-notification.service';
-import { syncStaleOrdersNotice } from '@/server/services/store-pendings.service';
+import { syncOrdersNotice } from '@/server/services/store-pendings.service';
 import {
   syncBillingNotifications,
   syncClosingNotifications,
@@ -329,8 +329,10 @@ export async function runStoreNotificationSweep(
     ['printing', () => sweepPrinting(db, now)],
     ['payment-alerts', () => sweepPaymentAlerts(db, now)],
     ['announcements', () => sweepAnnouncements(db, now)],
+    ['late-orders', () => syncOrdersNotice(db, 'LATE_ORDERS', null, now)],
   ];
-  if (minute % 5 === 1) steps.push(['stale-orders', () => syncStaleOrdersNotice(db, null, now)]);
+  if (minute % 5 === 1)
+    steps.push(['stale-orders', () => syncOrdersNotice(db, 'STALE_ORDERS', null, now)]);
   if (minute % 5 === 2) {
     steps.push(
       ['options-back', () => sweepOptionsBack(db, now)],

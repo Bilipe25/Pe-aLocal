@@ -11,6 +11,7 @@ import {
   orderInternalNotesInputSchema,
   orderNotificationSignalsInputSchema,
   orderQueueFiltersSchema,
+  staleOrdersInputSchema,
 } from '@/features/orders/query-schemas';
 import { actionError, actionSuccess, ValidationError } from '@/server/errors';
 import { Permission } from '@/server/permissions';
@@ -105,6 +106,16 @@ export async function getOrderBoardLaneAction(rawInput: unknown) {
     const input = parseInput(orderBoardLaneInputSchema, rawInput);
     const context = await requireActiveStoreContext(Permission.VIEW_ORDERS);
     return actionSuccess(await queryService.getOrderBoardLane(queryContext(context), input));
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function getStaleOrdersAction(rawInput: unknown) {
+  try {
+    const { limit } = parseInput(staleOrdersInputSchema, rawInput);
+    const context = await requireActiveStoreContext(Permission.VIEW_ORDERS);
+    return actionSuccess(await queryService.getStaleOrders(queryContext(context), limit));
   } catch (error) {
     return actionError(error);
   }

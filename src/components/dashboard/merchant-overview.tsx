@@ -10,6 +10,7 @@ import {
   CirclePlus,
   ClockPlus,
   Clock,
+  ClockAlert,
   ExternalLink,
   PackageX,
   Star,
@@ -24,7 +25,11 @@ import {
 } from '@/components/dashboard/mobile-store-status';
 import { PushOffBanner } from '@/components/dashboard/push-off-banner';
 import { Button } from '@/components/ui/button';
-import { pendingReviewsCopy, staleOrdersCopy } from '@/domain/notifications/pendings';
+import {
+  lateOrdersCopy,
+  pendingReviewsCopy,
+  staleOrdersCopy,
+} from '@/domain/notifications/pendings';
 import { AiDailySummary } from '@/features/ai/components/ai-daily-summary';
 import { AiReviewReply } from '@/features/ai/components/ai-review-reply';
 import { setProductAvailabilityAction } from '@/features/catalog/actions';
@@ -312,7 +317,7 @@ function TodoRow({
   action,
 }: {
   icon: LucideIcon;
-  tone: 'warning' | 'info';
+  tone: 'danger' | 'warning' | 'info';
   title: string;
   description: string;
   action: ReactNode;
@@ -322,7 +327,9 @@ function TodoRow({
       <span
         className={cn(
           'overview-todo-icon',
-          tone === 'warning' ? 'bg-warning-light text-warning' : 'bg-info-light text-info',
+          tone === 'danger' && 'bg-error-light text-error',
+          tone === 'warning' && 'bg-warning-light text-warning',
+          tone === 'info' && 'bg-info-light text-info',
         )}
       >
         <Icon size={20} aria-hidden="true" />
@@ -352,14 +359,17 @@ function TodoList({
   onResume: (product: SoldOutProduct) => void;
 }) {
   const soldOut = data.soldOut;
+  const late = data.canViewOrders ? (data.orderCounts?.late ?? 0) : 0;
   const stale = data.canViewOrders ? (data.orderCounts?.stale ?? 0) : 0;
   // Quem não pode responder vê as avaliações no cartão delas, não como pendência.
   const unanswered = data.canReply ? (data.reviews?.unansweredCount ?? 0) : 0;
-  const count = Number(stale > 0) + Number(!!soldOut?.length) + Number(unanswered > 0);
+  const count =
+    Number(late > 0) + Number(stale > 0) + Number(!!soldOut?.length) + Number(unanswered > 0);
   const hasError =
     (data.canViewOrders && data.orderCounts === null) ||
     data.soldOut === null ||
     (data.canReply && data.reviews === null);
+  const lateCopy = lateOrdersCopy(late);
   const staleCopy = staleOrdersCopy(stale);
   const reviewsCopy = pendingReviewsCopy(unanswered);
 
@@ -392,6 +402,19 @@ function TodoList({
         )}
       </header>
       <ul className="overview-todo-list">
+        {late > 0 && (
+          <TodoRow
+            icon={ClockAlert}
+            tone="danger"
+            title={lateCopy.title}
+            description={lateCopy.body}
+            action={
+              <Button asChild variant="outline" className="overview-button">
+                <Link href={`${ORDERS}?delayed=1`}>Ver</Link>
+              </Button>
+            }
+          />
+        )}
         {stale > 0 && (
           <TodoRow
             icon={Clock}
@@ -400,7 +423,7 @@ function TodoList({
             description={staleCopy.body}
             action={
               <Button asChild variant="outline" className="overview-button">
-                <Link href={`${ORDERS}?stale=1`}>Revisar</Link>
+                <Link href={`${ORDERS}/antigos`}>Revisar</Link>
               </Button>
             }
           />

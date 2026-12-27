@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OrderCard, type OrderCardData } from '@/components/dashboard/order-card';
@@ -34,13 +34,6 @@ const order: OrderCardData = {
   promisedFulfillmentMaxAt: '2026-07-31T12:45:00.000Z',
 };
 
-const operationalSla = {
-  enabled: true,
-  enabledAt: '2026-07-31T11:59:00.000Z',
-  warningMinutes: 2,
-  criticalMinutes: 4,
-};
-
 describe('OrderCard operacional', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -56,24 +49,16 @@ describe('OrderCard operacional', () => {
     render(
       <OrderCard
         order={order}
-        operationalSla={operationalSla}
         onClick={onClick}
         footer={<button type="button">Aceitar pedido</button>}
       />,
     );
 
     expect(screen.getByRole('article')).toBeInTheDocument();
-    expect(screen.getByText('Brasa Burger')).toBeInTheDocument();
-    expect(screen.getByText('Batata rústica')).toBeInTheDocument();
-    expect(screen.queryByText('Coca-Cola')).not.toBeInTheDocument();
-    expect(screen.queryByText('Sobremesa')).not.toBeInTheDocument();
-    expect(screen.getByText('+ 2 itens')).toBeInTheDocument();
     expect(screen.getByText('Sem cebola')).toBeInTheDocument();
-    expect(screen.getByText('17 min')).toBeInTheDocument();
-    expect(screen.getByText(/^Previsão \d/)).toBeInTheDocument();
 
     const detailTrigger = screen.getByRole('button', { name: 'Abrir pedido 1042' });
-    expect(detailTrigger).toHaveAttribute('id', 'order-card-trigger-order-1');
+    expect(detailTrigger).toHaveAttribute('data-order-trigger', 'order-1');
     expect(detailTrigger).toHaveAttribute('aria-controls', 'order-details-panel');
     fireEvent.click(detailTrigger);
     expect(onClick).toHaveBeenCalledOnce();
@@ -82,125 +67,89 @@ describe('OrderCard operacional', () => {
     expect(detailTrigger).toHaveClass('absolute', 'inset-0');
   });
 
-  it('mostra dois itens, o resto como "+ N itens", e o selo de pagamento', () => {
-    render(
-      <OrderCard
-        order={order}
-        onClick={vi.fn()}
-        footer={<button type="button">Aceitar pedido</button>}
-      />,
+  it('mostra até três itens com adicionais e resume o resto', () => {
+    const itemPreview = order.itemPreview!.map((item, index) =>
+      index === 0 ? { ...item, options: ['Cheddar extra', 'Bacon'] } : item,
     );
+    const { rerender } = render(<OrderCard order={{ ...order, itemPreview }} onClick={vi.fn()} />);
+    const list = screen.getByRole('list', { name: 'Prévia dos itens' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(4);
+    expect(screen.getByText('+ Cheddar extra, Bacon')).toBeInTheDocument();
+    expect(screen.getByText('Coca-Cola')).toBeInTheDocument();
+    expect(screen.queryByText('Sobremesa')).not.toBeInTheDocument();
+    expect(screen.getByText('mais 1 item')).toBeInTheDocument();
 
-    const article = screen.getByRole('article');
-    const preview = screen.getByRole('list', { name: 'Prévia dos itens' });
-    const previewItems = preview.querySelectorAll('.order-card-item');
-
-    expect(previewItems).toHaveLength(2);
-    expect(screen.getByText('+ 2 itens')).toHaveClass('order-card-more');
-    expect(screen.getByText('Obs:')).toHaveClass('sm:hidden');
-    expect(screen.getByText(/Pix/).closest('.order-card-meta-payment')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Aceitar pedido' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Abrir pedido 1042' })).toBeInTheDocument();
-    expect(article.querySelector('button button')).not.toBeInTheDocument();
+    rerender(<OrderCard order={{ ...order, itemCount: 12 }} onClick={vi.fn()} />);
+    expect(screen.getByText('mais 9 itens')).toBeInTheDocument();
+    rerender(<OrderCard order={{ ...order, itemCount: 3 }} onClick={vi.fn()} />);
+    expect(screen.queryByText(/^mais/)).not.toBeInTheDocument();
   });
 
   it('resume a quantidade quando a prévia de produtos não está disponível', () => {
     render(
       <OrderCard order={{ ...order, itemCount: 1, itemPreview: undefined }} onClick={vi.fn()} />,
     );
-
     expect(screen.getByText('1 item')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Prévia dos itens' })).not.toBeInTheDocument();
   });
 
-  it('amadurece o SLA no próprio card em cadência de segundo sem refetch do board', () => {
-    render(
+  it('mostra as observações do cliente, mesmo de item fora da prévia', () => {
+    const customerNotes = ['Tocar o interfone', 'Sobremesa: Sem calda', 'Três', 'Quatro'];
+    render(<OrderCard order={{ ...order, customerNotes }} onClick={vi.fn()} />);
+    expect(screen.getByText('Tocar o interfone')).toBeInTheDocument();
+    expect(screen.getByText('Sobremesa: Sem calda')).toBeInTheDocument();
+    expect(screen.queryByText('Quatro')).not.toBeInTheDocument();
+    expect(screen.getByText('mais 1 observação')).toBeInTheDocument();
+  });
+
+  it('tem uma linha de tempo só, sem segundos, que anda sozinha', () => {
+    const { container } = render(
       <OrderCard
-        order={{
-          ...order,
-          paymentMethod: 'CASH',
-          status: 'PENDING',
-          createdAt: '2026-07-31T12:15:01.000Z',
-          statusChangedAt: '2026-07-31T12:15:01.000Z',
-          stageStartedAt: '2026-07-31T12:15:01.000Z',
-          stageElapsedMinutes: 1,
-          stageAlerts: [],
-          hasOperationalAlert: false,
-        }}
-        operationalSla={operationalSla}
+        order={{ ...order, stageStartedAt: '2026-07-31T12:14:30.000Z' }}
         onClick={vi.fn()}
       />,
     );
-
-    expect(screen.queryByText(/Precisa de atenção/)).not.toBeInTheDocument();
-    act(() => vi.advanceTimersByTime(1_000));
-
-    expect(screen.getByText('Precisa de atenção · 2 min sem aceite')).toBeInTheDocument();
-    expect(screen.getByRole('article')).toHaveClass('order-card-operational');
+    const line = () => container.querySelectorAll('[data-order-time]');
+    expect(line()).toHaveLength(1);
+    expect(screen.getByText('Esperando há 2 min')).toBeInTheDocument();
+    expect(line()[0]).toHaveAttribute('data-order-time', 'neutral');
+    act(() => vi.advanceTimersByTime(2 * 60_000));
+    // Destaque por demora no aceite, sem virar atraso.
+    expect(screen.getByText('Esperando há 4 min')).toBeInTheDocument();
+    expect(line()[0]).toHaveAttribute('data-order-time', 'waiting');
   });
 
-  it('usa o limite configurado pela loja sem congelar o alerta de preparo', () => {
+  it('só fica atrasado depois do fim da previsão, em qualquer etapa', () => {
     render(
       <OrderCard
-        order={{
-          ...order,
-          paymentMethod: 'CASH',
-          status: 'PREPARING',
-          stageStartedAt: '2026-07-31T11:28:00.000Z',
-          stageElapsedMinutes: 49,
-          stageAlertThresholdMinutes: 50,
-          stageAlerts: [],
-          hasOperationalAlert: false,
-        }}
+        order={{ ...order, status: 'READY', promisedFulfillmentMaxAt: '2026-07-31T12:10:00.000Z' }}
+        timeZone="UTC"
         onClick={vi.fn()}
       />,
     );
-
-    expect(screen.queryByText('Preparo atingiu o limite de 50 min')).not.toBeInTheDocument();
-    act(() => vi.advanceTimersByTime(60_000));
-    expect(screen.getByText('Preparo atingiu o limite de 50 min')).toBeInTheDocument();
+    expect(screen.getByText('Atrasado 7 min · era até 12:10')).toHaveClass('text-error');
   });
 
-  it('resume tempos extremos e deixa nomes longos quebrarem em duas linhas', () => {
+  it('mostra o pagamento uma vez e chama para conferir o Pix avisado', () => {
+    const { rerender } = render(
+      <OrderCard
+        order={{ ...order, paymentMethod: 'CASH', paymentStatus: 'PENDING', change: 700 }}
+        onClick={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByText(/Dinheiro/)).toHaveLength(1);
+    expect(screen.getByText(/troco de R\$\s7,00/)).toBeInTheDocument();
+    expect(screen.queryByText('Conferir')).not.toBeInTheDocument();
+    rerender(
+      <OrderCard order={{ ...order, paymentStatus: 'CUSTOMER_REPORTED_PAID' }} onClick={vi.fn()} />,
+    );
+    expect(screen.getByText('Pix para conferir')).toBeInTheDocument();
+    expect(screen.getByText('Conferir')).toBeInTheDocument();
+  });
+
+  it('deixa nomes longos quebrarem em duas linhas', () => {
     const customerDisplayName = 'Mariana de Souza Albuquerque dos Santos';
-    render(
-      <OrderCard
-        order={{
-          ...order,
-          customerDisplayName,
-          paymentMethod: 'CASH',
-          statusChangedAt: '2026-07-28T13:07:00.000Z',
-          stageStartedAt: '2026-07-28T13:07:00.000Z',
-          stageElapsedMinutes: 4_270,
-        }}
-        operationalSla={{ ...operationalSla, enabledAt: '2026-07-28T13:00:00.000Z' }}
-        onClick={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText('2 dias e 23 h')).toBeInTheDocument();
+    render(<OrderCard order={{ ...order, customerDisplayName }} onClick={vi.fn()} />);
     expect(screen.getByText(customerDisplayName)).toHaveClass('line-clamp-2', 'break-words');
-  });
-
-  it('explicita quando a previsão já venceu', () => {
-    render(
-      <OrderCard
-        order={{
-          ...order,
-          promisedFulfillmentMinAt: '2026-07-31T12:00:00.000Z',
-          promisedFulfillmentMaxAt: '2026-07-31T12:10:00.000Z',
-        }}
-        onClick={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText('Previsão vencida há 7 min')).toHaveClass(
-      'text-error',
-      'order-card-promised',
-    );
-    expect(screen.getByText('Previsão vencida há 7 min')).toHaveAttribute(
-      'data-order-promised-overdue',
-      'true',
-    );
   });
 });

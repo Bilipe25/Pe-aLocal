@@ -2,9 +2,8 @@ import type { OrderOperationalAction } from '@/domain/orders/order-workflow';
 
 interface OrderActionPresentation {
   label: string;
-  /** Rótulo curto para as colunas estreitas do computador. */
-  compactLabel: string;
-
+  /** Usado quando o cartão está em coluna estreita, no tablet. */
+  shortLabel?: string;
   /** Para avisos de erro: "Não deu para {errorVerb} #67." */
   errorVerb: string;
   /** Aviso mostrado quando o servidor confirma a ação. */
@@ -12,64 +11,60 @@ interface OrderActionPresentation {
   className: string;
 }
 
+/** Laranja só no aceite: é o que não pode passar despercebido. O resto avança a fila. */
+const ACCEPT = 'bg-brand-600 text-white hover:bg-brand-700';
+const ADVANCE = 'bg-garrafa-900 text-white hover:bg-garrafa-800';
+
 export const ORDER_ACTION_PRESENTATION: Record<OrderOperationalAction, OrderActionPresentation> = {
   CONFIRM_ORDER: {
     label: 'Aceitar pedido',
-    compactLabel: 'Aceitar pedido',
     errorVerb: 'aceitar o pedido',
     successMessage: 'Pedido aceito.',
-    className: 'bg-brand-600 text-white hover:bg-brand-700',
+    className: ACCEPT,
   },
   START_PREPARATION: {
     label: 'Iniciar preparo',
-    compactLabel: 'Iniciar preparo',
     errorVerb: 'iniciar o preparo do pedido',
     successMessage: 'Preparo iniciado.',
-    className: 'bg-warning text-white hover:bg-warning/90',
+    className: ADVANCE,
   },
   MARK_ORDER_READY: {
-    label: 'Marcar como pronto',
-    compactLabel: 'Marcar pronto',
+    label: 'Marcar pronto',
     errorVerb: 'marcar como pronto o pedido',
     successMessage: 'Pedido pronto.',
-    className: 'bg-success text-white hover:bg-success/90',
+    className: ADVANCE,
   },
   DISPATCH_FOR_DELIVERY: {
-    label: 'Despachar para entrega',
-    compactLabel: 'Despachar',
+    label: 'Saiu para entrega',
+    shortLabel: 'Já saiu',
     errorVerb: 'despachar o pedido',
     successMessage: 'Pedido saiu para entrega.',
-    className: 'bg-info text-white hover:bg-info/90',
+    className: ADVANCE,
   },
   COMPLETE_PICKUP: {
-    label: 'Concluir pedido',
-    compactLabel: 'Concluir',
+    label: 'Cliente retirou',
     errorVerb: 'concluir o pedido',
     successMessage: 'Pedido concluído.',
-    className:
-      'border border-border bg-surface text-text-primary hover:bg-surface-secondary shadow-none',
+    className: ADVANCE,
   },
   COMPLETE_DINE_IN: {
     label: 'Marcar como servido',
-    compactLabel: 'Servido',
+    shortLabel: 'Servido',
     errorVerb: 'marcar como servido o pedido',
     successMessage: 'Pedido servido na mesa.',
-    className:
-      'border border-border bg-surface text-text-primary hover:bg-surface-secondary shadow-none',
+    className: ADVANCE,
   },
   COMPLETE_DELIVERY: {
-    label: 'Concluir pedido',
-    compactLabel: 'Concluir',
+    label: 'Foi entregue',
     errorVerb: 'concluir o pedido',
     successMessage: 'Pedido concluído.',
-    className:
-      'border border-border bg-surface text-text-primary hover:bg-surface-secondary shadow-none',
+    className: ADVANCE,
   },
   CONFIRM_PAYMENT: {
     label: 'Confirmar pagamento',
-    compactLabel: 'Confirmar pgto.',
+    shortLabel: 'Confirmar',
     errorVerb: 'confirmar o pagamento do pedido',
     successMessage: 'Pagamento confirmado.',
-    className: 'bg-info text-white hover:bg-info/90',
+    className: ADVANCE,
   },
 };

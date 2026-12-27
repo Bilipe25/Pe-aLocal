@@ -4,6 +4,7 @@ import {
   describePaymentCollectionOnCompletion,
   formatPaymentCollection,
   getPaymentCollection,
+  getPaymentLine,
 } from '@/domain/orders/payment-collection';
 
 // Intl separa "R$" do valor com espaço não separável.
@@ -57,5 +58,40 @@ describe('cobrança na entrega', () => {
     expect(
       getPaymentCollection({ paymentMethod: 'PIX', paymentStatus: 'PENDING', total: 3990 }),
     ).toBeNull();
+  });
+});
+
+describe('linha de pagamento do cartão', () => {
+  type Order = Parameters<typeof getPaymentLine>[0];
+  const line = (overrides: Partial<Order>) =>
+    plain(
+      getPaymentLine({
+        paymentMethod: 'CASH',
+        paymentStatus: 'PENDING',
+        modality: 'DELIVERY',
+        ...overrides,
+      }).text,
+    );
+
+  it('dinheiro com e sem troco', () => {
+    expect(line({ change: 700 })).toBe('Dinheiro · troco de R$ 7,00');
+    expect(line({ change: null })).toBe('Dinheiro · sem troco');
+    expect(line({ modality: 'DINE_IN' })).toBe('Dinheiro · receber na mesa');
+  });
+
+  it('cartão diz onde receber', () => {
+    expect(line({ paymentMethod: 'CARD_ON_DELIVERY' })).toBe('Cartão · receber na entrega');
+    expect(line({ paymentMethod: 'CARD_IN_PERSON', modality: 'PICKUP' })).toBe(
+      'Cartão · receber no balcão',
+    );
+  });
+
+  it('Pix só pede conferência quando o cliente avisou que pagou', () => {
+    expect(line({ paymentMethod: 'PIX' })).toBe('Aguardando Pix');
+    expect(line({ paymentMethod: 'PIX', paymentStatus: 'CUSTOMER_REPORTED_PAID' })).toBe(
+      'Pix para conferir',
+    );
+    expect(line({ paymentMethod: 'PIX', paymentStatus: 'PAID' })).toBe('Pago no Pix');
+    expect(line({ paymentStatus: 'PAID', change: 700 })).toBe('Pago em dinheiro');
   });
 });

@@ -14,7 +14,13 @@ export const metadata = {
   title: 'Pedidos - Painel',
 };
 
-export default async function OrdersPage() {
+export default async function OrdersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ stale?: string }>;
+}) {
+  // Endereço antigo da lista, ainda em avisos já enviados aos aparelhos.
+  if ((await searchParams).stale === '1') redirect('/dashboard/orders/antigos');
   const context = await getActiveStoreContext(Permission.VIEW_ORDERS);
   if (!context) redirect('/dashboard/stores');
   const initialLocalDate = getStoreLocalDate(new Date(), context.store.timeZone);
@@ -50,7 +56,6 @@ export default async function OrdersPage() {
       <OrdersPanel
         storeId={context.store.id}
         storeName={context.store.name}
-        storeSlug={context.store.slug}
         timeZone={context.store.timeZone}
         initialLocalDate={initialLocalDate}
         authorizationScope={authorizationScope}

@@ -31,20 +31,6 @@ export function formatOperationalDuration(minutes: number | null) {
   return remainingHours > 0 ? `${dayLabel} e ${remainingHours} h` : dayLabel;
 }
 
-/**
- * Cronômetro do aceite com unidades: "45 s", "1 min 29 s", "12 min", "7 h 11 min".
- * "01:29" (minutos:segundos) parecia hora do dia no celular. Os segundos só
- * aparecem nos primeiros minutos, quando a urgência é medida neles.
- */
-export function formatWaitClock(seconds: number) {
-  const normalized = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
-  const minutes = Math.floor(normalized / 60);
-  const remainder = normalized % 60;
-  if (minutes < 1) return `${remainder} s`;
-  if (minutes < 10) return remainder ? `${minutes} min ${remainder} s` : `${minutes} min`;
-  return formatOperationalDuration(minutes);
-}
-
 export function formatElapsedMinutes(minutes: number) {
   const normalized = normalizeMinutes(minutes);
   return normalized < 1 ? 'agora' : `há ${formatOperationalDuration(normalized)}`;

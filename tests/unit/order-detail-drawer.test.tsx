@@ -4,10 +4,10 @@ import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  describePrint,
   formatDeliveryAddressForOperations,
   OrderDetailModal,
 } from '@/components/dashboard/order-detail-modal';
+import { describePrint, orderProgressEvents } from '@/components/dashboard/order-progress';
 import type { OrderDetailsDTO } from '@/types/order-query';
 
 function render(ui: ReactElement) {
@@ -23,7 +23,9 @@ vi.mock('@/hooks/use-orders', () => ({
 }));
 
 vi.mock('@/components/dashboard/status-actions', () => ({
-  StatusActions: () => null,
+  useOrderActions: () => ({ canCancelFromMenu: true, openCancel: vi.fn(), dialogs: null }),
+  OrderFooterActions: () => null,
+  OrderPaymentActions: () => null,
 }));
 
 vi.mock('@/components/dashboard/internal-order-notes', () => ({
@@ -58,6 +60,7 @@ const details = {
     method: 'PIX',
     status: 'PENDING',
     changeFor: null,
+    change: null,
     amount: null,
     paidAt: null,
     reportedAt: null,
@@ -202,9 +205,9 @@ describe('OrderDetailModal', () => {
 
     expect(screen.queryByText('Versão 3')).not.toBeInTheDocument();
     expect(screen.queryByText(/versão 3/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Histórico do pedido' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Andamento do pedido' }));
     expect(screen.getByText(/versão 3/)).toBeInTheDocument();
-    expect(screen.getByText('Previsão vencida há 18 min')).toBeInTheDocument();
+    expect(screen.getByText('Prometido ao cliente')).toBeInTheDocument();
   });
 
   it('prioriza produtos, telefone e endereço antes dos detalhes operacionais', () => {
@@ -251,16 +254,18 @@ describe('OrderDetailModal', () => {
 
     render(<OrderDetailModal {...baseProps} orderId="order-1" open onOpenChange={vi.fn()} />);
 
-    const productsHeading = screen.getByRole('heading', { name: 'Produtos (1)' });
-    const customerHeading = screen.getByRole('heading', { name: 'Cliente e entrega' });
-    const operationHeading = screen.getByRole('heading', { name: 'Operação' });
+    const productsHeading = screen.getByRole('heading', { name: 'Itens' });
+    const customerHeading = screen.getByRole('heading', { name: 'Cliente' });
+    const paymentHeading = screen.getByRole('heading', { name: 'Pagamento' });
+    const progress = screen.getByRole('button', { name: 'Andamento do pedido' });
 
-    expect(
-      productsHeading.compareDocumentPosition(customerHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      customerHeading.compareDocumentPosition(operationHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    [productsHeading, paymentHeading, customerHeading, progress].reduce((before, after) => {
+      expect(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      return after;
+    });
+    expect(screen.getByText('+ Bacon extra')).toBeInTheDocument();
+    expect(screen.queryByText(/Adicionais/)).not.toBeInTheDocument();
+    expect(screen.getByText('Obs: Cortar ao meio')).toBeInTheDocument();
     expect(screen.getByText('2× X-Burguer Clássico')).toBeInTheDocument();
     expect(screen.getByText('(11) 99999-9999')).toBeInTheDocument();
     expect(screen.getByText(/Rua das Flores, 182/)).toBeInTheDocument();
@@ -268,10 +273,37 @@ describe('OrderDetailModal', () => {
       'href',
       'tel:+5511999999999',
     );
-    expect(screen.getByLabelText('Linha do tempo do pedido')).not.toBeVisible();
+    expect(screen.queryByRole('list', { name: 'Andamento do pedido' })).not.toBeInTheDocument();
+    fireEvent.click(progress);
+    expect(screen.getByRole('list', { name: 'Andamento do pedido' })).toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByText('Linha do tempo e métricas'));
-    expect(screen.getByLabelText('Linha do tempo do pedido')).toBeInTheDocument();
+  it('separa subtotal, entrega, desconto e total e destaca o troco', () => {
+    useOrderDetailsMock.mockReturnValue({
+      data: {
+        ...details,
+        modality: 'DELIVERY',
+        totals: { subtotal: 3_500, discount: 500, deliveryFee: 300, total: 3_300, adjustments: [] },
+        payment: { ...details.payment, method: 'CASH', change: 700 },
+      } satisfies OrderDetailsDTO,
+      error: null,
+      isLoading: false,
+      refetch: vi.fn(),
+    });
+    render(<OrderDetailModal {...baseProps} orderId="order-1" open onOpenChange={vi.fn()} />);
+
+    for (const [label, value] of [
+      ['Subtotal', /^R\$\s35,00$/],
+      ['Entrega', /^R\$\s3,00$/],
+      ['Desconto', /R\$\s5,00$/],
+      ['Total', /^R\$\s33,00$/],
+    ] as const) {
+      expect(screen.getByText(label, { selector: 'dt' }).nextElementSibling).toHaveTextContent(
+        value,
+      );
+    }
+    expect(screen.getByText(/Cliente paga com R\$\s40,00/)).toBeInTheDocument();
+    expect(screen.getByText('Levar de troco').nextElementSibling).toHaveTextContent(/R\$\s7,00/);
   });
 });
 
@@ -282,4 +314,28 @@ it('diz se a comanda saiu, quantas vezes e quando conferir', () => {
     'Cozinha: 2 vezes, a última às 20:10',
   );
   expect(describePrint({ ...print, status: 'CLAIMED' }, '19:42')).toContain('confira se saiu');
+});
+
+it('junta etapas e pagamento sem repetir o que o histórico já conta', () => {
+  const events = orderProgressEvents(
+    {
+      ...details,
+      recentPaymentHistory: [
+        {
+          id: 'payment-1',
+          action: 'PENDING_PAID',
+          actorName: 'Rafael Lima',
+          createdAt: '2026-07-31T12:03:00.000Z',
+          note: null,
+        },
+      ],
+    } as unknown as OrderDetailsDTO,
+    details.recentHistory,
+  );
+  expect(events.map((event) => event.title)).toEqual([
+    'Em preparo',
+    'Pagamento confirmado',
+    'Novo → Confirmado',
+    'Novo',
+  ]);
 });

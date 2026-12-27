@@ -1,5 +1,9 @@
 import { toast } from 'sonner';
 
+import { getPaymentCollection } from '@/domain/orders/payment-collection';
+import { formatCurrency } from '@/lib/utils';
+import type { OrderModality, PaymentMethod, PaymentStatus } from '@/types';
+
 /** Erros em que repetir a mesma ação tem chance real de dar certo. */
 const RETRYABLE_CODES = new Set(['INTERNAL_ERROR', 'SERVICE_BUSY', 'NETWORK_ERROR']);
 
@@ -52,14 +56,58 @@ export function paymentConfirmationCopy(order: {
   total: number;
   paymentMethod: string;
 }) {
-  const amount = (order.total / 100).toLocaleString('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-  });
+  const amount = formatCurrency(order.total);
   const method = PAYMENT_METHOD_LABEL[order.paymentMethod] ?? 'o meio escolhido';
   return {
     title: `Confirmar ${amount} recebidos via ${method}?`,
     description: `Pedido #${order.orderNumber}. Confirme só depois de ver o valor na conta ou no caixa. O pedido será marcado como pago.`,
     confirmLabel: `Confirmar ${amount}`,
+  };
+}
+
+/**
+ * Pergunta feita ao concluir. Com dinheiro ou cartão a receber, vira "Recebeu
+ * R$ 25,00?": o pagamento é registrado junto, uma vez só. Na mesa, servir não
+ * recebe nada: a conta é fechada à parte.
+ */
+export function completionCopy(order: {
+  orderNumber: number;
+  modality: OrderModality;
+  total: number;
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  /** Troco calculado no servidor. */
+  change?: number | null;
+  courierName?: string | null;
+}) {
+  if (order.modality === 'DINE_IN') {
+    return {
+      title: `Pedido #${order.orderNumber} foi servido?`,
+      description: 'Confirme depois de servir na mesa. Isto não registra o pagamento.',
+      confirmLabel: 'Marcar como servido',
+      cancelLabel: 'Ainda não',
+    };
+  }
+  const collection = getPaymentCollection(order);
+  if (!collection) {
+    return {
+      title: `Concluir o pedido #${order.orderNumber}?`,
+      description: 'Confirme depois que o cliente receber o pedido.',
+      confirmLabel: 'Concluir pedido',
+      cancelLabel: 'Ainda não',
+    };
+  }
+  const courier = order.modality === 'DELIVERY' ? order.courierName?.trim().split(/\s+/)[0] : null;
+  const how =
+    collection.method === 'CARD_ON_DELIVERY'
+      ? 'no cartão'
+      : order.change
+        ? `em dinheiro. O cliente paga com ${formatCurrency(order.total + order.change)}: troco de ${formatCurrency(order.change)}`
+        : 'em dinheiro, sem troco';
+  return {
+    title: `${courier ? `${courier} recebeu` : 'Recebeu'} ${formatCurrency(collection.amount)}?`,
+    description: `Pedido #${order.orderNumber}, ${how}. Ao confirmar, o pedido é concluído e o pagamento fica registrado.`,
+    confirmLabel: courier ? 'Sim, recebeu' : 'Sim, recebi',
+    cancelLabel: 'Ainda não',
   };
 }

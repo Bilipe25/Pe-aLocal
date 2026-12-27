@@ -4,10 +4,17 @@ function plural(count: number, one: string, many: string) {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+export function lateOrdersCopy(count: number) {
+  return {
+    title: plural(count, 'pedido atrasado', 'pedidos atrasados'),
+    body: count === 1 ? 'Passou da previsão' : 'Passaram da previsão',
+  };
+}
+
 export function staleOrdersCopy(count: number) {
   return {
     title: plural(count, 'pedido antigo', 'pedidos antigos'),
-    body: count === 1 ? 'Parado há mais de 24\u00a0h' : 'Parados há mais de 24\u00a0h',
+    body: count === 1 ? 'Aberto há mais de 24\u00a0h' : 'Abertos há mais de 24\u00a0h',
   };
 }
 

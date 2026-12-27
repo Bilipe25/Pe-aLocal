@@ -1,6 +1,6 @@
 'use client';
 
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 
 import { runOrderQuery } from '@/features/orders/query-client';
 import { ORDER_NOTIFICATION_SEEN_EVENT_LIMIT } from '@/features/orders/query-constants';
@@ -85,6 +85,20 @@ export function useOrderBoard(
     retry: 2,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
+  });
+}
+
+export function useStaleOrders(storeId: string, authorizationScope: string, limit: number) {
+  return useQuery({
+    queryKey: orderQueryKeys.stale(storeId, authorizationScope, limit),
+    queryFn: async ({ signal }) =>
+      actionData(await runOrderQuery('staleOrders', { limit }, signal)),
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
   });
 }
 

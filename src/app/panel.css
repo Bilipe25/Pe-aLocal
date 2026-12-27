@@ -1042,7 +1042,16 @@
   box-shadow: inset 0 0 0 3px #f3efe8;
 }
 .orders-workspace {
+  --orders-notice-top: 4.125rem;
+  --orders-column-top: 56px;
+  display: flex;
   min-width: 0;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+/* Sem conexão: a faixa fica presa ao topo e o nome da etapa logo abaixo dela. */
+.orders-workspace[data-offline='true'] {
+  --orders-column-top: 7.625rem;
 }
 .order-details-overlay {
   background: color-mix(in srgb, var(--color-tinta) 48%, transparent);
@@ -1061,48 +1070,6 @@
 }
 .order-detail-scroll {
   overscroll-behavior: contain;
-}
-.order-detail-contact-row {
-  display: grid;
-  gap: 0.75rem;
-}
-.order-detail-contact-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.order-detail-contact-actions a,
-.order-detail-address-row a {
-  min-height: 2.75rem;
-}
-.order-detail-address-row {
-  flex-wrap: wrap;
-}
-.order-detail-address-row > a {
-  width: 100%;
-  margin-left: 1.5rem;
-}
-.order-detail-disclosure > summary::-webkit-details-marker {
-  display: none;
-}
-.order-detail-disclosure[open] > summary svg {
-  transform: rotate(180deg);
-}
-.order-detail-action-group {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.5rem;
-}
-.order-detail-action-group > :first-child {
-  grid-column: 1 / -1;
-}
-.order-detail-action-group button {
-  width: 100%;
-  min-height: 2.75rem;
-  padding-inline: 0.75rem;
-  font-size: 0.875rem;
-}
-.order-detail-cancel-action button {
-  min-height: 2.75rem;
 }
 .order-details-drawer[data-state='open'] {
   animation: order-details-sheet-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -1127,77 +1094,12 @@
   .order-detail-scroll {
     scrollbar-gutter: stable;
   }
-
-  .order-detail-contact-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-  }
-
-  .order-detail-address-row {
-    flex-wrap: nowrap;
-  }
-
-  .order-detail-address-row > a {
-    width: auto;
-    margin-left: 0;
-  }
-
-  .order-detail-action-group {
-    display: flex;
-    flex-wrap: wrap;
-  }
-
-  .order-detail-action-group > :first-child {
-    grid-column: auto;
-  }
-
-  .order-detail-action-group button {
-    width: auto;
-    height: 2.25rem;
-    min-height: 2.25rem;
-  }
-
-  .order-detail-cancel-action button {
-    height: 2.25rem;
-    min-height: 2.25rem;
-  }
-}
-@media (min-width: 80rem) {
-  .order-detail-contact-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .order-detail-action-group {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .order-detail-action-group > :first-child {
-    grid-column: 1 / -1;
-  }
-
-  .order-detail-action-group button {
-    width: 100%;
-    height: 3rem;
-    min-height: 3rem;
-  }
-}
-@media (pointer: coarse) {
-  .order-detail-action-group button,
-  .order-detail-cancel-action button {
-    height: 2.75rem;
-    min-height: 2.75rem;
-  }
 }
 .orders-workspace-main {
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: 0.875rem;
-}
-.orders-storefront-link {
-  gap: 0.4rem;
-  color: var(--color-text-secondary);
 }
 /* Contadores sem quadradinho de ícone: só o número fala. O de atenção ganha cor
 
@@ -1212,195 +1114,23 @@
 
 
 
-.orders-filter-sheet-overlay {
-  position: fixed;
-  z-index: 40;
-  inset: 0;
-  background: color-mix(in srgb, var(--color-tinta) 55%, transparent);
-}
-
-.orders-filter-sheet {
-  position: fixed;
-  z-index: 50;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  width: min(100%, 40rem);
-  max-height: min(85dvh, 42rem);
-  margin-inline: auto;
-  overflow-y: auto;
-  border: 1px solid var(--color-border);
-  border-bottom: 0;
-  border-radius: 1rem 1rem 0 0;
-  background: var(--color-surface);
-  padding: 0.5rem 1rem max(1rem, env(safe-area-inset-bottom));
-  box-shadow: 0 -6px 8px color-mix(in srgb, var(--color-tinta) 12%, transparent);
-}
-
-.orders-filter-sheet-overlay[data-state='open'] {
-  animation: orders-filter-overlay-in 180ms ease-out;
-}
-
-.orders-filter-sheet-overlay[data-state='closed'] {
-  animation: orders-filter-overlay-out 150ms ease-in;
-}
-
-.orders-filter-sheet[data-state='open'] {
-  animation: orders-filter-sheet-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.orders-filter-sheet[data-state='closed'] {
-  animation: orders-filter-sheet-out 150ms ease-in;
-}
-
-.orders-filter-sheet-handle {
-  width: 2.5rem;
-  height: 0.25rem;
-  margin: 0 auto 0.5rem;
-  border-radius: 9999px;
-  background: var(--color-border-hover);
-}
-
-.orders-filter-sheet-header {
-  display: flex;
-  min-height: 3.5rem;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.orders-filter-sheet-fields {
-  display: grid;
-  gap: 1rem;
-  padding-block: 1rem;
-}
-
-.orders-filter-sheet-footer {
-  position: sticky;
-  bottom: calc(-1 * max(1rem, env(safe-area-inset-bottom)));
-  margin-inline: -1rem;
-  border-top: 1px solid var(--color-border);
-  background: var(--color-surface);
-  padding: 0.75rem 1rem max(0.5rem, env(safe-area-inset-bottom));
-}
-
-@keyframes orders-filter-overlay-in {
-  from {
-    opacity: 0;
+/* Tablet e computador: o nome da etapa continua à vista enquanto os cartões rolam. */
+@media (min-width: 48rem) {
+  .orders-column-header {
+    position: sticky;
+    top: var(--orders-column-top);
+    z-index: 20;
+    border-radius: 0.875rem 0.875rem 0 0;
+    background: var(--color-surface-tertiary);
+  }
+  .orders-column-list {
+    padding: 2px 0.625rem 0.625rem;
+    border-radius: 0 0 0.875rem 0.875rem;
   }
 }
-
-@keyframes orders-filter-overlay-out {
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes orders-filter-sheet-in {
-  from {
-    transform: translateY(100%);
-  }
-}
-
-@keyframes orders-filter-sheet-out {
-  to {
-    transform: translateY(100%);
-  }
-}
-
-.orders-mobile-search-overlay[data-state='open'] {
-  animation: orders-mobile-search-overlay-in 180ms ease-out;
-}
-
-.orders-mobile-search-overlay[data-state='closed'] {
-  animation: orders-mobile-search-overlay-out 150ms ease-in;
-}
-
-.orders-mobile-search-sheet[data-state='open'] {
-  animation: orders-mobile-search-sheet-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.orders-mobile-search-sheet[data-state='closed'] {
-  animation: orders-mobile-search-sheet-out 150ms ease-in;
-}
-
-#orders-mobile-search-input::-webkit-search-cancel-button {
-  appearance: none;
-}
-
-@keyframes orders-mobile-search-overlay-in {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes orders-mobile-search-overlay-out {
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes orders-mobile-search-sheet-in {
-  from {
-    transform: translateY(-100%);
-  }
-}
-
-@keyframes orders-mobile-search-sheet-out {
-  to {
-    transform: translateY(-100%);
-  }
-}
-
-.orders-new-alert {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  border: 1px solid color-mix(in srgb, var(--color-info) 28%, transparent);
-  border-radius: 0.75rem;
-  background: var(--color-info-light);
-  padding: 0.625rem 0.75rem;
-}
-
-
-
-
-
-.orders-lane {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  border-radius: var(--radius-2xl);
-  background: var(--color-linho);
-  padding: 0.625rem;
-}
-
-/* Colunas neutras: a etapa aparece como um ponto no título, não como fundo. */
-.orders-lane-new,
-.orders-lane-preparation,
-.orders-lane-ready,
-.orders-lane-finished {
-  background: var(--color-linho);
-}
-.orders-lane-new .orders-lane-header h2::before,
-.orders-lane-new .orders-lane-header h3::before {
-  background: var(--color-brand-600);
-}
-.orders-lane-preparation .orders-lane-header h2::before,
-.orders-lane-preparation .orders-lane-header h3::before {
-  background: var(--color-mostarda);
-}
-.orders-lane-ready .orders-lane-header h2::before,
-.orders-lane-ready .orders-lane-header h3::before {
-  background: var(--color-success);
-}
-/* Ponto "Ao vivo": pulsa devagar e para para quem prefere menos movimento. */
-.orders-live-dot {
-  animation: orders-live-pulse 2s ease-out infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .orders-live-dot {
-    animation: none;
+@media (min-width: 80rem) {
+  .orders-workspace-main[data-board='true'] .orders-column-header {
+    position: static;
   }
 }
 /* Evita layout e pintura de lotes paginados fora da viewport sem remover o card da a11y tree. */
@@ -1414,8 +1144,35 @@
   contain-intrinsic-block-size: auto 14rem;
 }
 @media (min-width: 80rem) {
+  .orders-workspace {
+    --orders-notice-top: 4.5rem;
+  }
   .orders-workspace-main {
     gap: 0.75rem;
+  }
+  /* O quadro termina junto com a tela; em tela muito baixa, a página volta a rolar. */
+  .orders-workspace-main[data-board='true'] {
+    height: calc(100dvh - 65px - 2rem);
+    min-height: min-content;
+  }
+  .orders-workspace-main[data-board='true'] > * {
+    flex-shrink: 0;
+  }
+  .orders-workspace-main[data-board='true'] > .orders-board-slot {
+    height: 0;
+    min-height: 26rem;
+    flex: 1 0 0;
+  }
+  /* Pedidos agendados logo abaixo: o título deles aparece sem rolar. */
+  .orders-workspace:has(> [data-testid='orders-scheduled-section'])
+    > .orders-workspace-main[data-board='true'] {
+    height: calc(100dvh - 65px - 5rem);
+  }
+  .orders-workspace-main[data-board='true'] .orders-column-list {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(28 25 21 / 0.28) transparent;
   }
 
   .order-details-overlay {
@@ -1442,24 +1199,7 @@
     animation-name: order-details-drawer-out;
   }
 }
-@media (max-width: 79.999rem) {
-  .orders-lane + .orders-lane {
-    margin-top: 1rem;
-  }
-}
-@media (max-width: 39.999rem) {
-  .orders-storefront-link {
-    width: 2.75rem;
-    min-width: 2.75rem;
-    height: 2.75rem;
-    padding: 0;
-  }
 
-  .orders-new-alert {
-    align-items: flex-start;
-    flex-wrap: wrap;
-  }
-}
 .kds-order-number {
   color: var(--color-text-secondary);
   font-size: 0.75rem;
