@@ -27,6 +27,7 @@ const initial = {
   freeProductNameSnapshot: null,
   validityDays: 90,
   minimumOrderValue: 5_000,
+  minimumEarningValue: 0,
   isActive: true,
 };
 
@@ -48,13 +49,15 @@ describe('configuração de fidelidade', () => {
   it('aplica templates como estratégias completas e informa o que será substituído', () => {
     render(<LoyaltyProgramForm initial={initial} canEdit advancedEnabled products={products} />);
 
-    fireEvent.change(screen.getByLabelText('Pedido mínimo'), { target: { value: '99,00' } });
+    fireEvent.change(screen.getByLabelText('Pedido mínimo para usar o benefício'), {
+      target: { value: '99,00' },
+    });
     fireEvent.click(screen.getByLabelText('90 dias'));
     fireEvent.click(screen.getByRole('button', { name: /Simples/ }));
 
     expect(screen.getByLabelText('A cada quantos pedidos?')).toHaveValue(5);
     expect(screen.getByLabelText('Valor do desconto')).toHaveValue('10,00');
-    expect(screen.getByLabelText('Pedido mínimo')).toHaveValue('30,00');
+    expect(screen.getByLabelText('Pedido mínimo para usar o benefício')).toHaveValue('30,00');
     expect(screen.getByLabelText('30 dias')).toBeChecked();
     expect(screen.getByRole('button', { name: /Simples/ })).toHaveAttribute('aria-pressed', 'true');
     expect(
@@ -94,6 +97,27 @@ describe('configuração de fidelidade', () => {
       await screen.findByText('Nova configuração publicada. A fidelidade está ativa.'),
     ).toBeVisible();
     expect(mocks.refresh).toHaveBeenCalledOnce();
+  });
+
+  it('deixa o valor mínimo para ganhar ponto desligado e publica em centavos', async () => {
+    render(<LoyaltyProgramForm initial={initial} canEdit advancedEnabled products={products} />);
+
+    const field = screen.getByLabelText(/Valor mínimo para ganhar ponto/);
+    expect(field).toHaveValue('');
+    fireEvent.change(field, { target: { value: 'vinte' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar e ativar fidelidade' }));
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(mocks.save).not.toHaveBeenCalled();
+
+    fireEvent.change(field, { target: { value: '20,00' } });
+    // Aplicar uma estratégia pronta não apaga a escolha do dono.
+    fireEvent.click(screen.getByRole('button', { name: /Simples/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar e ativar fidelidade' }));
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith(
+        expect.objectContaining({ minimumEarningValue: 2_000, minimumOrderValue: 3_000 }),
+      ),
+    );
   });
 
   it('impede que um produto esgotado seja escolhido na nova versão', () => {

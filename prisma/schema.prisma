@@ -302,6 +302,13 @@ enum LoyaltyRewardStatus {
   EXPIRED
 }
 
+/// O que o reembolso de um pedido tirou da Fidelidade do cliente.
+enum LoyaltyReversalOutcome {
+  POINT_REMOVED
+  REWARD_SUSPENDED
+  KEPT
+}
+
 enum LoyaltyRewardType {
   FIXED_DISCOUNT
   PERCENT_DISCOUNT
@@ -2697,6 +2704,8 @@ model LoyaltyProgram {
   freeProductBaseValue    Int?
   validityDays            Int?
   minimumOrderValue       Int               @default(0)
+  /// Valor dos itens, em centavos, a partir do qual o pedido vale ponto. Zero = todo pedido.
+  minimumEarningValue     Int               @default(0)
   isActive                Boolean           @default(false)
   createdById             String?
   createdAt               DateTime          @default(now())
@@ -2731,6 +2740,7 @@ model LoyaltyCycle {
   freeProductBaseValue    Int?
   validityDays            Int?
   minimumOrderValue       Int
+  minimumEarningValue     Int                @default(0)
   progress                Int                @default(0)
   status                  LoyaltyCycleStatus @default(ACTIVE)
   startedAt               DateTime           @default(now())
@@ -2744,6 +2754,7 @@ model LoyaltyCycle {
   program          LoyaltyProgram        @relation(fields: [programId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
   contributions    LoyaltyContribution[]
   reward           LoyaltyReward?
+  reversals        LoyaltyContributionReversal[]
 
   @@unique([id, tenantId, storeId])
   @@index([tenantId, storeId, consumerIdentityId, status, startedAt])
@@ -2764,11 +2775,36 @@ model LoyaltyContribution {
   consumerIdentity ConsumerIdentity @relation(fields: [consumerIdentityId], references: [id], onDelete: Restrict)
   cycle            LoyaltyCycle     @relation(fields: [cycleId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
   order            Order            @relation(fields: [orderId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
+  reversal         LoyaltyContributionReversal?
 
   @@unique([id, tenantId, storeId])
   @@unique([orderId, tenantId, storeId])
   @@index([tenantId, storeId, consumerIdentityId, createdAt])
   @@map("loyalty_contributions")
+}
+
+/// Estorno de ponto por reembolso. Só recebe lançamentos novos: o banco recusa
+/// alterar ou apagar, e a contribuição original continua guardada.
+model LoyaltyContributionReversal {
+  id                String                 @id @default(uuid())
+  tenantId          String
+  storeId           String
+  contributionId    String
+  outcome           LoyaltyReversalOutcome
+  /// Cartela que perdeu o ponto ou recebeu o saldo do prêmio suspenso.
+  cycleId           String?
+  suspendedRewardId String?
+  createdAt         DateTime               @default(now())
+
+  contribution    LoyaltyContribution @relation(fields: [contributionId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
+  cycle           LoyaltyCycle?       @relation(fields: [cycleId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
+  suspendedReward LoyaltyReward?      @relation(fields: [suspendedRewardId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
+
+  @@unique([contributionId, tenantId, storeId], map: "loyalty_reversals_contribution_key")
+  @@unique([suspendedRewardId, tenantId, storeId], map: "loyalty_reversals_suspended_reward_key")
+  @@index([tenantId, storeId, createdAt], map: "loyalty_reversals_store_created_idx")
+  @@index([cycleId], map: "loyalty_reversals_cycle_idx")
+  @@map("loyalty_contribution_reversals")
 }
 
 model LoyaltyReward {
@@ -2801,6 +2837,7 @@ model LoyaltyReward {
   cycle                   LoyaltyCycle                     @relation(fields: [cycleId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
   order                   Order?                           @relation("LoyaltyRewardOrder", fields: [orderId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
   returnCampaignRecipient CustomerReturnCampaignRecipient? @relation("CustomerReturnCampaignReward")
+  reversal                LoyaltyContributionReversal?
 
   @@unique([id, tenantId, storeId])
   @@unique([cycleId, tenantId, storeId])

@@ -121,7 +121,12 @@ describe('dados do cliente na aba Loja', () => {
     expect(await openPage()).toEqual({
       account: 'verified',
       loyalty: {
-        cycle: { progress: 8, requiredOrders: 10, rewardLabel: 'X-Bacon grátis' },
+        cycle: {
+          progress: 8,
+          requiredOrders: 10,
+          rewardLabel: 'X-Bacon grátis',
+          earningNote: null,
+        },
         availableRewards: 0,
         nearestExpiryLabel: null,
       },

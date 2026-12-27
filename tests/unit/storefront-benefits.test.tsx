@@ -2,7 +2,11 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { StorefrontBenefits } from '@/components/storefront/storefront-benefits';
-import { buildStorefrontBenefits, loyaltyRewardLabel } from '@/features/storefront/benefits';
+import {
+  buildStorefrontBenefits,
+  loyaltyEarningNote,
+  loyaltyRewardLabel,
+} from '@/features/storefront/benefits';
 import type { PublicStorefrontOfferDto } from '@/types/storefront';
 
 function automatic(
@@ -26,6 +30,17 @@ function automatic(
 }
 
 describe('buildStorefrontBenefits', () => {
+  it('avisa o valor mínimo para ganhar ponto só quando a loja usa a opção', () => {
+    const promise = { requiredOrders: 5, rewardLabel: '10% de desconto', minimumOrderValue: 0 };
+    const detail = (minimumEarningValue?: number) =>
+      buildStorefrontBenefits({ offers: [], loyalty: { ...promise, minimumEarningValue } })[0]
+        ?.detail;
+    expect(detail(2_000)?.replace(/\s/g, ' ')).toBe('a cada 5 pedidos de R$ 20,00 ou mais');
+    expect(detail(0)).toBe('a cada 5 pedidos');
+    expect(detail()).toBe('a cada 5 pedidos');
+    expect(loyaltyEarningNote(0)).toBeNull();
+  });
+
   it('não mostra nada quando a loja não tem benefício para o pedido todo', () => {
     expect(
       buildStorefrontBenefits({

@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 
 import { createStepTimer } from '@/lib/step-timer';
 import { createOrder } from '@/server/repositories/order.repository';
+import { attachAuthorizedLoyaltyBenefits } from '@/server/services/checkout-quote.service';
 import { createOrderFingerprint } from '@/server/services/order-idempotency.service';
 
 const mocks = vi.hoisted(() => {
@@ -34,6 +35,7 @@ const mocks = vi.hoisted(() => {
     couponReservation: { create: vi.fn() },
     customer: { findFirst: vi.fn() },
     mercadoPagoPayment: { create: vi.fn() },
+    loyaltyReward: { updateMany: vi.fn() },
   };
   return {
     tx,
@@ -53,16 +55,28 @@ const mocks = vi.hoisted(() => {
     consumeRecognitionSession: vi.fn(),
     acceptOrderInTransaction: vi.fn(),
     confirmManualPaymentInTransaction: vi.fn(),
+    getCheckoutLoyaltyRewards: vi.fn(),
+    createLoyaltyNotificationEvent: vi.fn(),
   };
 });
 
 vi.mock('@/server/database/client', () => ({
   getDb: () => ({ $transaction: mocks.transaction }),
 }));
-vi.mock('@/server/services/checkout-quote.service', () => ({
+vi.mock('@/server/services/checkout-quote.service', async (importOriginal) => ({
+  // O cálculo do prêmio é o verdadeiro: o teste cobre o encaixe com o envio do pedido.
+  attachAuthorizedLoyaltyBenefits: (
+    await importOriginal<typeof import('@/server/services/checkout-quote.service')>()
+  ).attachAuthorizedLoyaltyBenefits,
   calculateCheckoutQuote: mocks.calculateCheckoutQuote,
   applyAuthorizedPosManualDiscount: (quote: unknown) => quote,
   toPublicCheckoutQuote: mocks.toPublicCheckoutQuote,
+}));
+vi.mock('@/server/services/loyalty.service', () => ({
+  getCheckoutLoyaltyRewards: mocks.getCheckoutLoyaltyRewards,
+}));
+vi.mock('@/server/services/operational-outbox.service', () => ({
+  createLoyaltyNotificationEvent: mocks.createLoyaltyNotificationEvent,
 }));
 vi.mock('@/server/services/order-audit.service', () => ({
   writeOrderCreatedAudit: mocks.writeOrderCreatedAudit,
@@ -839,6 +853,120 @@ describe('OrderRepository checkout v2', () => {
       expect.anything(),
       expect.objectContaining({ verifiedOfferIdentityId: 'verified-a' }),
     );
+  });
+
+  describe('pedido com prêmio da Fidelidade', () => {
+    const rewardId = '20000000-0000-4000-8000-000000000001';
+    const baseReward = {
+      id: rewardId,
+      rewardType: 'FIXED_DISCOUNT' as const,
+      value: 500 as number | null,
+      percentageBasisPoints: null as number | null,
+      maximumDiscountValue: null,
+      freeProductId: null as string | null,
+      freeProductNameSnapshot: null as string | null,
+      freeProductBaseValue: null as number | null,
+      minimumOrderValue: 0,
+      expiresAt: null,
+      createdAt: now,
+    };
+    const baseQuote = {
+      ...quote,
+      offerGroups: [],
+      adjustments: [],
+      automaticDiscount: 0,
+      couponDiscount: 0,
+      manualDiscount: 0,
+      loyaltyDiscount: 0,
+      deliveryFee: 300,
+      total: 2300,
+    };
+
+    async function sendWithReward(
+      reward: Omit<typeof baseReward, 'rewardType'> & {
+        rewardType: 'FIXED_DISCOUNT' | 'PERCENT_DISCOUNT' | 'FREE_PRODUCT';
+      },
+      serverQuote = baseQuote,
+    ) {
+      mocks.tx.store.findUnique.mockResolvedValue({
+        ...(await mocks.tx.store.findUnique()),
+        entitlement: { onlinePaymentsEnabled: false, consumerIdentityEnabled: true },
+      });
+      mocks.tx.consumerSession.findFirst.mockResolvedValue({
+        consumerIdentity: {
+          id: 'verified-a',
+          customers: [
+            {
+              id: 'customer-a',
+              name: 'Cliente',
+              phone: '(85) 99999-9999',
+              phoneNormalized: '85999999999',
+            },
+          ],
+        },
+      });
+      mocks.tx.loyaltyReward.updateMany.mockResolvedValue({ count: 1 });
+      mocks.getCheckoutLoyaltyRewards.mockResolvedValue([reward]);
+      mocks.calculateCheckoutQuote.mockResolvedValue(serverQuote);
+      const shown = attachAuthorizedLoyaltyBenefits(baseQuote, [reward], rewardId);
+      return createOrder({
+        ...params,
+        input: {
+          ...input,
+          identityMode: 'AUTHENTICATED',
+          loyaltyRewardId: rewardId,
+          expectedQuoteFingerprint: shown.quoteFingerprint,
+        },
+        consumerSessionTokenHash: 'a'.repeat(64),
+      });
+    }
+
+    it.each([
+      { nome: 'desconto em reais', reward: baseReward, discount: 500 },
+      {
+        nome: 'desconto em porcentagem',
+        reward: {
+          ...baseReward,
+          rewardType: 'PERCENT_DISCOUNT' as const,
+          value: null,
+          percentageBasisPoints: 1_550,
+        },
+        discount: 310,
+      },
+      {
+        nome: 'produto grátis',
+        reward: {
+          ...baseReward,
+          rewardType: 'FREE_PRODUCT' as const,
+          value: null,
+          freeProductId: input.items[0].productId,
+          freeProductNameSnapshot: 'Produto',
+          freeProductBaseValue: 2_000,
+          freeProductState: 'AVAILABLE' as const,
+        },
+        discount: 2_000,
+      },
+    ])('aceita $nome e grava o total com o desconto', async ({ reward, discount }) => {
+      await sendWithReward(reward);
+
+      expect(mocks.tx.order.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ subtotal: 2_000, discount, total: 2_300 - discount }),
+        }),
+      );
+      expect(mocks.tx.loyaltyReward.updateMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: 'REDEEMED', orderId: 'order-a' }),
+        }),
+      );
+    });
+
+    it('continua recusando pedido com prêmio quando a conta não fecha', async () => {
+      await expect(
+        sendWithReward(baseReward, { ...baseQuote, automaticDiscount: 100 }),
+      ).rejects.toThrow();
+      expect(mocks.tx.order.create).not.toHaveBeenCalled();
+    });
   });
 
   it('persiste posição e grupo dos adicionais sem consultar o catálogo novamente', async () => {

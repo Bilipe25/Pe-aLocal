@@ -3335,6 +3335,12 @@
   font-weight: 700;
 }
 
+.storefront-theme.storefront-theme .storefront-shop-loyalty-note {
+  color: var(--store-text-muted);
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
 .storefront-theme.storefront-theme .storefront-shop-loyalty-count {
   flex: none;
   color: var(--store-text-muted);

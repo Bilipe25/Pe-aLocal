@@ -17,6 +17,7 @@ import { FieldMessage } from '@/components/shared/form-message';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { saveLoyaltyProgramAction } from '@/features/loyalty/actions';
+import { loyaltyEarningNote } from '@/features/storefront/benefits';
 import { fieldErrorsFromDetails } from '@/lib/form-errors';
 import { formatCurrency } from '@/lib/utils';
 import {
@@ -54,6 +55,7 @@ type Program = {
   freeProductNameSnapshot: string | null;
   validityDays: number | null;
   minimumOrderValue: number;
+  minimumEarningValue: number;
   isActive: boolean;
 };
 
@@ -67,6 +69,7 @@ type DraftSnapshot = {
   maximumDiscount: string;
   freeProductId: string;
   minimumOrderValue: string;
+  minimumEarningValue: string;
   validityDays: 30 | 60 | 90 | null;
   isActive: boolean;
 };
@@ -87,6 +90,7 @@ const FIELD_IDS: Record<string, string> = {
   maximumDiscountValue: 'loyalty-maximum-discount',
   freeProductId: 'loyalty-free-product',
   minimumOrderValue: 'loyalty-minimum-order',
+  minimumEarningValue: 'loyalty-minimum-earning',
 };
 
 function draftFromProgram(initial: Program | null, advancedEnabled: boolean): DraftSnapshot {
@@ -99,6 +103,7 @@ function draftFromProgram(initial: Program | null, advancedEnabled: boolean): Dr
     maximumDiscount: centsToInput(initial?.maximumDiscountValue),
     freeProductId: initial?.freeProductId ?? '',
     minimumOrderValue: centsToInput(initial?.minimumOrderValue ?? 3000),
+    minimumEarningValue: centsToInput(initial?.minimumEarningValue || null),
     validityDays:
       advancedEnabled &&
       (validity === 30 || validity === 60 || validity === 90 || validity === null)
@@ -152,6 +157,9 @@ function buildInput(draft: DraftSnapshot, advancedEnabled: boolean): LoyaltyProg
     freeProductId: draft.rewardType === 'FREE_PRODUCT' ? draft.freeProductId || null : null,
     validityDays: advancedEnabled ? draft.validityDays : null,
     minimumOrderValue: minimumOrderValue ?? -1,
+    minimumEarningValue: draft.minimumEarningValue.trim()
+      ? (inputToCents(draft.minimumEarningValue) ?? -1)
+      : 0,
     isActive: draft.isActive,
   };
 }
@@ -168,6 +176,9 @@ function validateDraft(draft: DraftSnapshot, advancedEnabled: boolean, products:
   }
   if (inputToCents(draft.minimumOrderValue) == null) {
     errors.minimumOrderValue = ['Informe um pedido mínimo válido, usando reais e centavos.'];
+  }
+  if (draft.minimumEarningValue.trim() && inputToCents(draft.minimumEarningValue) == null) {
+    errors.minimumEarningValue = ['Informe um valor válido, usando reais e centavos.'];
   }
   if (draft.rewardType === 'FIXED_DISCOUNT' && inputToCents(draft.rewardValue) == null) {
     errors.rewardValue = ['Informe o valor do desconto usando reais e centavos.'];
@@ -232,6 +243,7 @@ export function LoyaltyProgramForm({
     return {
       orders: Number.isInteger(orders) && orders > 0 ? orders : null,
       minimum,
+      earningNote: loyaltyEarningNote(inputToCents(draft.minimumEarningValue)),
       benefit: benefitSummary(draft, products, initial?.freeProductNameSnapshot),
     };
   }, [draft, initial?.freeProductNameSnapshot, products]);
@@ -538,6 +550,17 @@ export function LoyaltyProgramForm({
             </span>
           </div>
 
+          <MoneyField
+            id={FIELD_IDS.minimumEarningValue}
+            name="minimumEarningValue"
+            label="Valor mínimo para ganhar ponto"
+            optional
+            value={draft.minimumEarningValue}
+            onChange={(value) => changeField('minimumEarningValue', value)}
+            errors={fieldErrors.minimumEarningValue}
+            hint="Deixe vazio para todo pedido valer ponto. Conta só o valor dos itens, sem entrega e antes de descontos."
+          />
+
           {advancedEnabled ? (
             <fieldset>
               <legend className="text-sm font-semibold">Seu cliente ganha</legend>
@@ -668,7 +691,7 @@ export function LoyaltyProgramForm({
           <MoneyField
             id={FIELD_IDS.minimumOrderValue}
             name="minimumOrderValue"
-            label="Pedido mínimo"
+            label="Pedido mínimo para usar o benefício"
             value={draft.minimumOrderValue}
             onChange={(value) => changeField('minimumOrderValue', value)}
             errors={fieldErrors.minimumOrderValue}
@@ -720,6 +743,9 @@ export function LoyaltyProgramForm({
                     ? `Use em pedidos a partir de ${formatCurrency(preview.minimum)}.`
                     : 'Use no próximo pedido.'}
               </p>
+              {preview.earningNote ? (
+                <p className="text-text-secondary mt-1 text-sm">{preview.earningNote}</p>
+              ) : null}
               {advancedEnabled ? (
                 <p className="text-text-secondary mt-1 text-sm">
                   {draft.validityDays

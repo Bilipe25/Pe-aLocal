@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   createDiningRoomOperationalEvent,
+  createLoyaltyNotificationEvent,
   processOperationalOutboxMessage,
 } from '@/server/services/operational-outbox.service';
 
@@ -42,6 +43,67 @@ describe('operational outbox', () => {
         },
       }),
       select: { id: true },
+    });
+  });
+
+  describe('registro do prêmio da Fidelidade', () => {
+    type StoredEvent = { aggregateId: string; eventType: string; aggregateVersion: number };
+
+    // Imita a chave única do banco: prêmio + tipo + versão não se repetem.
+    function loyaltyTx(events: StoredEvent[]) {
+      return {
+        consumerCommunicationPreference: { findUnique: vi.fn().mockResolvedValue(null) },
+        operationalOutboxEvent: {
+          findFirst: vi.fn(async ({ where }: { where: Partial<StoredEvent> }) => {
+            const [latest] = events
+              .filter(
+                (event) =>
+                  event.aggregateId === where.aggregateId && event.eventType === where.eventType,
+              )
+              .sort((left, right) => right.aggregateVersion - left.aggregateVersion);
+            return latest ?? null;
+          }),
+          create: vi.fn(async ({ data }: { data: StoredEvent }) => {
+            const repeated = events.some(
+              (event) =>
+                event.aggregateId === data.aggregateId &&
+                event.eventType === data.eventType &&
+                event.aggregateVersion === data.aggregateVersion,
+            );
+            if (repeated) throw new Error('P2002');
+            events.push(data);
+            return { id: eventId };
+          }),
+        },
+      } as never;
+    }
+    const base = { tenantId, storeId, consumerIdentityId: 'identity-a', rewardId: 'reward-a' };
+
+    it('numera cada uso, para o prêmio devolvido poder ser usado de novo', async () => {
+      const events: StoredEvent[] = [];
+      const tx = loyaltyTx(events);
+      const redeemed = { ...base, eventType: 'LOYALTY_REWARD_REDEEMED' as const };
+
+      await createLoyaltyNotificationEvent(tx, redeemed);
+      await createLoyaltyNotificationEvent(tx, redeemed);
+      await createLoyaltyNotificationEvent(tx, redeemed);
+      await createLoyaltyNotificationEvent(tx, { ...redeemed, rewardId: 'reward-b' });
+
+      expect(events.map((event) => [event.aggregateId, event.aggregateVersion])).toEqual([
+        ['reward-a', 1],
+        ['reward-a', 2],
+        ['reward-a', 3],
+        ['reward-b', 1],
+      ]);
+    });
+
+    it('continua registrando a conquista uma vez só', async () => {
+      const tx = loyaltyTx([]);
+      const earned = { ...base, eventType: 'LOYALTY_REWARD_EARNED' as const };
+
+      await createLoyaltyNotificationEvent(tx, earned);
+
+      await expect(createLoyaltyNotificationEvent(tx, earned)).rejects.toThrow('P2002');
     });
   });
 

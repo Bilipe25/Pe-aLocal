@@ -33,6 +33,13 @@ export const loyaltyProgramInputSchema = z
       .int()
       .min(0, 'O pedido mínimo não pode ser negativo.')
       .max(10_000_000, 'O pedido mínimo informado é muito alto.'),
+    /** Valor dos itens a partir do qual o pedido vale ponto. Zero = todo pedido vale. */
+    minimumEarningValue: z.coerce
+      .number()
+      .int()
+      .min(0, 'O valor mínimo para ganhar ponto não pode ser negativo.')
+      .max(100_000, 'Use no máximo R$ 1.000,00 para ganhar ponto.')
+      .default(0),
     isActive: z.boolean(),
   })
   .strict()

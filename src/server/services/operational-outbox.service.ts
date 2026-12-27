@@ -88,6 +88,21 @@ export async function createLoyaltyNotificationEvent(
   ) {
     return null;
   }
+  // Ganhar e vencer acontecem uma vez. O uso pode se repetir: o pedido cancelado
+  // devolve o prêmio, então cada uso recebe o próximo número.
+  let aggregateVersion = 1;
+  if (input.eventType === 'LOYALTY_REWARD_REDEEMED') {
+    const latest = await tx.operationalOutboxEvent.findFirst({
+      where: {
+        aggregateType: 'LOYALTY_REWARD',
+        aggregateId: input.rewardId,
+        eventType: input.eventType,
+      },
+      orderBy: { aggregateVersion: 'desc' },
+      select: { aggregateVersion: true },
+    });
+    aggregateVersion = (latest?.aggregateVersion ?? 0) + 1;
+  }
   const occurredAt = input.occurredAt ?? new Date();
   return tx.operationalOutboxEvent.create({
     data: {
@@ -96,7 +111,7 @@ export async function createLoyaltyNotificationEvent(
       aggregateType: 'LOYALTY_REWARD',
       aggregateId: input.rewardId,
       eventType: input.eventType,
-      aggregateVersion: 1,
+      aggregateVersion,
       schemaVersion: OPERATIONAL_EVENT_SCHEMA_VERSION,
       occurredAt,
       payload: {

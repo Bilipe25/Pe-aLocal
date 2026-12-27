@@ -744,6 +744,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
           automaticDiscount: quote.automaticDiscount ?? 0,
           couponDiscount: quote.couponDiscount ?? 0,
           manualDiscount: quote.manualDiscount ?? 0,
+          loyaltyDiscount: quote.loyaltyDiscount ?? 0,
           discount: quote.discount,
           deliveryFee: quote.deliveryFee,
           total: quote.total,
@@ -1069,9 +1070,9 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
             tenantId: store.tenantId,
             storeId: store.id,
             consumerIdentityId: authenticatedIdentity!.consumerIdentity.id,
+            // O prazo já foi conferido nesta transação por getCheckoutLoyaltyRewards.
             status: 'AVAILABLE',
             orderId: null,
-            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
           },
           data: { status: 'RESERVED', reservedAt: now },
         });

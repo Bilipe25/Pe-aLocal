@@ -18,7 +18,13 @@ const MAX_FAVORITES_LOOKUP = 50;
 
 export interface StorefrontLoyaltyProgress {
   /** `null` quando a loja pausou o programa e só restam prêmios a usar. */
-  cycle: { progress: number; requiredOrders: number; rewardLabel: string } | null;
+  cycle: {
+    progress: number;
+    requiredOrders: number;
+    rewardLabel: string;
+    /** Só existe quando a loja pede um valor mínimo para o pedido valer ponto. */
+    earningNote?: string | null;
+  } | null;
   availableRewards: number;
   nearestExpiryLabel: string | null;
 }
@@ -107,6 +113,9 @@ function LoyaltyRows({
             <span className="storefront-shop-progress" aria-hidden="true">
               <span style={{ width: `${(cycle.progress / cycle.requiredOrders) * 100}%` }} />
             </span>
+          )}
+          {cycle.earningNote && (
+            <span className="storefront-shop-loyalty-note">{cycle.earningNote}</span>
           )}
         </Link>
       )}

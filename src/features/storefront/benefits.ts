@@ -68,10 +68,21 @@ export function buildStorefrontBenefits({
       detail:
         loyalty.requiredOrders === 1
           ? 'no próximo pedido'
-          : `a cada ${loyalty.requiredOrders} pedidos`,
+          : `a cada ${loyalty.requiredOrders} pedidos${
+              loyalty.minimumEarningValue
+                ? ` de ${formatCurrency(loyalty.minimumEarningValue)} ou mais`
+                : ''
+            }`,
     });
   }
   return benefits.slice(0, MAX_STOREFRONT_BENEFITS);
+}
+
+/** Aviso de quais pedidos valem ponto; `null` quando todos valem. */
+export function loyaltyEarningNote(minimumEarningValue: number | null | undefined) {
+  return minimumEarningValue && minimumEarningValue > 0
+    ? `Só ganham ponto pedidos a partir de ${formatCurrency(minimumEarningValue)} em itens.`
+    : null;
 }
 
 /** Texto do prêmio da fidelidade, igual ao da aba "Loja". */

@@ -6,6 +6,7 @@ import { notFound, redirect } from 'next/navigation';
 
 import { StorePurchaseHeader } from '@/components/storefront/store-purchase-header';
 import { Button } from '@/components/ui/button';
+import { loyaltyEarningNote } from '@/features/storefront/benefits';
 import { formatCurrency } from '@/lib/utils';
 import { isConsumerVerificationReady } from '@/server/consumer-verification/provider';
 import { AuthenticationError, NotFoundError } from '@/server/errors';
@@ -79,6 +80,7 @@ export default async function ConsumerLoyaltyPage({
   const required = state.cycle?.requiredOrders ?? state.program.requiredOrders;
   const promisedBenefit = state.cycle ?? state.program;
   const minimum = state.cycle?.minimumOrderValue ?? state.program.minimumOrderValue;
+  const earningNote = loyaltyEarningNote(promisedBenefit.minimumEarningValue);
   const missing = Math.max(0, required - progress);
 
   return (
@@ -104,6 +106,9 @@ export default async function ConsumerLoyaltyPage({
                 ? `usar em pedidos a partir de ${formatCurrency(minimum)}.`
                 : 'usar no próximo pedido.'}
             </p>
+            {earningNote ? (
+              <p className="mt-2 text-[var(--store-muted-text)]">{earningNote}</p>
+            ) : null}
             {accountComingSoon ? (
               <>
                 <p className="storefront-loyalty-soon">
@@ -180,6 +185,15 @@ export default async function ConsumerLoyaltyPage({
                 className={`${state.rewards.length > 0 ? 'mt-5' : ''} rounded-2xl border border-[var(--store-border)] bg-[var(--store-surface)] p-5`}
                 aria-labelledby="loyalty-progress-title"
               >
+                {state.rewardOnHold ? (
+                  <p
+                    className="mb-5 rounded-xl border border-[var(--store-border)] bg-[color-mix(in_srgb,var(--store-button-background)_10%,var(--store-surface))] p-4 text-sm text-[var(--store-text)]"
+                    role="status"
+                  >
+                    Um pedido foi reembolsado, então seu prêmio ficou em espera. Faça mais {missing}{' '}
+                    {missing === 1 ? 'pedido' : 'pedidos'} para ganhar de novo.
+                  </p>
+                ) : null}
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h2
@@ -224,6 +238,9 @@ export default async function ConsumerLoyaltyPage({
                   {missing === 1 ? 'Falta só 1 pedido' : `Faltam ${missing} pedidos`} para você
                   ganhar {benefitLabel(promisedBenefit)}.
                 </p>
+                {earningNote ? (
+                  <p className="mt-1 text-sm text-[var(--store-muted-text)]">{earningNote}</p>
+                ) : null}
               </section>
             ) : null}
 
