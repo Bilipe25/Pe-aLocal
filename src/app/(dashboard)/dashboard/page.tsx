@@ -31,6 +31,7 @@ import { getOptionStockSummary } from '@/server/services/option-stock.service';
 import { getActiveStoreContext } from '@/server/services/store-context.service';
 import { getOwnerBillingNotice } from '@/server/services/owner-billing.service';
 import { getStoreOverview } from '@/server/services/store-settings.service';
+import { shouldInviteToStoreWhatsapp } from '@/server/services/store-whatsapp.service';
 import { getDashboardReviewSummary } from '@/server/services/order-review.service';
 import { countOpenStorePaymentAlerts } from '@/server/services/payment-provider-alert-query.service';
 import { listSoldOutProducts } from '@/server/repositories/product.repository';
@@ -104,6 +105,7 @@ async function DashboardContent({
     stock,
     extraPrep,
     schedule,
+    inviteToWhatsapp,
   ] = await Promise.all([
     getActiveOrderCountsAction().catch(() => null),
     getDailyOrderMetricsAction({}).catch(() => null),
@@ -124,6 +126,13 @@ async function DashboardContent({
       ? getExtraPrepSummary({ tenantId: session.tenantId, storeId: store.id }).catch(() => null)
       : Promise.resolve(null),
     scheduleQuery,
+    can(Permission.MANAGE_STORE_WHATSAPP)
+      ? shouldInviteToStoreWhatsapp({
+          tenantId: session.tenantId,
+          storeId: store.id,
+          userId: session.userId,
+        }).catch(() => false)
+      : Promise.resolve(false),
   ]);
   const orderCounts = ordersResult?.success ? ordersResult.data : null;
   const dailyMetrics = metricsResult?.success ? metricsResult.data : null;
@@ -260,6 +269,7 @@ async function DashboardContent({
         aiEnabled={aiEnabled}
         savedSummary={savedSummary}
         setup={setupCard}
+        inviteToWhatsapp={inviteToWhatsapp && !setupCard}
       />
     </>
   );

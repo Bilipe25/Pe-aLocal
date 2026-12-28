@@ -149,6 +149,9 @@ const MORE_TIME: Permission = 'ADD_PREP_TIME';
 const CASH_MOVEMENT: Permission = 'REGISTER_CASH_MOVEMENT';
 const DAY_CLOSING: Permission[] = ['CLOSE_STORE_DAY', 'SETTLE_COURIERS'];
 
+/** "WhatsApp da loja": dono e gerente. */
+const WHATSAPP_TEXTS: Permission = 'MANAGE_STORE_WHATSAPP';
+
 const NO_OVERRIDES = {
   canManageOrders: null,
   canUsePos: null,
@@ -168,7 +171,7 @@ describe('quem já tem acesso não ganha nem perde permissão', () => {
   it.each(['OWNER', 'MANAGER', 'ATTENDANT'] as const)('%s sem ajustes', (role) => {
     const expected = [
       ...BEFORE[role],
-      ...(role === 'ATTENDANT' ? [] : [...NAMED_LATER, ...DAY_CLOSING]),
+      ...(role === 'ATTENDANT' ? [] : [...NAMED_LATER, ...DAY_CLOSING, WHATSAPP_TEXTS]),
       KITCHEN_SCREEN,
       OUT_TODAY,
       MORE_TIME,

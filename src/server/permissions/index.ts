@@ -100,6 +100,8 @@ export const Permission = {
   VIEW_LOYALTY: 'VIEW_LOYALTY',
   VIEW_CUSTOMERS: 'VIEW_CUSTOMERS',
   VIEW_STORE_PLAN: 'VIEW_STORE_PLAN',
+  /** Textos prontos para o WhatsApp Business: ver, editar e marcar como ativados. */
+  MANAGE_STORE_WHATSAPP: 'MANAGE_STORE_WHATSAPP',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
@@ -181,6 +183,7 @@ const TENANT_PERMISSIONS: Record<TenantRole, Set<Permission>> = {
     Permission.VIEW_LOYALTY,
     Permission.VIEW_CUSTOMERS,
     Permission.VIEW_STORE_PLAN,
+    Permission.MANAGE_STORE_WHATSAPP,
   ]),
   [TenantRole.MANAGER]: new Set([
     Permission.VIEW_STORE_OVERVIEW,
@@ -234,6 +237,7 @@ const TENANT_PERMISSIONS: Record<TenantRole, Set<Permission>> = {
     Permission.VIEW_LOYALTY,
     Permission.VIEW_CUSTOMERS,
     Permission.VIEW_STORE_PLAN,
+    Permission.MANAGE_STORE_WHATSAPP,
   ]),
   [TenantRole.ATTENDANT]: new Set([
     Permission.VIEW_STORE_OVERVIEW,
