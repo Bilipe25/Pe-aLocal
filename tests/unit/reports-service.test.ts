@@ -143,7 +143,13 @@ describe('serviço agregado de relatórios V2', () => {
       cancelledOrders: 7,
       cancelledRatePercent: 3.6,
     });
-    expect(result.trend).toMatchObject({ direction: 'GROWING', sampleSize: 186 });
+    // Os mesmos números de antes, para a tela mostrar os dois valores.
+    expect(result.summary.previous).toEqual({
+      salesCents: 720000,
+      orderCount: 160,
+      averageTicketCents: 4500,
+      cancelledOrders: 8,
+    });
     expect(result.products.top[0]).toEqual({
       productId: 'product-a',
       name: 'X-Bacon da Casa',
@@ -169,6 +175,48 @@ describe('serviço agregado de relatórios V2', () => {
     expect(result.series).toHaveLength(7);
     expect(result.series[2]).toMatchObject({ key: '2026-08-14', orderCount: 0 });
     expect(JSON.stringify(result)).not.toMatch(/customer|phone|address|notes/i);
+  });
+
+  it('Hoje mostra as horas paradas entre a primeira e a última venda, sem pular a meia-noite', async () => {
+    mocks.getReportsHourSeries.mockResolvedValue([
+      { key: '2026-08-18T22:00', orderCount: 2, salesCents: BigInt(5000) },
+      { key: '2026-08-19T01:00', orderCount: 1, salesCents: BigInt(3000) },
+    ]);
+    const { series } = await getAdvancedReports(
+      context,
+      { preset: 'YESTERDAY' },
+      new Date('2026-08-19T15:34:00.000Z'),
+    );
+    expect(series.map(({ label, salesCents }) => [label, salesCents])).toEqual([
+      ['22h', 5000],
+      ['23h', 0],
+      ['00h', 0],
+      ['01h', 3000],
+    ]);
+  });
+
+  it('semana cortada pelo mês diz só os dias contados', async () => {
+    const { series } = await getAdvancedReports(
+      context,
+      { preset: 'THIS_MONTH' },
+      new Date('2026-08-18T15:34:00.000Z'),
+    );
+    expect(series.map((point) => point.label)).toEqual([
+      '01/08 a 02/08',
+      '03/08 a 09/08',
+      '10/08 a 16/08',
+      '17/08 a 18/08',
+    ]);
+  });
+
+  it('loja que ainda não vendia no período anterior volta sem valor de antes', async () => {
+    salesMocks.firstOrderAt.mockResolvedValue(new Date('2026-08-15T15:00:00.000Z'));
+    const { summary } = await getAdvancedReports(
+      context,
+      { preset: 'LAST_7_DAYS' },
+      new Date('2026-08-18T15:34:00.000Z'),
+    );
+    expect(summary.previous).toBeNull();
   });
 
   it('omite SLA desligado e não cria conclusões com amostra menor que cinco', async () => {
@@ -223,7 +271,7 @@ describe('serviço agregado de relatórios V2', () => {
     );
   });
 
-  it('mantém tendência e durações estáveis quando a mudança é apenas ruído', async () => {
+  it('mantém produtos e durações estáveis quando a mudança é apenas ruído', async () => {
     mockSales([[0, sales(100, 450000)]], sales(98, 440000));
     mocks.getReportsProductTrends.mockReset().mockResolvedValue([
       {
@@ -268,7 +316,6 @@ describe('serviço agregado de relatórios V2', () => {
       new Date('2026-08-18T15:34:00.000Z'),
     );
 
-    expect(result.trend.direction).toBe('STABLE');
     expect(result.products.movements).toEqual([]);
     expect(result.operation.acceptanceComparison.direction).toBe('STABLE');
     expect(result.operation.preparationComparison.direction).toBe('STABLE');

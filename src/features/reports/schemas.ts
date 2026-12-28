@@ -14,7 +14,7 @@ const localDateSchema = z
   }, 'A data informada é inválida.');
 
 const presetSchema = z.object({
-  preset: z.enum(['TODAY', 'LAST_7_DAYS', 'LAST_30_DAYS']),
+  preset: z.enum(['TODAY', 'YESTERDAY', 'LAST_7_DAYS', 'THIS_MONTH', 'LAST_30_DAYS']),
 });
 
 const customSchema = z

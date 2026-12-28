@@ -7,7 +7,11 @@ import {
   buildAdvancedReportInsights,
 } from '@/domain/reports/advanced-report-insights';
 import { weekdayIndex } from '@/domain/ai/forecast';
-import { addLocalDays, resolveReportPeriod } from '@/domain/reports/report-period';
+import {
+  addLocalDays,
+  resolveReportPeriod,
+  type ResolvedReportPeriod,
+} from '@/domain/reports/report-period';
 import { averageSaleCents } from '@/domain/reports/store-sales';
 import { businessDate, type StoreSchedule } from '@/features/stores/next-business-day';
 import * as reportsRepo from '@/server/repositories/reports.repository';
@@ -63,7 +67,7 @@ function comparison(current: number, previous: number): ReportMetricComparison {
   return {
     direction: changePercent > 0 ? 'UP' : 'DOWN',
     changePercent,
-    label: `${Math.abs(changePercent).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% ${changePercent > 0 ? 'acima' : 'abaixo'} do intervalo anterior`,
+    label: `${Math.abs(changePercent).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% ${changePercent > 0 ? 'acima' : 'abaixo'} do período anterior`,
   };
 }
 
@@ -129,7 +133,10 @@ function localDateLabel(localDate: string, options: Intl.DateTimeFormatOptions) 
     .replace('.', '');
 }
 
-function seriesLabels(key: string, granularity: ReportSeriesGranularity, durationDays: number) {
+function seriesLabels(
+  key: string,
+  { granularity, durationDays, startLocalDate, endLocalDate }: ResolvedReportPeriod,
+) {
   if (granularity === 'HOUR') {
     const hour = Number(key.slice(11, 13));
     return {
@@ -143,16 +150,37 @@ function seriesLabels(key: string, granularity: ReportSeriesGranularity, duratio
       fullLabel: localDateLabel(key, { weekday: 'long', day: '2-digit', month: 'long' }),
     };
   }
+  if (granularity === 'WEEK') {
+    // A primeira e a última semana podem começar ou acabar no meio: o rótulo diz os dias contados.
+    const weekEnd = addLocalDays(key, 6);
+    const from = key < startLocalDate ? startLocalDate : key;
+    const to = weekEnd > endLocalDate ? endLocalDate : weekEnd;
+    const short = (date: string) => localDateLabel(date, { day: '2-digit', month: '2-digit' });
+    const label = from === to ? short(from) : `${short(from)} a ${short(to)}`;
+    return { label, fullLabel: label };
+  }
   return {
     label: localDateLabel(key, { day: '2-digit', month: 'short' }),
-    fullLabel:
-      granularity === 'WEEK'
-        ? `Semana de ${localDateLabel(key, { day: '2-digit', month: 'long' })}`
-        : localDateLabel(key, { day: '2-digit', month: 'long', year: 'numeric' }),
+    fullLabel: localDateLabel(key, { day: '2-digit', month: 'long', year: 'numeric' }),
   };
 }
 
 type SeriesPoint = { key: string; orderCount: number; salesCents: number };
+
+/** Da primeira à última hora com venda, sem pular as horas paradas. */
+function hourlySeries(rows: readonly SeriesPoint[]) {
+  const first = rows[0];
+  const last = rows.at(-1);
+  if (!first || !last) return [];
+  const byKey = new Map(rows.map((row) => [row.key, row]));
+  const points: SeriesPoint[] = [];
+  const end = Date.parse(`${last.key}Z`);
+  for (let time = Date.parse(`${first.key}Z`); time <= end; time += 3_600_000) {
+    const key = new Date(time).toISOString().slice(0, 16);
+    points.push(byKey.get(key) ?? { key, orderCount: 0, salesCents: 0 });
+  }
+  return points;
+}
 
 /** Dia a dia ou por semana (começando na segunda), sempre com os dias sem venda. */
 function dailySeries(days: readonly DailySales[], granularity: ReportSeriesGranularity) {
@@ -275,7 +303,7 @@ function buildProductViews(
             previousQuantity: 0,
             direction: 'NEW',
             changePercent: null,
-            label: 'Novo no período',
+            label: 'Não vendia antes',
           },
         ];
       }
@@ -413,48 +441,11 @@ function buildBottleneck(
     title: `O principal aumento aconteceu no ${stageLabel}.`,
     description: peakWindow
       ? `Entre ${peakWindow.label}, a média chegou a ${formatDurationCompact(peakWindow.averageSeconds)}.`
-      : `A média ficou ${formatDurationCompact(selected.comparison.changeSeconds)} mais lenta que no intervalo anterior.`,
+      : `A média ficou ${formatDurationCompact(selected.comparison.changeSeconds)} mais lenta que no período anterior.`,
     currentAverageSeconds: Math.round(selected.currentAverage),
     previousAverageSeconds: Math.round(selected.previousAverage),
     changeSeconds: selected.comparison.changeSeconds,
     peakWindow,
-  };
-}
-
-function buildTrend(
-  currentOrders: number,
-  previousOrders: number,
-  comparisonValue: ReportMetricComparison,
-): AdvancedReportsDTO['trend'] {
-  if (
-    currentOrders < ADVANCED_REPORT_THRESHOLDS.minimumInsightOrders ||
-    previousOrders < ADVANCED_REPORT_THRESHOLDS.minimumInsightOrders ||
-    comparisonValue.changePercent === null
-  ) {
-    return {
-      direction: 'INSUFFICIENT',
-      label: 'Sem tendência comparável',
-      description: 'Ainda não há base suficiente para descrever uma mudança com segurança.',
-      sampleSize: currentOrders,
-    };
-  }
-  if (
-    Math.abs(comparisonValue.changePercent) <
-    ADVANCED_REPORT_THRESHOLDS.minimumCommercialChangePercent
-  ) {
-    return {
-      direction: 'STABLE',
-      label: 'Movimento estável',
-      description: 'A variação ficou abaixo do limite considerado relevante.',
-      sampleSize: currentOrders,
-    };
-  }
-  const growing = comparisonValue.changePercent > 0;
-  return {
-    direction: growing ? 'GROWING' : 'DECLINING',
-    label: growing ? 'Tendência de crescimento' : 'Tendência de queda',
-    description: `${Math.abs(comparisonValue.changePercent).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% ${growing ? 'acima' : 'abaixo'} do intervalo anterior. Histórico, não previsão.`,
-    sampleSize: currentOrders,
   };
 }
 
@@ -474,7 +465,7 @@ export async function getAdvancedReports(
   return unstable_cache(
     () => computeAdvancedReports(context, input, minute),
     [
-      'advanced-reports-v2',
+      'advanced-reports-v3',
       context.tenantId,
       context.storeId,
       JSON.stringify(context.schedule),
@@ -664,11 +655,11 @@ async function computeAdvancedReports(
       : null;
   const points: SeriesPoint[] =
     period.granularity === 'HOUR'
-      ? hourSeries.map((row) => ({ ...row, salesCents: safeNumber(row.salesCents) }))
+      ? hourlySeries(hourSeries.map((row) => ({ ...row, salesCents: safeNumber(row.salesCents) })))
       : dailySeries(days, period.granularity);
   const series = (sections.series ? points : []).map((point) => ({
     ...point,
-    ...seriesLabels(point.key, period.granularity, period.durationDays),
+    ...seriesLabels(point.key, period),
   }));
   const insights = buildAdvancedReportInsights({
     currentOperationalOrders: current.orderCount,
@@ -687,6 +678,7 @@ async function computeAdvancedReports(
       comparisonLabel: period.comparisonLabel,
       startLocalDate: period.startLocalDate,
       endLocalDate: period.endLocalDate,
+      todayLocalDate: period.todayLocalDate,
       timeZone: context.timeZone,
       granularity: period.granularity,
     },
@@ -699,6 +691,14 @@ async function computeAdvancedReports(
       cancelledRatePercent,
       refundedOrders: current.refundedCount,
       refundedCents: current.refundedCents,
+      previous: hasBase
+        ? {
+            salesCents: previous.salesCents,
+            orderCount: previous.orderCount,
+            averageTicketCents: averageSaleCents(previous) ?? 0,
+            cancelledOrders: previous.cancelledCount,
+          }
+        : null,
       comparisons: {
         sales: comparison(current.salesCents, previous.salesCents),
         orderCount: orderCountComparison,
@@ -706,7 +706,6 @@ async function computeAdvancedReports(
         cancelledOrders: comparison(current.cancelledCount, previous.cancelledCount),
       },
     },
-    trend: buildTrend(current.orderCount, previous.orderCount, orderCountComparison),
     series,
     products,
     hours,

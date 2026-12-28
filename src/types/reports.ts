@@ -1,4 +1,11 @@
-export const REPORT_PERIOD_PRESETS = ['TODAY', 'LAST_7_DAYS', 'LAST_30_DAYS', 'CUSTOM'] as const;
+export const REPORT_PERIOD_PRESETS = [
+  'TODAY',
+  'YESTERDAY',
+  'LAST_7_DAYS',
+  'THIS_MONTH',
+  'LAST_30_DAYS',
+  'CUSTOM',
+] as const;
 
 export type ReportPeriodPreset = (typeof REPORT_PERIOD_PRESETS)[number];
 
@@ -63,6 +70,8 @@ export interface AdvancedReportsDTO {
     comparisonLabel: string;
     startLocalDate: string;
     endLocalDate: string;
+    /** Dia de hoje da loja: a madrugada ainda é a noite anterior. */
+    todayLocalDate: string;
     timeZone: string;
     granularity: ReportSeriesGranularity;
   };
@@ -77,18 +86,19 @@ export interface AdvancedReportsDTO {
     cancelledRatePercent: number;
     refundedOrders: number;
     refundedCents: number;
+    /** Os mesmos números no período comparado. Nulo quando a loja ainda não vendia nele. */
+    previous: {
+      salesCents: number;
+      orderCount: number;
+      averageTicketCents: number;
+      cancelledOrders: number;
+    } | null;
     comparisons: {
       sales: ReportMetricComparison;
       orderCount: ReportMetricComparison;
       averageTicket: ReportMetricComparison;
       cancelledOrders: ReportMetricComparison;
     };
-  };
-  trend: {
-    direction: 'GROWING' | 'DECLINING' | 'STABLE' | 'INSUFFICIENT';
-    label: string;
-    description: string;
-    sampleSize: number;
   };
   series: Array<{
     key: string;

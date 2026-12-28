@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 
 import { requireAdvancedReportsContext } from '@/features/reports/access';
+import { parseReportsPeriod } from '@/features/reports/period-url';
 import { ReportsDashboard } from '@/features/reports/components/reports-dashboard';
 import { AuthorizationError, TenantAccessError } from '@/server/errors';
 import { getAdvancedReports } from '@/server/services/reports.service';
@@ -9,10 +10,14 @@ import { isActiveStoreFeatureIncluded } from '@/server/services/store-feature-ga
 
 export const metadata = {
   title: 'Relatórios',
-  description: 'Entenda o que mudou no movimento, nos produtos e na operação da loja.',
+  description: 'Vendas, produtos mais vendidos e o que fazer na sua loja.',
 };
 
-export default async function ReportsPage() {
+export default async function ReportsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   if (!(await isActiveStoreFeatureIncluded('advancedReports'))) {
     return <FeatureNotIncluded feature="advancedReports" />;
   }
@@ -25,6 +30,9 @@ export default async function ReportsPage() {
     throw error;
   }
 
-  const initialData = await getAdvancedReports(reportsContext, { preset: 'LAST_30_DAYS' });
+  const initialData = await getAdvancedReports(
+    reportsContext,
+    parseReportsPeriod(await searchParams),
+  );
   return <ReportsDashboard initialData={initialData} />;
 }
