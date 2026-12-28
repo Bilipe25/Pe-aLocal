@@ -387,12 +387,13 @@ describe('Gerente sem acesso às vendas', () => {
   });
 });
 
-describe('Retirada ou entrada', () => {
+describe('Tirar ou colocar dinheiro', () => {
   it('repetir depois de uma queda usa o mesmo número e não mostra nenhum total', async () => {
     const onOpenChange = vi.fn();
     mocks.move.mockRejectedValueOnce(new Error('offline'));
     mocks.move.mockResolvedValue({ success: true, data: undefined });
     show(<CashMovementSheet storeId="loja" open onOpenChange={onOpenChange} />);
+    expect(screen.getByRole('heading', { name: 'Tirar ou colocar dinheiro' })).toBeVisible();
     const save = screen.getByRole('button', { name: /Lançar/ });
     expect(save).toBeDisabled();
     type(/Valor/, '80,00');

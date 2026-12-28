@@ -155,7 +155,7 @@ function addPosRefinements<T extends z.ZodTypeAny>(schema: T) {
     if (data.modality !== 'DINE_IN' && data.diningTableId) {
       ctx.addIssue({
         code: 'custom',
-        message: 'A mesa só pode ser usada na modalidade Mesa.',
+        message: 'A mesa só pode ser usada em pedidos de mesa.',
         path: ['diningTableId'],
       });
     }
@@ -169,21 +169,21 @@ function addPosRefinements<T extends z.ZodTypeAny>(schema: T) {
     if (data.paymentMethod === 'CARD_ON_DELIVERY' && data.modality !== 'DELIVERY') {
       ctx.addIssue({
         code: 'custom',
-        message: 'Cartão na entrega é exclusivo para Delivery.',
+        message: 'Cartão na entrega só vale em pedidos de entrega.',
         path: ['paymentMethod'],
       });
     }
     if (data.paymentMethod === 'CARD_IN_PERSON' && data.modality === 'DELIVERY') {
       ctx.addIssue({
         code: 'custom',
-        message: 'Cartão presencial é exclusivo para Retirada ou Mesa.',
+        message: 'Cartão na loja só vale para retirada ou mesa.',
         path: ['paymentMethod'],
       });
     }
     if (data.modality === 'DELIVERY' && data.paidNow && data.paymentMethod !== 'PIX') {
       ctx.addIssue({
         code: 'custom',
-        message: 'No Delivery, somente o Pix manual pode ser marcado como pago agora.',
+        message: 'Na entrega, só o Pix pode ser marcado como pago agora.',
         path: ['paidNow'],
       });
     }
@@ -218,7 +218,7 @@ export const posOrderSchema = addPosRefinements(
   if (Boolean(data.draftId) !== (data.expectedDraftVersion != null)) {
     ctx.addIssue({
       code: 'custom',
-      message: 'A versão do pedido em espera é obrigatória.',
+      message: 'Este pedido guardado mudou. Atualize a lista e tente de novo.',
       path: ['expectedDraftVersion'],
     });
   }
@@ -248,7 +248,7 @@ export const savePosDraftSchema = z
     if (data.expectedVersion != null && !data.draftId) {
       ctx.addIssue({
         code: 'custom',
-        message: 'A versão do pedido em espera é obrigatória.',
+        message: 'Este pedido guardado mudou. Atualize a lista e tente de novo.',
         path: ['expectedVersion'],
       });
     }
@@ -269,7 +269,7 @@ export const posTerminalSchema = z
     if (data.id && data.expectedVersion == null) {
       ctx.addIssue({
         code: 'custom',
-        message: 'A versão do terminal é obrigatória.',
+        message: 'Este balcão mudou. Atualize a página e tente de novo.',
         path: ['expectedVersion'],
       });
     }

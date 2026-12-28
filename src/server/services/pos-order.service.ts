@@ -86,9 +86,7 @@ async function resolveQuoteAddress(context: PosContext, input: PosQuoteInput) {
 async function resolveQuoteTable(context: PosContext, input: PosQuoteInput) {
   if (input.modality !== 'DINE_IN' || !input.diningTableId) return null;
   if (!context.store.entitlement?.dineInQrEnabled) {
-    throw new BusinessRuleError(
-      'A modalidade Mesa exige que o recurso de salão esteja habilitado.',
-    );
+    throw new BusinessRuleError('Para vender em mesa, o Salão precisa estar ligado.');
   }
   const table = await getDb().storeDiningTable.findFirst({
     where: {
@@ -196,9 +194,7 @@ export async function createPosOrder(input: PosOrderInput) {
     orderInput.paidNow &&
     orderInput.paymentMethod !== 'PIX'
   ) {
-    throw new BusinessRuleError(
-      'No Delivery, somente o Pix manual pode ser marcado como pago agora.',
-    );
+    throw new BusinessRuleError('Na entrega, só o Pix pode ser marcado como pago agora.');
   }
 
   console.info('[POS_ORDER_CREATE_STARTED]', {

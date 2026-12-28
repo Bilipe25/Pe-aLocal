@@ -13,13 +13,11 @@ import {
   Loader2,
   Maximize2,
   Minus,
-  Moon,
   PackageOpen,
   Plus,
   Search,
   Settings2,
   Star,
-  Sun,
   ShoppingBag,
   Trash2,
   Truck,
@@ -46,6 +44,7 @@ import { toast } from 'sonner';
 
 import { selectedOptionIdsCharge } from '@/domain/catalog/option-pricing';
 import { applySelectedPizzaSize } from '@/domain/catalog/pizza-sizes';
+import { ORDER_STATUS_LABELS } from '@/domain/orders/order-workflow';
 import {
   CustomerStaffNotes,
   type CustomerStaffProfile,
@@ -55,7 +54,6 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { NotificationBell } from '@/features/notifications/components/notification-bell';
 import { useOrderRealtime } from '@/hooks/use-order-realtime';
-import { useDeviceTheme } from '@/hooks/use-device-theme';
 import { formatPhoneInput, normalizePhone, validateBrazilianPhone } from '@/lib/brazil';
 import { storeWhatsappUrl } from '@/lib/storefront/whatsapp';
 import { buildStaticPixPayload } from '@/lib/pix/br-code';
@@ -104,6 +102,7 @@ import { printThermal } from '@/features/printing/thermal-print';
 import { CashMovementSheet } from '@/features/store-day/components/cash-movement-sheet';
 import { addCartLine, describeCartLine, replaceCartLine, type PosCartLine } from '../pos-cart';
 import {
+  countLabel,
   isIncompletePostalCode,
   isInvalidPosMoney,
   isPosNetworkError,
@@ -136,7 +135,7 @@ const PAID_NOW_STORAGE_KEY = 'pedidolocal:pos-paid-now';
 
 const DISCOUNT_REASON_LABEL: Record<string, string> = {
   COURTESY: 'Cortesia',
-  SERVICE_RECOVERY: 'Compensar problema',
+  SERVICE_RECOVERY: 'Compensar um problema',
   NEGOTIATED: 'Negociado',
   OTHER: 'Outro',
 };
@@ -529,16 +528,6 @@ export function PosWorkspace({
   const [operationState, setOperationState] = useState<'idle' | 'loading'>('idle');
   const [operationError, setOperationError] = useState<string | null>(null);
   const [focusMode, setFocusMode] = useState(false);
-  const posTheme = useDeviceTheme('pedidolocal:pos-theme');
-
-  // O PDV abre diálogos em portal (fora deste <main>) e divide a tela com o
-  // cabeçalho do painel: o tema escuro vai na raiz e sai ao deixar o PDV.
-  useEffect(() => {
-    if (posTheme.theme !== 'dark') return;
-    const root = document.documentElement;
-    root.classList.add('theme-dark');
-    return () => root.classList.remove('theme-dark');
-  }, [posTheme.theme]);
   const [selectedTerminalId, setSelectedTerminalId] = useState('');
   const [operations, setOperations] = useState(initialData.operations);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -646,10 +635,10 @@ export function PosWorkspace({
       methods.push({ value: 'CARD_ON_DELIVERY', label: 'Cartão na entrega' });
     }
     if (modality !== 'DELIVERY' && settings.acceptsCardInPerson) {
-      methods.push({ value: 'CARD_IN_PERSON', label: 'Cartão presencial' });
+      methods.push({ value: 'CARD_IN_PERSON', label: 'Cartão' });
     }
     if (settings.acceptsPix && settings.pixKey && settings.pixKeyType) {
-      methods.push({ value: 'PIX', label: 'Pix manual' });
+      methods.push({ value: 'PIX', label: 'Pix' });
     }
     return methods;
   }, [initialData.settings, modality]);
@@ -1186,8 +1175,15 @@ export function PosWorkspace({
           ? [`${item.productName} voltou sem ${item.missingOptions.join(', ')}: acabou hoje.`]
           : [],
       ),
+      ...result.data.readyItems.flatMap((item) =>
+        item.priceChanged && !item.missingOptions?.length
+          ? [
+              `${item.productName} mudou de preço: era ${formatCurrency(item.previousUnitPrice)}, agora ${formatCurrency(item.unitPrice)}.`,
+            ]
+          : [],
+      ),
     ];
-    if (warnings.length > 0) setOperationError(warnings.join(' '));
+    if (warnings.length > 0) setOperationError([...new Set(warnings)].join(' '));
   }
 
   async function createTerminal() {
@@ -1420,7 +1416,7 @@ export function PosWorkspace({
         createdAt: new Date().toISOString(),
       },
     });
-    // "Recentes" passa a mostrar a venda que acabou de sair.
+    // "Últimos pedidos" passa a mostrar a venda que acabou de sair.
     void getPosOperationalOverviewAction().then((overview) => {
       if (overview.success) setOperations(overview.data);
     });
@@ -1698,7 +1694,7 @@ export function PosWorkspace({
           {change != null ? (
             <div className="bg-warning-light text-warning mx-auto mt-4 max-w-sm rounded-xl p-4">
               <p className="text-sm font-semibold">Troco a devolver</p>
-              <p className="font-mono text-4xl font-bold tabular-nums">{formatCurrency(change)}</p>
+              <p className="font-mono text-4xl font-bold">{formatCurrency(change)}</p>
               <p className="mt-1 text-xs">
                 Recebido {formatCurrency(receipt.changeFor ?? 0)} · total{' '}
                 {formatCurrency(receipt.total)}
@@ -1794,9 +1790,16 @@ export function PosWorkspace({
   const quoteIsCurrent = quoteState === 'ready' && quotedIntentKey === pricingKey;
   const quoteReady = quoteIsCurrent && quote?.quote.canCheckout;
   const quoteBlocked = quoteIsCurrent && quote != null && !quote.quote.canCheckout;
-  const blockingMessages = quoteBlocked ? posBlockingMessages(quote.quote.issues) : [];
+  const blockingMessages = quoteBlocked
+    ? posBlockingMessages(quote.quote.issues, quote.quote.missingForMinimum)
+    : [];
   const changeForCents = parseCurrencyToCents(changeFor);
-  const currentTotal = quote?.quote.total ?? localSubtotal;
+  const quoteUpdating =
+    canRequestQuote && !quoteIsCurrent && !cartIsEmpty && quoteState !== 'error';
+  // Total de antes de uma mudança só fica na tela enquanto o novo está a caminho.
+  // Sem como calcular (falta o endereço, por exemplo), aparece a soma dos itens.
+  const shownQuote = quoteIsCurrent || quoteUpdating ? quote?.quote : undefined;
+  const currentTotal = shownQuote?.total ?? localSubtotal;
   const displayTotal = currentTotal;
   // Pix estático com o valor do pedido: só com o total confirmado pelo servidor.
   const pixPayload =
@@ -1810,15 +1813,6 @@ export function PosWorkspace({
           reference: 'PDV',
         })
       : null;
-  const totalStatus = quoteReady
-    ? null
-    : quoteState === 'loading'
-      ? 'atualizando…'
-      : quoteBlocked
-        ? 'incompleto'
-        : quote
-          ? 'desatualizado'
-          : 'estimativa';
   const changeForUnreadable = activePaymentMethod === 'CASH' && isInvalidPosMoney(changeFor);
   const cashChangeInvalid =
     changeForUnreadable ||
@@ -1835,9 +1829,9 @@ export function PosWorkspace({
     manualDiscountReason === 'OTHER' &&
     manualDiscountNote.trim().length < 3;
   const promotionsDiscount =
-    (quote?.quote.discount ?? 0) -
-    (quote?.quote.manualDiscount ?? 0) -
-    (quote?.quote.loyaltyDiscount ?? 0);
+    (shownQuote?.discount ?? 0) -
+    (shownQuote?.manualDiscount ?? 0) -
+    (shownQuote?.loyaltyDiscount ?? 0);
   // Desconto aberto e preenchido errado não pode sumir em silêncio.
   const manualDiscountInvalid = manualDiscountValueUnreadable || manualDiscountNoteMissing;
   const finalizeBlocked =
@@ -1879,7 +1873,7 @@ export function PosWorkspace({
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
             {operations.terminals.some((terminal) => terminal.isActive) ? (
               <label className="sr-only" htmlFor="pos-terminal">
-                Terminal do PDV
+                Balcão
               </label>
             ) : null}
             {operations.terminals.some((terminal) => terminal.isActive) ? (
@@ -1904,13 +1898,13 @@ export function PosWorkspace({
             {initialData.capabilities.canUseDiningRoom ? (
               <Button asChild variant="outline">
                 <Link href="/dashboard/dining-room?filtro=contas">
-                  <ReceiptText aria-hidden="true" /> Contas para receber
+                  <ReceiptText aria-hidden="true" /> Contas das mesas
                 </Link>
               </Button>
             ) : null}
             {initialData.capabilities.canRegisterCashMovement ? (
               <Button variant="outline" onClick={() => setCashOpen(true)}>
-                <Wallet aria-hidden="true" /> Retirada ou entrada
+                <Wallet aria-hidden="true" /> Tirar ou colocar dinheiro
               </Button>
             ) : null}
             <Button variant="outline" onClick={() => setDraftsOpen(true)}>
@@ -1918,7 +1912,7 @@ export function PosWorkspace({
               {drafts.length > 0 ? `(${drafts.length})` : ''}
             </Button>
             <Button variant="outline" onClick={() => setRecentsOpen(true)}>
-              <History aria-hidden="true" /> Recentes
+              <History aria-hidden="true" /> Últimos pedidos
             </Button>
             <Button
               variant="outline"
@@ -1942,22 +1936,12 @@ export function PosWorkspace({
             >
               <Keyboard aria-hidden="true" />
             </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-pressed={posTheme.theme === 'dark'}
-              aria-label={posTheme.theme === 'dark' ? 'Usar tema claro' : 'Usar tema escuro'}
-              title={posTheme.theme === 'dark' ? 'Tema claro' : 'Modo escuro'}
-              onClick={posTheme.toggle}
-            >
-              {posTheme.theme === 'dark' ? <Sun /> : <Moon />}
-            </Button>
-            {/* O modo foco cobre o topo do painel, então o sininho vem junto. */}
+            {/* A tela cheia cobre o topo do painel, então o sininho vem junto. */}
             {focusMode ? <NotificationBell /> : null}
             <Button
               variant="ghost"
               size="icon"
-              aria-label={focusMode ? 'Sair do modo foco' : 'Ativar modo foco'}
+              aria-label={focusMode ? 'Sair da tela cheia' : 'Tela cheia'}
               onClick={() => setFocusMode((value) => !value)}
             >
               {focusMode ? <X /> : <Maximize2 />}
@@ -1967,7 +1951,7 @@ export function PosWorkspace({
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Configurar PDV"
+                aria-label="Configurar o PDV"
                 onClick={() => setSettingsOpen(true)}
               >
                 <Settings2 />
@@ -2512,7 +2496,7 @@ export function PosWorkspace({
             <section className="mt-4" aria-labelledby="pos-shortcuts-heading">
               <div className="flex items-center justify-between gap-3">
                 <h2 id="pos-shortcuts-heading" className="flex items-center gap-2 font-bold">
-                  <Star className="text-brand-600 h-4 w-4" /> Favoritos
+                  <Star className="text-brand-600 h-4 w-4" /> Produtos rápidos
                 </h2>
                 <span className="text-text-secondary text-xs">Atalhos da loja</span>
               </div>
@@ -2619,7 +2603,9 @@ export function PosWorkspace({
               <h2 id="pos-products-heading" className="font-bold">
                 Produtos
               </h2>
-              <span className="text-text-secondary text-sm">{filteredProducts.length} itens</span>
+              <span className="text-text-secondary text-sm">
+                {countLabel(filteredProducts.length, 'produto', 'produtos')}
+              </span>
             </div>
             <div
               ref={productGridRef}
@@ -2660,7 +2646,7 @@ export function PosWorkspace({
                     </span>
                     {disabled ? (
                       <span className="text-error mt-1 block text-xs font-semibold">
-                        {product.isSoldOut ? 'Esgotado' : 'Indisponível'}
+                        {product.isSoldOut ? 'Acabou hoje' : 'Indisponível'}
                       </span>
                     ) : product.optionGroups.length > 0 ? (
                       <span className="text-text-secondary mt-1 block text-xs">
@@ -2698,7 +2684,7 @@ export function PosWorkspace({
                 <ShoppingBag className="h-5 w-5" aria-hidden="true" /> Pedido
               </h2>
               <div className="flex items-center gap-1">
-                <span className="font-mono text-sm">{cartUnits} itens</span>
+                <span className="font-mono text-sm">{countLabel(cartUnits, 'item', 'itens')}</span>
                 {cart.length > 0 ? (
                   confirmClear ? (
                     <span className="flex items-center gap-1">
@@ -2964,10 +2950,11 @@ export function PosWorkspace({
                               )
                             }
                           >
-                            <option value="COURTESY">Cortesia</option>
-                            <option value="SERVICE_RECOVERY">Recuperação de atendimento</option>
-                            <option value="NEGOTIATED">Negociação</option>
-                            <option value="OTHER">Outro</option>
+                            {Object.entries(DISCOUNT_REASON_LABEL).map(([value, label]) => (
+                              <option key={value} value={value}>
+                                {label}
+                              </option>
+                            ))}
                           </select>
                         </label>
                         {manualDiscountReason === 'OTHER' ? (
@@ -2988,8 +2975,8 @@ export function PosWorkspace({
                           </label>
                         ) : null}
                         <p className="text-text-secondary text-xs">
-                          Aplicado após ofertas e cupom, somente sobre mercadorias. A autorização
-                          usa sua sessão.
+                          Vale só para os produtos, depois das ofertas e do cupom. Fica registrado
+                          no seu nome.
                         </p>
                       </div>
                     ) : null}
@@ -3002,7 +2989,7 @@ export function PosWorkspace({
                     maxLength={500}
                     value={orderNotes}
                     onChange={(event) => setOrderNotes(event.target.value)}
-                    placeholder="Informação geral para a operação"
+                    placeholder="Ex.: embalar separado"
                   />
                 </label>
 
@@ -3079,7 +3066,7 @@ export function PosWorkspace({
                 ) : null}
                 {availablePaymentMethods.length === 0 ? (
                   <p role="alert" className="bg-warning-light text-warning rounded-lg p-3 text-sm">
-                    Nenhum método de pagamento está habilitado para esta modalidade.
+                    Nenhuma forma de pagamento está ligada para este tipo de pedido.
                   </p>
                 ) : null}
                 {canChoosePaidNow ? (
@@ -3119,8 +3106,8 @@ export function PosWorkspace({
                 ) : (
                   <p className="bg-info-light text-info rounded-lg p-3 text-sm">
                     {initialData.capabilities.canConfirmPayment
-                      ? 'Dinheiro e cartão no Delivery são recebidos depois.'
-                      : 'Seu perfil cria o pagamento como pendente.'}
+                      ? 'Dinheiro e cartão são recebidos na entrega.'
+                      : 'Seu acesso não recebe pagamentos. O pedido fica como a receber.'}
                   </p>
                 )}
                 {activePaymentMethod === 'CASH' ? (
@@ -3153,37 +3140,34 @@ export function PosWorkspace({
                 ) : null}
 
                 <dl
-                  className={cn(
-                    'border-border space-y-2 border-t pt-4 text-sm transition-opacity',
-                    totalStatus && 'opacity-60',
-                  )}
-                  aria-busy={quoteState === 'loading'}
+                  className="border-border space-y-2 border-t pt-4 text-sm"
+                  aria-busy={quoteUpdating}
                 >
-                  <div className="flex justify-between">
-                    <dt>Subtotal</dt>
-                    <dd className="font-mono">
-                      {formatCurrency(quote?.quote.subtotal ?? localSubtotal)}
-                    </dd>
-                  </div>
+                  {shownQuote ? (
+                    <div className="flex justify-between">
+                      <dt>Subtotal</dt>
+                      <dd className="font-mono">{formatCurrency(shownQuote.subtotal)}</dd>
+                    </div>
+                  ) : null}
                   {promotionsDiscount > 0 ? (
                     <div className="text-success flex justify-between">
                       <dt>Promoções e cupom</dt>
                       <dd className="font-mono">-{formatCurrency(promotionsDiscount)}</dd>
                     </div>
                   ) : null}
-                  {(quote?.quote.loyaltyDiscount ?? 0) > 0 ? (
+                  {(shownQuote?.loyaltyDiscount ?? 0) > 0 ? (
                     <div className="text-success flex justify-between gap-3">
                       <dt>Prêmio da fidelidade</dt>
                       <dd className="font-mono whitespace-nowrap">
-                        -{formatCurrency(quote!.quote.loyaltyDiscount ?? 0)}
+                        -{formatCurrency(shownQuote!.loyaltyDiscount ?? 0)}
                       </dd>
                     </div>
                   ) : null}
-                  {(quote?.quote.manualDiscount ?? 0) > 0 ? (
+                  {(shownQuote?.manualDiscount ?? 0) > 0 ? (
                     <div className="text-success flex justify-between">
                       <dt>Desconto manual</dt>
                       <dd className="font-mono">
-                        -{formatCurrency(quote!.quote.manualDiscount ?? 0)}
+                        -{formatCurrency(shownQuote!.manualDiscount ?? 0)}
                       </dd>
                     </div>
                   ) : null}
@@ -3191,16 +3175,20 @@ export function PosWorkspace({
                     <div className="flex justify-between">
                       <dt>Entrega</dt>
                       <dd className="font-mono">
-                        {quote ? formatCurrency(quote.quote.deliveryFee) : 'Calculando…'}
+                        {shownQuote
+                          ? formatCurrency(shownQuote.deliveryFee)
+                          : quoteUpdating
+                            ? 'Atualizando'
+                            : 'A calcular'}
                       </dd>
                     </div>
                   ) : null}
                   <div className="flex items-baseline justify-between text-lg font-bold">
                     <dt>
-                      Total
-                      {totalStatus ? (
+                      {shownQuote || quoteUpdating ? 'Total' : 'Soma dos itens'}
+                      {quoteUpdating ? (
                         <span className="text-text-secondary ml-2 text-xs font-medium">
-                          {totalStatus}
+                          Atualizando
                         </span>
                       ) : null}
                     </dt>
@@ -3285,9 +3273,7 @@ export function PosWorkspace({
             onClick={() => setCartOpen(true)}
           >
             <ShoppingBag aria-hidden="true" /> Ver pedido ({cartUnits}) ·{' '}
-            <span className={cn('tabular-nums', !quoteReady && 'opacity-70')}>
-              {formatCurrency(displayTotal)}
-            </span>
+            <span className="font-mono">{formatCurrency(displayTotal)}</span>
           </Button>
         </div>
       ) : null}
@@ -3298,9 +3284,10 @@ export function PosWorkspace({
           <Dialog.Content className="bg-surface fixed inset-x-3 top-1/2 z-50 max-h-[90dvh] -translate-y-1/2 overflow-y-auto rounded-2xl p-5 shadow-xl sm:inset-x-auto sm:left-1/2 sm:w-[42rem] sm:-translate-x-1/2">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <Dialog.Title className="text-xl font-bold">Configurar PDV</Dialog.Title>
+                <Dialog.Title className="text-xl font-bold">Configurar o PDV</Dialog.Title>
                 <Dialog.Description className="text-text-secondary mt-1 text-sm">
-                  Terminais identificam o balcão; favoritos aceleram a montagem do pedido.
+                  O nome do balcão sai no pedido e no comprovante. Os produtos rápidos aparecem
+                  antes dos outros.
                 </Dialog.Description>
               </div>
               <Dialog.Close asChild>
@@ -3313,7 +3300,7 @@ export function PosWorkspace({
             {initialData.capabilities.canManagePosTerminals ? (
               <section className="mt-6" aria-labelledby="terminals-settings-heading">
                 <h2 id="terminals-settings-heading" className="font-bold">
-                  Terminais
+                  Balcões
                 </h2>
                 <div className="mt-2 flex gap-2">
                   <Input
@@ -3321,7 +3308,7 @@ export function PosWorkspace({
                     value={newTerminalName}
                     onChange={(event) => setNewTerminalName(event.target.value)}
                     placeholder="Ex.: Balcão 02"
-                    aria-label="Nome do novo terminal"
+                    aria-label="Nome do novo balcão"
                   />
                   <Button onClick={() => void createTerminal()}>Adicionar</Button>
                 </div>
@@ -3571,13 +3558,13 @@ export function PosWorkspace({
           <Dialog.Content className="bg-surface fixed inset-y-0 right-0 z-50 w-full max-w-md overflow-y-auto p-5 shadow-xl">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <Dialog.Title className="text-xl font-bold">Pedidos em espera</Dialog.Title>
+                <Dialog.Title className="text-xl font-bold">Pedidos guardados</Dialog.Title>
                 <Dialog.Description className="text-text-secondary mt-1 text-sm">
-                  Retome com preços e disponibilidade recalculados.
+                  Ao retomar, os preços e o que acabou são conferidos de novo.
                 </Dialog.Description>
               </div>
               <Dialog.Close asChild>
-                <Button variant="ghost" size="icon" aria-label="Fechar pedidos em espera">
+                <Button variant="ghost" size="icon" aria-label="Fechar pedidos guardados">
                   <X />
                 </Button>
               </Dialog.Close>
@@ -3589,7 +3576,7 @@ export function PosWorkspace({
                     <div className="min-w-0">
                       <strong className="block truncate">{draft.customerName}</strong>
                       <span className="text-text-secondary block text-sm">
-                        {draft.itemCount} itens ·{' '}
+                        {countLabel(draft.itemCount, 'item', 'itens')} ·{' '}
                         {draft.modality === 'PICKUP'
                           ? 'Retirada'
                           : draft.modality === 'DELIVERY'
@@ -3597,7 +3584,8 @@ export function PosWorkspace({
                             : 'Mesa'}
                       </span>
                       <small className="text-text-secondary">
-                        {draft.terminal?.name ?? 'Sem terminal'} · {draft.createdByName}
+                        {draft.terminal ? `${draft.terminal.name} · ` : ''}
+                        {draft.createdByName}
                       </small>
                     </div>
                     <Clock3 className="text-brand-600 h-4 w-4 shrink-0" />
@@ -3641,7 +3629,7 @@ export function PosWorkspace({
               ))}
               {drafts.length === 0 ? (
                 <div className="border-border text-text-secondary rounded-xl border border-dashed p-6 text-center text-sm">
-                  Nenhum pedido em espera.
+                  Nenhum pedido guardado.
                 </div>
               ) : null}
             </div>
@@ -3655,13 +3643,13 @@ export function PosWorkspace({
           <Dialog.Content className="bg-surface fixed inset-y-0 right-0 z-50 w-full max-w-md overflow-y-auto p-5 shadow-xl">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <Dialog.Title className="text-xl font-bold">Pedidos recentes</Dialog.Title>
+                <Dialog.Title className="text-xl font-bold">Últimos pedidos</Dialog.Title>
                 <Dialog.Description className="text-text-secondary mt-1 text-sm">
-                  Últimos pedidos do PDV desta loja, sem dados de contato.
+                  Pedidos feitos no PDV desta loja.
                 </Dialog.Description>
               </div>
               <Dialog.Close asChild>
-                <Button variant="ghost" size="icon" aria-label="Fechar pedidos recentes">
+                <Button variant="ghost" size="icon" aria-label="Fechar últimos pedidos">
                   <X />
                 </Button>
               </Dialog.Close>
@@ -3675,15 +3663,17 @@ export function PosWorkspace({
                         #{order.orderNumber} · {order.customerName || 'Sem nome'}
                       </strong>
                       <span className="text-text-secondary text-sm">
-                        {order._count.items} itens · {formatCurrency(order.total)}
+                        {countLabel(order._count.items, 'item', 'itens')} ·{' '}
+                        {formatCurrency(order.total)}
                       </span>
                       <small className="text-text-secondary block">
-                        {order.posTerminalLabelSnapshot ?? 'Sem terminal'} ·{' '}
-                        {order.createdBy?.name ?? 'Operador'}
+                        {[order.posTerminalLabelSnapshot, order.createdBy?.name]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </small>
                     </div>
                     <span className="bg-kraft rounded-full px-2 py-1 text-xs font-bold">
-                      {order.status}
+                      {ORDER_STATUS_LABELS[order.status]}
                     </span>
                   </div>
                   <Button
@@ -3692,13 +3682,13 @@ export function PosWorkspace({
                     disabled={operationState === 'loading'}
                     onClick={() => void repeatRecentOrder(order.id)}
                   >
-                    Repetir com preço atual
+                    Repetir pedido
                   </Button>
                 </article>
               ))}
               {operations.recentOrders.length === 0 ? (
                 <div className="border-border text-text-secondary rounded-xl border border-dashed p-6 text-center text-sm">
-                  Nenhum pedido recente no PDV.
+                  Nenhum pedido feito no PDV ainda.
                 </div>
               ) : null}
             </div>

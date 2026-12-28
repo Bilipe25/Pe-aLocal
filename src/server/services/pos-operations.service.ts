@@ -46,7 +46,7 @@ export async function savePosTerminal(input: {
   assertPermission(
     context,
     Permission.MANAGE_POS_TERMINALS,
-    'Seu perfil não pode gerenciar terminais do PDV.',
+    'Seu perfil não pode gerenciar os balcões do PDV.',
   );
   const nameNormalized = normalizeTerminalName(input.name);
   if (!input.id) {
@@ -69,7 +69,7 @@ export async function savePosTerminal(input: {
     },
     data: { name: input.name, nameNormalized, version: { increment: 1 } },
   });
-  if (updated.count !== 1) throw new ConcurrencyError('Terminal do PDV');
+  if (updated.count !== 1) throw new ConcurrencyError('Balcão');
   return getDb().storePosTerminal.findFirstOrThrow({
     where: { id: input.id, tenantId: context.session.tenantId, storeId: context.store.id },
     select: { id: true, name: true, isActive: true, version: true },
@@ -81,7 +81,7 @@ export async function deactivatePosTerminal(id: string, expectedVersion: number)
   assertPermission(
     context,
     Permission.MANAGE_POS_TERMINALS,
-    'Seu perfil não pode gerenciar terminais do PDV.',
+    'Seu perfil não pode gerenciar os balcões do PDV.',
   );
   const updated = await getDb().storePosTerminal.updateMany({
     where: {
@@ -93,7 +93,7 @@ export async function deactivatePosTerminal(id: string, expectedVersion: number)
     },
     data: { isActive: false, version: { increment: 1 } },
   });
-  if (updated.count !== 1) throw new ConcurrencyError('Terminal do PDV');
+  if (updated.count !== 1) throw new ConcurrencyError('Balcão');
   return { id, isActive: false as const, version: expectedVersion + 1 };
 }
 

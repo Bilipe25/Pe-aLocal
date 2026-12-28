@@ -35,14 +35,14 @@ const intent = {
   saveCustomerData: false,
 };
 
-describe('salvar pedido em espera que já virou pedido', () => {
+describe('salvar pedido guardado que já virou pedido', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.db.posDraft.findMany.mockResolvedValue([]);
     mocks.db.posDraft.updateMany.mockResolvedValue({ count: 0 });
   });
 
-  it('diz o número do pedido criado em vez de culpar outro terminal', async () => {
+  it('diz o número do pedido criado em vez de culpar outro aparelho', async () => {
     mocks.db.posDraft.findFirst.mockResolvedValue({
       status: 'CONVERTED',
       convertedOrderId: 'order-9',
@@ -59,11 +59,11 @@ describe('salvar pedido em espera que já virou pedido', () => {
     );
   });
 
-  it('mantém o aviso de edição em outro terminal quando não foi convertido', async () => {
+  it('mantém o aviso de edição em outro aparelho quando não foi convertido', async () => {
     mocks.db.posDraft.findFirst.mockResolvedValue({ status: 'OPEN', convertedOrderId: null });
 
     await expect(savePosDraft({ draftId, expectedVersion: 2, intent } as never)).rejects.toThrow(
-      'alterado em outro terminal',
+      'alterado em outro aparelho',
     );
     expect(mocks.db.order.findFirst).not.toHaveBeenCalled();
   });

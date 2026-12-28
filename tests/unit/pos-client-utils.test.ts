@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  countLabel,
   isInvalidPosMoney,
   isPosNetworkError,
   parsePosMoneyToCents,
   POS_NETWORK_ERROR_CODE,
+  posBlockingMessages,
   stablePosKey,
   withNetworkGuard,
 } from '@/features/pos/pos-client-utils';
@@ -65,6 +67,28 @@ describe('withNetworkGuard', () => {
     expect(
       isPosNetworkError({ success: false, error: { code: 'CART_INVALID', message: 'x' } }),
     ).toBe(false);
+  });
+});
+
+describe('textos do pedido', () => {
+  it('concorda a quantidade com o nome', () => {
+    expect([0, 1, 2].map((count) => countLabel(count, 'item', 'itens'))).toEqual([
+      '0 itens',
+      '1 item',
+      '2 itens',
+    ]);
+  });
+
+  it('diz quanto falta para o pedido mínimo', () => {
+    const issues = [
+      { code: 'MIN_ORDER_NOT_REACHED' as const, message: 'Adicione mais itens.' },
+      { code: 'STORE_UNAVAILABLE' as const, message: 'Loja fechada.' },
+    ];
+    expect(posBlockingMessages(issues, 550).map((text) => text.replace(/\u00a0/g, ' '))).toEqual([
+      'Faltam R$ 5,50 para o pedido mínimo.',
+      'Loja fechada.',
+    ]);
+    expect(posBlockingMessages(issues)[0]).toBe('Adicione mais itens.');
   });
 });
 

@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const quote = vi.hoisted(() => vi.fn());
+const { quote, repeat } = vi.hoisted(() => ({ quote: vi.fn(), repeat: vi.fn() }));
 vi.mock('@/features/pos/actions', () => ({
   createPosOrderAction: vi.fn(),
   createPosShortcutAction: vi.fn(),
@@ -16,7 +16,7 @@ vi.mock('@/features/pos/actions', () => ({
   listOpenPosDraftsAction: vi.fn(async () => ({ success: true, data: [] })),
   lookupPosCustomerAction: vi.fn(),
   quotePosOrderAction: quote,
-  repeatPosOrderAction: vi.fn(),
+  repeatPosOrderAction: repeat,
   reorderPosShortcutsAction: vi.fn(),
   resumePosDraftAction: vi.fn(),
   savePosDraftAction: vi.fn(),
@@ -156,6 +156,86 @@ afterEach(() => {
   window.sessionStorage.clear();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+});
+
+describe('textos do PDV', () => {
+  it('enquanto recalcula mostra Atualizando, segura o botão e nunca mostra o total antigo como certo', async () => {
+    open();
+    await waitFor(() => expect(finalize()).toBeEnabled());
+    let answer: (value: unknown) => void = () => undefined;
+    quote.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    fireEvent.change(screen.getByLabelText('Região de entrega'), { target: { value: PRAIA } });
+    expect(await screen.findByText('Atualizando')).toBeVisible();
+    expect(finalize()).toBeDisabled();
+    await waitFor(() => expect(quote).toHaveBeenCalledTimes(2));
+    answer(quoted());
+    await waitFor(() => expect(finalize()).toBeEnabled());
+    expect(screen.queryByText('Atualizando')).toBeNull();
+  });
+
+  it('sem o endereço, mostra a soma dos itens em vez de um total com a taxa antiga', async () => {
+    open();
+    await waitFor(() => expect(finalize()).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Rua'), { target: { value: '' } });
+    expect(await screen.findByText('Soma dos itens')).toBeVisible();
+    expect(screen.getByText('A calcular')).toBeVisible();
+    expect(screen.queryByText('Total')).toBeNull();
+    expect(screen.queryByText(/35,00/)).toBeNull();
+    expect(finalize()).toBeDisabled();
+  });
+
+  it('traduz o status e avisa o preço que mudou ao repetir', async () => {
+    repeat.mockResolvedValue({
+      success: true,
+      data: {
+        issues: [],
+        readyItems: [
+          {
+            productId: 'p',
+            productName: 'X-Bacon',
+            unitPrice: 3000,
+            previousUnitPrice: 2800,
+            priceChanged: true,
+            quantity: 1,
+            notes: '',
+            selectedOptions: [],
+          },
+        ],
+      },
+    });
+    const recent = (status: string, orderNumber: number) => ({
+      id: `o${orderNumber}`,
+      orderNumber,
+      status,
+      total: 2800,
+      customerName: '',
+      posTerminalLabelSnapshot: null,
+      createdBy: { name: 'Ana' },
+      _count: { items: 1 },
+    });
+    render(
+      <PosWorkspace
+        initialData={
+          {
+            ...initialData,
+            operations: {
+              ...initialData.operations,
+              recentOrders: [recent('DELIVERED', 1), recent('OUT_FOR_DELIVERY', 2)],
+            },
+          } as never
+        }
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Últimos pedidos' }));
+    expect(screen.getByText('Entregue')).toBeVisible();
+    expect(screen.getByText('Saiu para entrega')).toBeVisible();
+    expect(screen.getAllByText(/^1 item ·/)).toHaveLength(2);
+    expect(screen.queryByText(/Sem terminal|DELIVER/)).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Repetir pedido' })[0]!);
+    expect(
+      await screen.findByText(/X-Bacon mudou de preço: era R\$\s28,00, agora R\$\s30,00\./),
+    ).toBeVisible();
+  });
 });
 
 describe('entrega no PDV', () => {

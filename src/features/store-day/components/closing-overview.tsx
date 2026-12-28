@@ -299,7 +299,7 @@ export function ClosingOverview({
         className="w-full"
         onClick={() => setMoving(true)}
       >
-        <Plus aria-hidden="true" /> Lançar retirada ou entrada
+        <Plus aria-hidden="true" /> Tirar ou colocar dinheiro
       </Button>
       <p className="text-text-secondary px-1 text-sm">
         {view.usesTables

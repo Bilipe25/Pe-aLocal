@@ -92,7 +92,7 @@ export function Choice<T extends string>({
   );
 }
 
-/** Retirada ou entrada do caixa. Quem lança fica registrado; nenhum total aparece aqui. */
+/** Tirar ou colocar dinheiro no caixa. Quem lança fica registrado; nenhum total aparece aqui. */
 export function CashMovementSheet({
   storeId,
   date,
@@ -111,7 +111,7 @@ export function CashMovementSheet({
     <ClosingSheet
       open={open}
       onOpenChange={onOpenChange}
-      title="Retirada ou entrada"
+      title="Tirar ou colocar dinheiro"
       description="Dinheiro que saiu ou entrou no caixa sem ser venda."
     >
       <MovementForm
