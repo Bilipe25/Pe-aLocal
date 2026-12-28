@@ -273,15 +273,21 @@ export function DiningRoomWorkspace({
   authorizationScope,
   initialSnapshot,
   initialFilter = 'ALL',
+  initialTableId,
 }: {
   storeId: string;
   authorizationScope: string;
   initialSnapshot: DiningRoomSnapshotDto;
   initialFilter?: RoomFilter;
+  /** Mesa que já abre na tela, vinda do PDV. */
+  initialTableId?: string;
 }) {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState<RoomFilter>(initialFilter);
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
+    () =>
+      initialSnapshot.tables.find((table) => table.tableId === initialTableId)?.sessionId ?? null,
+  );
   const [nowMs, setNowMs] = useState(() => Date.parse(initialSnapshot.generatedAt));
   const [busyId, setBusyId] = useState<string | null>(null);
   const [destinationTableId, setDestinationTableId] = useState('');

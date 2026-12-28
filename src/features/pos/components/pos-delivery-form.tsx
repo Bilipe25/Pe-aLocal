@@ -1,32 +1,33 @@
 'use client';
 
-import { Loader2 } from 'lucide-react';
-import type { Dispatch, ReactNode, SetStateAction } from 'react';
+import { Check, CircleCheck, Loader2, Phone, Plus, Search } from 'lucide-react';
+import { type Dispatch, type SetStateAction, useState } from 'react';
 
 import { CustomerStaffNotes } from '@/components/shared/customer-staff-notes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { formatCurrency } from '@/lib/utils';
+import { cn, formatCurrency } from '@/lib/utils';
 
-import type { PosAddress, PosCustomerLookup, Workspace } from '../pos-types';
+import { countLabel } from '../pos-client-utils';
+import {
+  EMPTY_POS_ADDRESS,
+  type PosAddress,
+  type PosCustomerLookup,
+  type Workspace,
+} from '../pos-types';
 
 export type PosLookupState = 'idle' | 'loading' | 'not-found' | 'error';
 
-/** Cliente, endereço e região da entrega. */
+/** Entrega: o telefone encontra o cliente; sem cadastro, os campos vêm em seguida. */
 export function PosDeliveryForm({
   canLookupCustomer,
   customerSearch,
-  setCustomerSearch,
+  onSearch,
   customerResults,
-  setCustomerResults,
   lookupState,
-  setLookupState,
   lookupError,
-  lookupCustomer,
   selectCustomer,
   customerLookup,
-  setCustomerLookup,
-  setCustomerId,
   busy,
   openOrder,
   selectSavedAddress,
@@ -34,29 +35,27 @@ export function PosDeliveryForm({
   setCustomerName,
   customerPhone,
   changeCustomerPhone,
+  phoneComplete,
   phoneIncomplete,
   deliveryFeeMode,
+  deliveryFee,
   deliveryZones,
+  storeCity,
+  storeState,
   address,
   setAddress,
   postalCodeIncomplete,
   saveCustomerData,
   setSaveCustomerData,
-  loyaltyCard,
 }: {
   canLookupCustomer: boolean;
   customerSearch: string;
-  setCustomerSearch: (value: string) => void;
+  onSearch: (value: string) => void;
   customerResults: PosCustomerLookup[];
-  setCustomerResults: (value: PosCustomerLookup[]) => void;
   lookupState: PosLookupState;
-  setLookupState: (value: PosLookupState) => void;
   lookupError: string | null;
-  lookupCustomer: () => Promise<void>;
   selectCustomer: (customer: PosCustomerLookup) => void;
   customerLookup: PosCustomerLookup | null;
-  setCustomerLookup: (value: PosCustomerLookup | null) => void;
-  setCustomerId: (value: string | undefined) => void;
   busy: boolean;
   openOrder: (next: { kind: 'order'; orderId: string; keepCustomer: boolean }) => void;
   selectSavedAddress: (saved: PosCustomerLookup['addresses'][number]) => void;
@@ -64,138 +63,195 @@ export function PosDeliveryForm({
   setCustomerName: (value: string) => void;
   customerPhone: string;
   changeCustomerPhone: (value: string) => void;
+  phoneComplete: boolean;
   phoneIncomplete: boolean;
   deliveryFeeMode: string;
+  /** Taxa já calculada para este endereço. */
+  deliveryFee: number | null;
   deliveryZones: Workspace['deliveryZones'];
+  storeCity: string;
+  storeState: string;
   address: PosAddress;
   setAddress: Dispatch<SetStateAction<PosAddress>>;
   postalCodeIncomplete: boolean;
   saveCustomerData: boolean;
   setSaveCustomerData: (value: boolean) => void;
-  loyaltyCard: ReactNode;
 }) {
+  const [byName, setByName] = useState(false);
+  const [changingCity, setChangingCity] = useState(false);
+  // Cliente para quem a pessoa pediu "Outro endereço".
+  const [otherAddressFor, setOtherAddressFor] = useState<string | null>(null);
+
+  /** Mudar qualquer campo deixa de ser o endereço salvo e vira um endereço novo. */
+  const change = (patch: Partial<PosAddress>) =>
+    setAddress((current) => ({ ...current, ...patch, customerAddressId: undefined }));
+
+  const saved = customerLookup?.addresses ?? [];
+  const zone = deliveryZones.find((item) => item.id === address.deliveryZoneId);
+  const typed = Boolean(address.street || address.number || address.neighborhood);
+  const incomplete =
+    (deliveryFeeMode === 'ZONES' && !zone) ||
+    (deliveryFeeMode === 'DISTANCE' && !address.postalCode);
+  const showAddress = customerLookup
+    ? saved.length === 0 ||
+      otherAddressFor === customerLookup.id ||
+      (typed && (!address.customerAddressId || incomplete))
+    : typed ||
+      Boolean(customerName) ||
+      !canLookupCustomer ||
+      (phoneComplete && lookupState !== 'loading');
+  const showCity =
+    changingCity ||
+    !storeCity ||
+    !storeState ||
+    (Boolean(address.city) && address.city !== storeCity) ||
+    (Boolean(address.state) && address.state !== storeState);
+  const field = (
+    key: 'street' | 'number' | 'neighborhood' | 'reference' | 'complement',
+    label: string,
+    maxLength: number,
+    className?: string,
+  ) => (
+    <label className={cn('text-sm font-semibold', className)}>
+      {label}
+      <Input
+        className="mt-1 h-11"
+        autoComplete="off"
+        maxLength={maxLength}
+        value={address[key]}
+        onChange={(event) => change({ [key]: event.target.value })}
+      />
+    </label>
+  );
+
   return (
-    <section
-      className="border-border bg-surface rounded-2xl border p-4"
-      aria-labelledby="delivery-customer-heading"
-    >
-      <h2 id="delivery-customer-heading" className="font-bold">
-        Cliente e entrega
-      </h2>
-      {canLookupCustomer ? (
-        <div className="mt-3 grid grid-cols-[1fr_auto] gap-3">
-          <label className="text-sm font-semibold">
-            Buscar cliente
-            <Input
-              className="mt-1"
-              type="search"
-              value={customerSearch}
-              onChange={(event) => {
-                setCustomerSearch(event.target.value);
-                setCustomerResults([]);
-                if (lookupState !== 'loading') setLookupState('idle');
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  void lookupCustomer();
-                }
-              }}
-              placeholder="Nome ou telefone"
-            />
-          </label>
-          <Button
-            className="self-end"
-            variant="outline"
-            disabled={lookupState === 'loading' || customerSearch.trim().length < 2}
-            onClick={() => void lookupCustomer()}
-          >
-            {lookupState === 'loading' ? <Loader2 className="animate-spin" /> : null}
-            Buscar
-          </Button>
-        </div>
-      ) : null}
-      <div aria-live="polite">
-        {lookupState === 'not-found' ? (
-          <p className="text-text-secondary mt-2 text-sm">
-            Cliente não encontrado. Preencha nome e telefone abaixo para um novo cadastro.
+    <section className="space-y-3" aria-label="Cliente e entrega">
+      <label className="block text-sm font-semibold">
+        Telefone do cliente
+        <span className="relative mt-1 block">
+          <Phone
+            className="text-text-secondary pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2"
+            aria-hidden="true"
+          />
+          <Input
+            className="h-12 pl-10 text-base"
+            inputMode="tel"
+            autoComplete="off"
+            value={customerPhone}
+            aria-invalid={phoneIncomplete || undefined}
+            onChange={(event) => changeCustomerPhone(event.target.value)}
+            placeholder="Com DDD"
+          />
+        </span>
+        {phoneIncomplete ? (
+          <span className="text-text-secondary mt-1 block text-xs font-normal">
+            Digite o telefone completo, com DDD.
+          </span>
+        ) : null}
+      </label>
+
+      <div aria-live="polite" className="empty:hidden">
+        {lookupState === 'loading' ? (
+          <p className="text-text-secondary flex items-center gap-2 text-sm">
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Procurando o cliente
+          </p>
+        ) : lookupState === 'error' ? (
+          <p className="text-error text-sm font-semibold">{lookupError}</p>
+        ) : lookupState === 'not-found' ? (
+          <p className="text-text-secondary text-sm">
+            {byName && customerSearch
+              ? 'Ninguém com esse nome. Comece pelo telefone.'
+              : 'Cliente novo. Preencha os dados da entrega.'}
+          </p>
+        ) : customerLookup ? (
+          <p className="text-success flex items-center gap-2 text-sm font-semibold">
+            <CircleCheck className="size-4 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 wrap-anywhere">
+              {customerLookup.name}
+              {customerLookup.completedOrders > 0 ? ' já comprou aqui' : ''}
+            </span>
           </p>
         ) : null}
-        {lookupState === 'error' ? (
-          <p className="text-error mt-2 text-sm font-semibold">{lookupError}</p>
-        ) : null}
       </div>
+
+      {canLookupCustomer && !customerLookup && !phoneComplete ? (
+        byName ? (
+          <label className="block text-sm font-semibold">
+            Nome do cliente
+            <Input
+              className="mt-1 h-11"
+              type="search"
+              autoComplete="off"
+              autoFocus
+              value={customerSearch}
+              onChange={(event) => onSearch(event.target.value)}
+              placeholder="Pelo menos 3 letras"
+            />
+          </label>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            className="text-brand-700 -ml-3 min-h-11"
+            onClick={() => setByName(true)}
+          >
+            <Search aria-hidden="true" /> Buscar pelo nome
+          </Button>
+        )
+      ) : null}
       {customerResults.length > 0 ? (
-        <div
-          className="border-border bg-surface mt-3 divide-y rounded-xl border"
-          role="listbox"
+        <ul
+          className="border-border divide-border divide-y rounded-xl border"
           aria-label="Clientes encontrados"
         >
           {customerResults.map((customer) => (
-            <button
-              key={customer.id}
-              type="button"
-              role="option"
-              aria-selected="false"
-              onClick={() => selectCustomer(customer)}
-              className="hover:bg-surface-secondary focus-visible:ring-brand-500 flex min-h-16 w-full items-center justify-between gap-3 p-3 text-left focus-visible:ring-2 focus-visible:outline-none"
-            >
-              <span>
-                <strong className="block text-sm">{customer.name}</strong>
-                <span className="text-text-secondary mt-0.5 block text-xs">{customer.phone}</span>
+            <li key={customer.id}>
+              <button
+                type="button"
+                onClick={() => {
+                  setByName(false);
+                  selectCustomer(customer);
+                }}
+                className="hover:bg-surface-secondary focus-visible:ring-brand-600 min-h-14 w-full rounded-xl p-3 text-left focus-visible:ring-2 focus-visible:outline-none"
+              >
+                <strong className="block text-sm wrap-anywhere">{customer.name}</strong>
+                <span className="text-text-secondary block text-xs">
+                  {customer.phone} · {countLabel(customer.completedOrders, 'compra', 'compras')}
+                </span>
                 <CustomerStaffNotes profile={customer.profile} className="mt-1" />
-              </span>
-              <span className="text-right">
-                <strong className="block font-mono text-sm">
-                  {customer.completedOrders} compra(s)
-                </strong>
-                {customer.classification ? (
-                  <span className="text-text-secondary block text-xs">
-                    {
-                      {
-                        NEW: 'Novo',
-                        RECURRING: 'Recorrente',
-                        LAPSED: 'Faz tempo que não pede',
-                      }[customer.classification]
-                    }
-                  </span>
-                ) : null}
-              </span>
-            </button>
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       ) : null}
+
       {customerLookup ? (
-        <div className="bg-success-light mt-3 rounded-xl p-3">
-          <p className="text-success font-semibold">Cliente encontrado · {customerLookup.name}</p>
-          <CustomerStaffNotes profile={customerLookup.profile} className="mt-2" />
-          <p className="text-success mt-1 text-xs">
-            {customerLookup.completedOrders} compra(s) concluída(s) ·{' '}
-            {formatCurrency(customerLookup.totalSpent)}
-            {customerLookup.lastOrderAt
-              ? ` · última em ${new Intl.DateTimeFormat('pt-BR').format(new Date(customerLookup.lastOrderAt))}`
-              : ''}
-          </p>
-          {customerLookup.v2Enabled && customerLookup.mostOrderedProductName ? (
-            <p className="text-success mt-2 text-sm">
-              <strong>Mais pedido:</strong> {customerLookup.mostOrderedProductName}
-              {customerLookup.mostOrderedCount > 0
-                ? ` · em ${customerLookup.mostOrderedCount} compras`
+        <>
+          <CustomerStaffNotes profile={customerLookup.profile} />
+          {customerLookup.completedOrders > 0 ? (
+            <p className="text-text-secondary text-xs">
+              {countLabel(customerLookup.completedOrders, 'compra', 'compras')} ·{' '}
+              {formatCurrency(customerLookup.totalSpent)}
+              {customerLookup.lastOrderAt
+                ? ` · última em ${new Intl.DateTimeFormat('pt-BR').format(new Date(customerLookup.lastOrderAt))}`
+                : ''}
+              {customerLookup.v2Enabled && customerLookup.mostOrderedProductName
+                ? ` · pede mais ${customerLookup.mostOrderedProductName}`
                 : ''}
             </p>
           ) : null}
           {customerLookup.v2Enabled && customerLookup.usualOrder ? (
-            <div className="border-success/25 mt-3 flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-success min-w-0 text-sm">
+            <div className="border-border flex items-center justify-between gap-3 rounded-xl border p-3">
+              <p className="min-w-0 text-sm">
                 <strong className="block">Pedido de sempre</strong>
-                <span className="line-clamp-2">{customerLookup.usualOrder.summary}</span>
-                <span className="block text-xs">
-                  Repetido {customerLookup.usualOrder.occurrences} vezes
+                <span className="text-text-secondary line-clamp-2">
+                  {customerLookup.usualOrder.summary}
                 </span>
               </p>
               <Button
                 type="button"
                 variant="outline"
+                className="min-h-11 shrink-0"
                 disabled={busy}
                 onClick={() =>
                   openOrder({
@@ -205,228 +261,224 @@ export function PosDeliveryForm({
                   })
                 }
               >
-                O de sempre
+                Repetir
               </Button>
             </div>
           ) : null}
-          {customerLookup.addresses.length > 0 ? (
-            <div className="mt-2 grid gap-2">
-              {customerLookup.addresses.map((saved) => (
-                <button
-                  key={saved.id}
-                  type="button"
-                  onClick={() => selectSavedAddress(saved)}
-                  className="border-success/25 bg-surface focus-visible:ring-brand-500 min-h-12 rounded-lg border px-3 py-2 text-left text-sm focus-visible:ring-2 focus-visible:outline-none"
-                >
-                  <strong>
-                    {saved.label === 'HOME'
-                      ? 'Casa'
-                      : saved.label === 'WORK'
-                        ? 'Trabalho'
-                        : 'Endereço'}
-                  </strong>
-                  <span className="text-text-secondary block">
-                    {saved.street}, {saved.number}
-                  </span>
-                </button>
-              ))}
+          {saved.length > 0 ? (
+            <div className="grid gap-2" role="radiogroup" aria-label="Endereço da entrega">
+              {saved.map((item) => {
+                const selected = address.customerAddressId === item.id;
+                const fee =
+                  deliveryFeeMode === 'ZONES'
+                    ? deliveryZones.find((candidate) => candidate.id === item.deliveryZoneId)?.fee
+                    : selected
+                      ? (deliveryFee ?? undefined)
+                      : undefined;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => {
+                      setOtherAddressFor(null);
+                      setChangingCity(false);
+                      selectSavedAddress(item);
+                    }}
+                    className={cn(
+                      'border-border-strong focus-visible:ring-brand-600 flex min-h-14 items-start gap-3 rounded-xl border p-3 text-left text-sm focus-visible:ring-2 focus-visible:outline-none',
+                      selected && 'border-garrafa-900! bg-garrafa-50',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'border-border-strong mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border',
+                        selected && 'bg-garrafa-900 border-garrafa-900! text-white',
+                      )}
+                      aria-hidden="true"
+                    >
+                      {selected ? <Check className="size-3.5" /> : null}
+                    </span>
+                    <span className="min-w-0 wrap-anywhere">
+                      <strong className="block">
+                        {item.street}, {item.number}
+                      </strong>
+                      <span className="text-text-secondary block">
+                        {[
+                          item.neighborhood,
+                          item.complement,
+                          item.reference,
+                          fee == null ? '' : `entrega ${formatCurrency(fee)}`,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
+          ) : null}
+          {saved.length > 0 && !showAddress ? (
+            <div className="flex flex-wrap gap-x-2">
+              <Button
+                type="button"
+                variant="ghost"
+                className="text-brand-700 -ml-3 min-h-11"
+                onClick={() => {
+                  setOtherAddressFor(customerLookup.id);
+                  setAddress(EMPTY_POS_ADDRESS);
+                }}
+              >
+                <Plus aria-hidden="true" /> Outro endereço
+              </Button>
+              {address.customerAddressId ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="text-brand-700 min-h-11"
+                  onClick={() => change({})}
+                >
+                  Corrigir este
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {showAddress ? (
+        <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3">
+          {customerLookup ? null : (
+            <label className="col-span-2 text-sm font-semibold">
+              Nome
+              <Input
+                className="mt-1 h-11"
+                autoComplete="off"
+                maxLength={100}
+                value={customerName}
+                onChange={(event) => setCustomerName(event.target.value)}
+              />
+            </label>
+          )}
+          {field('neighborhood', 'Bairro', 120, 'col-span-2')}
+          {deliveryFeeMode === 'ZONES' ? (
+            <div className="col-span-2">
+              <label className="text-sm font-semibold" htmlFor="pos-delivery-zone">
+                Região de entrega
+              </label>
+              <select
+                id="pos-delivery-zone"
+                aria-describedby="pos-delivery-zone-hint"
+                className="border-border-strong bg-surface focus-visible:ring-brand-600 mt-1 h-11 w-full rounded-lg border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
+                value={zone ? address.deliveryZoneId : ''}
+                onChange={(event) => change({ deliveryZoneId: event.target.value })}
+              >
+                <option value="">Escolha a região</option>
+                {deliveryZones.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name} · {formatCurrency(item.fee)}
+                  </option>
+                ))}
+              </select>
+              <p id="pos-delivery-zone-hint" className="text-text-secondary mt-1 text-xs">
+                A região define a taxa.
+              </p>
+            </div>
+          ) : null}
+          {/* Fora da cobrança por distância, só aparece se o endereço já trouxe um CEP. */}
+          {deliveryFeeMode === 'DISTANCE' || address.postalCode ? (
+            <div className="col-span-2">
+              <label className="text-sm font-semibold" htmlFor="pos-delivery-postal-code">
+                CEP
+              </label>
+              <Input
+                id="pos-delivery-postal-code"
+                aria-describedby="pos-delivery-postal-code-hint"
+                className="mt-1 h-11"
+                inputMode="numeric"
+                autoComplete="off"
+                value={address.postalCode}
+                aria-invalid={postalCodeIncomplete || undefined}
+                onChange={(event) => change({ postalCode: event.target.value })}
+              />
+              <p
+                id="pos-delivery-postal-code-hint"
+                className={cn('mt-1 text-xs', postalCodeIncomplete && 'text-error')}
+              >
+                {postalCodeIncomplete
+                  ? 'O CEP tem 8 números.'
+                  : deliveryFeeMode === 'DISTANCE'
+                    ? 'A distância até o CEP define a taxa.'
+                    : ''}
+              </p>
+            </div>
+          ) : null}
+          {field('street', 'Rua', 160)}
+          {field('number', 'Número', 30)}
+          {field('reference', 'Referência', 200, 'col-span-2')}
+          {field('complement', 'Complemento (opcional)', 120, 'col-span-2')}
+          {showCity ? (
+            <>
+              <label className="text-sm font-semibold">
+                Cidade
+                <Input
+                  className="mt-1 h-11"
+                  autoComplete="off"
+                  maxLength={120}
+                  placeholder={storeCity}
+                  value={address.city}
+                  onChange={(event) => change({ city: event.target.value })}
+                />
+              </label>
+              <label className="text-sm font-semibold">
+                UF
+                <Input
+                  className="mt-1 h-11 uppercase"
+                  autoComplete="off"
+                  maxLength={2}
+                  placeholder={storeState}
+                  value={address.state}
+                  onChange={(event) => change({ state: event.target.value.toUpperCase() })}
+                />
+              </label>
+            </>
           ) : (
-            <p className="text-text-secondary mt-1 text-sm">Sem endereço salvo.</p>
+            <p className="text-text-secondary col-span-2 flex min-h-11 items-center justify-between gap-2 text-sm">
+              <span className="min-w-0 wrap-anywhere">
+                Cidade: {storeCity} - {storeState}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                className="text-brand-700 -mr-3 min-h-11"
+                onClick={() => setChangingCity(true)}
+              >
+                Trocar cidade
+              </Button>
+            </p>
           )}
         </div>
       ) : null}
-      <div className="mt-3 grid grid-cols-2 gap-3">
-        <label className="text-sm font-semibold">
-          Nome
-          <Input
-            className="mt-1"
-            autoComplete="off"
-            value={customerName}
-            onChange={(event) => {
-              setCustomerName(event.target.value);
-              if (customerLookup && event.target.value !== customerLookup.name) {
-                setCustomerId(undefined);
-                setCustomerLookup(null);
-              }
-            }}
-          />
-        </label>
-        <label className="text-sm font-semibold">
-          Telefone
-          <Input
-            className="mt-1"
-            inputMode="tel"
-            autoComplete="off"
-            value={customerPhone}
-            aria-invalid={phoneIncomplete || undefined}
-            onChange={(event) => changeCustomerPhone(event.target.value)}
-            placeholder="Com DDD"
-          />
-          {phoneIncomplete ? (
-            <span className="text-error mt-1 block text-xs font-normal">Telefone incompleto.</span>
-          ) : null}
-        </label>
-        {deliveryFeeMode === 'ZONES' ? (
-          <label className="text-sm font-semibold">
-            Região de entrega
-            <select
-              className="border-border bg-surface focus-visible:ring-brand-500 mt-1 h-11 w-full rounded-lg border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
-              value={address.deliveryZoneId}
-              onChange={(event) => {
-                const zone = deliveryZones.find((item) => item.id === event.target.value);
-                setAddress((current) => ({
-                  ...current,
-                  deliveryZoneId: event.target.value,
-                  customerAddressId: undefined,
-                  neighborhood: current.neighborhood || zone?.name || '',
-                }));
-              }}
-            >
-              <option value="">Selecione</option>
-              {deliveryZones.map((zone) => (
-                <option key={zone.id} value={zone.id}>
-                  {zone.name} · {formatCurrency(zone.fee)}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <p className="text-text-secondary self-end text-sm">
-            {deliveryFeeMode === 'FIXED'
-              ? 'Taxa de entrega fixa da loja.'
-              : 'Taxa calculada pela distância até o CEP.'}
-          </p>
-        )}
-        <label className="text-sm font-semibold">
-          CEP
-          <Input
-            className="mt-1"
-            inputMode="numeric"
-            value={address.postalCode}
-            aria-invalid={postalCodeIncomplete || undefined}
-            onChange={(event) =>
-              setAddress((current) => ({
-                ...current,
-                postalCode: event.target.value,
-                customerAddressId: undefined,
-              }))
-            }
-          />
-          {postalCodeIncomplete ? (
-            <span className="text-error mt-1 block text-xs font-normal">O CEP tem 8 números.</span>
-          ) : null}
-        </label>
-        <label className="text-sm font-semibold">
-          Rua
-          <Input
-            className="mt-1"
-            value={address.street}
-            onChange={(event) =>
-              setAddress((current) => ({
-                ...current,
-                street: event.target.value,
-                customerAddressId: undefined,
-              }))
-            }
-          />
-        </label>
-        <label className="text-sm font-semibold">
-          Número
-          <Input
-            className="mt-1"
-            value={address.number}
-            onChange={(event) =>
-              setAddress((current) => ({
-                ...current,
-                number: event.target.value,
-                customerAddressId: undefined,
-              }))
-            }
-          />
-        </label>
-        <label className="text-sm font-semibold">
-          Complemento
-          <Input
-            className="mt-1"
-            value={address.complement}
-            onChange={(event) =>
-              setAddress((current) => ({
-                ...current,
-                complement: event.target.value,
-                customerAddressId: undefined,
-              }))
-            }
-          />
-        </label>
-        <label className="text-sm font-semibold">
-          Bairro
-          <Input
-            className="mt-1"
-            value={address.neighborhood}
-            onChange={(event) =>
-              setAddress((current) => ({
-                ...current,
-                neighborhood: event.target.value,
-                customerAddressId: undefined,
-              }))
-            }
-          />
-        </label>
-        <label className="text-sm font-semibold">
-          Cidade
-          <Input
-            className="mt-1"
-            value={address.city}
-            onChange={(event) =>
-              setAddress((current) => ({
-                ...current,
-                city: event.target.value,
-                customerAddressId: undefined,
-              }))
-            }
-          />
-        </label>
-        <label className="text-sm font-semibold">
-          UF
-          <Input
-            className="mt-1 uppercase"
-            maxLength={2}
-            value={address.state}
-            onChange={(event) =>
-              setAddress((current) => ({
-                ...current,
-                state: event.target.value.toUpperCase(),
-                customerAddressId: undefined,
-              }))
-            }
-          />
-        </label>
-        <label className="text-sm font-semibold sm:col-span-2">
-          Referência
-          <Input
-            className="mt-1"
-            value={address.reference}
-            onChange={(event) =>
-              setAddress((current) => ({
-                ...current,
-                reference: event.target.value,
-                customerAddressId: undefined,
-              }))
-            }
-          />
-        </label>
-      </div>
-      <label className="mt-3 flex min-h-11 items-center gap-2 text-sm">
+
+      {deliveryFeeMode !== 'ZONES' && deliveryFee != null ? (
+        <p className="text-sm font-semibold">Taxa de entrega: {formatCurrency(deliveryFee)}</p>
+      ) : null}
+      <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
         <input
           type="checkbox"
           checked={saveCustomerData}
           onChange={(event) => setSaveCustomerData(event.target.checked)}
-          className="accent-garrafa-900 h-4 w-4"
+          className="accent-garrafa-900 size-5 shrink-0"
         />
-        Salvar cliente e endereço para próximos atendimentos
+        <span>
+          <span className="block font-semibold">Salvar cliente para a próxima vez</span>
+          <span className="text-text-secondary block text-xs">
+            Só para o atendimento. Não inscreve em promoções nem na fidelidade.
+          </span>
+        </span>
       </label>
-      {loyaltyCard}
     </section>
   );
 }

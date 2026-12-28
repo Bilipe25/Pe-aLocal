@@ -25,6 +25,8 @@ export type PosCartCopy = {
   intent: PosDraftIntentInput;
   /** Ficam à parte: trocar o tipo do pedido não apaga o que já foi digitado. */
   address: NonNullable<PosDraftIntentInput['deliveryAddress']>;
+  /** Marcado ou não, mesmo com o pedido em outro tipo. */
+  saveCustomer?: boolean;
   tableId?: string;
   activeDraft: { id: string; version: number } | null;
   /** Nome e preço que estavam na tela, para avisar o que mudou na volta. */

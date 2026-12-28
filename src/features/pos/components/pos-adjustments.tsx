@@ -1,26 +1,22 @@
 'use client';
 
-import { BadgePercent, ChevronRight } from 'lucide-react';
-import type { Dispatch, SetStateAction } from 'react';
-
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { cn } from '@/lib/utils';
 
 import { DISCOUNT_REASON_LABEL } from './pos-settings-dialog';
 
 export type PosDiscountReason = 'COURTESY' | 'SERVICE_RECOVERY' | 'NEGOTIATED' | 'OTHER';
 
-/** Cupom e desconto manual. */
+const FIELD = 'border-border-strong bg-surface mt-1 h-11 w-full rounded-lg border px-3';
+
+/** Cupom e, para quem pode, desconto manual. */
 export function PosAdjustments({
   couponCode,
-  setCouponCode,
   couponInput,
   setCouponInput,
   applyCoupon,
+  removeCoupon,
   canApplyManualDiscount,
-  showManualDiscount,
-  setShowManualDiscount,
   manualDiscountMode,
   setManualDiscountMode,
   manualDiscountValue,
@@ -33,13 +29,11 @@ export function PosAdjustments({
   manualDiscountNoteMissing,
 }: {
   couponCode: string;
-  setCouponCode: (value: string) => void;
   couponInput: string;
   setCouponInput: (value: string) => void;
   applyCoupon: () => void;
+  removeCoupon: () => void;
   canApplyManualDiscount: boolean;
-  showManualDiscount: boolean;
-  setShowManualDiscount: Dispatch<SetStateAction<boolean>>;
   manualDiscountMode: 'FIXED' | 'PERCENTAGE';
   setManualDiscountMode: (value: 'FIXED' | 'PERCENTAGE') => void;
   manualDiscountValue: string;
@@ -52,7 +46,7 @@ export function PosAdjustments({
   manualDiscountNoteMissing: boolean;
 }) {
   return (
-    <>
+    <div className="space-y-4">
       <div>
         <label className="block text-sm font-semibold" htmlFor="pos-coupon">
           Cupom
@@ -60,7 +54,8 @@ export function PosAdjustments({
         <div className="mt-1 flex gap-2">
           <Input
             id="pos-coupon"
-            className="uppercase"
+            className="h-11 uppercase"
+            autoComplete="off"
             maxLength={32}
             value={couponInput}
             onChange={(event) => setCouponInput(event.target.value.toUpperCase())}
@@ -71,23 +66,17 @@ export function PosAdjustments({
                 applyCoupon();
               }
             }}
-            placeholder="Código opcional"
+            placeholder="Código"
           />
           {couponCode && couponInput.trim() === couponCode ? (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setCouponInput('');
-                setCouponCode('');
-              }}
-            >
+            <Button type="button" variant="outline" className="min-h-11" onClick={removeCoupon}>
               Remover
             </Button>
           ) : (
             <Button
               type="button"
               variant="outline"
+              className="min-h-11"
               disabled={!couponInput.trim()}
               onClick={applyCoupon}
             >
@@ -97,64 +86,49 @@ export function PosAdjustments({
         </div>
       </div>
       {canApplyManualDiscount ? (
-        <section className="border-border rounded-xl border p-3" aria-labelledby="discount-heading">
-          <button
-            type="button"
-            className="flex min-h-11 w-full items-center justify-between gap-3 text-left font-semibold"
-            aria-expanded={showManualDiscount}
-            onClick={() => {
-              setShowManualDiscount((value) => !value);
-              if (showManualDiscount) setManualDiscountValue('');
-            }}
-          >
-            <span id="discount-heading" className="flex items-center gap-2">
-              <BadgePercent className="text-brand-600 h-4 w-4" /> Desconto manual
-            </span>
-            <ChevronRight
-              className={cn('h-4 w-4 transition-transform', showManualDiscount && 'rotate-90')}
-            />
-          </button>
-          {showManualDiscount ? (
-            <div className="mt-3 space-y-3">
-              <div className="grid grid-cols-2 gap-2">
-                <label className="text-sm font-semibold">
-                  Tipo
-                  <select
-                    className="border-border bg-surface mt-1 h-11 w-full rounded-lg border px-3"
-                    value={manualDiscountMode}
-                    onChange={(event) =>
-                      setManualDiscountMode(event.target.value as 'FIXED' | 'PERCENTAGE')
-                    }
-                  >
-                    <option value="FIXED">Valor</option>
-                    <option value="PERCENTAGE">Percentual</option>
-                  </select>
-                </label>
-                <label className="text-sm font-semibold">
-                  {manualDiscountMode === 'FIXED' ? 'Valor (R$)' : 'Percentual (%)'}
-                  <Input
-                    className="mt-1"
-                    inputMode="decimal"
-                    value={manualDiscountValue}
-                    aria-invalid={manualDiscountValueUnreadable || undefined}
-                    onChange={(event) => setManualDiscountValue(event.target.value)}
-                  />
-                  {manualDiscountValueUnreadable ? (
-                    <span className="text-error mt-1 block text-xs font-normal">
-                      {manualDiscountMode === 'FIXED'
-                        ? 'Valor inválido. Ex.: 10,00'
-                        : 'Use de 0,01 a 100.'}
-                    </span>
-                  ) : null}
-                </label>
-              </div>
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-sm font-semibold">
+              Desconto em
+              <select
+                className={FIELD}
+                value={manualDiscountMode}
+                onChange={(event) =>
+                  setManualDiscountMode(event.target.value as 'FIXED' | 'PERCENTAGE')
+                }
+              >
+                <option value="FIXED">Reais</option>
+                <option value="PERCENTAGE">Porcentagem</option>
+              </select>
+            </label>
+            <label className="text-sm font-semibold">
+              {manualDiscountMode === 'FIXED' ? 'Valor (R$)' : 'Valor (%)'}
+              <Input
+                className="mt-1 h-11"
+                inputMode="decimal"
+                autoComplete="off"
+                value={manualDiscountValue}
+                aria-invalid={manualDiscountValueUnreadable || undefined}
+                onChange={(event) => setManualDiscountValue(event.target.value)}
+              />
+              {manualDiscountValueUnreadable ? (
+                <span className="text-error mt-1 block text-xs font-normal">
+                  {manualDiscountMode === 'FIXED'
+                    ? 'Valor inválido. Ex.: 10,00'
+                    : 'Use de 0,01 a 100.'}
+                </span>
+              ) : null}
+            </label>
+          </div>
+          {manualDiscountValue.trim() ? (
+            <>
               <label className="block text-sm font-semibold">
                 Motivo
                 <select
-                  className="border-border bg-surface mt-1 h-11 w-full rounded-lg border px-3"
+                  className={FIELD}
                   value={manualDiscountReason}
                   onChange={(event) =>
-                    setManualDiscountReason(event.target.value as typeof manualDiscountReason)
+                    setManualDiscountReason(event.target.value as PosDiscountReason)
                   }
                 >
                   {Object.entries(DISCOUNT_REASON_LABEL).map(([value, label]) => (
@@ -168,7 +142,7 @@ export function PosAdjustments({
                 <label className="block text-sm font-semibold">
                   Descreva o motivo
                   <Input
-                    className="mt-1"
+                    className="mt-1 h-11"
                     maxLength={200}
                     value={manualDiscountNote}
                     aria-invalid={manualDiscountNoteMissing || undefined}
@@ -181,14 +155,22 @@ export function PosAdjustments({
                   ) : null}
                 </label>
               ) : null}
-              <p className="text-text-secondary text-xs">
-                Vale só para os produtos, depois das ofertas e do cupom. Fica registrado no seu
-                nome.
-              </p>
-            </div>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                onClick={() => setManualDiscountValue('')}
+              >
+                Tirar o desconto
+              </Button>
+            </>
           ) : null}
-        </section>
+          <p className="text-text-secondary text-xs">
+            O desconto vale só para os produtos, depois das ofertas e do cupom. Fica registrado no
+            seu nome.
+          </p>
+        </div>
       ) : null}
-    </>
+    </div>
   );
 }

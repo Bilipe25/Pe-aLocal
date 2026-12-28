@@ -2,16 +2,19 @@
 
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
+  BadgePercent,
+  Bike,
   Check,
   History,
   Layers,
   Loader2,
   Maximize2,
   Minimize2,
-  PackageOpen,
+  NotebookPen,
   ShoppingBag,
-  Truck,
+  UserRound,
   Utensils,
   WifiOff,
   X,
@@ -68,7 +71,8 @@ import { PosCustomerForm } from './pos-customer-form';
 import { PosDeliveryForm } from './pos-delivery-form';
 import { PosOrderLines } from './pos-order-lines';
 import { PosPaymentFields } from './pos-payment-fields';
-import { PosTableForm } from './pos-table-form';
+import { PosFoldRow } from './pos-fold-row';
+import { PosTablePicker } from './pos-table-picker';
 import { PosSuccess, type PosSentOrder } from './pos-success';
 import { PosMenu } from './pos-menu';
 import { PosProductPicker } from './pos-product-picker';
@@ -153,6 +157,8 @@ function stripCartMetadata(lines: CartLine[]): PosQuoteInput['items'] {
 
 const parseCurrencyToCents = parsePosMoneyToCents;
 
+const LIST = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
+
 const formatClock = (at: number) =>
   new Date(at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
@@ -215,6 +221,9 @@ export function PosWorkspace({
   const [loyaltyRewardId, setLoyaltyRewardId] = useState<string | undefined>();
   const [address, setAddress] = useState(EMPTY_POS_ADDRESS);
   const [tableId, setTableId] = useState<string | undefined>(presetTableId);
+  const [tablesOpen, setTablesOpen] = useState(false);
+  // Linha aberta do pedido: uma por vez, para o total não fugir da tela.
+  const [openRow, setOpenRow] = useState<'customer' | 'adjustments' | 'notes' | null>(null);
   // O cupom só vale (e só recalcula) quando o operador confirma: sair do campo,
   // Enter ou "Aplicar". Código pela metade não mostra erro vermelho.
   const [couponCode, setCouponCode] = useState('');
@@ -222,7 +231,8 @@ export function PosWorkspace({
   const [customerSearch, setCustomerSearch] = useState('');
   const lookupRequestRef = useRef(0);
   const [orderNotes, setOrderNotes] = useState('');
-  const [saveCustomerData, setSaveCustomerData] = useState(false);
+  // Só vale na entrega; nos outros tipos nada é salvo.
+  const [saveCustomerData, setSaveCustomerData] = useState(true);
   const [paymentMethod, setPaymentMethod] = useState<
     'PIX' | 'CASH' | 'CARD_ON_DELIVERY' | 'CARD_IN_PERSON' | ''
   >('');
@@ -238,7 +248,6 @@ export function PosWorkspace({
     'COURTESY' | 'SERVICE_RECOVERY' | 'NEGOTIATED' | 'OTHER'
   >('COURTESY');
   const [manualDiscountNote, setManualDiscountNote] = useState('');
-  const [showManualDiscount, setShowManualDiscount] = useState(false);
   const [drafts, setDrafts] = useState<PosDraftSummary[]>([]);
   const [activeDraft, setActiveDraft] = useState<{ id: string; version: number } | null>(null);
   const [draftsOpen, setDraftsOpen] = useState(false);
@@ -342,19 +351,15 @@ export function PosWorkspace({
     const settings = initialData.settings;
     if (!settings) return [] as Array<{ value: Exclude<typeof paymentMethod, ''>; label: string }>;
     const methods: Array<{ value: Exclude<typeof paymentMethod, ''>; label: string }> = [];
-    if (settings.acceptsCash)
-      methods.push({
-        value: 'CASH',
-        label: modality === 'DELIVERY' ? 'Dinheiro na entrega' : 'Dinheiro',
-      });
-    if (modality === 'DELIVERY' && settings.acceptsCardOnDelivery) {
-      methods.push({ value: 'CARD_ON_DELIVERY', label: 'Cartão na entrega' });
-    }
+    if (settings.acceptsCash) methods.push({ value: 'CASH', label: 'Dinheiro' });
     if (modality !== 'DELIVERY' && settings.acceptsCardInPerson) {
       methods.push({ value: 'CARD_IN_PERSON', label: 'Cartão' });
     }
     if (settings.acceptsPix && settings.pixKey && settings.pixKeyType) {
       methods.push({ value: 'PIX', label: 'Pix' });
+    }
+    if (modality === 'DELIVERY' && settings.acceptsCardOnDelivery) {
+      methods.push({ value: 'CARD_ON_DELIVERY', label: 'Cartão' });
     }
     return methods;
   }, [initialData.settings, modality]);
@@ -371,15 +376,26 @@ export function PosWorkspace({
   const chosenPaymentMethod = paymentMethod || startingMethod;
   // Forma desligada no meio da venda (ou que não vale para este tipo de pedido):
   // desmarca e avisa, sem escolher outra pela pessoa.
-  const activePaymentMethod = methodAvailable(chosenPaymentMethod) ? chosenPaymentMethod : '';
+  // Na mesa ninguém escolhe: a forma gravada é provisória, como no envio do garçom,
+  // e a conta da mesa grava a que o cliente usar.
+  const atTable = modality === 'DINE_IN';
+  const activePaymentMethod = atTable
+    ? ((['CASH', 'CARD_IN_PERSON', 'PIX'] as const).find(methodAvailable) ?? '')
+    : methodAvailable(chosenPaymentMethod)
+      ? chosenPaymentMethod
+      : '';
+  const paysInCash = !atTable && activePaymentMethod === 'CASH';
   const unavailableMethodLabel =
-    chosenPaymentMethod && !activePaymentMethod ? PAYMENT_METHOD_LABEL[chosenPaymentMethod] : null;
+    !atTable && chosenPaymentMethod && !activePaymentMethod
+      ? PAYMENT_METHOD_LABEL[chosenPaymentMethod]
+      : null;
   const activePaidNow =
     initialData.capabilities.canConfirmPayment &&
+    !atTable &&
     (modality !== 'DELIVERY' || activePaymentMethod === 'PIX') &&
     (paidNow ?? (modality !== 'DELIVERY' && paidNowDefault));
   const manualDiscount = useMemo<PosManualDiscountInput | undefined>(() => {
-    if (!showManualDiscount || !initialData.capabilities.canApplyManualDiscount) return undefined;
+    if (!initialData.capabilities.canApplyManualDiscount) return undefined;
     const value =
       manualDiscountMode === 'FIXED'
         ? parseCurrencyToCents(manualDiscountValue)
@@ -399,17 +415,18 @@ export function PosWorkspace({
     manualDiscountNote,
     manualDiscountReason,
     manualDiscountValue,
-    showManualDiscount,
   ]);
   const phoneComplete = validateBrazilianPhone(customerPhone);
-  const phoneIncomplete = customerPhone.trim() !== '' && !phoneComplete;
+  // A mesa não mostra telefone: o que sobrou de outro tipo não vai no pedido nem trava o envio.
+  const phoneIncomplete = !atTable && customerPhone.trim() !== '' && !phoneComplete;
   const loyaltyPhone =
     initialData.capabilities.canUseLoyaltyReward && modality !== 'DINE_IN' && phoneComplete
       ? normalizePhone(customerPhone)
       : null;
   const loyaltyCustomer =
     loyaltyPhone && loyaltyLookup?.phone === loyaltyPhone ? loyaltyLookup.customer : null;
-  const orderCustomerId = customerId ?? loyaltyCustomer?.customerId;
+  const orderCustomerId = atTable ? undefined : (customerId ?? loyaltyCustomer?.customerId);
+  const orderPhone = atTable ? '' : customerPhone;
   const orderRewardId = loyaltyPhone ? loyaltyRewardId : undefined;
   useEffect(() => {
     if (!loyaltyPhone) return;
@@ -425,14 +442,26 @@ export function PosWorkspace({
       cancelled = true;
     };
   }, [loyaltyPhone]);
+  const storeCity = initialData.store.city ?? '';
+  const storeState = initialData.store.state ?? '';
+  // Sem outra cidade digitada, a entrega é na cidade da loja.
+  const deliveryAddress = useMemo(
+    () => ({
+      ...address,
+      city: address.city.trim() || storeCity,
+      state: address.state.trim() || storeState,
+    }),
+    [address, storeCity, storeState],
+  );
+  const savesCustomer = modality === 'DELIVERY' && saveCustomerData;
   const quoteIntent = useMemo<PosQuoteInput>(
     () => ({
       modality,
       diningTableId: modality === 'DINE_IN' ? tableId : undefined,
       customerId: orderCustomerId,
       customerName,
-      customerPhone,
-      deliveryAddress: modality === 'DELIVERY' ? address : undefined,
+      customerPhone: orderPhone,
+      deliveryAddress: modality === 'DELIVERY' ? deliveryAddress : undefined,
       items: stripCartMetadata(cart),
       couponCode: couponCode.trim() || undefined,
       manualDiscount,
@@ -440,11 +469,11 @@ export function PosWorkspace({
       notes: orderNotes,
     }),
     [
-      address,
+      deliveryAddress,
       cart,
       couponCode,
       customerName,
-      customerPhone,
+      orderPhone,
       modality,
       manualDiscount,
       orderCustomerId,
@@ -527,6 +556,7 @@ export function PosWorkspace({
       postalCode: copy.address.postalCode ?? '',
     });
     setTableId(copy.tableId);
+    if (copy.saveCustomer != null) setSaveCustomerData(copy.saveCustomer);
     setActiveDraft(copy.activeDraft);
     const changes = copy.lines.flatMap((line) => {
       const now = restored.find((entry) => entry.lineId === line.lineId);
@@ -553,12 +583,15 @@ export function PosWorkspace({
       savedAt: Date.now(),
       intent: {
         ...quoteIntent,
+        customerId,
+        customerPhone,
         paymentMethod: chosenPaymentMethod || undefined,
         paidNow: activePaidNow,
-        changeFor: activePaymentMethod === 'CASH' ? parseCurrencyToCents(changeFor) : undefined,
-        saveCustomerData,
+        changeFor: paysInCash ? parseCurrencyToCents(changeFor) : undefined,
+        saveCustomerData: savesCustomer,
       },
       address,
+      saveCustomer: saveCustomerData,
       tableId,
       activeDraft: draft,
       lines: cart.map((line) => ({
@@ -601,31 +634,34 @@ export function PosWorkspace({
         ...quoteIntent,
         customerName: undefined,
         notes: undefined,
-        customerPhone: phoneComplete ? customerPhone : '',
+        customerPhone: phoneComplete ? orderPhone : '',
       }),
-    [customerPhone, phoneComplete, quoteIntent],
+    [orderPhone, phoneComplete, quoteIntent],
   );
   const latestQuoteIntentRef = useRef(quoteIntent);
   useEffect(() => {
     latestQuoteIntentRef.current = quoteIntent;
   }, [quoteIntent]);
+  const missingDelivery =
+    modality === 'DELIVERY'
+      ? [
+          phoneComplete ? '' : 'telefone',
+          customerName.trim() ? '' : 'nome',
+          address.neighborhood.trim() ? '' : 'bairro',
+          deliveryFeeMode === 'ZONES' && !address.deliveryZoneId ? 'região' : '',
+          deliveryFeeMode === 'DISTANCE' && !address.postalCode.trim() ? 'CEP' : '',
+          address.street.trim() ? '' : 'rua',
+          address.number.trim() ? '' : 'número',
+          deliveryAddress.city ? '' : 'cidade',
+          deliveryAddress.state ? '' : 'UF',
+        ].filter(Boolean)
+      : [];
   const canRequestQuote =
     cart.length > 0 &&
     !initialData.availability.blocksPos &&
-    (modality !== 'DINE_IN' || Boolean(tableId)) &&
-    (modality !== 'DELIVERY' ||
-      Boolean(
-        customerName.trim() &&
-        phoneComplete &&
-        !postalCodeIncomplete &&
-        (deliveryFeeMode !== 'ZONES' || address.deliveryZoneId) &&
-        (deliveryFeeMode !== 'DISTANCE' || address.postalCode.trim()) &&
-        address.street &&
-        address.number &&
-        address.neighborhood &&
-        address.city &&
-        address.state,
-      ));
+    (!atTable || Boolean(tableId)) &&
+    missingDelivery.length === 0 &&
+    !postalCodeIncomplete;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -725,6 +761,11 @@ export function PosWorkspace({
     if (code !== couponCode) setCouponCode(code);
   }
 
+  function removeCoupon() {
+    setCouponInput('');
+    setCouponCode('');
+  }
+
   function clearOrder() {
     resetForNextOrder();
     setConfirmClear(false);
@@ -765,14 +806,16 @@ export function PosWorkspace({
     setCouponCode('');
     setCouponInput('');
     setCustomerSearch('');
+    forgetLookup();
     setOrderNotes('');
-    setSaveCustomerData(false);
+    setSaveCustomerData(true);
     setPaidNow(null);
     setStartingMethod('');
     setChangeFor('');
     setManualDiscountValue('');
     setManualDiscountNote('');
-    setShowManualDiscount(false);
+    setOpenRow(null);
+    setTablesOpen(false);
     setActiveDraft(null);
     setSuccess(null);
     setSubmitError(null);
@@ -807,12 +850,11 @@ export function PosWorkspace({
     setCouponCode(intent.couponCode ?? '');
     setCouponInput(intent.couponCode ?? '');
     setOrderNotes(intent.notes);
-    setSaveCustomerData(intent.saveCustomerData);
+    setSaveCustomerData(intent.modality !== 'DELIVERY' || intent.saveCustomerData);
     setPaymentMethod(intent.paymentMethod ?? '');
     setPaidNow(intent.paidNow);
     setChangeFor(intent.changeFor ? String(intent.changeFor / 100).replace('.', ',') : '');
     if (intent.manualDiscount) {
-      setShowManualDiscount(true);
       setManualDiscountMode(intent.manualDiscount.mode);
       setManualDiscountValue(
         intent.manualDiscount.mode === 'FIXED'
@@ -863,10 +905,10 @@ export function PosWorkspace({
     const draftId = draft?.id ?? pendingHoldDraftIdRef.current ?? crypto.randomUUID();
     const intent: PosDraftIntentInput = {
       ...quoteIntent,
-      paymentMethod: chosenPaymentMethod || undefined,
+      paymentMethod: (atTable ? activePaymentMethod : chosenPaymentMethod) || undefined,
       paidNow: activePaidNow,
-      changeFor: activePaymentMethod === 'CASH' ? parseCurrencyToCents(changeFor) : undefined,
-      saveCustomerData,
+      changeFor: paysInCash ? parseCurrencyToCents(changeFor) : undefined,
+      saveCustomerData: savesCustomer,
     };
     const result = await savePosDraftAction({
       draftId,
@@ -993,6 +1035,7 @@ export function PosWorkspace({
     if (!modalityEnabled(value)) return;
     setModality(value);
     setPaidNow(null);
+    if (value === 'DINE_IN' && !tableId && initialData.tables.length > 0) setTablesOpen(true);
   }
 
   useEffect(() => {
@@ -1036,9 +1079,15 @@ export function PosWorkspace({
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  async function lookupCustomer(options: { whileTyping?: boolean } = {}) {
-    const term = customerSearch.trim();
-    if (term.length < 2) return;
+  /** Esquece a busca em andamento: a resposta que chegar depois não vale mais. */
+  function forgetLookup() {
+    lookupRequestRef.current += 1;
+    setCustomerResults([]);
+    setLookupError(null);
+    setLookupState('idle');
+  }
+
+  async function lookupCustomer(term: string, byPhone: boolean) {
     const requestId = ++lookupRequestRef.current;
     setLookupState('loading');
     setLookupError(null);
@@ -1051,33 +1100,41 @@ export function PosWorkspace({
       setLookupState('error');
       return;
     }
-    if (result.data.length === 0) {
-      setCustomerResults([]);
-      setLookupState('not-found');
-      if (options.whileTyping) return;
-      // Buscou por telefone e não achou: já deixa o telefone preenchido.
-      const digits = normalizePhone(term);
-      if (/^\d{10,13}$/.test(digits) && !customerPhone) setCustomerPhone(formatPhoneInput(term));
-      else if (!/\d/.test(term) && !customerName) setCustomerName(term);
+    if (byPhone) {
+      const owner = result.data.find(
+        (customer) => normalizePhone(customer.phone) === normalizePhone(term),
+      );
+      if (owner) selectCustomer(owner);
+      setLookupState(owner ? 'idle' : 'not-found');
       return;
     }
     setCustomerResults(result.data);
-    if (result.data.length === 1 && !options.whileTyping) selectCustomer(result.data[0]!);
-    setLookupState('idle');
+    setLookupState(result.data.length > 0 ? 'idle' : 'not-found');
   }
 
-  // Busca enquanto digita (com espera curta); Enter e o botão buscam na hora.
+  // Na entrega, o telefone completo já procura o cliente; o nome, enquanto digita.
+  const lookupPhone = phoneComplete ? normalizePhone(customerPhone) : '';
   useEffect(() => {
-    if (!initialData.capabilities.canLookupCustomer || customerSearch.trim().length < 3) return;
+    if (modality !== 'DELIVERY' || !initialData.capabilities.canLookupCustomer) return;
     if (customerLookup) return;
-    const timeout = window.setTimeout(() => void lookupCustomer({ whileTyping: true }), 450);
+    const name = customerSearch.trim();
+    if (!lookupPhone && name.length < 3) return;
+    const timeout = window.setTimeout(
+      () => void lookupCustomer(lookupPhone ? customerPhone : name, Boolean(lookupPhone)),
+      lookupPhone ? 150 : 450,
+    );
     return () => window.clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customerSearch]);
+  }, [customerSearch, lookupPhone, modality]);
 
-  /** Outro telefone, outro cliente: solta o cadastro e o prêmio do anterior. */
+  /** Outro telefone, outro cliente: solta o cadastro, o endereço salvo e o prêmio do anterior. */
   function changeCustomerPhone(value: string) {
     setCustomerPhone(formatPhoneInput(value));
+    forgetLookup();
+    if (customerLookup) {
+      setCustomerName('');
+      if (address.customerAddressId) setAddress(EMPTY_POS_ADDRESS);
+    }
     setCustomerId(undefined);
     setCustomerLookup(null);
     setLoyaltyRewardId(undefined);
@@ -1089,7 +1146,12 @@ export function PosWorkspace({
     setCustomerId(customer.id);
     setCustomerName(customer.name);
     setCustomerPhone(customer.phone);
+    setCustomerSearch('');
     setCustomerResults([]);
+    // Com um endereço só e nada digitado, ele já vem escolhido.
+    const [only, ...others] = customer.addresses;
+    const untouched = !address.street && !address.number && !address.neighborhood;
+    if (only && others.length === 0 && untouched) selectSavedAddress(only);
   }
 
   function selectSavedAddress(saved: PosCustomerLookup['addresses'][number]) {
@@ -1124,6 +1186,7 @@ export function PosWorkspace({
         orderNumber: order.orderNumber,
         publicToken: order.publicToken,
         notificationPending: order.notificationPending,
+        tableId: sent.content.input.diningTableId,
         printable: {
           ...sent.content.printable,
           orderNumber: order.orderNumber,
@@ -1179,7 +1242,7 @@ export function PosWorkspace({
           ? (initialData.tables.find((table) => table.id === tableId)?.label ?? null)
           : null,
       customerName: customerName.trim(),
-      customerPhone: customerPhone.trim(),
+      customerPhone: orderPhone.trim(),
       address:
         modality === 'DELIVERY'
           ? [
@@ -1212,10 +1275,16 @@ export function PosWorkspace({
       manualDiscount: manual,
       deliveryFee: quote?.quote.deliveryFee ?? 0,
       total,
-      paymentLabel:
-        availablePaymentMethods.find((method) => method.value === activePaymentMethod)?.label ?? '',
+      paymentLabel: atTable
+        ? 'Na conta da mesa'
+        : [
+            availablePaymentMethods.find((method) => method.value === activePaymentMethod)?.label,
+            modality === 'DELIVERY' && activePaymentMethod !== 'PIX' ? 'na entrega' : '',
+          ]
+            .filter(Boolean)
+            .join(' '),
       paidNow: activePaidNow,
-      changeFor: activePaymentMethod === 'CASH' ? (parseCurrencyToCents(changeFor) ?? null) : null,
+      changeFor: paysInCash ? (parseCurrencyToCents(changeFor) ?? null) : null,
       notes: orderNotes.trim(),
       terminalName:
         operations.terminals.find((terminal) => terminal.id === selectedTerminalId)?.name ?? null,
@@ -1343,8 +1412,8 @@ export function PosWorkspace({
           ...quoteIntent,
           paymentMethod: activePaymentMethod,
           paidNow: activePaidNow,
-          changeFor: activePaymentMethod === 'CASH' ? changeForCents : undefined,
-          saveCustomerData,
+          changeFor: paysInCash ? changeForCents : undefined,
+          saveCustomerData: savesCustomer,
         },
       });
       if (!savedDraft.success) {
@@ -1363,8 +1432,8 @@ export function PosWorkspace({
       diningTableId: modality === 'DINE_IN' ? tableId : undefined,
       customerId: orderCustomerId,
       customerName,
-      customerPhone,
-      deliveryAddress: modality === 'DELIVERY' ? address : undefined,
+      customerPhone: orderPhone,
+      deliveryAddress: modality === 'DELIVERY' ? deliveryAddress : undefined,
       items: stripCartMetadata(cart),
       couponCode: couponCode.trim() || undefined,
       manualDiscount,
@@ -1373,8 +1442,8 @@ export function PosWorkspace({
       notes: orderNotes,
       paymentMethod: activePaymentMethod,
       paidNow: activePaidNow,
-      changeFor: activePaymentMethod === 'CASH' ? changeForCents : undefined,
-      saveCustomerData,
+      changeFor: paysInCash ? changeForCents : undefined,
+      saveCustomerData: savesCustomer,
       posTerminalId: selectedTerminalId || undefined,
       draftId: finalDraft?.id,
       expectedDraftVersion: finalDraft?.version,
@@ -1406,6 +1475,9 @@ export function PosWorkspace({
       <PosSuccess
         success={success}
         store={initialData.store}
+        canOpenTableBill={
+          initialData.capabilities.canUseDiningRoom && initialData.capabilities.canConfirmPayment
+        }
         paper={paper}
         autoPrint={autoPrint}
         onPaperChange={(value) => {
@@ -1450,18 +1522,17 @@ export function PosWorkspace({
           reference: 'PDV',
         })
       : null;
-  const changeForUnreadable = activePaymentMethod === 'CASH' && isInvalidPosMoney(changeFor);
+  const changeForUnreadable = paysInCash && isInvalidPosMoney(changeFor);
   const cashChangeInvalid =
-    changeForUnreadable ||
-    (activePaymentMethod === 'CASH' && changeForCents != null && changeForCents < currentTotal);
+    changeForUnreadable || (paysInCash && changeForCents != null && changeForCents < currentTotal);
   const manualDiscountValueUnreadable =
-    showManualDiscount &&
+    initialData.capabilities.canApplyManualDiscount &&
     (manualDiscountMode === 'FIXED'
       ? isInvalidPosMoney(manualDiscountValue)
       : manualDiscountValue.trim() !== '' &&
         parsePercentageToBasisPoints(manualDiscountValue) === undefined);
   const manualDiscountNoteMissing =
-    showManualDiscount &&
+    initialData.capabilities.canApplyManualDiscount &&
     manualDiscountValue.trim() !== '' &&
     manualDiscountReason === 'OTHER' &&
     manualDiscountNote.trim().length < 3;
@@ -1489,8 +1560,47 @@ export function PosWorkspace({
   ) : null;
   const canChoosePaidNow =
     initialData.capabilities.canConfirmPayment &&
+    !atTable &&
     (modality !== 'DELIVERY' || activePaymentMethod === 'PIX');
 
+  const customerSummary = [customerName.trim(), atTable ? '' : customerPhone.trim()]
+    .filter(Boolean)
+    .join(' · ');
+  const adjustmentsSummary = [
+    couponCode ? `Cupom ${couponCode}` : '',
+    manualDiscount
+      ? manualDiscount.mode === 'FIXED'
+        ? `Desconto de ${formatCurrency(manualDiscount.value)}`
+        : `Desconto de ${(manualDiscount.value / 100).toLocaleString('pt-BR')}%`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const toggleRow = (row: NonNullable<typeof openRow>) =>
+    setOpenRow((current) => (current === row ? null : row));
+  const needsTable = atTable && !tableId;
+  const orderMenu = (
+    <PosMenu
+      capabilities={initialData.capabilities}
+      canHold={cart.length > 0 && operationState !== 'loading'}
+      canClear={cart.length > 0 || Boolean(customerName.trim() || customerPhone.trim())}
+      draftCount={drafts.length}
+      openTableCount={initialData.tables.filter((table) => table.session).length}
+      terminals={operations.terminals.filter((terminal) => terminal.isActive)}
+      terminalId={selectedTerminalId}
+      onTerminalChange={(id) => {
+        setSelectedTerminalId(id);
+        rememberPrintSetting('pedidolocal:pos-terminal', id);
+      }}
+      onHold={() => void holdOrder()}
+      onOpenDrafts={() => setDraftsOpen(true)}
+      onOpenRecents={() => setRecentsOpen(true)}
+      onOpenCash={() => setCashOpen(true)}
+      onOpenSettings={() => setSettingsOpen(true)}
+      onOpenShortcuts={() => setHelpOpen(true)}
+      onClear={() => setConfirmClear(true)}
+    />
+  );
   const headerActions = (
     <div className="hidden items-center gap-2 md:flex" inert={locked}>
       <Button variant="outline" className="min-h-11" onClick={() => setDraftsOpen(true)}>
@@ -1525,26 +1635,7 @@ export function PosWorkspace({
           {chrome.fullScreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
         </Button>
       ) : null}
-      <PosMenu
-        capabilities={initialData.capabilities}
-        canHold={cart.length > 0 && operationState !== 'loading'}
-        canClear={cart.length > 0 || Boolean(customerName.trim() || customerPhone.trim())}
-        draftCount={drafts.length}
-        openTableCount={initialData.tables.filter((table) => table.session).length}
-        terminals={operations.terminals.filter((terminal) => terminal.isActive)}
-        terminalId={selectedTerminalId}
-        onTerminalChange={(id) => {
-          setSelectedTerminalId(id);
-          rememberPrintSetting('pedidolocal:pos-terminal', id);
-        }}
-        onHold={() => void holdOrder()}
-        onOpenDrafts={() => setDraftsOpen(true)}
-        onOpenRecents={() => setRecentsOpen(true)}
-        onOpenCash={() => setCashOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenShortcuts={() => setHelpOpen(true)}
-        onClear={() => setConfirmClear(true)}
-      />
+      {orderMenu}
     </div>
   );
 
@@ -1631,34 +1722,43 @@ export function PosWorkspace({
           cartOpen ? 'fixed inset-0 z-40 flex h-dvh flex-col' : 'hidden',
         )}
       >
+        <div className="border-border flex min-h-14 items-center gap-1 border-b px-1 md:hidden">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-11 shrink-0"
+            aria-label="Voltar aos produtos"
+            onClick={() => setCartOpen(false)}
+          >
+            <ArrowLeft aria-hidden="true" />
+          </Button>
+          <h2
+            className="min-w-0 flex-1 truncate text-lg font-bold focus:outline-none"
+            ref={cartHeadingRef}
+            tabIndex={-1}
+          >
+            Pedido · {countLabel(cartUnits, 'item', 'itens')}
+          </h2>
+          <Button
+            variant="ghost"
+            className="text-brand-700 min-h-11"
+            disabled={cartIsEmpty || operationState === 'loading'}
+            onClick={() => void holdOrder()}
+          >
+            Guardar
+          </Button>
+          {/* No computador e no tablet, o menu já está no topo do painel. */}
+          {cartOpen ? orderMenu : null}
+        </div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 xl:p-5">
-          <div className="flex min-h-11 items-center justify-between gap-2">
-            <h2
-              className="flex items-center gap-2 text-lg font-bold focus:outline-none"
-              ref={cartHeadingRef}
-              tabIndex={-1}
-            >
-              <ShoppingBag className="h-5 w-5" aria-hidden="true" /> Pedido
-            </h2>
-            <div className="flex items-center gap-1">
-              <span className="text-text-secondary text-sm">
-                {countLabel(cartUnits, 'item', 'itens')}
-              </span>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-11 md:hidden"
-                aria-label="Fechar pedido e voltar aos produtos"
-                onClick={() => setCartOpen(false)}
-              >
-                <X aria-hidden="true" />
-              </Button>
-            </div>
-          </div>
-          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Tipo do pedido">
+          <div
+            className="bg-surface-tertiary grid grid-cols-3 gap-1 rounded-2xl p-1"
+            role="radiogroup"
+            aria-label="Tipo do pedido"
+          >
             {[
-              { value: 'PICKUP' as const, label: 'Retirada', icon: PackageOpen },
-              { value: 'DELIVERY' as const, label: 'Entrega', icon: Truck },
+              { value: 'PICKUP' as const, label: 'Retirada', icon: ShoppingBag },
+              { value: 'DELIVERY' as const, label: 'Entrega', icon: Bike },
               { value: 'DINE_IN' as const, label: 'Mesa', icon: Utensils },
             ].map((item) => (
               <button
@@ -1669,37 +1769,28 @@ export function PosWorkspace({
                 disabled={!modalityEnabled(item.value)}
                 onClick={() => chooseModality(item.value)}
                 className={cn(
-                  'border-border-strong bg-surface text-text-primary focus-visible:ring-brand-600 flex min-h-12 items-center justify-center gap-1.5 rounded-xl border px-2 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45',
-                  modality === item.value && 'border-garrafa-900! bg-garrafa-900 text-white',
+                  'text-text-primary focus-visible:ring-brand-600 flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-1 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45',
+                  modality === item.value && 'bg-garrafa-900 text-white',
                 )}
               >
-                <item.icon className="h-4 w-4" aria-hidden="true" />
+                <item.icon className="size-4 shrink-0" aria-hidden="true" />
                 {item.label}
               </button>
             ))}
           </div>
-          <PosOrderLines
-            cart={cart}
-            initialData={initialData}
-            quote={quotedIntentKey === pricingKey ? quote?.quote : undefined}
-            onEdit={editLine}
-            setCart={setCart}
-          />
           {modality === 'DELIVERY' ? (
             <PosDeliveryForm
               canLookupCustomer={initialData.capabilities.canLookupCustomer}
               customerSearch={customerSearch}
-              setCustomerSearch={setCustomerSearch}
+              onSearch={(value) => {
+                forgetLookup();
+                setCustomerSearch(value);
+              }}
               customerResults={customerResults}
-              setCustomerResults={setCustomerResults}
               lookupState={lookupState}
-              setLookupState={setLookupState}
               lookupError={lookupError}
-              lookupCustomer={lookupCustomer}
               selectCustomer={selectCustomer}
               customerLookup={customerLookup}
-              setCustomerLookup={setCustomerLookup}
-              setCustomerId={setCustomerId}
               busy={operationState === 'loading'}
               openOrder={openOrder}
               selectSavedAddress={selectSavedAddress}
@@ -1707,109 +1798,131 @@ export function PosWorkspace({
               setCustomerName={setCustomerName}
               customerPhone={customerPhone}
               changeCustomerPhone={changeCustomerPhone}
+              phoneComplete={phoneComplete}
               phoneIncomplete={phoneIncomplete}
               deliveryFeeMode={deliveryFeeMode}
+              deliveryFee={quoteIsCurrent && quote ? quote.quote.deliveryFee : null}
               deliveryZones={initialData.deliveryZones}
+              storeCity={storeCity}
+              storeState={storeState}
               address={address}
               setAddress={setAddress}
               postalCodeIncomplete={postalCodeIncomplete}
               saveCustomerData={saveCustomerData}
               setSaveCustomerData={setSaveCustomerData}
-              loyaltyCard={loyaltyCard}
             />
-          ) : modality === 'DINE_IN' ? (
-            <PosTableForm
+          ) : atTable ? (
+            <PosTablePicker
               tables={initialData.tables}
               tableId={tableId}
-              setTableId={setTableId}
-              customerName={customerName}
-              setCustomerName={setCustomerName}
+              onSelect={setTableId}
+              open={tablesOpen}
+              onOpenChange={setTablesOpen}
             />
-          ) : (
-            <PosCustomerForm
-              customerName={customerName}
-              setCustomerName={setCustomerName}
-              customerPhone={customerPhone}
-              changeCustomerPhone={changeCustomerPhone}
-              phoneIncomplete={phoneIncomplete}
-              loyaltyCard={loyaltyCard}
-            />
-          )}
-          {cart.length > 0 ? (
-            <div className="mt-5 space-y-4">
-              <PosAdjustments
-                couponCode={couponCode}
-                setCouponCode={setCouponCode}
-                couponInput={couponInput}
-                setCouponInput={setCouponInput}
-                applyCoupon={applyCoupon}
-                canApplyManualDiscount={initialData.capabilities.canApplyManualDiscount}
-                showManualDiscount={showManualDiscount}
-                setShowManualDiscount={setShowManualDiscount}
-                manualDiscountMode={manualDiscountMode}
-                setManualDiscountMode={setManualDiscountMode}
-                manualDiscountValue={manualDiscountValue}
-                setManualDiscountValue={setManualDiscountValue}
-                manualDiscountValueUnreadable={manualDiscountValueUnreadable}
-                manualDiscountReason={manualDiscountReason}
-                setManualDiscountReason={setManualDiscountReason}
-                manualDiscountNote={manualDiscountNote}
-                setManualDiscountNote={setManualDiscountNote}
-                manualDiscountNoteMissing={manualDiscountNoteMissing}
-              />
-              <label className="block text-sm font-semibold">
-                Observação do pedido
-                <Textarea
-                  className="mt-1"
-                  maxLength={500}
-                  value={orderNotes}
-                  onChange={(event) => setOrderNotes(event.target.value)}
-                  placeholder="Ex.: embalar separado"
-                />
-              </label>
-
-              <PosPaymentFields
-                modality={modality}
-                availablePaymentMethods={availablePaymentMethods}
-                activePaymentMethod={activePaymentMethod}
-                setPaymentMethod={setPaymentMethod}
-                setPaidNow={setPaidNow}
-                unavailableMethodLabel={unavailableMethodLabel}
-                pixPayload={pixPayload}
-                pixKey={initialData.settings?.pixKey}
-                pixCopied={pixCopied}
-                copyPixPayload={copyPixPayload}
-                quoteReady={Boolean(quoteReady)}
-                currentTotal={currentTotal}
-                canConfirmPayment={initialData.capabilities.canConfirmPayment}
-                canChoosePaidNow={canChoosePaidNow}
-                activePaidNow={activePaidNow}
-                choosePaidNow={choosePaidNow}
-                changeFor={changeFor}
-                setChangeFor={setChangeFor}
-                changeForCents={changeForCents}
-                changeForUnreadable={changeForUnreadable}
-              />
-              <dl
-                className="border-border space-y-2 border-t pt-4 text-sm"
-                aria-busy={quoteUpdating}
+          ) : null}
+          <PosOrderLines
+            cart={cart}
+            initialData={initialData}
+            quote={quotedIntentKey === pricingKey ? quote?.quote : undefined}
+            onEdit={editLine}
+            setCart={setCart}
+          />
+          <div className="border-border rounded-2xl border empty:hidden">
+            {modality === 'DELIVERY' ? null : (
+              <PosFoldRow
+                icon={UserRound}
+                label="Cliente"
+                hint="Opcional"
+                summary={customerSummary}
+                problem={phoneIncomplete ? 'Telefone incompleto' : null}
+                open={openRow === 'customer'}
+                onToggle={() => toggleRow('customer')}
               >
-                {shownQuote ? (
+                <PosCustomerForm
+                  customerName={customerName}
+                  setCustomerName={setCustomerName}
+                  phone={
+                    atTable
+                      ? undefined
+                      : {
+                          value: customerPhone,
+                          incomplete: phoneIncomplete,
+                          onChange: changeCustomerPhone,
+                        }
+                  }
+                />
+              </PosFoldRow>
+            )}
+            {cartIsEmpty ? null : (
+              <>
+                <PosFoldRow
+                  icon={BadgePercent}
+                  label={
+                    initialData.capabilities.canApplyManualDiscount ? 'Cupom ou desconto' : 'Cupom'
+                  }
+                  summary={adjustmentsSummary}
+                  problem={manualDiscountInvalid ? 'Confira o desconto' : null}
+                  open={openRow === 'adjustments'}
+                  onToggle={() => toggleRow('adjustments')}
+                >
+                  <PosAdjustments
+                    couponCode={couponCode}
+                    couponInput={couponInput}
+                    setCouponInput={setCouponInput}
+                    applyCoupon={applyCoupon}
+                    removeCoupon={removeCoupon}
+                    canApplyManualDiscount={initialData.capabilities.canApplyManualDiscount}
+                    manualDiscountMode={manualDiscountMode}
+                    setManualDiscountMode={setManualDiscountMode}
+                    manualDiscountValue={manualDiscountValue}
+                    setManualDiscountValue={setManualDiscountValue}
+                    manualDiscountValueUnreadable={manualDiscountValueUnreadable}
+                    manualDiscountReason={manualDiscountReason}
+                    setManualDiscountReason={setManualDiscountReason}
+                    manualDiscountNote={manualDiscountNote}
+                    setManualDiscountNote={setManualDiscountNote}
+                    manualDiscountNoteMissing={manualDiscountNoteMissing}
+                  />
+                </PosFoldRow>
+                <PosFoldRow
+                  icon={NotebookPen}
+                  label="Observação"
+                  summary={orderNotes.trim()}
+                  open={openRow === 'notes'}
+                  onToggle={() => toggleRow('notes')}
+                >
+                  <Textarea
+                    aria-label="Observação do pedido"
+                    maxLength={500}
+                    value={orderNotes}
+                    onChange={(event) => setOrderNotes(event.target.value)}
+                    placeholder="Ex.: embalar separado"
+                  />
+                </PosFoldRow>
+              </>
+            )}
+          </div>
+          {/* Fora da linha recolhida: o prêmio do cliente não pode passar despercebido. */}
+          {loyaltyCard}
+          {cart.length > 0 ? (
+            <div className="space-y-4">
+              <dl className="space-y-2 text-sm empty:hidden" aria-busy={quoteUpdating}>
+                {shownQuote && (modality === 'DELIVERY' || shownQuote.discount > 0) ? (
                   <div className="flex justify-between">
                     <dt>Subtotal</dt>
-                    <dd className="font-mono">{formatCurrency(shownQuote.subtotal)}</dd>
+                    <dd>{formatCurrency(shownQuote.subtotal)}</dd>
                   </div>
                 ) : null}
                 {promotionsDiscount > 0 ? (
                   <div className="text-success flex justify-between">
                     <dt>Promoções e cupom</dt>
-                    <dd className="font-mono">-{formatCurrency(promotionsDiscount)}</dd>
+                    <dd>-{formatCurrency(promotionsDiscount)}</dd>
                   </div>
                 ) : null}
                 {(shownQuote?.loyaltyDiscount ?? 0) > 0 ? (
                   <div className="text-success flex justify-between gap-3">
                     <dt>Prêmio da fidelidade</dt>
-                    <dd className="font-mono whitespace-nowrap">
+                    <dd className="whitespace-nowrap">
                       -{formatCurrency(shownQuote!.loyaltyDiscount ?? 0)}
                     </dd>
                   </div>
@@ -1817,17 +1930,15 @@ export function PosWorkspace({
                 {(shownQuote?.manualDiscount ?? 0) > 0 ? (
                   <div className="text-success flex justify-between">
                     <dt>Desconto manual</dt>
-                    <dd className="font-mono">
-                      -{formatCurrency(shownQuote!.manualDiscount ?? 0)}
-                    </dd>
+                    <dd>-{formatCurrency(shownQuote!.manualDiscount ?? 0)}</dd>
                   </div>
                 ) : null}
                 {modality === 'DELIVERY' ? (
                   <div className="flex justify-between">
                     <dt>Entrega</dt>
-                    <dd className="font-mono">
-                      {shownQuote
-                        ? formatCurrency(shownQuote.deliveryFee)
+                    <dd>
+                      {quoteIsCurrent && quote
+                        ? formatCurrency(quote.quote.deliveryFee)
                         : quoteUpdating
                           ? 'Atualizando'
                           : 'A calcular'}
@@ -1835,6 +1946,38 @@ export function PosWorkspace({
                   </div>
                 ) : null}
               </dl>
+              {!atTable ? (
+                <PosPaymentFields
+                  modality={modality}
+                  availablePaymentMethods={availablePaymentMethods}
+                  activePaymentMethod={activePaymentMethod}
+                  setPaymentMethod={setPaymentMethod}
+                  setPaidNow={setPaidNow}
+                  unavailableMethodLabel={unavailableMethodLabel}
+                  pixPayload={pixPayload}
+                  pixKey={initialData.settings?.pixKey}
+                  pixCopied={pixCopied}
+                  copyPixPayload={copyPixPayload}
+                  quoteReady={Boolean(quoteReady)}
+                  quoteUpdating={quoteUpdating}
+                  currentTotal={currentTotal}
+                  canConfirmPayment={initialData.capabilities.canConfirmPayment}
+                  canChoosePaidNow={canChoosePaidNow}
+                  activePaidNow={activePaidNow}
+                  choosePaidNow={choosePaidNow}
+                  changeFor={changeFor}
+                  setChangeFor={setChangeFor}
+                  changeForCents={changeForCents}
+                  changeForUnreadable={changeForUnreadable}
+                />
+              ) : availablePaymentMethods.length === 0 ? (
+                <p
+                  role="alert"
+                  className="bg-warning-light text-warning rounded-xl p-3 text-sm font-semibold"
+                >
+                  A loja não tem forma de pagamento para mesas. Ligue uma em Minha loja, Pagamentos.
+                </p>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -1882,8 +2025,14 @@ export function PosWorkspace({
               </div>
             ) : null}
 
+            {missingDelivery.length > 0 ? (
+              <p className="text-text-secondary text-sm">
+                Falta preencher: {LIST.format(missingDelivery)}.
+              </p>
+            ) : null}
+
             <dl>
-              <div className="flex items-baseline justify-between text-lg font-bold">
+              <div className="flex items-baseline justify-between gap-3 text-lg font-bold">
                 <dt>
                   {shownQuote || quoteUpdating ? 'Total' : 'Soma dos itens'}
                   {quoteUpdating ? (
@@ -1892,8 +2041,14 @@ export function PosWorkspace({
                     </span>
                   ) : null}
                 </dt>
-                <dd className="text-brand-700 font-mono text-xl">{formatCurrency(displayTotal)}</dd>
+                <dd className="text-2xl whitespace-nowrap">{formatCurrency(displayTotal)}</dd>
               </div>
+              {modality === 'DELIVERY' && quoteIsCurrent && quote ? (
+                <div className="text-text-secondary text-sm">
+                  <dt className="sr-only">Inclui</dt>
+                  <dd>Com entrega de {formatCurrency(quote.quote.deliveryFee)}</dd>
+                </div>
+              ) : null}
             </dl>
             <span className="sr-only" aria-live="polite">
               {quoteState === 'loading'
@@ -1902,15 +2057,27 @@ export function PosWorkspace({
                   ? `Total atualizado: ${formatCurrency(currentTotal)}.`
                   : ''}
             </span>
+            {/* Sem a mesa, o botão principal leva à escolha em vez de ficar parado. */}
             <Button
-              className="w-full"
+              className="min-h-12 w-full"
               size="lg"
-              disabled={finalizeBlocked}
+              disabled={needsTable ? initialData.tables.length === 0 : finalizeBlocked}
               data-pos-finalize=""
-              onClick={finalizeOrder}
+              onClick={needsTable ? () => setTablesOpen(true) : finalizeOrder}
             >
-              {submitState === 'loading' ? <Loader2 className="animate-spin" /> : <Check />}{' '}
-              {submitState === 'loading' ? 'Finalizando…' : 'Finalizar pedido'}
+              {submitState === 'loading' ? (
+                <>
+                  <Loader2 className="animate-spin" aria-hidden="true" />{' '}
+                  {atTable ? 'Enviando…' : 'Finalizando…'}
+                </>
+              ) : needsTable ? (
+                'Escolher a mesa'
+              ) : (
+                <>
+                  <Check aria-hidden="true" />{' '}
+                  {atTable ? 'Enviar para a cozinha' : 'Finalizar pedido'}
+                </>
+              )}
             </Button>
           </div>
         ) : null}

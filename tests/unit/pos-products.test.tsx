@@ -158,7 +158,7 @@ describe('produtos', () => {
     fireEvent.click(card('Batata'));
     fireEvent.click(card('Batata'));
     expect(card('Batata')).toHaveTextContent('2 no pedido');
-    expect(order().getByText('2 itens')).toBeVisible();
+    expect(order().getByText('Pedido · 2 itens')).toBeVisible();
   });
 
   it('item em falta aparece como "Acabou hoje" e não entra', async () => {
@@ -176,7 +176,7 @@ describe('produtos', () => {
     expect(names()).toEqual(['Batata Frita']);
     fireEvent.change(search(), { target: { value: 'coca' } });
     fireEvent.keyDown(search(), { key: 'Enter' });
-    expect(order().getByText('1× Coca-Cola')).toBeVisible();
+    expect(order().getByRole('img', { name: '1 de Coca-Cola' })).toBeVisible();
     expect(search()).toHaveValue('');
   });
 });
@@ -241,7 +241,7 @@ describe('menu e teclado', () => {
     fireEvent.click(card('Batata'));
     await menu('Limpar pedido');
     fireEvent.click(await screen.findByRole('button', { name: 'Manter pedido' }));
-    expect(order().getByText('1× Batata Frita')).toBeVisible();
+    expect(order().getByRole('img', { name: '1 de Batata Frita' })).toBeVisible();
     await menu('Limpar pedido');
     const confirm = within(await screen.findByRole('dialog', { name: 'Limpar o pedido?' }));
     fireEvent.click(confirm.getByRole('button', { name: 'Limpar pedido' }));
@@ -257,6 +257,7 @@ describe('menu e teclado', () => {
     await waitFor(() => expect(finalize()).toBeEnabled());
     const idle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
+    fireEvent.click(order().getByRole('button', { name: /^Cliente/ }));
     fireEvent.keyDown(order().getByLabelText('Nome'), { key: 'Enter', ctrlKey: true });
     await idle();
     expect(mocks.create).not.toHaveBeenCalled();

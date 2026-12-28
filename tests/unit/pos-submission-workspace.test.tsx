@@ -121,6 +121,8 @@ const add = (name = 'X-Bacon') => {
     .find((button) => button.textContent?.includes('R$'));
   fireEvent.click(card!);
 };
+/** Na retirada, o cliente fica recolhido. */
+const openCustomer = () => fireEvent.click(screen.getByRole('button', { name: /^Cliente/ }));
 async function readyToFinalize() {
   await open();
   add();
@@ -431,6 +433,7 @@ describe('sair da conta', () => {
     lookup.mockImplementation(offline);
     await open();
     add();
+    openCustomer();
     fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Carla Souza' } });
     await waitFor(() => expect(finalize()).toBeEnabled());
     fireEvent.click(finalize());
@@ -475,6 +478,7 @@ describe('Retomar e Repetir com um pedido aberto', () => {
     );
   async function askToRepeat() {
     await readyToFinalize();
+    openCustomer();
     fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Carla' } });
     fireEvent.click(screen.getByRole('button', { name: 'Últimos' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Repetir pedido' }));
@@ -494,6 +498,7 @@ describe('Retomar e Repetir com um pedido aberto', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Substituir o pedido atual' }));
     await waitFor(() => expect(items()).toEqual(['c']));
     expect(mocks.save).not.toHaveBeenCalled();
+    openCustomer();
     expect(screen.getByLabelText('Nome')).toHaveValue('');
   });
 

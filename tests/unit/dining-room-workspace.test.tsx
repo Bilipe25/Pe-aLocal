@@ -122,6 +122,31 @@ const snapshot: DiningRoomSnapshotDto = {
 };
 
 describe('visão operacional do salão', () => {
+  it.each([
+    ['table-02', 'session-02'],
+    ['table-08', null],
+    ['de-outra-loja', null],
+  ])('chegando pelo PDV com a mesa %s, abre só a conta que existe', async (tableId, sessionId) => {
+    mocks.detail.mockReset().mockImplementation(() => new Promise(() => undefined));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DiningRoomWorkspace
+          storeId="store-a"
+          authorizationScope="user:ATTENDANT"
+          initialSnapshot={snapshot}
+          initialTableId={tableId}
+        />
+      </QueryClientProvider>,
+    );
+    if (sessionId) {
+      expect(await screen.findByRole('dialog')).toBeVisible();
+      await waitFor(() => expect(JSON.stringify(mocks.detail.mock.calls)).toContain(sessionId));
+    } else {
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(mocks.detail).not.toHaveBeenCalled();
+    }
+  });
+
   it('prioriza atenção, mantém mesas abertas e reduz mesas livres a uma lista', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(

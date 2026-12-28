@@ -583,7 +583,7 @@ export async function getPosWorkspace() {
     getPosOperationalOverview(context),
     getDb().store.findFirst({
       where: { id: context.store.id, tenantId: context.session.tenantId },
-      select: { address: { select: { city: true } } },
+      select: { address: { select: { city: true, state: true } } },
     }),
     hasTenantPermission(context.session, Permission.REGISTER_CASH_MOVEMENT)
       ? isDayClosingEnabled({ tenantId: context.session.tenantId, storeId: context.store.id })
@@ -605,6 +605,7 @@ export async function getPosWorkspace() {
       name: context.store.name,
       slug: context.store.slug,
       city: storeAddress?.address?.city ?? null,
+      state: storeAddress?.address?.state ?? null,
     },
     capabilities: {
       canLookupCustomer: hasTenantPermission(context.session, Permission.VIEW_CUSTOMER_CONTACT),

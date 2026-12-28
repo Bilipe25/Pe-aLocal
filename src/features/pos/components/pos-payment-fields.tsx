@@ -22,6 +22,7 @@ export function PosPaymentFields({
   pixCopied,
   copyPixPayload,
   quoteReady,
+  quoteUpdating,
   currentTotal,
   canConfirmPayment,
   canChoosePaidNow,
@@ -43,6 +44,8 @@ export function PosPaymentFields({
   pixCopied: boolean;
   copyPixPayload: () => Promise<void>;
   quoteReady: boolean;
+  /** Com o total mudando, o troco espera para não mostrar um valor errado. */
+  quoteUpdating: boolean;
   currentTotal: number;
   canConfirmPayment: boolean;
   canChoosePaidNow: boolean;
@@ -57,12 +60,13 @@ export function PosPaymentFields({
     <>
       <fieldset>
         <legend className="font-bold">Pagamento</legend>
-        <div className="mt-2 grid gap-2">
+        <div className={cn('mt-2 grid gap-2', modality === 'DELIVERY' && 'grid-cols-3')}>
           {availablePaymentMethods.map((method) => (
             <label
               key={method.value}
               className={cn(
                 'border-border flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-3 text-sm font-semibold',
+                modality === 'DELIVERY' && 'gap-1.5 px-2',
                 activePaymentMethod === method.value && 'border-garrafa-900! bg-garrafa-50',
               )}
             >
@@ -76,7 +80,7 @@ export function PosPaymentFields({
                     setPaidNow(null);
                   }
                 }}
-                className="accent-garrafa-900 h-4 w-4"
+                className="accent-garrafa-900 h-4 w-4 shrink-0"
               />
               {method.label}
             </label>
@@ -182,19 +186,19 @@ export function PosPaymentFields({
       )}
       {activePaymentMethod === 'CASH' ? (
         <label className="block text-sm font-semibold">
-          Valor recebido (R$)
+          {modality === 'DELIVERY' ? 'Precisa de troco para quanto?' : 'Valor recebido (R$)'}
           <Input
             className="mt-1"
             inputMode="decimal"
             value={changeFor}
             onChange={(event) => setChangeFor(event.target.value)}
-            placeholder="Ex.: 100,00"
+            placeholder={modality === 'DELIVERY' ? 'Vazio se não precisar' : 'Ex.: 100,00'}
           />
           {changeForUnreadable ? (
             <span className="text-error mt-1 block text-xs">
               Valor inválido. Digite assim: 100,00
             </span>
-          ) : changeForCents != null ? (
+          ) : changeForCents != null && !quoteUpdating ? (
             <span
               className={cn(
                 'mt-1 block text-xs',
@@ -203,7 +207,7 @@ export function PosPaymentFields({
             >
               {changeForCents < currentTotal
                 ? `Valor menor que o total (${formatCurrency(currentTotal)}).`
-                : `Troco: ${formatCurrency(changeForCents - currentTotal)}`}
+                : `${modality === 'DELIVERY' ? 'Levar de troco' : 'Troco'}: ${formatCurrency(changeForCents - currentTotal)}`}
             </span>
           ) : null}
         </label>

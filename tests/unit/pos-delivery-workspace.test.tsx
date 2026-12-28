@@ -172,7 +172,7 @@ describe('textos do PDV', () => {
     let answer: (value: unknown) => void = () => undefined;
     quote.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     fireEvent.change(screen.getByLabelText('Região de entrega'), { target: { value: PRAIA } });
-    expect(await screen.findByText('Atualizando')).toBeVisible();
+    expect((await screen.findAllByText('Atualizando'))[0]).toBeVisible();
     expect(finalize()).toBeDisabled();
     await waitFor(() => expect(quote).toHaveBeenCalledTimes(2));
     answer(quoted());

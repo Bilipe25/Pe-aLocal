@@ -1,54 +1,46 @@
 'use client';
 
-import type { ReactNode } from 'react';
-
 import { Input } from '@/components/ui/input';
 
-/** Cliente da retirada, opcional. */
+/** Cliente da retirada (nome e telefone) ou da mesa (só nome). Sempre opcional. */
 export function PosCustomerForm({
   customerName,
   setCustomerName,
-  customerPhone,
-  changeCustomerPhone,
-  phoneIncomplete,
-  loyaltyCard,
+  phone,
 }: {
   customerName: string;
   setCustomerName: (value: string) => void;
-  customerPhone: string;
-  changeCustomerPhone: (value: string) => void;
-  phoneIncomplete: boolean;
-  loyaltyCard: ReactNode;
+  phone?: { value: string; incomplete: boolean; onChange: (value: string) => void };
 }) {
   return (
-    <section className="border-border bg-surface rounded-2xl border p-4">
-      <h2 className="font-bold">Cliente (opcional)</h2>
-      <div className="mt-3 grid grid-cols-2 gap-3">
-        <label className="text-sm font-semibold">
-          Nome
-          <Input
-            className="mt-1"
-            value={customerName}
-            onChange={(event) => setCustomerName(event.target.value)}
-          />
-        </label>
-        <label className="text-sm font-semibold">
+    <div className="space-y-3">
+      <label className="block text-sm font-semibold">
+        Nome
+        <Input
+          className="mt-1 h-11"
+          autoComplete="off"
+          maxLength={100}
+          value={customerName}
+          onChange={(event) => setCustomerName(event.target.value)}
+        />
+      </label>
+      {phone ? (
+        <label className="block text-sm font-semibold">
           Telefone
           <Input
-            className="mt-1"
+            className="mt-1 h-11"
             inputMode="tel"
             autoComplete="off"
-            value={customerPhone}
-            aria-invalid={phoneIncomplete || undefined}
-            onChange={(event) => changeCustomerPhone(event.target.value)}
+            value={phone.value}
+            aria-invalid={phone.incomplete || undefined}
+            onChange={(event) => phone.onChange(event.target.value)}
             placeholder="Com DDD"
           />
-          {phoneIncomplete ? (
+          {phone.incomplete ? (
             <span className="text-error mt-1 block text-xs font-normal">Telefone incompleto.</span>
           ) : null}
         </label>
-      </div>
-      {loyaltyCard}
-    </section>
+      ) : null}
+    </div>
   );
 }

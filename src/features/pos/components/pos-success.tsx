@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, ChefHat, CirclePlus, MessageCircle, Printer } from 'lucide-react';
+import { Check, ChefHat, CirclePlus, MessageCircle, Printer, ReceiptText } from 'lucide-react';
 import Link from 'next/link';
 
 import { Button } from '@/components/ui/button';
@@ -16,12 +16,14 @@ export interface PosSentOrder {
   publicToken: string;
   orderId: string;
   notificationPending: boolean;
+  tableId?: string;
   printable: PosPrintableOrder;
 }
 
 export function PosSuccess({
   success,
   store,
+  canOpenTableBill,
   paper,
   autoPrint,
   onPaperChange,
@@ -32,6 +34,7 @@ export function PosSuccess({
 }: {
   success: PosSentOrder;
   store: Workspace['store'];
+  canOpenTableBill: boolean;
   paper: PaperWidth;
   autoPrint: PosAutoPrint;
   onPaperChange: (value: PaperWidth) => void;
@@ -72,7 +75,8 @@ export function PosSuccess({
           </div>
         ) : !receipt.paidNow ? (
           <p className="text-text-primary mt-3 font-semibold">
-            A receber: {formatCurrency(receipt.total)} · {receipt.paymentLabel}
+            {success.tableId ? `${receipt.tableLabel}: ` : 'A receber: '}
+            {formatCurrency(receipt.total)} · {receipt.paymentLabel}
           </p>
         ) : null}
         {success.notificationPending ? (
@@ -88,11 +92,18 @@ export function PosSuccess({
             Já está confirmado e entrou na fila da cozinha.
           </p>
         )}
-        <div className="mt-6 grid gap-3 sm:grid-cols-2">
+        <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Button size="lg" autoFocus onClick={onNext}>
             <CirclePlus aria-hidden="true" /> Novo pedido
             <kbd className="ml-1 rounded border border-white/40 px-1 text-xs">N</kbd>
           </Button>
+          {success.tableId && canOpenTableBill ? (
+            <Button asChild size="lg" variant="outline">
+              <Link href={`/dashboard/dining-room?mesa=${success.tableId}`}>
+                <ReceiptText aria-hidden="true" /> Abrir conta da mesa
+              </Link>
+            </Button>
+          ) : null}
           <Button asChild size="lg" variant="outline">
             <Link href={`/dashboard/orders?open=${success.orderId}`}>Ver na Central</Link>
           </Button>
@@ -103,7 +114,12 @@ export function PosSuccess({
             <ChefHat aria-hidden="true" /> Imprimir comanda
           </Button>
           {whatsappUrl ? (
-            <Button asChild size="lg" variant="outline" className="sm:col-span-2">
+            <Button
+              asChild
+              size="lg"
+              variant="outline"
+              className="h-auto min-h-12 py-2 whitespace-normal sm:col-span-2"
+            >
               <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
                 <MessageCircle aria-hidden="true" /> Enviar acompanhamento por WhatsApp
               </a>
