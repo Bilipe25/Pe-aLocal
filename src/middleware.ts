@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { updateSession } from '@/lib/supabase/proxy';
 import {
   buildContentSecurityPolicy,
+  buildPermissionsPolicy,
   isHttpsRequest,
   STRICT_TRANSPORT_SECURITY,
 } from '@/lib/security/headers';
@@ -74,6 +75,7 @@ export async function middleware(request: NextRequest) {
 
   let response: NextResponse;
   let isAuthenticated = false;
+  let isStorefrontDomain = false;
 
   // Só consulta o Supabase nas áreas da equipe e com cookie de login. O cardápio
   // público e visitantes anônimos seguem direto, sem ida extra ao Supabase.
@@ -86,6 +88,7 @@ export async function middleware(request: NextRequest) {
   } else {
     // Domínio próprio da loja: mostra a vitrine dela sem mudar a URL do cliente.
     const rewriteUrl = await customDomainRewrite(request).catch(() => null);
+    isStorefrontDomain = rewriteUrl !== null;
     response = rewriteUrl
       ? NextResponse.rewrite(rewriteUrl, { request })
       : NextResponse.next({ request });
@@ -144,9 +147,10 @@ export async function middleware(request: NextRequest) {
     isPublicOrderTracking ? 'no-referrer' : 'strict-origin-when-cross-origin',
   );
   response.headers.set('X-DNS-Prefetch-Control', 'on');
-  // Microfone só no painel (ditado do assistente de IA), e só para o próprio site.
-  const microphone = pathname.startsWith('/dashboard') ? '(self)' : '()';
-  response.headers.set('Permissions-Policy', `camera=(), microphone=${microphone}, geolocation=()`);
+  response.headers.set(
+    'Permissions-Policy',
+    buildPermissionsPolicy({ pathname, isStorefrontDomain }),
+  );
 
   return response;
 }

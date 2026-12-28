@@ -75,7 +75,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:generate
-      - run: pnpm lint && pnpm typecheck && pnpm test && pnpm cf:build
+      - run: |
+          pnpm lint && pnpm typecheck && pnpm test
+          # As páginas prontas no build (robots, sitemap, /para) gravam o endereço do site.
+          # Sem isto, sairiam com localhost. Só o build recebe: os testes usam o padrão.
+          app_url="$(node tools/deploy-app-url.mjs "${{ inputs.environment }}")"
+          APP_URL="$app_url" pnpm cf:build
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
