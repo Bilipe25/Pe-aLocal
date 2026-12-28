@@ -1,5 +1,6 @@
 import { parseChangeForCents } from '@/lib/storefront/checkout-change';
 import type { ActionResult } from '@/server/errors';
+import type { CheckoutQuoteIssueDto } from '@/types/storefront';
 
 export const POS_NETWORK_ERROR_CODE = 'NETWORK_ERROR';
 export const POS_NETWORK_ERROR_MESSAGE =
@@ -19,6 +20,19 @@ export function parsePosMoneyToCents(value: string): number | undefined {
 /** Campo preenchido, mas com um valor que não dá para entender. */
 export function isInvalidPosMoney(value: string): boolean {
   return value.trim() !== '' && parsePosMoneyToCents(value) === undefined;
+}
+
+/** CEP digitado pela metade. Em branco não conta: nem toda loja precisa dele. */
+export function isIncompletePostalCode(value: string): boolean {
+  return value.trim() !== '' && value.replace(/\D/g, '').length !== 8;
+}
+
+/** Motivos que travam o pedido, sem os que já aparecem no próprio item. */
+export function posBlockingMessages(issues: CheckoutQuoteIssueDto[]): string[] {
+  const messages = issues
+    .filter((issue) => !(issue.code === 'OPTION_UNAVAILABLE' && issue.lineId))
+    .map((issue) => issue.message);
+  return [...new Set(messages)];
 }
 
 export function isPosNetworkError(result: ActionResult<unknown>): boolean {
