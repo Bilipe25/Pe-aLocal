@@ -78,6 +78,9 @@ export function PosAdjustments({
               variant="outline"
               className="min-h-11"
               disabled={!couponInput.trim()}
+              // Sair do campo já aplica e troca este botão por "Remover": sem segurar
+              // o foco, o mesmo toque aplicaria e removeria o cupom.
+              onMouseDown={(event) => event.preventDefault()}
               onClick={applyCoupon}
             >
               Aplicar

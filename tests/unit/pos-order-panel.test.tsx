@@ -210,6 +210,20 @@ describe('linhas recolhidas', () => {
     expect(main()).toBeDisabled();
   });
 
+  it('tocar em Aplicar mantém o cupom, sem removê-lo no mesmo toque', async () => {
+    await open();
+    add('Batata');
+    click(/^Cupom ou desconto/);
+    fill('Cupom', 'verao10');
+    const button = order().getByRole('button', { name: 'Aplicar' });
+    // O navegador só tira o foco do campo se o botão deixar.
+    if (fireEvent.mouseDown(button)) fireEvent.blur(order().getByLabelText('Cupom'));
+    fireEvent.click(button);
+
+    expect(order().getByLabelText('Cupom')).toHaveValue('VERAO10');
+    expect(order().getByRole('button', { name: 'Remover' })).toBeInTheDocument();
+  });
+
   it('trocar o tipo não apaga itens nem o que foi digitado', async () => {
     await open();
     add('Batata');
@@ -422,6 +436,10 @@ describe('receber na retirada', () => {
     expect(screen.getByText(/^Retirada · R\$\s10,00 em dinheiro$/)).toBeVisible();
     expect(screen.getByText('Devolva de troco')).toHaveTextContent(/R\$\s40,00/);
     expect(sent()).toMatchObject({ paymentMethod: 'CASH', paidNow: true, changeFor: 5000 });
+    expect(screen.getByRole('link', { name: 'Ver pedido' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^\/dashboard\/orders\?order=/),
+    );
     fireEvent.click(screen.getByRole('button', { name: /Novo pedido/ }));
     add('Coca');
     await waitFor(() => expect(main()).toBeEnabled());

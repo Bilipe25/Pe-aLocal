@@ -132,7 +132,7 @@ export function PosSuccess({
             </Button>
           ) : null}
           <Button asChild size="lg" variant="outline" className={canPrint ? '' : 'col-span-2'}>
-            <Link href={`/dashboard/orders?open=${success.orderId}`}>Ver pedido</Link>
+            <Link href={`/dashboard/orders?order=${success.orderId}`}>Ver pedido</Link>
           </Button>
         </div>
         {whatsappUrl ? (
