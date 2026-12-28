@@ -7,6 +7,8 @@
  * conexões de outros domínios, plugins e uso da página dentro de iframes.
  */
 
+import { isStaffSessionPath } from '@/lib/supabase/session-scope';
+
 const MERCADO_PAGO_AUTH_ORIGIN = 'https://auth.mercadopago.com';
 // SDK MercadoPago.js V2 (gera o Device ID), usado só no checkout com Pix automático.
 const MERCADO_PAGO_SECURITY_SCRIPT_ORIGINS = [
@@ -65,6 +67,36 @@ export function buildContentSecurityPolicy({ isDevelopment }: { isDevelopment: b
 
 /** Dois anos; sem `preload`, que é difícil de desfazer e afetaria domínios próprios das lojas. */
 export const STRICT_TRANSPORT_SECURITY = 'max-age=63072000; includeSubDomains';
+
+/**
+ * Páginas de onde a equipe chega ao painel sem recarregar o navegador. A permissão
+ * vale para o documento em que a pessoa entrou: liberar só `/dashboard` deixaria
+ * localização e microfone bloqueados logo depois do login.
+ */
+const STAFF_ENTRY_PREFIXES = ['/comecar', '/para'];
+
+/**
+ * Localização (taxa por distância) e microfone (ditado do assistente) só para o próprio
+ * site e só no caminho da equipe. O cardápio público continua sem acesso a nada.
+ */
+export function buildPermissionsPolicy({
+  pathname,
+  isStorefrontDomain,
+}: {
+  pathname: string;
+  /** Domínio próprio da loja: ali `/` é o cardápio, não o site de vendas. */
+  isStorefrontDomain: boolean;
+}) {
+  const isStaffPage =
+    !isStorefrontDomain &&
+    (pathname === '/' ||
+      isStaffSessionPath(pathname) ||
+      STAFF_ENTRY_PREFIXES.some(
+        (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+      ));
+  const allowed = isStaffPage ? '(self)' : '()';
+  return `camera=(), microphone=${allowed}, geolocation=${allowed}`;
+}
 
 export function isHttpsRequest(request: { nextUrl: URL; headers: Headers }) {
   const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
