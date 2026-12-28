@@ -150,7 +150,9 @@ export function AiAssistantLauncher({
             <AiMark className="size-5" aria-hidden="true" />
             <span
               className={
-                inHeader ? 'text-sm font-semibold' : 'hidden text-sm font-semibold xl:inline'
+                inHeader
+                  ? 'text-sm font-semibold max-[22rem]:hidden'
+                  : 'hidden text-sm font-semibold xl:inline'
               }
             >
               Perguntar à IA
@@ -158,7 +160,7 @@ export function AiAssistantLauncher({
             <kbd
               className={
                 inHeader
-                  ? 'bg-surface-tertiary text-text-secondary rounded-md px-1.5 py-0.5 font-sans text-xs font-semibold'
+                  ? 'bg-surface-tertiary text-text-secondary hidden rounded-md px-1.5 py-0.5 font-sans text-xs font-semibold xl:inline'
                   : 'hidden rounded bg-white/15 px-1.5 py-0.5 font-sans text-[0.6875rem] font-medium text-white/80 xl:inline'
               }
             >
