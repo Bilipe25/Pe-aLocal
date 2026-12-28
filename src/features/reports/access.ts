@@ -3,6 +3,7 @@ import 'server-only';
 import { AuthorizationError } from '@/server/errors';
 import { Permission } from '@/server/permissions';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
+import { getStoreSchedule } from '@/server/services/store-sales.service';
 import type { ReportsServiceContext } from '@/server/services/reports.service';
 
 export async function requireAdvancedReportsContext() {
@@ -11,9 +12,10 @@ export async function requireAdvancedReportsContext() {
     throw new AuthorizationError('Os relatórios avançados não estão habilitados para esta loja.');
   }
 
+  const scope = { tenantId: context.session.tenantId, storeId: context.store.id };
   const reportsContext: ReportsServiceContext = {
-    tenantId: context.session.tenantId,
-    storeId: context.store.id,
+    ...scope,
+    schedule: await getStoreSchedule(scope),
     timeZone: context.store.timeZone,
     operationalSlaEnabled: context.store.entitlement.operationalSlaEnabled,
   };

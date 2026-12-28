@@ -32,7 +32,7 @@ export interface StoreAlertInput {
     direction: 'UP' | 'DOWN' | 'NEW';
     changePercent: number | null;
   }>;
-  today: { operationalOrders: number; cancelledOrders: number; cancelledRatePercent: number };
+  today: { orderCount: number; cancelledOrders: number; cancelledRatePercent: number };
   /** Avaliações de 1 ou 2 estrelas dos últimos 7 dias. */
   lowReviews: number;
 }

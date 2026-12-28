@@ -10,7 +10,7 @@ const quiet: StoreAlertInput = {
   topProducts: [],
   unavailable: [],
   movements: [],
-  today: { operationalOrders: 10, cancelledOrders: 0, cancelledRatePercent: 0 },
+  today: { orderCount: 10, cancelledOrders: 0, cancelledRatePercent: 0 },
   lowReviews: 0,
 };
 
@@ -46,7 +46,7 @@ describe('alertas do dia', () => {
         { id: 'b', name: 'B', isSoldOut: true },
         { id: 'c', name: 'C', isSoldOut: true },
       ],
-      today: { operationalOrders: 10, cancelledOrders: 3, cancelledRatePercent: 30 },
+      today: { orderCount: 10, cancelledOrders: 3, cancelledRatePercent: 30 },
       lowReviews: 2,
       movements: [
         {
@@ -71,7 +71,7 @@ describe('alertas do dia', () => {
   it('ignora queda com pouca venda e cancelamento isolado', () => {
     const alerts = buildStoreAlerts({
       ...quiet,
-      today: { operationalOrders: 2, cancelledOrders: 1, cancelledRatePercent: 50 },
+      today: { orderCount: 2, cancelledOrders: 1, cancelledRatePercent: 50 },
       movements: [
         {
           productId: 'd',

@@ -27,9 +27,9 @@ export function AssistantToday({
         { label: 'Pedidos', value: String(metrics.orderCount) },
         ...(metrics.financialMetricsVisible
           ? [
-              { label: 'Total bruto', value: formatCurrency(metrics.grossSales ?? 0) },
+              { label: 'Vendas', value: formatCurrency(metrics.grossSales ?? 0) },
               {
-                label: 'Ticket bruto',
+                label: 'Média',
                 value: metrics.averageTicket === null ? '—' : formatCurrency(metrics.averageTicket),
               },
             ]

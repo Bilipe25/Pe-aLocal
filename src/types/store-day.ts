@@ -72,6 +72,8 @@ export interface StoreDaySummary {
 }
 
 export interface StoreDayView {
+  /** Quem vê não tem acesso às vendas: os totais vêm zerados do servidor. */
+  salesHidden?: true;
   summary: StoreDaySummary;
   /** TODAY: em curso. NEXT: hoje já fechou e as vendas novas entram aqui. PAST: esquecido. */
   kind: 'TODAY' | 'NEXT' | 'PAST';
@@ -95,6 +97,7 @@ export interface DayAdjustmentDto {
 }
 
 export interface ClosedDayDto {
+  salesHidden?: true;
   date: string;
   summary: StoreDaySummary;
   countedCents: number;

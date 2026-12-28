@@ -25,12 +25,8 @@ import {
 import { readProviderToolCalls, StreamToolCallCollector } from '@/server/ai/providers/response';
 import { toProviderMessages, toProviderTools } from '@/server/ai/types';
 
-function point(
-  localDate: string,
-  orderCount: number,
-  completedValueCents = orderCount * 4000,
-): DailyPoint {
-  return { localDate, orderCount, completedValueCents };
+function point(localDate: string, orderCount: number, salesCents = orderCount * 4000): DailyPoint {
+  return { localDate, orderCount, salesCents };
 }
 
 describe('previsão pela média do dia da semana', () => {

@@ -36,7 +36,7 @@ const DEFINITIONS: Record<
 > = {
   vendas_periodo: {
     description:
-      'Pedidos, vendas concluídas, ticket médio e cancelamentos de um período, comparado ao período anterior de mesmo tamanho.',
+      'Pedidos, vendas, falta receber, média por pedido e cancelamentos de um período, comparado aos mesmos dias da semana antes dele.',
     parameters: {
       type: 'object',
       properties: { inicio: dateField('Primeiro dia'), fim: dateField('Último dia') },

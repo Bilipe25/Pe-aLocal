@@ -11,7 +11,7 @@ export interface DailyPoint {
   /** AAAA-MM-DD no fuso da loja. */
   localDate: string;
   orderCount: number;
-  completedValueCents: number;
+  salesCents: number;
 }
 
 export interface WeekdayForecast {
@@ -65,7 +65,7 @@ export function weekdayForecast(
   for (let week = 1; week <= weeks; week += 1) {
     const date = addLocalDays(targetDate, -7 * week);
     if (date >= today || date < firstActive) continue;
-    samples.push(byDate.get(date) ?? { localDate: date, orderCount: 0, completedValueCents: 0 });
+    samples.push(byDate.get(date) ?? { localDate: date, orderCount: 0, salesCents: 0 });
   }
   if (samples.length < 2) return null;
   const sum = (pick: (point: DailyPoint) => number) =>
@@ -75,7 +75,7 @@ export function weekdayForecast(
     weekdayLabel: weekdayName(targetDate),
     samples: samples.length,
     averageOrders: Math.round((sum((point) => point.orderCount) / samples.length) * 10) / 10,
-    averageValueCents: Math.round(sum((point) => point.completedValueCents) / samples.length),
+    averageValueCents: Math.round(sum((point) => point.salesCents) / samples.length),
   };
 }
 
@@ -88,7 +88,7 @@ export function weekdayAverages(points: DailyPoint[], startDate: string, endDate
     const slot = totals[weekdayIndex(date)]!;
     slot.days += 1;
     slot.orders += point?.orderCount ?? 0;
-    slot.valueCents += point?.completedValueCents ?? 0;
+    slot.valueCents += point?.salesCents ?? 0;
   }
   return totals.map((slot, index) => ({
     weekday: WEEKDAYS[index]!,

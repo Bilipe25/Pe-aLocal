@@ -113,7 +113,7 @@ function stepsFor(view: StoreDayView, date?: string): Step[] {
   return steps;
 }
 
-/** Tela 1: quanto vendi, em que forma e o que falta para fechar. */
+/** Tela 1: quanto entrou, em que forma e o que falta para fechar. */
 export function ClosingOverview({
   storeId,
   initial,
@@ -175,54 +175,61 @@ export function ClosingOverview({
           ))
         : null}
 
-      <section
-        aria-label="Total vendido"
-        className="bg-garrafa-900 rounded-2xl px-4 py-4 text-white"
-      >
-        <p className="text-sm">Total vendido</p>
-        <p className="mt-0.5 text-4xl font-bold tracking-tight">
-          {formatCurrency(sales.totalCents)}
-        </p>
-        <p className="mt-1.5 text-sm">
-          {summary.orderCount
-            ? `${plural(summary.orderCount, 'pedido', 'pedidos')} · média de ${formatCurrency(summary.averageCents)}`
-            : 'Nenhuma venda confirmada até agora'}
-        </p>
-      </section>
+      {view.salesHidden ? null : (
+        <>
+          <section
+            aria-label="Total recebido"
+            className="bg-garrafa-900 rounded-2xl px-4 py-4 text-white"
+          >
+            <p className="text-sm">Total recebido</p>
+            <p className="mt-0.5 text-4xl font-bold tracking-tight">
+              {formatCurrency(sales.totalCents)}
+            </p>
+            <p className="mt-1.5 text-sm">
+              {summary.orderCount
+                ? `${plural(summary.orderCount, 'pedido', 'pedidos')} · média de ${formatCurrency(summary.averageCents)}`
+                : 'Nenhum pagamento confirmado até agora'}
+            </p>
+          </section>
 
-      <Card label="Formas de pagamento">
-        {FORMS.map(({ form, icon: Icon }) => {
-          const value = sales.forms[form];
-          const share = sales.totalCents > 0 ? Math.max(0, value / sales.totalCents) : 0;
-          return (
-            <div
-              key={form}
-              className="border-border flex items-center gap-4 border-b py-3.5 last:border-b-0"
-            >
-              <Icon className="text-text-secondary size-5 shrink-0" aria-hidden="true" />
-              <div className="min-w-0 flex-1">
-                <p className="flex items-baseline justify-between gap-3">
-                  <span>
-                    {FORM_LABEL[form]}{' '}
-                    <span className="text-text-secondary text-sm">· {receipts[form]}</span>
-                  </span>
-                  <span className="font-semibold">{formatCurrency(value)}</span>
-                </p>
+          <Card label="Formas de pagamento">
+            {FORMS.map(({ form, icon: Icon }) => {
+              const value = sales.forms[form];
+              const share = sales.totalCents > 0 ? Math.max(0, value / sales.totalCents) : 0;
+              return (
                 <div
-                  className="bg-surface-tertiary mt-2 h-1.5 overflow-hidden rounded-full"
-                  aria-hidden="true"
+                  key={form}
+                  className="border-border flex items-center gap-4 border-b py-3.5 last:border-b-0"
                 >
-                  <div
-                    className="bg-success h-full rounded-full"
-                    style={{ width: `${Math.min(100, share * 100)}%` }}
-                  />
+                  <Icon className="text-text-secondary size-5 shrink-0" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-baseline justify-between gap-3">
+                      <span>
+                        {FORM_LABEL[form]}{' '}
+                        <span className="text-text-secondary text-sm">· {receipts[form]}</span>
+                      </span>
+                      <span className="font-semibold">{formatCurrency(value)}</span>
+                    </p>
+                    <div
+                      className="bg-surface-tertiary mt-2 h-1.5 overflow-hidden rounded-full"
+                      aria-hidden="true"
+                    >
+                      <div
+                        className="bg-success h-full rounded-full"
+                        style={{ width: `${Math.min(100, share * 100)}%` }}
+                      />
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
-          );
-        })}
-      </Card>
-      <FeesNote deliveryCents={summary.deliveryFeeCents} serviceCents={summary.serviceFeeCents} />
+              );
+            })}
+          </Card>
+          <FeesNote
+            deliveryCents={summary.deliveryFeeCents}
+            serviceCents={summary.serviceFeeCents}
+          />
+        </>
+      )}
 
       {summary.openingCents === null ? (
         <OpeningFloat
@@ -298,7 +305,8 @@ export function ClosingOverview({
         {view.usesTables
           ? 'Conta o que foi pago neste dia, com a taxa de serviço das mesas.'
           : 'Conta o que foi pago neste dia.'}{' '}
-        Por isso pode ser diferente dos Relatórios. É um controle da loja, não um documento fiscal.
+        Por isso pode ser diferente das Vendas, que somam os pedidos feitos no dia. É um controle da
+        loja, não um documento fiscal.
       </p>
       <CashMovementSheet
         storeId={storeId}

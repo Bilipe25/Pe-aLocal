@@ -50,13 +50,11 @@ describe('histórico de pedidos', () => {
   });
 
   it('mostra a soma só para quem pode ver', () => {
-    const summary = { completed: 3, cancelled: 1, completedTotal: 13790 };
+    const summary = { completed: 3, cancelled: 1, salesTotal: 13790 };
     expect(historySummaryLine(summary).replace(/\s/g, ' ')).toBe(
-      '3 concluídos · R$ 137,90 · 1 cancelado',
+      '3 concluídos · 1 cancelado · Vendas do dia R$ 137,90',
     );
-    expect(historySummaryLine({ ...summary, completedTotal: null })).toBe(
-      '3 concluídos · 1 cancelado',
-    );
+    expect(historySummaryLine({ ...summary, salesTotal: null })).toBe('3 concluídos · 1 cancelado');
   });
 
   it('filtra por situação com a contagem do dia', () => {
@@ -64,7 +62,7 @@ describe('histórico de pedidos', () => {
     render(
       <OrderHistoryStatusFilter
         statuses={['CANCELLED']}
-        summary={{ completed: 3, cancelled: 1, completedTotal: null }}
+        summary={{ completed: 3, cancelled: 1, salesTotal: null }}
         onChange={onChange}
       />,
     );

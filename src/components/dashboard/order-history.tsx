@@ -43,12 +43,12 @@ export function historyDayLabel(localDate: string, today: string) {
   return `${prefix}, ${date.getUTCDate()} de ${month}${year}`;
 }
 
-/** "3 concluídos · R$ 137,90 · 1 cancelado". A soma é só dos concluídos. */
+/** "3 concluídos · 1 cancelado · Vendas do dia R$ 137,90". */
 export function historySummaryLine(summary: OrderHistorySummaryDTO) {
   return [
     `${summary.completed} ${summary.completed === 1 ? 'concluído' : 'concluídos'}`,
-    summary.completedTotal === null ? null : formatCurrency(summary.completedTotal),
     `${summary.cancelled} ${summary.cancelled === 1 ? 'cancelado' : 'cancelados'}`,
+    summary.salesTotal === null ? null : `Vendas do dia ${formatCurrency(summary.salesTotal)}`,
   ]
     .filter(Boolean)
     .join(' · ');

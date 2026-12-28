@@ -3,7 +3,7 @@ import 'server-only';
 import { notFound, redirect } from 'next/navigation';
 
 import { AuthorizationError, NotFoundError, TenantAccessError } from '@/server/errors';
-import { Permission } from '@/server/permissions';
+import { hasTenantPermission, Permission } from '@/server/permissions';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
 import { isDayClosingEnabled } from '@/server/services/store-day.service';
 
@@ -20,7 +20,8 @@ export async function requireClosingPage() {
   const { session, store } = context;
   const scope = { tenantId: session.tenantId, storeId: store.id };
   if (!(await isDayClosingEnabled(scope))) redirect('/dashboard');
-  return { scope, session, store };
+  const seesSales = hasTenantPermission(session, Permission.VIEW_BASIC_REPORTS);
+  return { scope, session, store, seesSales };
 }
 
 export const validDate = (value: unknown) =>

@@ -184,7 +184,7 @@ export function CashCount({
           title={open.length ? 'Fechar com pendências?' : 'Fechar o dia?'}
           description={[
             open.length ? `Ainda há ${open.join(', ')}. Isso fica anotado no resumo do dia.` : null,
-            `Vendido: ${formatCurrency(summary.sales.totalCents)}.`,
+            view.salesHidden ? null : `Recebido: ${formatCurrency(summary.sales.totalCents)}.`,
             countedCents === null ? null : `Contado: ${formatCurrency(countedCents)}.`,
             check ? `${checkLabel(check)}.` : null,
             'Depois de fechar, os números não mudam mais.',

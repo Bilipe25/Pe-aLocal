@@ -9,12 +9,13 @@ import {
   hasActivityToSummarize,
   type StoreFactsInput,
 } from '@/domain/ai/store-insights';
-import { getStoreLocalDate } from '@/lib/time/store-time';
+import { dailySummaryBase, type DailySummaryBase } from '@/domain/ai/daily-summary';
+import { businessDate } from '@/features/stores/next-business-day';
 import { CACHE_TAGS } from '@/server/cache';
 import { getDb } from '@/server/database/client';
-import * as reportsRepo from '@/server/repositories/reports.repository';
 import { getStoreReviewSummary } from '@/server/services/order-review.service';
 import { getPartialReports, type ReportsServiceContext } from '@/server/services/reports.service';
+import { getSalesByDay } from '@/server/services/store-sales.service';
 
 export interface StoreFactsContext extends ReportsServiceContext {
   storeName: string;
@@ -39,7 +40,7 @@ async function catalogHealth(tenantId: string, storeId: string) {
   return { activeProducts, withoutImage, withoutDescription, unavailable, categories };
 }
 
-/** Pedidos e vendas por dia num intervalo de datas locais (inclusive). */
+/** Pedidos e vendas por dia da loja num intervalo de datas (inclusive). */
 export async function getDailyPoints(
   context: ReportsServiceContext,
   startLocalDate: string,
@@ -48,23 +49,10 @@ export async function getDailyPoints(
 ): Promise<DailyPoint[]> {
   const period = resolveReportPeriod(
     { preset: 'CUSTOM', startLocalDate, endLocalDate },
-    context.timeZone,
+    context.schedule,
     now,
   );
-  const rows = await reportsRepo.getReportsSeries(
-    {
-      tenantId: context.tenantId,
-      storeId: context.storeId,
-      timeZone: context.timeZone,
-      ...period.current,
-    },
-    'DAY',
-  );
-  return rows.map((row) => ({
-    localDate: row.key,
-    orderCount: Number(row.orderCount),
-    completedValueCents: Number(row.completedValueCents),
-  }));
+  return getSalesByDay(context, context.schedule, period);
 }
 
 /** Previsão de hoje e amanhã pela média do mesmo dia nas últimas 4 semanas. */
@@ -88,7 +76,7 @@ async function forecastFacts(context: ReportsServiceContext, localDate: string, 
  * (~40 consultas) estouravam o limite de memória do Worker (128 MB).
  */
 export async function getStoreFacts(context: StoreFactsContext, now: Date = new Date()) {
-  const localDate = getStoreLocalDate(now, context.timeZone);
+  const localDate = businessDate(context.schedule, now);
   const advanced = context.advanced;
 
   const today = await getPartialReports(
@@ -138,6 +126,13 @@ export const STORE_FACTS_TTL_SECONDS = 600;
 export interface CachedStoreFacts {
   text: string;
   hasActivity: boolean;
+  /** Números e frases do resumo do dia escritos pelo sistema. */
+  summary: DailySummaryBase;
+}
+
+async function buildFacts(context: StoreFactsContext): Promise<CachedStoreFacts> {
+  const { text, input } = await getStoreFacts(context);
+  return { text, hasActivity: hasActivityToSummarize(input), summary: dailySummaryBase(input) };
 }
 
 /**
@@ -149,23 +144,17 @@ export async function getCachedStoreFacts(
   context: StoreFactsContext,
   fresh = false,
 ): Promise<CachedStoreFacts> {
-  if (fresh) {
-    const facts = await getStoreFacts(context);
-    return { text: facts.text, hasActivity: hasActivityToSummarize(facts.input) };
-  }
+  if (fresh) return buildFacts(context);
   return unstable_cache(
-    async () => {
-      const facts = await getStoreFacts(context);
-      return { text: facts.text, hasActivity: hasActivityToSummarize(facts.input) };
-    },
+    () => buildFacts(context),
     [
-      'ai-store-facts-v4',
-      getStoreLocalDate(new Date(), context.timeZone),
+      'ai-store-facts-v5',
+      businessDate(context.schedule, new Date()),
       String(Math.floor(Date.now() / 600000)),
       context.storeName,
       context.tenantId,
       context.storeId,
-      context.timeZone,
+      JSON.stringify(context.schedule),
       String(context.advanced),
       String(Boolean(context.operationalSlaEnabled)),
     ],

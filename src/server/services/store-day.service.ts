@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { createHash } from 'node:crypto';
+
 import type { Prisma } from '@prisma/client';
 
 import {
@@ -131,7 +133,8 @@ async function readDay(tx: Tx, context: DayContext, date: string) {
     couriers,
     pending,
   };
-  const stamp = [
+  // Vai para a tela de quem não vê as vendas: embaralhado, não revela os totais.
+  const numbers = [
     date,
     summary.openingCents,
     ...Object.values(sales.forms),
@@ -144,6 +147,7 @@ async function readDay(tx: Tx, context: DayContext, date: string) {
     pending.pixCents,
     pending.couriers,
   ].join('|');
+  const stamp = createHash('sha256').update(`${context.storeId}|${numbers}`).digest('hex');
   return { row, window, lines, facts, summary, stamp };
 }
 

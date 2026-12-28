@@ -10,7 +10,8 @@ import {
   type StoreToolArgs,
 } from '@/domain/ai/store-tools';
 import { addLocalDays, resolveReportPeriod } from '@/domain/reports/report-period';
-import { getStoreLocalDate } from '@/lib/time/store-time';
+import { averageSaleCents } from '@/domain/reports/store-sales';
+import { businessDate } from '@/features/stores/next-business-day';
 import { formatCurrency } from '@/lib/utils';
 import type { AiToolCall } from '@/server/ai';
 import { getDb } from '@/server/database/client';
@@ -18,6 +19,7 @@ import * as reportsRepo from '@/server/repositories/reports.repository';
 import type { AiToolbox } from '@/server/services/ai-assistant.service';
 import { getDailyPoints } from '@/server/services/ai-store-facts.service';
 import type { ReportsServiceContext } from '@/server/services/reports.service';
+import { getComparedSales } from '@/server/services/store-sales.service';
 
 export interface StoreToolContext extends ReportsServiceContext {
   /** Plano com relatórios avançados e permissão para vê-los. */
@@ -41,7 +43,7 @@ function changeLabel(current: number, previous: number) {
 function scopes(context: StoreToolContext, start: string, end: string, now: Date) {
   const period = resolveReportPeriod(
     { preset: 'CUSTOM', startLocalDate: start, endLocalDate: end },
-    context.timeZone,
+    context.schedule,
     now,
   );
   const base = { tenantId: context.tenantId, storeId: context.storeId, timeZone: context.timeZone };
@@ -60,18 +62,19 @@ async function salesForPeriod(
 ) {
   const range = clampPeriod(args.inicio, args.fim, today);
   if (!range) return 'Período no futuro: ainda não há vendas.';
-  const { period, current, previous } = scopes(context, range.start, range.end, now);
-  const [a, b] = await Promise.all([
-    reportsRepo.getReportsSummary(current),
-    reportsRepo.getReportsSummary(previous),
-  ]);
-  const value = Number(a.completedValueCents);
-  const previousValue = Number(b.completedValueCents);
-  const ticket = a.completedPaidOrders ? Math.round(value / a.completedPaidOrders) : 0;
-  return [
-    `De ${dateLabel(range.start)} a ${dateLabel(range.end)}: ${a.operationalOrders} pedidos, vendas concluídas ${formatCurrency(value)}, ticket médio ${formatCurrency(ticket)}, ${a.cancelledOrders} cancelados.`,
-    `Período anterior (${dateLabel(addLocalDays(range.start, -period.durationDays))} a ${dateLabel(addLocalDays(range.start, -1))}): ${b.operationalOrders} pedidos (${changeLabel(a.operationalOrders, b.operationalOrders)}), vendas ${formatCurrency(previousValue)} (${changeLabel(value, previousValue)}).`,
-  ].join('\n');
+  const { period } = scopes(context, range.start, range.end, now);
+  const { current, previous, hasBase } = await getComparedSales(context, context.schedule, period);
+  const lines = [
+    `De ${dateLabel(range.start)} a ${dateLabel(range.end)}: ${current.orderCount} pedidos, vendas ${formatCurrency(current.salesCents)} (falta receber ${formatCurrency(current.pendingCents)}), média por pedido ${formatCurrency(averageSaleCents(current) ?? 0)}, ${current.cancelledCount} cancelados.`,
+  ];
+  if (hasBase) {
+    lines.push(
+      `Período anterior, com os mesmos dias da semana (${dateLabel(period.previousStartLocalDate)} a ${dateLabel(period.previousEndLocalDate)}${range.end === today ? ', até a mesma hora' : ''}): ${previous.orderCount} pedidos (${changeLabel(current.orderCount, previous.orderCount)}), vendas ${formatCurrency(previous.salesCents)} (${changeLabel(current.salesCents, previous.salesCents)}).`,
+    );
+  } else {
+    lines.push('Sem período anterior para comparar: a loja ainda não vendia.');
+  }
+  return lines.join('\n');
 }
 
 async function productSales(
@@ -164,7 +167,7 @@ export function createStoreToolbox(context: StoreToolContext): AiToolbox {
         return 'Esse dado é dos Relatórios avançados, que não estão no plano da loja.';
       }
       const now = new Date();
-      const today = getStoreLocalDate(now, context.timeZone);
+      const today = businessDate(context.schedule, now);
       switch (parsed.name) {
         case 'vendas_periodo':
           return salesForPeriod(context, parsed.args, today, now);

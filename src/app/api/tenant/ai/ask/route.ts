@@ -8,7 +8,7 @@ import { visibleStreamText } from '@/domain/ai/chat-format';
 import { aiAskInputSchema, buildAskPrompt, cleanChatOutput } from '@/domain/ai/store-insights';
 import { isDuplicateMemory, normalizeMemoryText } from '@/domain/ai/store-memory';
 import { toolPromptRules, toolStatusLabel } from '@/domain/ai/store-tools';
-import { getStoreLocalDate } from '@/lib/time/store-time';
+import { businessDate } from '@/features/stores/next-business-day';
 import { AuthorizationError, DomainError, errorToResponse, ValidationError } from '@/server/errors';
 import { saveCachedAnswer } from '@/server/services/ai-answer-cache.service';
 import {
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
     const { task, facts, allowed, factsContext } = await loadInsightContext(context);
     const canAct = Object.values(allowed).some(Boolean);
     const memories = await listStoreMemories(task.tenantId, task.storeId);
-    const today = getStoreLocalDate(new Date(), task.timeZone);
+    const today = businessDate(factsContext.schedule, new Date());
     const prompt = buildAskPrompt(facts.text, input, {
       actions: canAct,
       toolRules: toolPromptRules(today, factsContext.advanced),

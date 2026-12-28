@@ -1,5 +1,6 @@
 import { notFound, redirect } from 'next/navigation';
 
+import { hideClosedDaySales } from '@/domain/store-day/visibility';
 import { orNotFound, requireClosingPage, validDate } from '@/features/store-day/access';
 import { ClosedDay } from '@/features/store-day/components/closed-day';
 import { CLOSING } from '@/features/store-day/presentation';
@@ -10,11 +11,12 @@ import { getClosedDay, getStoreDayNotice, isDayClosed } from '@/server/services/
 export const metadata = { title: 'Dia fechado' };
 
 export default async function ClosedDayPage({ params }: { params: Promise<{ date: string }> }) {
-  const { scope, session, store } = await requireClosingPage();
+  const { scope, session, store, seesSales } = await requireClosingPage();
   const date = validDate((await params).date);
   if (!date) notFound();
   if (!(await isDayClosed(scope, date))) redirect(`${CLOSING}?date=${date}`);
-  const day = await orNotFound(getClosedDay(scope, date));
+  const closed = await orNotFound(getClosedDay(scope, date));
+  const day = seesSales ? closed : hideClosedDaySales(closed);
 
   // Fechar o dia não mexe no horário da loja: só pergunta, e só a quem pode mudar.
   let stillOpen = null;

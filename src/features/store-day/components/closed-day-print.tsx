@@ -26,16 +26,20 @@ export function ClosedDayPrint({
         Fechamento de {dayLabel(day.date)}
       </p>
       <hr />
-      <PrintRow label="Total vendido" value={formatCurrency(total)} strong />
-      {forms.map((form) => (
-        <PrintRow key={form.label} label={form.label} value={formatCurrency(form.cents)} />
-      ))}
-      <PrintRow label="Pedidos" value={String(day.summary.orderCount)} />
-      <hr />
+      {total === null ? null : (
+        <>
+          <PrintRow label="Total recebido" value={formatCurrency(total)} strong />
+          {forms.map((form) => (
+            <PrintRow key={form.label} label={form.label} value={formatCurrency(form.cents)} />
+          ))}
+          <PrintRow label="Pedidos" value={String(day.summary.orderCount)} />
+          <hr />
+        </>
+      )}
       {cash.map((row) => (
         <PrintRow key={row.label} label={row.label} value={row.value} />
       ))}
-      <hr />
+      {details.length ? <hr /> : null}
       {details.map((row) => (
         <PrintRow key={row.label} label={row.label} value={row.value} />
       ))}

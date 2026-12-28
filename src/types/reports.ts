@@ -67,15 +67,19 @@ export interface AdvancedReportsDTO {
     granularity: ReportSeriesGranularity;
   };
   summary: {
-    completedValueCents: number;
-    operationalOrders: number;
-    completedPaidOrders: number;
+    /** Pedidos feitos no período, sem cancelados, devolvidos e Pix online não pago. */
+    salesCents: number;
+    orderCount: number;
     averageTicketCents: number;
+    /** Parte das vendas que ainda não foi paga. */
+    pendingCents: number;
     cancelledOrders: number;
     cancelledRatePercent: number;
+    refundedOrders: number;
+    refundedCents: number;
     comparisons: {
-      completedValue: ReportMetricComparison;
-      operationalOrders: ReportMetricComparison;
+      sales: ReportMetricComparison;
+      orderCount: ReportMetricComparison;
       averageTicket: ReportMetricComparison;
       cancelledOrders: ReportMetricComparison;
     };
@@ -91,7 +95,7 @@ export interface AdvancedReportsDTO {
     label: string;
     fullLabel: string;
     orderCount: number;
-    completedValueCents: number;
+    salesCents: number;
   }>;
   products: {
     top: Array<{
@@ -162,7 +166,7 @@ export interface AdvancedReportsDTO {
     label: string;
     orderCount: number;
     sharePercent: number;
-    completedPaidOrders: number;
+    salesCents: number;
     averageTicketCents: number;
     cancelledOrders: number;
     cancelledRatePercent: number;

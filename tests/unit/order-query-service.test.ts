@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   historyFindMany: vi.fn(),
   auditFindMany: vi.fn(),
   paymentHistoryFindMany: vi.fn(),
+  storeFindFirst: vi.fn(),
   queryRaw: vi.fn(),
   transaction: vi.fn(),
 }));
@@ -38,6 +39,7 @@ vi.mock('@/server/database/client', () => {
       groupBy: mocks.orderGroupBy,
       aggregate: mocks.orderAggregate,
     },
+    store: { findFirst: mocks.storeFindFirst },
     orderStatusHistory: { findMany: mocks.historyFindMany },
     auditLog: {
       findMany: mocks.auditFindMany,
@@ -128,6 +130,12 @@ describe('OrderQueryService', () => {
     mocks.auditFindMany.mockResolvedValue([]);
     mocks.paymentHistoryFindMany.mockResolvedValue([]);
     mocks.queryRaw.mockResolvedValue([{ watermark: new Date('2026-07-21T12:00:00.000Z') }]);
+    mocks.orderAggregate.mockResolvedValue({ _sum: { total: 0 } });
+    mocks.storeFindFirst.mockResolvedValue({
+      timeZone: 'America/Fortaleza',
+      openingHours: [],
+      scheduleExceptions: [],
+    });
   });
 
   it('retorna DTO resumido, limite e cursor estável sem PII', async () => {
@@ -337,8 +345,8 @@ describe('OrderQueryService', () => {
           AND: [
             {
               statusChangedAt: {
-                gte: new Date('2026-07-21T03:00:00.000Z'),
-                lt: new Date('2026-07-22T03:00:00.000Z'),
+                gte: new Date('2026-07-21T08:00:00.000Z'),
+                lt: new Date('2026-07-22T08:00:00.000Z'),
               },
             },
           ],
@@ -441,26 +449,49 @@ describe('OrderQueryService', () => {
   it.each([
     ['OWNER', 13790],
     ['ATTENDANT', null],
-  ] as const)('soma só os concluídos no histórico (%s)', async (tenantRole, completedTotal) => {
-    mocks.orderGroupBy.mockImplementation(async (args) =>
-      args._sum
-        ? [
-            { status: 'DELIVERED', _count: { _all: 3 }, _sum: { total: 13790 } },
-            { status: 'CANCELLED', _count: { _all: 1 }, _sum: { total: 4400 } },
-          ]
-        : [],
-    );
+  ] as const)(
+    'o histórico mostra as vendas do dia da loja (%s)',
+    async (tenantRole, salesTotal) => {
+      mocks.orderGroupBy.mockImplementation(async (args) =>
+        args.where.statusChangedAt
+          ? [
+              { status: 'DELIVERED', _count: { _all: 3 } },
+              { status: 'CANCELLED', _count: { _all: 1 } },
+            ]
+          : [],
+      );
+      mocks.orderAggregate.mockResolvedValue({ _sum: { total: 13790 } });
+      mocks.orderCount.mockResolvedValue(0);
+      mocks.orderFindMany.mockResolvedValue([]);
+
+      const result = await getOrderBoardSnapshot(
+        { ...context, tenantRole },
+        { localDate: '2026-07-21', statuses: ['CANCELLED'] },
+      );
+
+      // A lista segue o filtro; os números do dia, não.
+      expect(result.lanes.FINISHED.total).toBe(1);
+      expect(result.history).toEqual({ completed: 3, cancelled: 1, salesTotal });
+      // O dia da loja vira às 5h de Fortaleza, e quem não vê vendas nem consulta a soma.
+      const day = {
+        gte: new Date('2026-07-21T08:00:00.000Z'),
+        lt: new Date('2026-07-22T08:00:00.000Z'),
+      };
+      const finished = mocks.orderGroupBy.mock.calls.find(([args]) => args.where.statusChangedAt)!;
+      expect(finished[0].where.statusChangedAt).toEqual(day);
+      if (salesTotal === null) expect(mocks.orderAggregate).not.toHaveBeenCalled();
+      else {
+        expect(mocks.orderAggregate.mock.calls[0]![0].where.AND).toContainEqual({ createdAt: day });
+      }
+    },
+  );
+
+  it('a fila aberta não busca o horário da loja', async () => {
+    mocks.orderGroupBy.mockResolvedValue([]);
     mocks.orderCount.mockResolvedValue(0);
     mocks.orderFindMany.mockResolvedValue([]);
-
-    const result = await getOrderBoardSnapshot(
-      { ...context, tenantRole },
-      { localDate: '2026-07-21', statuses: ['CANCELLED'] },
-    );
-
-    // A lista segue o filtro; os números do dia, não.
-    expect(result.lanes.FINISHED.total).toBe(1);
-    expect(result.history).toEqual({ completed: 3, cancelled: 1, completedTotal });
+    await getOrderBoardSnapshot(context, { localDate: '2026-07-21', statuses: ['PENDING'] });
+    expect(mocks.storeFindFirst).not.toHaveBeenCalled();
   });
 
   it('separa os antigos já pagos e em entrega dos que precisam de alguém', async () => {
@@ -698,8 +729,8 @@ describe('OrderQueryService', () => {
           AND: [
             {
               statusChangedAt: {
-                gte: new Date('2026-07-21T03:00:00.000Z'),
-                lt: new Date('2026-07-22T03:00:00.000Z'),
+                gte: new Date('2026-07-21T08:00:00.000Z'),
+                lt: new Date('2026-07-22T08:00:00.000Z'),
               },
             },
           ],
@@ -1063,21 +1094,23 @@ describe('OrderQueryService', () => {
     );
   });
 
-  it('calcula métricas financeiras no servidor com definições separadas', async () => {
-    mocks.orderGroupBy
-      .mockResolvedValueOnce([
-        { status: 'PENDING', _count: { _all: 2 } },
-        { status: 'DELIVERED', _count: { _all: 3 } },
-        { status: 'CANCELLED', _count: { _all: 1 } },
-      ])
-      .mockResolvedValueOnce([
-        { paymentStatus: 'PAID', _count: { _all: 3 }, _sum: { total: 9000 } },
-        { paymentStatus: 'PENDING', _count: { _all: 2 }, _sum: { total: 4000 } },
-      ]);
-    mocks.orderAggregate.mockResolvedValue({ _count: { _all: 5 }, _sum: { total: 13000 } });
-    mocks.queryRaw.mockResolvedValue([
-      { averageAcceptanceMinutes: 4.5, averagePreparationMinutes: 22 },
-    ]);
+  const DAY_SALES = {
+    slot: 0,
+    orderCount: BigInt(5),
+    salesCents: BigInt(13000),
+    completedCount: BigInt(3),
+    pendingCount: BigInt(2),
+    pendingCents: BigInt(4000),
+    cancelledCount: BigInt(1),
+    cancelledCents: BigInt(2500),
+    refundedCount: BigInt(0),
+    refundedCents: BigInt(0),
+  };
+
+  it('os números do dia vêm da conta única de vendas', async () => {
+    mocks.queryRaw
+      .mockResolvedValueOnce([DAY_SALES])
+      .mockResolvedValueOnce([{ averageAcceptanceMinutes: 4.5, averagePreparationMinutes: 22 }]);
 
     const result = await getDailyOrderMetrics(
       { ...context, tenantRole: 'MANAGER', permissionOverrides: {} },
@@ -1086,7 +1119,7 @@ describe('OrderQueryService', () => {
 
     expect(result).toEqual({
       financialMetricsVisible: true,
-      orderCount: 6,
+      orderCount: 5,
       activeCount: 2,
       completedCount: 3,
       cancelledCount: 1,
@@ -1100,18 +1133,16 @@ describe('OrderQueryService', () => {
     });
   });
 
-  it('não consulta nem retorna métricas financeiras sem VIEW_BASIC_REPORTS', async () => {
-    mocks.orderGroupBy.mockResolvedValueOnce([{ status: 'PENDING', _count: { _all: 2 } }]);
-    mocks.queryRaw.mockResolvedValue([
-      { averageAcceptanceMinutes: null, averagePreparationMinutes: null },
-    ]);
+  it('não retorna valores em dinheiro sem VIEW_BASIC_REPORTS', async () => {
+    mocks.queryRaw
+      .mockResolvedValueOnce([DAY_SALES])
+      .mockResolvedValueOnce([{ averageAcceptanceMinutes: null, averagePreparationMinutes: null }]);
 
     const result = await getDailyOrderMetrics(context, '2026-07-21');
 
-    expect(mocks.orderAggregate).not.toHaveBeenCalled();
-    expect(mocks.orderGroupBy).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
       financialMetricsVisible: false,
+      orderCount: 5,
       grossSales: null,
       paidRevenue: null,
       pendingRevenue: null,
