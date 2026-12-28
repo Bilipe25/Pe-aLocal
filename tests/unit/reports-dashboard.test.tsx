@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ReportsDashboard } from '@/features/reports/components/reports-dashboard';
@@ -224,8 +224,11 @@ describe('tela de Relatórios', () => {
     render(<ReportsDashboard initialData={reportData()} />);
 
     expect(screen.getByRole('heading', { level: 1, name: 'Relatórios' })).toBeInTheDocument();
+    // No celular a ordem na tela vem do `order` de cada cartão.
+    const position = (card: HTMLElement) => Number(/\border-(\d)/.exec(card.className)?.[1]);
+    const cards = screen.getAllByRole('region').sort((a, b) => position(a) - position(b));
     expect(
-      screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+      cards.map((card) => within(card).getByRole('heading', { level: 2 }).textContent),
     ).toEqual([
       'Quanto vendi',
       'Mais vendidos',
@@ -242,6 +245,23 @@ describe('tela de Relatórios', () => {
     expect(sales).toHaveTextContent(/1 pedido devolvido \(R\$\s28,90\) fora das vendas/);
     expect(screen.getByText('2min 12s')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hoje' })).toHaveClass('min-h-11');
+  });
+
+  it('o gráfico escreve o valor e os pedidos de cada dia', () => {
+    render(<ReportsDashboard initialData={reportData()} />);
+    const days = within(screen.getByRole('region', { name: 'Vendas por dia' }));
+    expect(days.getAllByRole('listitem').map((day) => day.textContent)).toEqual([
+      expect.stringMatching(/^qua22 pedidosR\$\s982,00$/),
+      expect.stringMatching(/^qui31 pedidosR\$\s1\.475,00$/),
+      expect.stringMatching(/^sex42 pedidosR\$\s1\.913,00$/),
+    ]);
+  });
+
+  it('põe o botão da IA ao lado do título, fora dos números', () => {
+    render(<ReportsDashboard initialData={reportData()} assistant={<button>IA</button>} />);
+    expect(screen.getByRole('button', { name: 'IA' }).parentElement).toContainElement(
+      screen.getByRole('heading', { level: 1, name: 'Relatórios' }),
+    );
   });
 
   it('a cor segue o sentido: menos cancelados é bom, mais cancelados é ruim', () => {

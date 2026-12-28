@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useEffectEvent, useState, useTransition } from 'react';
+import { useEffect, useEffectEvent, useState, useTransition, type ReactNode } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -39,6 +39,9 @@ const PERIOD_OPTIONS: Array<{ preset: Exclude<ReportPeriodPreset, 'CUSTOM'>; lab
 const FOCUS =
   'focus-visible:ring-brand-500 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none';
 
+type CardProps = { data: AdvancedReportsDTO; className?: string };
+const COLUMN = 'contents md:flex md:min-w-0 md:flex-1 md:flex-col md:gap-3';
+
 /** O que o lojista pode fazer sobre cada destaque. Os demais só repetem números da tela. */
 const ADVICE: Partial<Record<AdvancedReportInsight['id'], string>> = {
   PREPARATION_BOTTLENECK:
@@ -75,11 +78,13 @@ function ReportsHeader({
   selected,
   isPending,
   onSelectPeriod,
+  assistant,
 }: {
   data: AdvancedReportsDTO;
   selected: ReportPeriodPreset;
   isPending: boolean;
   onSelectPeriod: (input: ReportsPeriodInput) => void;
+  assistant: ReactNode;
 }) {
   const [customOpen, setCustomOpen] = useState(false);
   const [startLocalDate, setStartLocalDate] = useState(data.period.startLocalDate);
@@ -88,9 +93,12 @@ function ReportsHeader({
 
   return (
     <header>
-      <h1 className="font-display text-text-primary text-[1.875rem] leading-9 font-semibold tracking-[-0.01em] xl:text-4xl xl:leading-11">
-        Relatórios
-      </h1>
+      <div className="flex min-h-11 items-center justify-between gap-2">
+        <h1 className="font-display text-text-primary text-[1.875rem] leading-9 font-semibold tracking-[-0.01em] xl:text-4xl xl:leading-11">
+          Relatórios
+        </h1>
+        {assistant}
+      </div>
       <div
         role="group"
         aria-label="Período do relatório"
@@ -228,7 +236,7 @@ function Change({
   );
 }
 
-function SalesCard({ data }: { data: AdvancedReportsDTO }) {
+function SalesCard({ data, className }: CardProps) {
   const { summary, period } = data;
   const { previous, comparisons } = summary;
   const stats = [
@@ -254,7 +262,7 @@ function SalesCard({ data }: { data: AdvancedReportsDTO }) {
   ];
 
   return (
-    <section className="overview-card" aria-labelledby="reports-sales-title">
+    <section className={cn('overview-card', className)} aria-labelledby="reports-sales-title">
       <h2 id="reports-sales-title" className="sr-only">
         Quanto vendi
       </h2>
@@ -277,7 +285,7 @@ function SalesCard({ data }: { data: AdvancedReportsDTO }) {
             </dd>
           ) : null}
         </div>
-        <div className="grid grid-cols-[1fr_1.25fr_1fr] divide-x divide-[var(--overview-divider)] border-y border-[var(--overview-divider)]">
+        <div className="divide-border border-border grid grid-cols-[1fr_1.25fr_1fr] divide-x border-y">
           {stats.map((stat) => (
             <div key={stat.label} className="min-w-0 py-2.5 pr-1 pl-3 first:pl-4">
               <dt className="text-text-secondary text-[13px]">{stat.label}</dt>
@@ -305,11 +313,11 @@ function SalesCard({ data }: { data: AdvancedReportsDTO }) {
   );
 }
 
-function TopProducts({ data }: { data: AdvancedReportsDTO }) {
+function TopProducts({ data, className }: CardProps) {
   const products = data.products.top;
   const most = products[0]?.quantity ?? 1;
   return (
-    <section className="overview-card" aria-labelledby="reports-top-title">
+    <section className={cn('overview-card', className)} aria-labelledby="reports-top-title">
       <header className="overview-card-heading">
         <h2 id="reports-top-title" className="overview-section-title">
           Mais vendidos
@@ -349,12 +357,12 @@ function TopProducts({ data }: { data: AdvancedReportsDTO }) {
   );
 }
 
-function WhatToDo({ data }: { data: AdvancedReportsDTO }) {
+function WhatToDo({ data, className }: CardProps) {
   // Com poucos pedidos num dos períodos, qualquer dica seria palpite.
   const tips =
     data.intelligenceState === 'READY' ? data.insights.filter((insight) => ADVICE[insight.id]) : [];
   return (
-    <section className="overview-card" aria-labelledby="reports-todo-title">
+    <section className={cn('overview-card', className)} aria-labelledby="reports-todo-title">
       <header className="overview-card-heading">
         <h2 id="reports-todo-title" className="overview-section-title">
           O que fazer
@@ -366,10 +374,7 @@ function WhatToDo({ data }: { data: AdvancedReportsDTO }) {
             const attention = insight.tone === 'ATTENTION';
             const Icon = attention ? AlertTriangle : Lightbulb;
             return (
-              <li
-                key={insight.id}
-                className="flex gap-3 border-t border-[var(--overview-divider)] px-4 py-3"
-              >
+              <li key={insight.id} className="border-border flex gap-3 border-t px-4 py-3">
                 <span
                   className={cn(
                     'overview-todo-icon',
@@ -408,96 +413,20 @@ const SERIES_TITLE = {
   WEEK: 'Vendas por semana',
 } as const;
 
-function SalesChart({ data }: { data: AdvancedReportsDTO }) {
-  const title = SERIES_TITLE[data.period.granularity];
+function SalesChart({ data, className }: CardProps) {
   const maxSales = Math.max(1, ...data.series.map((item) => item.salesCents));
-  const width = 720;
-  const plotTop = 22;
-  const plotBottom = 185;
-  const plotHeight = plotBottom - plotTop;
-  const spacing = data.series.length > 1 ? width / (data.series.length - 1) : width / 2;
-  const points = data.series.map((item, index) => ({
-    ...item,
-    x: data.series.length > 1 ? index * spacing : width / 2,
-    y: plotBottom - (item.salesCents / maxSales) * plotHeight,
-  }));
-  const labelEvery = Math.max(1, Math.ceil(data.series.length / 6));
-
   return (
-    <section className="overview-card min-w-0" aria-labelledby="reports-chart-title">
+    <section className={cn('overview-card', className)} aria-labelledby="reports-chart-title">
       <header className="overview-card-heading">
         <h2 id="reports-chart-title" className="overview-section-title">
-          {title}
+          {SERIES_TITLE[data.period.granularity]}
         </h2>
       </header>
-
-      <div className="hidden px-4 sm:block" aria-hidden="true">
-        <svg viewBox={`0 0 ${width} 225`} className="h-auto w-full overflow-visible">
-          {[0, 0.5, 1].map((ratio) => {
-            const y = plotBottom - ratio * plotHeight;
-            return (
-              <line
-                key={ratio}
-                x1="0"
-                x2={width}
-                y1={y}
-                y2={y}
-                className="stroke-border"
-                strokeDasharray={ratio === 0 ? undefined : '4 6'}
-              />
-            );
-          })}
-          <polyline
-            points={points.map(({ x, y }) => `${x},${y}`).join(' ')}
-            fill="none"
-            className="stroke-brand-700"
-            strokeWidth="4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          {points.map((point, index) => {
-            const last = index === points.length - 1;
-            // A última sempre aparece; a vizinha cede o lugar para as duas não se encostarem.
-            const labelled =
-              last || (index % labelEvery === 0 && points.length - 1 - index >= labelEvery / 2);
-            return (
-              <g key={point.key}>
-                <circle
-                  cx={point.x}
-                  cy={point.y}
-                  r="5"
-                  className="fill-surface stroke-brand-700"
-                  strokeWidth="3"
-                />
-                {labelled ? (
-                  <text
-                    x={point.x}
-                    y="216"
-                    textAnchor={
-                      points.length === 1
-                        ? 'middle'
-                        : index === 0
-                          ? 'start'
-                          : last
-                            ? 'end'
-                            : 'middle'
-                    }
-                    className="fill-text-secondary text-xs"
-                  >
-                    {point.label}
-                  </text>
-                ) : null}
-              </g>
-            );
-          })}
-        </svg>
-      </div>
-
-      <ul className="space-y-2.5 px-4 pb-4 sm:hidden">
+      <ul className="space-y-2.5 px-4 pb-4">
         {data.series.map((item) => (
           <li
             key={item.key}
-            className="grid grid-cols-[5.25rem_minmax(0,1fr)_5.5rem] items-center gap-2 text-[13px]"
+            className="grid grid-cols-[5.25rem_minmax(0,1fr)_5.5rem] items-center gap-2 text-[13px] xl:grid-cols-[5.25rem_minmax(0,1fr)_5.5rem_5.5rem]"
           >
             <span className="text-text-secondary">{item.label}</span>
             <span
@@ -509,54 +438,15 @@ function SalesChart({ data }: { data: AdvancedReportsDTO }) {
                 style={{ width: `${(item.salesCents / maxSales) * 100}%` }}
               />
             </span>
+            <span className="text-text-secondary hidden text-right xl:block">
+              {formatInteger(item.orderCount)} {item.orderCount === 1 ? 'pedido' : 'pedidos'}
+            </span>
             <span className="text-text-primary text-right font-semibold">
               {formatCurrency(item.salesCents)}
             </span>
           </li>
         ))}
       </ul>
-
-      <details className="mx-4 mt-2 mb-2 hidden border-t border-[var(--overview-divider)] sm:block">
-        <summary
-          className={cn(
-            'text-brand-700 inline-flex min-h-11 cursor-pointer items-center rounded-lg text-sm font-semibold',
-            FOCUS,
-          )}
-        >
-          Ver os valores
-        </summary>
-        <table className="mb-2 w-full text-left text-sm">
-          <caption className="sr-only">{title}</caption>
-          <thead className="text-text-secondary">
-            <tr>
-              <th scope="col" className="border-border border-b py-2 font-semibold">
-                Quando
-              </th>
-              <th scope="col" className="border-border border-b py-2 text-right font-semibold">
-                Pedidos
-              </th>
-              <th scope="col" className="border-border border-b py-2 text-right font-semibold">
-                Vendas
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.series.map((item) => (
-              <tr key={item.key}>
-                <th scope="row" className="border-border border-b py-2 font-medium">
-                  {item.fullLabel}
-                </th>
-                <td className="border-border border-b py-2 text-right">
-                  {formatInteger(item.orderCount)}
-                </td>
-                <td className="border-border border-b py-2 text-right">
-                  {formatCurrency(item.salesCents)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </details>
     </section>
   );
 }
@@ -567,11 +457,11 @@ const MOVEMENT_STYLE = {
   NEW: { icon: Plus, tone: 'text-info' },
 } as const;
 
-function ProductMovements({ data }: { data: AdvancedReportsDTO }) {
+function ProductMovements({ data, className }: CardProps) {
   const { movements } = data.products;
   if (movements.length === 0) return null;
   return (
-    <section className="overview-card" aria-labelledby="reports-movements-title">
+    <section className={cn('overview-card', className)} aria-labelledby="reports-movements-title">
       <header className="overview-card-heading">
         <h2 id="reports-movements-title" className="overview-section-title">
           Produtos que mudaram
@@ -583,7 +473,7 @@ function ProductMovements({ data }: { data: AdvancedReportsDTO }) {
           return (
             <li
               key={product.productId}
-              className="flex items-center gap-3 border-t border-[var(--overview-divider)] px-4 py-2.5"
+              className="border-border flex items-center gap-3 border-t px-4 py-2.5"
             >
               <Icon className={cn('h-5 w-5 shrink-0', tone)} aria-hidden="true" />
               <div className="min-w-0 flex-1">
@@ -623,7 +513,7 @@ function DurationDelta({ comparison }: { comparison: ReportDurationComparison })
   );
 }
 
-function TimesSection({ data }: { data: AdvancedReportsDTO }) {
+function TimesSection({ data, className }: CardProps) {
   const { operation, hours } = data;
   const enoughData = data.intelligenceState === 'READY';
   const rows = [
@@ -660,7 +550,7 @@ function TimesSection({ data }: { data: AdvancedReportsDTO }) {
   ].filter((row) => row !== null);
 
   return (
-    <section className="overview-card" aria-labelledby="reports-times-title">
+    <section className={cn('overview-card', className)} aria-labelledby="reports-times-title">
       <header className="overview-card-heading">
         <h2 id="reports-times-title" className="overview-section-title">
           Tempo e horários
@@ -670,7 +560,7 @@ function TimesSection({ data }: { data: AdvancedReportsDTO }) {
         {rows.map((row) => (
           <div
             key={row.label}
-            className="grid grid-cols-[1fr_auto] gap-x-4 border-t border-[var(--overview-divider)] px-4 py-2.5"
+            className="border-border grid grid-cols-[1fr_auto] gap-x-4 border-t px-4 py-2.5"
           >
             <dt className="text-text-primary text-sm">{row.label}</dt>
             <dd className="text-text-primary text-right text-sm font-bold">{row.value}</dd>
@@ -689,9 +579,9 @@ function TimesSection({ data }: { data: AdvancedReportsDTO }) {
   );
 }
 
-function ModalitiesSection({ data }: { data: AdvancedReportsDTO }) {
+function ModalitiesSection({ data, className }: CardProps) {
   return (
-    <section className="overview-card" aria-labelledby="reports-modalities-title">
+    <section className={cn('overview-card', className)} aria-labelledby="reports-modalities-title">
       <header className="overview-card-heading">
         <h2 id="reports-modalities-title" className="overview-section-title">
           Entrega, retirada e salão
@@ -701,7 +591,7 @@ function ModalitiesSection({ data }: { data: AdvancedReportsDTO }) {
         {data.modalities.map((modality) => (
           <li
             key={modality.modality}
-            className="flex items-center justify-between gap-3 border-t border-[var(--overview-divider)] px-4 py-2.5"
+            className="border-border flex items-center justify-between gap-3 border-t px-4 py-2.5"
           >
             <span className="text-text-primary text-sm font-semibold">{modality.label}</span>
             <span className="text-text-secondary text-right text-[13px] leading-[18px]">
@@ -755,7 +645,7 @@ export function ReportsLoadingState() {
     >
       <div className="bg-surface-tertiary h-9 w-44 rounded-lg" />
       <div className="bg-surface-tertiary mt-3 h-[54px] rounded-xl sm:max-w-md" />
-      <div className="mt-12 grid gap-3 lg:grid-cols-2">
+      <div className="mt-12 grid gap-3 md:grid-cols-2">
         <div className="bg-surface-tertiary h-56 rounded-2xl" />
         <div className="bg-surface-tertiary h-56 rounded-2xl" />
       </div>
@@ -822,7 +712,14 @@ function shownPeriod({ period }: AdvancedReportsDTO): ReportsPeriodInput {
     : { preset: period.preset };
 }
 
-export function ReportsDashboard({ initialData }: { initialData: AdvancedReportsDTO }) {
+export function ReportsDashboard({
+  initialData,
+  assistant = null,
+}: {
+  initialData: AdvancedReportsDTO;
+  /** Botão da IA. Fica ao lado do título: flutuando, ele cobria os números. */
+  assistant?: ReactNode;
+}) {
   const [data, setData] = useState(initialData);
   const [lastInput, setLastInput] = useState(() => shownPeriod(initialData));
   const [error, setError] = useState<string | null>(null);
@@ -866,6 +763,7 @@ export function ReportsDashboard({ initialData }: { initialData: AdvancedReports
         selected={isPending ? lastInput.preset : data.period.preset}
         isPending={isPending}
         onSelectPeriod={load}
+        assistant={assistant}
       />
       {error ? <InlineError message={error} onRetry={() => load(lastInput)} /> : null}
       <div className={cn('transition-opacity', isPending && 'pointer-events-none opacity-50')}>
@@ -873,18 +771,22 @@ export function ReportsDashboard({ initialData }: { initialData: AdvancedReports
           <ReportsEmptyState data={data} />
         ) : (
           <>
-            <div className="mt-3 grid items-start gap-3 lg:grid-cols-2">
-              <SalesCard data={data} />
-              <TopProducts data={data} />
-            </div>
-            <div className="mt-3 grid gap-3">
-              <WhatToDo data={data} />
-              <SalesChart data={data} />
-            </div>
-            <div className="mt-3 grid items-start gap-3 lg:grid-cols-2">
-              <ProductMovements data={data} />
-              <TimesSection data={data} />
-              <ModalitiesSection data={data} />
+            {/*
+              No tablet e no computador são duas colunas independentes: um cartão curto não deixa
+              vão embaixo dele. No celular elas se desfazem e a ordem vem do `order` de cada cartão.
+            */}
+            <div className="mt-3 flex flex-col gap-3 md:flex-row md:items-start">
+              <div className={COLUMN}>
+                <SalesCard data={data} className="order-1" />
+                <WhatToDo data={data} className="order-3" />
+                <ProductMovements data={data} className="order-5" />
+                <ModalitiesSection data={data} className="order-7" />
+              </div>
+              <div className={COLUMN}>
+                <TopProducts data={data} className="order-2" />
+                <SalesChart data={data} className="order-4" />
+                <TimesSection data={data} className="order-6" />
+              </div>
             </div>
           </>
         )}

@@ -381,6 +381,19 @@ describe('shell operacional do painel do tenant', () => {
     expect(account.getByRole('combobox', { name: 'Unidade ativa' })).toBeInTheDocument();
   });
 
+  it('em Relatórios o botão da IA não flutua sobre os números; nas outras telas continua', () => {
+    mocks.pathname = '/dashboard/customers';
+    const { unmount } = renderShell({ canUseAssistant: true });
+    expect(screen.getByRole('button', { name: 'Abrir o assistente de IA' })).toBeInTheDocument();
+    unmount();
+
+    mocks.pathname = '/dashboard/reports';
+    renderShell({ canUseAssistant: true });
+    expect(
+      screen.queryByRole('button', { name: 'Abrir o assistente de IA' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('não sobrepõe a barra do PDV no celular', () => {
     mocks.pathname = '/dashboard/pos';
     renderShell({ canOperatePos: true });

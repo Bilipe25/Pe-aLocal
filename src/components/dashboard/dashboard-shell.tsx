@@ -375,6 +375,8 @@ export function DashboardShell({
   const pathname = usePathname();
   useInstallMode();
   const isOverview = pathname === '/dashboard';
+  // Relatórios põe o botão da IA ao lado do título, para não cobrir os números.
+  const isReports = pathname === '/dashboard/reports';
   const storeSettings = /^\/dashboard\/(stores|delivery|plan)(\/|$)/.test(pathname);
   const storeHome = pathname === '/dashboard/stores/' + activeStore?.id;
   const deviceTheme = useDeviceTheme('pedidolocal:dashboard-theme');
@@ -681,7 +683,12 @@ export function DashboardShell({
         </main>
         {/* O PDV tem a própria barra inferior (carrinho) no celular. */}
         {isPosWorkspace ? null : <MobileBottomNav {...shortcuts} />}
-        {!isOverview && !isMore && !storeSettings && access.canUseAssistant && activeStore ? (
+        {!isOverview &&
+        !isMore &&
+        !storeSettings &&
+        !isReports &&
+        access.canUseAssistant &&
+        activeStore ? (
           <AiAssistantLauncher storeId={activeStore.id} />
         ) : null}
       </div>
