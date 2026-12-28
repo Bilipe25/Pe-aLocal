@@ -1,15 +1,10 @@
 'use client';
 
-import * as Dialog from '@radix-ui/react-dialog';
 import {
   AlertCircle,
-  ArrowDown,
-  ArrowUp,
   BadgePercent,
   Check,
   ChevronRight,
-  Clock3,
-  CirclePlus,
   Loader2,
   Maximize2,
   Minus,
@@ -27,9 +22,6 @@ import {
   WifiOff,
   Eraser,
   Copy,
-  Printer,
-  ChefHat,
-  MessageCircle,
   History,
   Wallet,
   ListOrdered,
@@ -44,7 +36,6 @@ import { toast } from 'sonner';
 
 import { selectedOptionIdsCharge } from '@/domain/catalog/option-pricing';
 import { applySelectedPizzaSize } from '@/domain/catalog/pizza-sizes';
-import { ORDER_STATUS_LABELS } from '@/domain/orders/order-workflow';
 import {
   CustomerStaffNotes,
   type CustomerStaffProfile,
@@ -55,7 +46,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { NotificationBell } from '@/features/notifications/components/notification-bell';
 import { useOrderRealtime } from '@/hooks/use-order-realtime';
 import { formatPhoneInput, normalizePhone, validateBrazilianPhone } from '@/lib/brazil';
-import { storeWhatsappUrl } from '@/lib/storefront/whatsapp';
 import { buildStaticPixPayload } from '@/lib/pix/br-code';
 import { formatCurrency } from '@/lib/utils';
 import type {
@@ -64,28 +54,20 @@ import type {
   PosOrderInput,
   PosQuoteInput,
 } from '@/schemas/pos';
-import type { getPosWorkspace } from '@/server/services/pos-order.service';
-import type { getPosManualDiscountReport } from '@/server/services/pos-operations.service';
 import type { CheckoutQuoteDto } from '@/types/storefront';
 import { cn } from '@/lib/utils';
 
 import {
   createPosOrderAction as rawCreatePosOrderAction,
-  createPosShortcutAction as rawCreatePosShortcutAction,
-  deactivatePosTerminalAction as rawDeactivatePosTerminalAction,
-  deletePosShortcutAction as rawDeletePosShortcutAction,
   discardPosDraftAction as rawDiscardPosDraftAction,
   findPosLoyaltyCustomerAction as rawFindPosLoyaltyCustomerAction,
-  getPosManualDiscountReportAction as rawGetPosManualDiscountReportAction,
   getPosOperationalOverviewAction as rawGetPosOperationalOverviewAction,
   listOpenPosDraftsAction as rawListOpenPosDraftsAction,
   lookupPosCustomerAction as rawLookupPosCustomerAction,
   quotePosOrderAction as rawQuotePosOrderAction,
   repeatPosOrderAction as rawRepeatPosOrderAction,
-  reorderPosShortcutsAction as rawReorderPosShortcutsAction,
   resumePosDraftAction as rawResumePosDraftAction,
   savePosDraftAction as rawSavePosDraftAction,
-  savePosTerminalAction as rawSavePosTerminalAction,
 } from '../actions';
 import { PosLoyaltyCard, type PosLoyaltyCustomer } from './pos-loyalty-card';
 import {
@@ -95,6 +77,11 @@ import {
   posPrintSheets,
   type PosPrintTarget,
 } from './pos-print';
+import { PosDraftsSheet, PosRecentOrdersSheet } from './pos-order-sheets';
+import { DISCOUNT_REASON_LABEL, PosSettingsDialog } from './pos-settings-dialog';
+import { PosShortcutsDialog } from './pos-shortcuts-dialog';
+import { OfferDialog } from './offer-dialog';
+import { PosSuccess, type PosSentOrder } from './pos-success';
 import { PosChoiceDialog } from './pos-choice-dialog';
 import { PosSubmissionStatus } from './pos-submission-status';
 import { ProductDialog } from './product-dialog';
@@ -125,49 +112,23 @@ import {
   posBlockingMessages,
   withNetworkGuard,
 } from '../pos-client-utils';
+import type { Offer, PosDraftSummary, Product, Workspace } from '../pos-types';
 
 // Toda chamada ao servidor passa pela guarda: sem internet vira erro visível,
 // nunca um "carregando" eterno.
 const createPosOrderAction = withNetworkGuard(rawCreatePosOrderAction);
-const createPosShortcutAction = withNetworkGuard(rawCreatePosShortcutAction);
-const deactivatePosTerminalAction = withNetworkGuard(rawDeactivatePosTerminalAction);
-const deletePosShortcutAction = withNetworkGuard(rawDeletePosShortcutAction);
 const discardPosDraftAction = withNetworkGuard(rawDiscardPosDraftAction);
 const findPosLoyaltyCustomerAction = withNetworkGuard(rawFindPosLoyaltyCustomerAction);
-const getPosManualDiscountReportAction = withNetworkGuard(rawGetPosManualDiscountReportAction);
 const getPosOperationalOverviewAction = withNetworkGuard(rawGetPosOperationalOverviewAction);
 const listOpenPosDraftsAction = withNetworkGuard(rawListOpenPosDraftsAction);
 const lookupPosCustomerAction = withNetworkGuard(rawLookupPosCustomerAction);
 const quotePosOrderAction = withNetworkGuard(rawQuotePosOrderAction);
 const repeatPosOrderAction = withNetworkGuard(rawRepeatPosOrderAction);
-const reorderPosShortcutsAction = withNetworkGuard(rawReorderPosShortcutsAction);
 const resumePosDraftAction = withNetworkGuard(rawResumePosDraftAction);
 const savePosDraftAction = withNetworkGuard(rawSavePosDraftAction);
-const savePosTerminalAction = withNetworkGuard(rawSavePosTerminalAction);
 
 const PAID_NOW_STORAGE_KEY = 'pedidolocal:pos-paid-now';
 
-const DISCOUNT_REASON_LABEL: Record<string, string> = {
-  COURTESY: 'Cortesia',
-  SERVICE_RECOVERY: 'Compensar um problema',
-  NEGOTIATED: 'Negociado',
-  OTHER: 'Outro',
-};
-
-const POS_SHORTCUTS: Array<[string, string]> = [
-  ['/', 'Ir para a busca de produtos'],
-  ['Enter', 'Na busca: lança o primeiro produto encontrado'],
-  ['↑ ↓ ← →', 'Andar entre os produtos'],
-  ['Esc', 'Limpar a busca ou fechar a janela'],
-  ['F2', 'Finalizar o pedido'],
-  ['Ctrl+Enter', 'Finalizar o pedido'],
-  ['Alt+1', 'Retirada'],
-  ['Alt+2', 'Entrega'],
-  ['Alt+3', 'Mesa'],
-  ['Alt+H', 'Guardar o pedido para depois'],
-  ['N', 'Na tela de pedido criado: começar outro'],
-  ['?', 'Mostrar estes atalhos'],
-];
 const PAYMENT_METHOD_LABEL = {
   PIX: 'Pix',
   CASH: 'Dinheiro',
@@ -177,10 +138,6 @@ const PAYMENT_METHOD_LABEL = {
 
 const AUTO_PRINT_STORAGE_KEY = 'pedidolocal:pos-autoprint';
 
-type Workspace = Awaited<ReturnType<typeof getPosWorkspace>>;
-type PosManualDiscountReport = Awaited<ReturnType<typeof getPosManualDiscountReport>>;
-type Product = Workspace['products'][number];
-type Offer = Workspace['offers'][number];
 type CartLine = PosCartLine;
 type PosReplacement =
   { kind: 'draft'; draftId: string } | { kind: 'order'; orderId: string; keepCustomer: boolean };
@@ -215,18 +172,6 @@ interface CustomerLookup {
 interface PosQuoteData {
   quote: CheckoutQuoteDto;
   availabilityWarning: string | null;
-}
-
-interface PosDraftSummary {
-  id: string;
-  version: number;
-  modality: 'DELIVERY' | 'PICKUP' | 'DINE_IN';
-  customerName: string;
-  itemCount: number;
-  expiresAt: Date;
-  updatedAt: Date;
-  createdByName: string;
-  terminal: { id: string; name: string; isActive: boolean } | null;
 }
 
 const EMPTY_ADDRESS = {
@@ -271,199 +216,6 @@ function parsePercentageToBasisPoints(value: string) {
     : undefined;
 }
 
-function OfferDialog({
-  offer,
-  open,
-  onOpenChange,
-  onAdd,
-}: {
-  offer: Offer | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onAdd: (line: CartLine) => void;
-}) {
-  const [choices, setChoices] = useState<Record<string, string>>(() =>
-    offer?.kind === 'FLEXIBLE_COMBO'
-      ? Object.fromEntries(offer.groups.map((group) => [group.groupId, group.choices[0]?.choiceId]))
-      : {},
-  );
-  const [options, setOptions] = useState<Record<string, string[]>>({});
-
-  if (!offer || (offer.kind !== 'COMBO' && offer.kind !== 'FLEXIBLE_COMBO')) return null;
-  const components =
-    offer.kind === 'COMBO'
-      ? offer.components
-      : offer.groups.flatMap((group) => {
-          const selectedChoice = group.choices.find(
-            (choice) => choice.choiceId === choices[group.groupId],
-          );
-          return selectedChoice
-            ? [
-                {
-                  comboItemId: selectedChoice.choiceId,
-                  quantity: group.quantity,
-                  product: selectedChoice.product,
-                },
-              ]
-            : [];
-        });
-  const valid =
-    components.length >= 2 &&
-    components.every((component) =>
-      component.product.optionGroups.every((group) => {
-        const count = options[`${component.comboItemId}:${group.id}`]?.length ?? 0;
-        return count >= group.minSelections && count <= group.maxSelections;
-      }),
-    );
-
-  function toggle(
-    componentId: string,
-    group: Pick<Product['optionGroups'][number], 'id' | 'isMultiple' | 'maxSelections'>,
-    optionId: string,
-  ) {
-    const key = `${componentId}:${group.id}`;
-    setOptions((current) => {
-      const values = current[key] ?? [];
-      if (values.includes(optionId)) {
-        return { ...current, [key]: values.filter((id) => id !== optionId) };
-      }
-      return {
-        ...current,
-        [key]: group.isMultiple ? [...values, optionId].slice(-group.maxSelections) : [optionId],
-      };
-    });
-  }
-
-  return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgb(20_18_15/0.55)]" />
-        <Dialog.Content className="bg-surface fixed inset-x-3 top-1/2 z-50 max-h-[92dvh] -translate-y-1/2 overflow-y-auto rounded-2xl p-5 shadow-xl sm:inset-x-auto sm:left-1/2 sm:w-[42rem] sm:-translate-x-1/2">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <Dialog.Title className="text-xl font-bold">{offer.name}</Dialog.Title>
-              <Dialog.Description className="text-text-secondary mt-1 text-sm">
-                Monte o combo com as opções disponíveis.
-              </Dialog.Description>
-            </div>
-            <Dialog.Close asChild>
-              <Button variant="ghost" size="icon" aria-label="Fechar configuração do combo">
-                <X aria-hidden="true" />
-              </Button>
-            </Dialog.Close>
-          </div>
-
-          {offer.kind === 'FLEXIBLE_COMBO' ? (
-            <div className="mt-5 space-y-4">
-              {offer.groups.map((group) => (
-                <fieldset key={group.groupId}>
-                  <legend className="font-semibold">
-                    {group.name} · {group.quantity}×
-                  </legend>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {group.choices.map((choice) => (
-                      <label
-                        key={choice.choiceId}
-                        className="border-border flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm"
-                      >
-                        <input
-                          type="radio"
-                          name={`combo-group-${group.groupId}`}
-                          checked={choices[group.groupId] === choice.choiceId}
-                          onChange={() =>
-                            setChoices((current) => ({
-                              ...current,
-                              [group.groupId]: choice.choiceId,
-                            }))
-                          }
-                          className="accent-brand-600"
-                        />
-                        <span className="flex-1">{choice.product.name}</span>
-                        {choice.priceDelta > 0 ? (
-                          <span className="font-mono text-xs">
-                            +{formatCurrency(choice.priceDelta)}
-                          </span>
-                        ) : null}
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-              ))}
-            </div>
-          ) : null}
-
-          <div className="mt-5 space-y-5">
-            {components.map((component) => (
-              <section key={component.comboItemId} className="border-border rounded-xl border p-3">
-                <h3 className="font-semibold">
-                  {component.quantity}× {component.product.name}
-                </h3>
-                {component.product.optionGroups.map((group) => {
-                  const key = `${component.comboItemId}:${group.id}`;
-                  return (
-                    <fieldset key={group.id} className="mt-3">
-                      <legend className="text-sm font-semibold">{group.title}</legend>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {group.options.map((option) => {
-                          const checked = options[key]?.includes(option.id) ?? false;
-                          return (
-                            <label
-                              key={option.id}
-                              className={cn(
-                                'border-border flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm',
-                                checked && 'border-brand-500 bg-brand-50',
-                              )}
-                            >
-                              <input
-                                type={group.isMultiple ? 'checkbox' : 'radio'}
-                                name={`combo-${key}`}
-                                checked={checked}
-                                onChange={() => toggle(component.comboItemId, group, option.id)}
-                                className="accent-brand-600"
-                              />
-                              {option.name}
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </fieldset>
-                  );
-                })}
-              </section>
-            ))}
-          </div>
-
-          <Button
-            className="mt-5 w-full"
-            size="lg"
-            disabled={!valid}
-            onClick={() => {
-              onAdd({
-                kind: 'COMBO',
-                lineId: crypto.randomUUID(),
-                comboId: offer.id,
-                quantity: 1,
-                components: components.map((component) => ({
-                  comboItemId: component.comboItemId,
-                  notes: '',
-                  optionIds: component.product.optionGroups.flatMap(
-                    (group) => options[`${component.comboItemId}:${group.id}`] ?? [],
-                  ),
-                })),
-                label: offer.name,
-                displayPrice: offer.offerPrice,
-              });
-              onOpenChange(false);
-            }}
-          >
-            Adicionar combo · {formatCurrency(offer.offerPrice)}
-          </Button>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
-
 export function PosWorkspace({
   initialData,
   initialTableId,
@@ -497,12 +249,7 @@ export function PosWorkspace({
   const [cartOpen, setCartOpen] = useState(false);
   const [pixCopied, setPixCopied] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [confirmDiscardId, setConfirmDiscardId] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [discountReport, setDiscountReport] = useState<PosManualDiscountReport | null>(null);
-  const [discountReportState, setDiscountReportState] = useState<'idle' | 'loading' | 'error'>(
-    'idle',
-  );
   const productGridRef = useRef<HTMLDivElement>(null);
   const cartHeadingRef = useRef<HTMLHeadingElement>(null);
   const cartUnits = cart.reduce((sum, line) => sum + line.quantity, 0);
@@ -559,8 +306,6 @@ export function PosWorkspace({
   const [selectedTerminalId, setSelectedTerminalId] = useState('');
   const [operations, setOperations] = useState(initialData.operations);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [newTerminalName, setNewTerminalName] = useState('');
-  const [shortcutTarget, setShortcutTarget] = useState('');
   const [quote, setQuote] = useState<PosQuoteData>();
   const [quotedIntentKey, setQuotedIntentKey] = useState<string | null>(null);
   const [quoteState, setQuoteState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
@@ -568,13 +313,7 @@ export function PosWorkspace({
   const [quoteRevision, setQuoteRevision] = useState(0);
   const [submitState, setSubmitState] = useState<'idle' | 'loading'>('idle');
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<{
-    orderNumber: number;
-    publicToken: string;
-    orderId: string;
-    notificationPending: boolean;
-    printable: PosPrintableOrder;
-  } | null>(null);
+  const [success, setSuccess] = useState<PosSentOrder | null>(null);
   const [paper, setPaper] = useState<PaperWidth>('80');
   const [autoPrint, setAutoPrint] = useState<PosAutoPrint>('none');
   const autoPrintedRef = useRef<string | null>(null);
@@ -1042,25 +781,6 @@ export function PosWorkspace({
     }
   }
 
-  async function loadDiscountReport() {
-    setDiscountReportState('loading');
-    const result = await getPosManualDiscountReportAction();
-    if (!result.success) {
-      setDiscountReportState('error');
-      return;
-    }
-    setDiscountReport(result.data);
-    setDiscountReportState('idle');
-  }
-
-  // O relatório carrega ao abrir "Configurar PDV" (só para quem dá desconto).
-  useEffect(() => {
-    if (!settingsOpen || !initialData.capabilities.canApplyManualDiscount) return;
-    const timeout = window.setTimeout(() => void loadDiscountReport(), 0);
-    return () => window.clearTimeout(timeout);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settingsOpen]);
-
   function applyCoupon() {
     const code = couponInput.trim().toUpperCase();
     if (code !== couponCode) setCouponCode(code);
@@ -1328,75 +1048,6 @@ export function PosWorkspace({
       ),
     ];
     if (warnings.length > 0) setOperationError([...new Set(warnings)].join(' '));
-  }
-
-  async function createTerminal() {
-    if (!newTerminalName.trim()) return;
-    const result = await savePosTerminalAction({ name: newTerminalName });
-    if (!result.success) {
-      setOperationError(result.error.message);
-      return;
-    }
-    setOperations((current) => ({
-      ...current,
-      terminals: [...current.terminals, result.data].sort((left, right) =>
-        left.name.localeCompare(right.name, 'pt-BR'),
-      ),
-    }));
-    setNewTerminalName('');
-  }
-
-  async function deactivateTerminal(id: string, expectedVersion: number) {
-    const result = await deactivatePosTerminalAction({ id, expectedVersion });
-    if (!result.success) {
-      setOperationError(result.error.message);
-      return;
-    }
-    setOperations((current) => ({
-      ...current,
-      terminals: current.terminals.map((terminal) =>
-        terminal.id === id
-          ? { ...terminal, isActive: false, version: result.data.version }
-          : terminal,
-      ),
-    }));
-  }
-
-  async function createShortcut() {
-    const [kind, id] = shortcutTarget.split(':');
-    if (!id) return;
-    const result = await createPosShortcutAction(
-      kind === 'product' ? { productId: id } : { offerId: id },
-    );
-    if (!result.success) {
-      setOperationError(result.error.message);
-      return;
-    }
-    setOperations((current) => ({ ...current, shortcuts: result.data }));
-    setShortcutTarget('');
-  }
-
-  async function removeShortcut(id: string) {
-    const result = await deletePosShortcutAction({ id });
-    if (!result.success) {
-      setOperationError(result.error.message);
-      return;
-    }
-    setOperations((current) => ({ ...current, shortcuts: result.data }));
-  }
-
-  async function moveShortcut(id: string, direction: -1 | 1) {
-    const ids = operations.shortcuts.map((shortcut) => shortcut.id);
-    const index = ids.indexOf(id);
-    const target = index + direction;
-    if (index < 0 || target < 0 || target >= ids.length) return;
-    [ids[index], ids[target]] = [ids[target]!, ids[index]!];
-    const result = await reorderPosShortcutsAction({ shortcutIds: ids });
-    if (!result.success) {
-      setOperationError(result.error.message);
-      return;
-    }
-    setOperations((current) => ({ ...current, shortcuts: result.data }));
   }
 
   useEffect(() => {
@@ -1804,119 +1455,24 @@ export function PosWorkspace({
   }
 
   if (success) {
-    const receipt = success.printable;
-    const change =
-      receipt.changeFor != null && receipt.changeFor >= receipt.total
-        ? receipt.changeFor - receipt.total
-        : null;
-    const trackingUrl = `${window.location.origin}/${initialData.store.slug}/order/${success.publicToken}`;
-    const whatsappUrl = receipt.customerPhone
-      ? storeWhatsappUrl(
-          receipt.customerPhone,
-          `Olá${receipt.customerName ? `, ${receipt.customerName.split(' ')[0]}` : ''}! Seu pedido #${String(success.orderNumber).padStart(4, '0')} na ${initialData.store.name} foi recebido. Acompanhe por aqui: ${trackingUrl}`,
-        )
-      : null;
     return (
-      <main className="mx-auto flex min-h-[calc(100dvh-5rem)] max-w-3xl items-center justify-center p-4 sm:p-8">
-        <section className="bg-surface shadow-card animate-rise w-full rounded-2xl p-6 text-center sm:p-10">
-          <div className="bg-success-light text-success pos-success-check mx-auto flex h-16 w-16 items-center justify-center rounded-full">
-            <Check className="h-8 w-8" aria-hidden="true" />
-          </div>
-          <h1 className="font-display text-text-primary mt-5 text-[2rem] leading-tight font-semibold">
-            Pedido <span className="tabular-nums">#{success.orderNumber}</span> criado
-          </h1>
-          {change != null ? (
-            <div className="bg-warning-light text-warning mx-auto mt-4 max-w-sm rounded-xl p-4">
-              <p className="text-sm font-semibold">Troco a devolver</p>
-              <p className="font-mono text-4xl font-bold">{formatCurrency(change)}</p>
-              <p className="mt-1 text-xs">
-                Recebido {formatCurrency(receipt.changeFor ?? 0)} · total{' '}
-                {formatCurrency(receipt.total)}
-              </p>
-            </div>
-          ) : !receipt.paidNow ? (
-            <p className="text-text-primary mt-3 font-semibold">
-              A receber: {formatCurrency(receipt.total)} · {receipt.paymentLabel}
-            </p>
-          ) : null}
-          {success.notificationPending ? (
-            <p
-              role="status"
-              className="bg-warning-light text-warning mx-auto mt-4 max-w-md rounded-xl p-3 text-sm font-semibold"
-            >
-              O pedido foi criado, mas o aviso em tempo real atrasou. A cozinha vê o pedido ao
-              atualizar a fila; se precisar, imprima a comanda.
-            </p>
-          ) : (
-            <p className="text-text-secondary mt-2">
-              Já está confirmado e entrou na fila da cozinha.
-            </p>
-          )}
-          <div className="mt-6 grid gap-3 sm:grid-cols-2">
-            <Button size="lg" autoFocus onClick={startNextOrder}>
-              <CirclePlus aria-hidden="true" /> Novo pedido
-              <kbd className="ml-1 rounded border border-white/40 px-1 text-xs">N</kbd>
-            </Button>
-            <Button asChild size="lg" variant="outline">
-              <Link href={`/dashboard/orders?open=${success.orderId}`}>Ver na Central</Link>
-            </Button>
-            <Button size="lg" variant="outline" onClick={() => printOrder('receipt')}>
-              <Printer aria-hidden="true" /> Imprimir comprovante
-            </Button>
-            <Button
-              size="lg"
-              variant="outline"
-              onClick={() => void printTicketAgain(success.orderId)}
-            >
-              <ChefHat aria-hidden="true" /> Imprimir comanda
-            </Button>
-            {whatsappUrl ? (
-              <Button asChild size="lg" variant="outline" className="sm:col-span-2">
-                <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
-                  <MessageCircle aria-hidden="true" /> Enviar acompanhamento por WhatsApp
-                </a>
-              </Button>
-            ) : null}
-          </div>
-          <div className="border-border text-text-secondary mt-6 grid gap-3 border-t pt-4 text-left text-sm sm:grid-cols-2">
-            <label className="font-semibold">
-              Papel da impressora
-              <select
-                className="border-border bg-surface mt-1 h-11 w-full rounded-lg border px-3"
-                value={paper}
-                onChange={(event) => {
-                  const value = event.target.value as PaperWidth;
-                  setPaper(value);
-                  rememberPaperWidth(value);
-                }}
-              >
-                <option value="80">Bobina 80 mm</option>
-                <option value="58">Bobina 58 mm</option>
-              </select>
-            </label>
-            <label className="font-semibold">
-              Imprimir sozinho ao finalizar
-              <select
-                className="border-border bg-surface mt-1 h-11 w-full rounded-lg border px-3"
-                value={autoPrint}
-                onChange={(event) => {
-                  const value = event.target.value as PosAutoPrint;
-                  setAutoPrint(value);
-                  rememberPrintSetting(AUTO_PRINT_STORAGE_KEY, value);
-                }}
-              >
-                <option value="none">Não imprimir</option>
-                <option value="ticket">Comanda</option>
-                <option value="receipt">Comprovante</option>
-                <option value="both">Comanda e comprovante</option>
-              </select>
-            </label>
-            <p className="text-xs sm:col-span-2">
-              Vale só para este aparelho. O comprovante não é documento fiscal.
-            </p>
-          </div>
-        </section>
-      </main>
+      <PosSuccess
+        success={success}
+        store={initialData.store}
+        paper={paper}
+        autoPrint={autoPrint}
+        onPaperChange={(value) => {
+          setPaper(value);
+          rememberPaperWidth(value);
+        }}
+        onAutoPrintChange={(value) => {
+          setAutoPrint(value);
+          rememberPrintSetting(AUTO_PRINT_STORAGE_KEY, value);
+        }}
+        onNext={startNextOrder}
+        onPrintReceipt={() => printOrder('receipt')}
+        onPrintTicket={() => void printTicketAgain(success.orderId)}
+      />
     );
   }
 
@@ -3428,426 +2984,30 @@ export function PosWorkspace({
         </div>
       ) : null}
 
-      <Dialog.Root open={settingsOpen} onOpenChange={setSettingsOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgb(20_18_15/0.55)]" />
-          <Dialog.Content className="bg-surface fixed inset-x-3 top-1/2 z-50 max-h-[90dvh] -translate-y-1/2 overflow-y-auto rounded-2xl p-5 shadow-xl sm:inset-x-auto sm:left-1/2 sm:w-[42rem] sm:-translate-x-1/2">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <Dialog.Title className="text-xl font-bold">Configurar o PDV</Dialog.Title>
-                <Dialog.Description className="text-text-secondary mt-1 text-sm">
-                  O nome do balcão sai no pedido e no comprovante. Os produtos rápidos aparecem
-                  antes dos outros.
-                </Dialog.Description>
-              </div>
-              <Dialog.Close asChild>
-                <Button variant="ghost" size="icon" aria-label="Fechar configurações do PDV">
-                  <X />
-                </Button>
-              </Dialog.Close>
-            </div>
-
-            {initialData.capabilities.canManagePosTerminals ? (
-              <section className="mt-6" aria-labelledby="terminals-settings-heading">
-                <h2 id="terminals-settings-heading" className="font-bold">
-                  Balcões
-                </h2>
-                <div className="mt-2 flex gap-2">
-                  <Input
-                    maxLength={80}
-                    value={newTerminalName}
-                    onChange={(event) => setNewTerminalName(event.target.value)}
-                    placeholder="Ex.: Balcão 02"
-                    aria-label="Nome do novo balcão"
-                  />
-                  <Button onClick={() => void createTerminal()}>Adicionar</Button>
-                </div>
-                <ul className="divide-border mt-3 divide-y">
-                  {operations.terminals.map((terminal) => (
-                    <li
-                      key={terminal.id}
-                      className="flex min-h-12 items-center justify-between gap-3 py-2"
-                    >
-                      <span className="min-w-0">
-                        <strong className="block truncate">{terminal.name}</strong>
-                        <small className="text-text-secondary">
-                          {terminal.isActive ? 'Ativo' : 'Inativo'}
-                        </small>
-                      </span>
-                      {terminal.isActive ? (
-                        <Button
-                          variant="ghost"
-                          onClick={() => void deactivateTerminal(terminal.id, terminal.version)}
-                        >
-                          Desativar
-                        </Button>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-
-            {initialData.capabilities.canManagePosShortcuts ? (
-              <section
-                className="border-border mt-6 border-t pt-5"
-                aria-labelledby="shortcuts-settings-heading"
-              >
-                <h2 id="shortcuts-settings-heading" className="font-bold">
-                  Produtos rápidos
-                </h2>
-                <div className="mt-2 flex gap-2">
-                  <select
-                    className="border-border bg-surface focus-visible:ring-brand-500 h-11 min-w-0 flex-1 rounded-lg border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
-                    value={shortcutTarget}
-                    onChange={(event) => setShortcutTarget(event.target.value)}
-                    aria-label="Produto ou oferta para fixar"
-                  >
-                    <option value="">Selecione um produto ou oferta</option>
-                    <optgroup label="Produtos">
-                      {initialData.products.map((product) => (
-                        <option key={product.id} value={`product:${product.id}`}>
-                          {product.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                    <optgroup label="Ofertas">
-                      {initialData.offers
-                        .filter(
-                          (offer) => offer.kind === 'COMBO' || offer.kind === 'FLEXIBLE_COMBO',
-                        )
-                        .map((offer) => (
-                          <option key={offer.id} value={`offer:${offer.id}`}>
-                            {offer.name}
-                          </option>
-                        ))}
-                    </optgroup>
-                  </select>
-                  <Button disabled={!shortcutTarget} onClick={() => void createShortcut()}>
-                    Fixar
-                  </Button>
-                </div>
-                <ul className="divide-border mt-3 divide-y">
-                  {operations.shortcuts.map((shortcut, index) => (
-                    <li key={shortcut.id} className="flex min-h-12 items-center gap-2 py-2">
-                      <strong className="min-w-0 flex-1 truncate">
-                        {shortcut.product?.name ?? shortcut.offer?.name}
-                      </strong>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        disabled={index === 0}
-                        aria-label="Mover para cima"
-                        onClick={() => void moveShortcut(shortcut.id, -1)}
-                      >
-                        <ArrowUp />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        disabled={index === operations.shortcuts.length - 1}
-                        aria-label="Mover para baixo"
-                        onClick={() => void moveShortcut(shortcut.id, 1)}
-                      >
-                        <ArrowDown />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label="Remover produto rápido"
-                        onClick={() => void removeShortcut(shortcut.id)}
-                      >
-                        <Trash2 />
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-            {initialData.capabilities.canApplyManualDiscount ? (
-              <section
-                className="border-border mt-6 border-t pt-5"
-                aria-labelledby="pos-discount-report"
-              >
-                <h3 id="pos-discount-report" className="font-bold">
-                  Descontos manuais nos últimos {discountReport?.days ?? 30} dias
-                </h3>
-                {discountReportState === 'loading' ? (
-                  <p className="text-text-secondary mt-2 flex items-center gap-2 text-sm">
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Carregando…
-                  </p>
-                ) : discountReportState === 'error' ? (
-                  <p className="text-error mt-2 text-sm font-semibold">
-                    Não foi possível carregar o relatório.{' '}
-                    <button
-                      type="button"
-                      className="underline"
-                      onClick={() => void loadDiscountReport()}
-                    >
-                      Tentar de novo
-                    </button>
-                  </p>
-                ) : discountReport && discountReport.count === 0 ? (
-                  <p className="text-text-secondary mt-2 text-sm">
-                    Nenhum desconto manual no período.
-                  </p>
-                ) : discountReport ? (
-                  <div className="mt-3 space-y-4 text-sm">
-                    <p>
-                      <strong className="font-mono">{formatCurrency(discountReport.amount)}</strong>{' '}
-                      em {discountReport.count}{' '}
-                      {discountReport.count === 1 ? 'desconto' : 'descontos'}.
-                    </p>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div>
-                        <h4 className="text-text-secondary text-xs font-semibold uppercase">
-                          Por pessoa
-                        </h4>
-                        <ul className="mt-1 space-y-1">
-                          {discountReport.byOperator.map((row) => (
-                            <li key={row.userId} className="flex justify-between gap-2">
-                              <span className="truncate">{row.name}</span>
-                              <span className="font-mono whitespace-nowrap">
-                                {row.count}× · {formatCurrency(row.amount)}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                      <div>
-                        <h4 className="text-text-secondary text-xs font-semibold uppercase">
-                          Por motivo
-                        </h4>
-                        <ul className="mt-1 space-y-1">
-                          {discountReport.byReason.map((row) => (
-                            <li key={row.reasonCode} className="flex justify-between gap-2">
-                              <span>{DISCOUNT_REASON_LABEL[row.reasonCode] ?? row.reasonCode}</span>
-                              <span className="font-mono whitespace-nowrap">
-                                {row.count}× · {formatCurrency(row.amount)}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-                    <div>
-                      <h4 className="text-text-secondary text-xs font-semibold uppercase">
-                        Últimos lançamentos
-                      </h4>
-                      <ul className="divide-border mt-1 divide-y">
-                        {discountReport.recent.map((row) => (
-                          <li key={row.id} className="flex items-start justify-between gap-3 py-2">
-                            <span className="min-w-0">
-                              <span className="block font-semibold">
-                                {row.orderNumber ? `#${row.orderNumber}` : 'Pedido'} ·{' '}
-                                {row.operatorName}
-                                {row.orderCancelled ? (
-                                  <span className="text-error ml-1 text-xs">(cancelado)</span>
-                                ) : null}
-                              </span>
-                              <span className="text-text-secondary block text-xs">
-                                {DISCOUNT_REASON_LABEL[row.reasonCode] ?? row.reasonCode}
-                                {row.reasonNote ? ` — ${row.reasonNote}` : ''} ·{' '}
-                                {new Date(row.createdAt).toLocaleString('pt-BR', {
-                                  day: '2-digit',
-                                  month: '2-digit',
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })}
-                              </span>
-                            </span>
-                            <span className="font-mono whitespace-nowrap">
-                              -{formatCurrency(row.amount)}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-                ) : null}
-              </section>
-            ) : null}
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-
-      <Dialog.Root open={helpOpen} onOpenChange={setHelpOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgb(20_18_15/0.55)]" />
-          <Dialog.Content className="bg-surface fixed inset-x-3 top-1/2 z-50 max-h-[90dvh] -translate-y-1/2 overflow-y-auto rounded-2xl p-5 shadow-xl sm:inset-x-auto sm:left-1/2 sm:w-[30rem] sm:-translate-x-1/2">
-            <div className="flex items-start justify-between gap-4">
-              <Dialog.Title className="text-xl font-bold">Atalhos de teclado</Dialog.Title>
-              <Dialog.Close asChild>
-                <Button variant="ghost" size="icon" aria-label="Fechar">
-                  <X />
-                </Button>
-              </Dialog.Close>
-            </div>
-            <Dialog.Description className="sr-only">
-              Teclas para usar o PDV sem o mouse.
-            </Dialog.Description>
-            <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-              {POS_SHORTCUTS.map(([keys, description]) => (
-                <div key={keys} className="contents">
-                  <dt>
-                    <kbd className="border-border bg-surface-secondary rounded border px-1.5 py-0.5 font-mono text-xs">
-                      {keys}
-                    </kbd>
-                  </dt>
-                  <dd>{description}</dd>
-                </div>
-              ))}
-            </dl>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-
-      <Dialog.Root open={draftsOpen} onOpenChange={setDraftsOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgb(20_18_15/0.55)]" />
-          <Dialog.Content className="bg-surface fixed inset-y-0 right-0 z-50 w-full max-w-md overflow-y-auto p-5 shadow-xl">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <Dialog.Title className="text-xl font-bold">Pedidos guardados</Dialog.Title>
-                <Dialog.Description className="text-text-secondary mt-1 text-sm">
-                  Ao retomar, os preços e o que acabou são conferidos de novo.
-                </Dialog.Description>
-              </div>
-              <Dialog.Close asChild>
-                <Button variant="ghost" size="icon" aria-label="Fechar pedidos guardados">
-                  <X />
-                </Button>
-              </Dialog.Close>
-            </div>
-            <div className="mt-5 space-y-2" aria-live="polite">
-              {drafts.map((draft) => (
-                <article key={draft.id} className="border-border rounded-xl border p-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <strong className="block truncate">{draft.customerName}</strong>
-                      <span className="text-text-secondary block text-sm">
-                        {countLabel(draft.itemCount, 'item', 'itens')} ·{' '}
-                        {draft.modality === 'PICKUP'
-                          ? 'Retirada'
-                          : draft.modality === 'DELIVERY'
-                            ? 'Entrega'
-                            : 'Mesa'}
-                      </span>
-                      <small className="text-text-secondary">
-                        {draft.terminal ? `${draft.terminal.name} · ` : ''}
-                        {draft.createdByName}
-                      </small>
-                    </div>
-                    <Clock3 className="text-brand-600 h-4 w-4 shrink-0" />
-                  </div>
-                  <div className="mt-3 flex gap-2">
-                    <Button
-                      className="flex-1"
-                      disabled={operationState === 'loading'}
-                      onClick={() => openOrder({ kind: 'draft', draftId: draft.id })}
-                    >
-                      Retomar
-                    </Button>
-                    {confirmDiscardId === draft.id ? (
-                      <>
-                        <Button
-                          variant="destructive"
-                          disabled={operationState === 'loading'}
-                          onClick={() => {
-                            setConfirmDiscardId(null);
-                            void discardDraft(draft.id, draft.version);
-                          }}
-                        >
-                          Descartar
-                        </Button>
-                        <Button variant="ghost" onClick={() => setConfirmDiscardId(null)}>
-                          Manter
-                        </Button>
-                      </>
-                    ) : (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Descartar pedido de ${draft.customerName}`}
-                        onClick={() => setConfirmDiscardId(draft.id)}
-                      >
-                        <Trash2 />
-                      </Button>
-                    )}
-                  </div>
-                </article>
-              ))}
-              {drafts.length === 0 ? (
-                <div className="border-border text-text-secondary rounded-xl border border-dashed p-6 text-center text-sm">
-                  Nenhum pedido guardado.
-                </div>
-              ) : null}
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-
-      <Dialog.Root open={recentsOpen} onOpenChange={setRecentsOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgb(20_18_15/0.55)]" />
-          <Dialog.Content className="bg-surface fixed inset-y-0 right-0 z-50 w-full max-w-md overflow-y-auto p-5 shadow-xl">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <Dialog.Title className="text-xl font-bold">Últimos pedidos</Dialog.Title>
-                <Dialog.Description className="text-text-secondary mt-1 text-sm">
-                  Pedidos feitos no PDV desta loja.
-                </Dialog.Description>
-              </div>
-              <Dialog.Close asChild>
-                <Button variant="ghost" size="icon" aria-label="Fechar últimos pedidos">
-                  <X />
-                </Button>
-              </Dialog.Close>
-            </div>
-            <div className="mt-5 space-y-2">
-              {operations.recentOrders.map((order) => (
-                <article key={order.id} className="border-border rounded-xl border p-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <strong className="block truncate">
-                        #{order.orderNumber} · {order.customerName || 'Sem nome'}
-                      </strong>
-                      <span className="text-text-secondary text-sm">
-                        {countLabel(order._count.items, 'item', 'itens')} ·{' '}
-                        {formatCurrency(order.total)}
-                      </span>
-                      <small className="text-text-secondary block">
-                        {[order.posTerminalLabelSnapshot, order.createdBy?.name]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </small>
-                    </div>
-                    <span className="bg-kraft rounded-full px-2 py-1 text-xs font-bold">
-                      {ORDER_STATUS_LABELS[order.status]}
-                    </span>
-                  </div>
-                  <Button
-                    className="mt-3 w-full"
-                    variant="outline"
-                    disabled={operationState === 'loading'}
-                    onClick={() =>
-                      openOrder({ kind: 'order', orderId: order.id, keepCustomer: false })
-                    }
-                  >
-                    Repetir pedido
-                  </Button>
-                </article>
-              ))}
-              {operations.recentOrders.length === 0 ? (
-                <div className="border-border text-text-secondary rounded-xl border border-dashed p-6 text-center text-sm">
-                  Nenhum pedido feito no PDV ainda.
-                </div>
-              ) : null}
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-
+      <PosSettingsDialog
+        data={initialData}
+        operations={operations}
+        onOperationsChange={setOperations}
+        onError={setOperationError}
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+      />
+      <PosDraftsSheet
+        drafts={drafts}
+        busy={operationState === 'loading'}
+        open={draftsOpen}
+        onOpenChange={setDraftsOpen}
+        onResume={(draftId) => openOrder({ kind: 'draft', draftId })}
+        onDiscard={discardDraft}
+      />
+      <PosRecentOrdersSheet
+        orders={operations.recentOrders}
+        busy={operationState === 'loading'}
+        open={recentsOpen}
+        onOpenChange={setRecentsOpen}
+        onRepeat={(orderId) => openOrder({ kind: 'order', orderId, keepCustomer: false })}
+      />
+      <PosShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
       <ProductDialog
         key={`${productDialog?.id ?? 'no-product'}:${editingLine?.lineId ?? 'new'}`}
         // O adicional pode acabar com a janela aberta.
