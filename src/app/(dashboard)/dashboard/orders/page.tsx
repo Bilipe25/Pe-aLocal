@@ -3,6 +3,8 @@ import { redirect } from 'next/navigation';
 import { dehydrate, HydrationBoundary, QueryClient } from '@tanstack/react-query';
 
 import { OrdersPanel } from '@/components/dashboard/orders-panel';
+import { ReceiptMethodsProvider } from '@/components/dashboard/receive-dialog';
+import { receiptMethodsByModality } from '@/domain/orders/receipt-methods';
 import { ORDER_ACTIVE_STATUSES } from '@/features/orders/query-constants';
 import { businessDate } from '@/features/stores/next-business-day';
 import { orderQueryKeys } from '@/lib/query/keys/orders';
@@ -58,15 +60,17 @@ export default async function OrdersPage({
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
       <IncidentAlerts storeId={context.store.id} />
-      <OrdersPanel
-        storeId={context.store.id}
-        storeName={context.store.name}
-        schedule={schedule}
-        initialLocalDate={initialLocalDate}
-        authorizationScope={authorizationScope}
-        notificationBaseline={notificationBaseline}
-        initialBoard={initialBoard}
-      />
+      <ReceiptMethodsProvider value={receiptMethodsByModality(context.store.settings)}>
+        <OrdersPanel
+          storeId={context.store.id}
+          storeName={context.store.name}
+          schedule={schedule}
+          initialLocalDate={initialLocalDate}
+          authorizationScope={authorizationScope}
+          notificationBaseline={notificationBaseline}
+          initialBoard={initialBoard}
+        />
+      </ReceiptMethodsProvider>
     </HydrationBoundary>
   );
 }

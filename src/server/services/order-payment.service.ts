@@ -17,7 +17,9 @@ import {
   getPaymentTransitionTarget,
   type PaymentOperation,
 } from '@/domain/orders/payment-workflow';
+import { activeReceiptMethods, RECEIPT_METHOD_LABEL } from '@/domain/orders/receipt-methods';
 import type {
+  ConfirmPaymentInput,
   MarkPaymentFailedInput,
   OrderVersionInput,
   RefundPaymentInput,
@@ -73,10 +75,62 @@ interface TransitionOptions {
   reasonCode?: string;
   note?: string;
   refundMethod?: PaymentMethodType;
+  /** Forma recebida, quando foi outra que não a combinada. */
+  receiptMethod?: PaymentMethodType;
 }
 
 function conflict(): never {
   throw new ConflictError(ORDER_CONFLICT_MESSAGE);
+}
+
+/**
+ * Confere a forma recebida e devolve só quando ela muda. Pedido pago ou
+ * cancelado não troca, e a forma nova precisa estar ativa na loja.
+ */
+export async function resolveReceiptMethod(
+  tx: Prisma.TransactionClient,
+  order: Pick<PaymentOrderSnapshot, 'storeId' | 'modality' | 'status' | 'paymentStatus'> & {
+    paymentMethod: PaymentMethodType;
+    payment: { provider: PaymentProvider | null } | null;
+  },
+  method: PaymentMethodType | undefined,
+): Promise<PaymentMethodType | undefined> {
+  if (!method || method === order.paymentMethod) return undefined;
+  if (
+    order.status === 'CANCELLED' ||
+    !['PENDING', 'CUSTOMER_REPORTED_PAID'].includes(order.paymentStatus)
+  ) {
+    throw new BusinessRuleError(
+      'Este pedido já foi pago ou cancelado. A forma de pagamento não pode mais mudar.',
+    );
+  }
+  if (order.payment?.provider) {
+    throw new BusinessRuleError(
+      'Pagamentos online são confirmados e reconciliados automaticamente.',
+    );
+  }
+  const settings = await tx.storeSettings.findUnique({
+    where: { storeId: order.storeId },
+    select: {
+      acceptsPix: true,
+      acceptsCash: true,
+      acceptsCardInPerson: true,
+      acceptsCardOnDelivery: true,
+      pixKeyType: true,
+      pixKey: true,
+    },
+  });
+  if (!activeReceiptMethods(settings, order.modality).includes(method)) {
+    throw new BusinessRuleError(
+      'Esta forma de pagamento não está ativa na loja. Atualize a tela e escolha outra.',
+    );
+  }
+  return method;
+}
+
+/** Fica no histórico do pedido: "Combinado em Pix, recebido em Dinheiro". */
+export function receiptChangeNote(from: PaymentMethodType, to: PaymentMethodType) {
+  return `Combinado: ${RECEIPT_METHOD_LABEL[from]}. Recebido: ${RECEIPT_METHOD_LABEL[to]}.`;
 }
 
 function assertPaymentConsistency(order: PaymentOrderSnapshot): void {
@@ -173,13 +227,14 @@ async function transitionPayment(
   assertPaymentTransition(
     {
       status: order.paymentStatus,
-      method: order.paymentMethod,
+      method: options.receiptMethod ?? order.paymentMethod,
       orderStatus: order.status,
       modality: order.modality,
     },
     options.operation,
   );
 
+  const { receiptMethod } = options;
   const nextStatus = getPaymentTransitionTarget(options.operation);
   const nextVersion = options.expectedVersion + 1;
   const changedAt = new Date();
@@ -192,7 +247,12 @@ async function transitionPayment(
       paymentStatus: order.paymentStatus,
       version: options.expectedVersion,
     },
-    data: { paymentStatus: nextStatus, version: { increment: 1 } },
+    data: {
+      paymentStatus: nextStatus,
+      version: { increment: 1 },
+      // Pedido e pagamento trocam de forma juntos: o banco recusa os dois diferentes.
+      ...(receiptMethod ? { paymentMethod: receiptMethod, changeFor: null } : {}),
+    },
   });
   if (updated.count !== 1) conflict();
 
@@ -209,7 +269,7 @@ async function transitionPayment(
     actorNameSnapshot: options.actor.userName,
     source: options.actor.source,
     reasonCode: options.reasonCode,
-    note: options.note,
+    note: receiptMethod ? receiptChangeNote(order.paymentMethod, receiptMethod) : options.note,
     orderVersionFrom: options.expectedVersion,
     orderVersionTo: nextVersion,
     createdAt: changedAt,
@@ -223,7 +283,10 @@ async function transitionPayment(
       status: order.paymentStatus,
       amount: order.total,
     },
-    data: paymentMutationData(order, options, changedAt),
+    data: {
+      ...paymentMutationData(order, options, changedAt),
+      ...(receiptMethod ? { method: receiptMethod } : {}),
+    },
   });
   if (paymentUpdated.count !== 1) conflict();
 
@@ -246,6 +309,7 @@ async function transitionPayment(
     source: options.actor.source,
     reasonCode: options.reasonCode,
     hasNote: options.note !== undefined,
+    ...(receiptMethod ? { methodChange: { from: order.paymentMethod, to: receiptMethod } } : {}),
   });
   const outboxEvent = await appendOrderOutboxEvent(tx, {
     tenantId: options.actor.tenantId,
@@ -310,7 +374,7 @@ function dashboardActor(context: OrderMutationContext): PaymentActor {
 
 export async function confirmManualPayment(
   context: OrderMutationContext,
-  input: OrderVersionInput,
+  input: ConfirmPaymentInput,
 ): Promise<OrderMutationResult> {
   if (!context.canConfirmPayment) {
     throw new AuthorizationError('Seu perfil não possui permissão para confirmar pagamentos.');
@@ -337,12 +401,14 @@ export async function confirmManualPayment(
 export async function confirmManualPaymentInTransaction(
   tx: Prisma.TransactionClient,
   context: OrderMutationContext,
-  input: OrderVersionInput,
+  input: ConfirmPaymentInput,
 ): Promise<OrderMutationResult> {
   if (!context.canConfirmPayment) {
     throw new AuthorizationError('Seu perfil não possui permissão para confirmar pagamentos.');
   }
   const order = await getScopedOrder(tx, context, input.orderId);
+  if (order.version !== input.expectedVersion) conflict();
+  const receiptMethod = await resolveReceiptMethod(tx, order, input.method);
   if (
     order.modality === 'DELIVERY' &&
     order.status === 'OUT_FOR_DELIVERY' &&
@@ -352,7 +418,7 @@ export async function confirmManualPaymentInTransaction(
     await lockStore(tx, context);
     const stop = await tx.courierStop.findUnique({ where: { orderId: order.id } });
     if (stop?.pendingId) throw new BusinessRuleError('Aguarde a confirmação da entrega.');
-    if (stop && order.paymentMethod === 'CASH')
+    if (stop && (receiptMethod ?? order.paymentMethod) === 'CASH')
       throw new BusinessRuleError('Conclua a entrega para indicar com quem ficou o dinheiro.');
   }
   if (order.status === 'CANCELLED') {
@@ -362,6 +428,7 @@ export async function confirmManualPaymentInTransaction(
     operation: 'CONFIRM_MANUALLY',
     expectedVersion: input.expectedVersion,
     actor: dashboardActor(context),
+    receiptMethod,
   });
 }
 

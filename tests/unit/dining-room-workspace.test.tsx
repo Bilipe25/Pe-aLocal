@@ -327,7 +327,24 @@ describe('visão operacional do salão', () => {
       transferDestinations: [],
     };
     mocks.snapshot.mockResolvedValue({ success: true, data: billing });
-    mocks.detail.mockResolvedValue({ success: true, data: detail });
+    const bill = {
+      ...buildTableBill({
+        orders: [],
+        splitSettledCents: 0,
+        serviceFeeBasisPoints: 0,
+        payments: [],
+        people: 1,
+      }),
+      sessionId: 'session-04',
+      version: 2,
+      tableLabel: 'Mesa 04',
+      mergedLabels: [],
+      guestCount: 1,
+      serviceFee: null,
+      methods: ['PIX', 'CARD_IN_PERSON', 'CASH'],
+      canReceive: true,
+    } as unknown as TableBillDto;
+    mocks.detail.mockResolvedValue({ success: true, data: { ...detail, bill } });
     mocks.complete.mockResolvedValue({ success: true, data: {} });
     mocks.receive.mockResolvedValue({
       success: true,
@@ -365,10 +382,19 @@ describe('visão operacional do salão', () => {
     const receive = screen.getByRole('button', { name: /^Receber R\$/ });
     await waitFor(() => expect(receive).toBeEnabled());
     fireEvent.click(receive);
-    fireEvent.click(await screen.findByRole('button', { name: 'Confirmar recebimento' }));
+    // Ninguém combinou a forma da mesa: sem escolher, não recebe.
+    const confirm = await screen.findByRole('button', { name: 'Confirmar recebimento' });
+    expect(confirm).toBeDisabled();
+    expect(
+      screen.getAllByRole('radio').every((radio) => !(radio as HTMLInputElement).checked),
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: 'Cartão' }));
+    expect(screen.getByText(/Recebeu R\$\s35,00 em Cartão\?/)).toBeVisible();
+    fireEvent.click(confirm);
     await waitFor(() =>
       expect(mocks.receive).toHaveBeenCalledWith('store-a', {
         sessionId: 'session-04',
+        method: 'CARD_IN_PERSON',
         orders: [{ orderId: 'order-b', expectedVersion: 5 }],
       }),
     );

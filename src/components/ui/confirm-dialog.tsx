@@ -19,6 +19,8 @@ interface ConfirmDialogProps {
   children?: ReactNode;
   onConfirm: () => Promise<boolean | void> | boolean | void;
   destructive?: boolean;
+  /** Enquanto faltar uma escolha dentro do diálogo. */
+  confirmDisabled?: boolean;
   /** Cor do botão de confirmar, quando ele repete a cor da ação que abriu o diálogo. */
   confirmClassName?: string;
   pendingLabel?: string;
@@ -36,6 +38,7 @@ export function ConfirmDialog({
   onConfirm,
   destructive = false,
   confirmClassName,
+  confirmDisabled = false,
   pendingLabel = 'Processando…',
   cancelLabel = 'Cancelar',
   portalToStorefrontTheme = false,
@@ -98,7 +101,7 @@ export function ConfirmDialog({
               <Button
                 variant="ghost"
                 size="icon"
-                className="confirm-dialog-close"
+                className="confirm-dialog-close shrink-0"
                 aria-label="Fechar confirmação"
                 disabled={pending}
               >
@@ -121,7 +124,7 @@ export function ConfirmDialog({
             <Button
               variant={destructive ? 'destructive' : 'default'}
               className={cn('confirm-dialog-confirm', confirmClassName)}
-              disabled={pending}
+              disabled={pending || confirmDisabled}
               aria-busy={pending}
               onClick={handleConfirm}
             >

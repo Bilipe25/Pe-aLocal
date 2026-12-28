@@ -7,6 +7,7 @@ import {
   OrderPaymentActions,
   useOrderActions,
 } from '@/components/dashboard/status-actions';
+import { ReceiptMethodsProvider } from '@/components/dashboard/receive-dialog';
 import { orderQueryKeys } from '@/hooks/use-orders';
 import type { OrderDetailsDTO } from '@/types/order-query';
 
@@ -95,12 +96,20 @@ function renderActions(patch: Partial<OrderDetailsDTO> = {}, courierRecorded = f
   const onDone = vi.fn();
   render(
     <QueryClientProvider client={queryClient}>
-      <Harness
-        order={{ ...order, ...patch } as OrderDetailsDTO}
-        courierRecorded={courierRecorded}
-        onOrderChanged={onOrderChanged}
-        onDone={onDone}
-      />
+      <ReceiptMethodsProvider
+        value={{
+          PICKUP: ['PIX', 'CARD_IN_PERSON', 'CASH'],
+          DELIVERY: ['CASH'],
+          DINE_IN: ['PIX', 'CASH'],
+        }}
+      >
+        <Harness
+          order={{ ...order, ...patch } as OrderDetailsDTO}
+          courierRecorded={courierRecorded}
+          onOrderChanged={onOrderChanged}
+          onDone={onDone}
+        />
+      </ReceiptMethodsProvider>
     </QueryClientProvider>,
   );
   return { invalidate, onOrderChanged, onDone };
@@ -237,6 +246,45 @@ describe('ações do pedido aberto', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Sim, recebi' }));
     await waitFor(() => expect(mocks.complete).toHaveBeenCalledOnce());
     expect(mocks.confirmPayment).not.toHaveBeenCalled();
+  });
+
+  it('retirada combinada em dinheiro e paga no cartão: vai a forma escolhida', async () => {
+    renderActions({ status: 'READY', allowedActions: { ...none, complete: true } });
+    const open = () => fireEvent.click(screen.getAllByRole('button').at(-1)!);
+    open();
+    expect(screen.getByRole('radio', { name: 'Dinheiro' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Pix' }));
+    expect(screen.getByText(/no Pix\. Confirme só depois/)).toBeVisible();
+    fireEvent.click(screen.getByRole('radio', { name: 'Cartão' }));
+    // Fechar e abrir volta para a forma combinada.
+    fireEvent.click(screen.getByRole('button', { name: 'Ainda não' }));
+    open();
+    expect(screen.getByRole('radio', { name: 'Dinheiro' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Cartão' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sim, recebi' }));
+    await waitFor(() =>
+      expect(mocks.complete).toHaveBeenCalledWith({
+        orderId: order.id,
+        expectedVersion: 4,
+        method: 'CARD_IN_PERSON',
+      }),
+    );
+  });
+
+  it('na mesa, receber por Pedidos exige escolher a forma', async () => {
+    renderActions({
+      modality: 'DINE_IN',
+      status: 'DELIVERED',
+      allowedActions: { ...none, confirmPayment: true },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar recebimento' }));
+    const confirm = screen.getByRole('button', { name: /^Confirmar R\$/ });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Pix' }));
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(mocks.confirmPayment).toHaveBeenCalledWith(expect.objectContaining({ method: 'PIX' })),
+    );
   });
 
   it('na mesa, servir não pergunta do pagamento, que tem botão próprio', async () => {

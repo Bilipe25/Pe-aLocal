@@ -13,7 +13,7 @@ import {
   effectiveServiceFee,
   type TableBill,
 } from '@/domain/table-bill';
-import { validatePixKey } from '@/lib/brazil';
+import { activeReceiptMethods } from '@/domain/orders/receipt-methods';
 import { formatCurrency } from '@/lib/utils';
 import { activePaymentsArgs } from '@/server/repositories/dining-table-session.repository';
 import type { TableBillDto, TablePaymentMethod } from '@/types/table-bill';
@@ -144,17 +144,10 @@ export function sessionBill(
 export function tablePaymentMethods(
   settings: BillSession['store']['settings'],
 ): TablePaymentMethod[] {
-  if (!settings) return [];
-  const pix =
-    settings.acceptsPix &&
-    settings.pixKeyType !== null &&
-    settings.pixKey !== null &&
-    validatePixKey(settings.pixKeyType, settings.pixKey);
-  return [
-    ...(pix ? (['PIX'] as const) : []),
-    ...(settings.acceptsCardInPerson ? (['CARD_IN_PERSON'] as const) : []),
-    ...(settings.acceptsCash ? (['CASH'] as const) : []),
-  ];
+  return activeReceiptMethods(
+    settings && { ...settings, acceptsCardOnDelivery: false },
+    'DINE_IN',
+  ) as TablePaymentMethod[];
 }
 
 export function receiveBlockedReason(session: Pick<BillSession, 'orders'>): string | null {

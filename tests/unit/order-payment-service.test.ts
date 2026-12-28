@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => {
     auditLog: { create: vi.fn() },
     orderOutboxEvent: { create: vi.fn() },
     diningSessionPayment: { findFirst: vi.fn() },
+    storeSettings: { findUnique: vi.fn() },
   };
   return {
     tx,
@@ -53,10 +54,20 @@ function pendingOrder() {
   };
 }
 
+const settings = {
+  acceptsPix: true,
+  acceptsCash: true,
+  acceptsCardInPerson: true,
+  acceptsCardOnDelivery: false,
+  pixKeyType: 'EMAIL',
+  pixKey: 'loja@exemplo.com',
+};
+
 describe('OrderPaymentService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.tx.diningSessionPayment.findFirst.mockResolvedValue(null);
+    mocks.tx.storeSettings.findUnique.mockResolvedValue(settings);
     mocks.tx.order.findFirst.mockResolvedValue(pendingOrder());
     mocks.tx.order.findUnique.mockResolvedValue(pendingOrder());
     mocks.tx.order.updateMany.mockResolvedValue({ count: 1 });
@@ -72,6 +83,89 @@ describe('OrderPaymentService', () => {
       confirmManualPayment(context, { orderId: 'order-a', expectedVersion: 4 }),
     ).rejects.toThrow('por pessoa');
     expect(mocks.tx.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  describe('pago de outra forma', () => {
+    const pickup = (patch: Record<string, unknown> = {}) => {
+      const order = { ...pendingOrder(), modality: 'PICKUP', paymentMethod: 'PIX', ...patch };
+      return {
+        ...order,
+        payment: {
+          id: 'payment-a',
+          status: order.paymentStatus,
+          method: order.paymentMethod,
+          amount: 2500,
+          provider: null,
+          ...((patch.payment as object) ?? {}),
+        },
+      };
+    };
+    const receive = (method: 'PIX' | 'CASH' | 'CARD_IN_PERSON' | 'CARD_ON_DELIVERY') =>
+      confirmManualPayment(context, { orderId: 'order-a', expectedVersion: 4, method });
+
+    it('grava a forma real no pedido e no pagamento, com quem recebeu e a troca no histórico', async () => {
+      mocks.tx.order.findFirst.mockResolvedValue(pickup());
+      await receive('CARD_IN_PERSON');
+      expect(mocks.tx.order.updateMany.mock.calls[0]![0].data).toMatchObject({
+        paymentStatus: 'PAID',
+        paymentMethod: 'CARD_IN_PERSON',
+        changeFor: null,
+      });
+      expect(mocks.tx.payment.updateMany.mock.calls[0]![0]).toMatchObject({
+        where: { method: 'PIX', status: 'PENDING' },
+        data: {
+          method: 'CARD_IN_PERSON',
+          status: 'PAID',
+          confirmedBy: 'user-a',
+          paidAt: expect.any(Date),
+        },
+      });
+      expect(mocks.tx.paymentStatusHistory.create.mock.calls[0]![0].data).toMatchObject({
+        note: 'Combinado: Pix. Recebido: Cartão.',
+        actorNameSnapshot: 'Gerente',
+      });
+      expect(mocks.tx.auditLog.create.mock.calls[0]![0].data.metadata).toMatchObject({
+        previousMethod: 'PIX',
+        nextMethod: 'CARD_IN_PERSON',
+      });
+    });
+
+    it('com a forma combinada não consulta a loja nem regrava a forma', async () => {
+      mocks.tx.order.findFirst.mockResolvedValue(pickup());
+      await receive('PIX');
+      expect(mocks.tx.storeSettings.findUnique).not.toHaveBeenCalled();
+      expect(mocks.tx.order.updateMany.mock.calls[0]![0].data).toEqual({
+        paymentStatus: 'PAID',
+        version: { increment: 1 },
+      });
+    });
+
+    it.each([
+      ['forma desligada na loja', {}, { ...settings, acceptsCash: false }, 'não está ativa'],
+      ['pedido já pago', { paymentStatus: 'PAID' }, settings, 'já foi pago ou cancelado'],
+      ['pedido cancelado', { status: 'CANCELLED' }, settings, 'já foi pago ou cancelado'],
+      ['Pix online', { payment: { provider: 'MERCADO_PAGO' } }, settings, 'automaticamente'],
+    ])('recusa: %s', async (_name, patch, store, message) => {
+      mocks.tx.order.findFirst.mockResolvedValue(pickup(patch));
+      mocks.tx.storeSettings.findUnique.mockResolvedValue(store);
+      await expect(receive('CASH')).rejects.toThrow(message);
+      expect(mocks.tx.order.updateMany).not.toHaveBeenCalled();
+      expect(mocks.tx.payment.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('recusa cartão da entrega em pedido de balcão', async () => {
+      mocks.tx.order.findFirst.mockResolvedValue(pickup());
+      mocks.tx.storeSettings.findUnique.mockResolvedValue({
+        ...settings,
+        acceptsCardOnDelivery: true,
+      });
+      await expect(receive('CARD_ON_DELIVERY')).rejects.toThrow('não está ativa');
+    });
+
+    it('se outra pessoa mexeu antes, avisa do conflito e não troca', async () => {
+      mocks.tx.order.findFirst.mockResolvedValue(pickup({ version: 5, paymentStatus: 'PAID' }));
+      await expect(receive('CASH')).rejects.toThrow('alterado por outra pessoa');
+    });
   });
 
   it('confirma Order e Payment com a mesma versão e auditoria atômica', async () => {

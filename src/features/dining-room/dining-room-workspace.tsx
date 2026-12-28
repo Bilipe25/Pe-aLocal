@@ -45,6 +45,7 @@ import type {
   DiningRoomTableDto,
   DiningSessionDetailDto,
 } from '@/types/dining-room';
+import type { TablePaymentMethod } from '@/types/table-bill';
 
 type RoomFilter = 'ALL' | 'OPEN' | 'ATTENTION' | 'BILL';
 
@@ -371,12 +372,13 @@ export function DiningRoomWorkspace({
     }
   }
 
-  async function receiveBill(orders: DiningSessionDetailDto['orders']) {
+  async function receiveBill(orders: DiningSessionDetailDto['orders'], method: TablePaymentMethod) {
     if (!detail.data) return false;
     setBusyId('receive');
     try {
       const result = await receiveDiningBillAction(storeId, {
         sessionId: detail.data.sessionId,
+        method,
         orders: orders.map((order) => ({ orderId: order.id, expectedVersion: order.version })),
       });
       if (!result.success) {

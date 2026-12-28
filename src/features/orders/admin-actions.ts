@@ -31,6 +31,8 @@ import {
   addInternalOrderNoteInputSchema,
   markPaymentFailedInputSchema,
   orderStatusInputSchema,
+  completeOrderInputSchema,
+  confirmPaymentInputSchema,
   orderVersionInputSchema,
   refundPaymentInputSchema,
   type CancelOrderInput,
@@ -252,7 +254,7 @@ export async function completeOrderAction(
     input,
     Permission.COMPLETE_ORDERS,
     workflowService.completeOrder,
-    orderStatusInputSchema.extend({ cashHolder: z.enum(['store', 'courier']).optional() }),
+    completeOrderInputSchema,
   );
 }
 
@@ -376,7 +378,7 @@ export async function confirmPaymentAction(
   rawInput: unknown,
 ): Promise<ActionResult<OrderActionData>> {
   try {
-    const input = parseActionInput(orderVersionInputSchema, rawInput);
+    const input = parseActionInput(confirmPaymentInputSchema, rawInput);
     const context = await requireActiveStoreContext(Permission.CONFIRM_MANUAL_PAYMENT);
     const result = await paymentService.confirmManualPayment(mutationContext(context), input);
     const notificationPending = await publishMutation(result, false);

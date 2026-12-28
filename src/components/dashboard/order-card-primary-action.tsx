@@ -27,6 +27,7 @@ import {
 } from '@/domain/orders/order-workflow';
 import type { OrderBoardItemDTO, OrderQueueItemDTO } from '@/types/order-query';
 import type { ActionResult } from '@/server/errors';
+import type { PaymentMethod } from '@/types';
 import { CourierDialog } from './courier-dialog';
 import {
   completionCopy,
@@ -35,11 +36,13 @@ import {
   showOrderActionError,
 } from './order-action-error';
 import { ORDER_ACTION_PRESENTATION } from './order-action-presentation';
+import { ReceiveDialog, useReceiptOptions } from './receive-dialog';
 
 type OrderMutation = (input: {
   orderId: string;
   expectedVersion: number;
   courierId?: string | null;
+  method?: PaymentMethod;
 }) => Promise<ActionResult<OrderActionData>>;
 
 const ACTIONS: Partial<Record<OrderOperationalAction, OrderMutation>> = {
@@ -72,6 +75,7 @@ export function OrderCardPrimaryAction({
   onOrderChanged?: (orderId: string) => void;
 }) {
   const cash = useCashHolder();
+  const receiptOptions = useReceiptOptions(order.modality, order.paymentMethod);
   const [loading, setLoading] = useState(false);
   const queryClient = useQueryClient();
   const action = order.nextActionLabel
@@ -95,11 +99,15 @@ export function OrderCardPrimaryAction({
    * Mostra a etapa nova assim que o servidor confirma e recarrega o resto em
    * segundo plano. Esperar todas as consultas travava o botão por vários segundos.
    */
-  function applyConfirmed(data: OrderActionData & { statusChangedAt?: string }) {
+  function applyConfirmed(
+    data: OrderActionData & { statusChangedAt?: string },
+    paymentMethod?: PaymentMethod,
+  ) {
     applyConfirmedOrderTransition(queryClient, storeId, {
       orderId: data.orderId,
       status: data.status,
       paymentStatus: data.paymentStatus,
+      paymentMethod,
       version: data.version,
       statusChangedAt: data.statusChangedAt,
     });
@@ -140,7 +148,7 @@ export function OrderCardPrimaryAction({
     else void execute();
   }
 
-  async function execute(courierId?: string | null) {
+  async function execute(courierId?: string | null, method?: PaymentMethod) {
     if (!mutation || !action) return false;
     setLoading(true);
     try {
@@ -148,18 +156,19 @@ export function OrderCardPrimaryAction({
         orderId: order.id,
         expectedVersion: order.version,
         ...(courierId ? { courierId } : {}),
+        ...(method ? { method } : {}),
       });
       if (!result.success) {
         showOrderActionError({
           orderNumber: order.orderNumber,
           actionLabel: ORDER_ACTION_PRESENTATION[action].errorVerb,
           error: result.error,
-          retry: () => void execute(courierId),
+          retry: () => void execute(courierId, method),
         });
         if (result.error.code === 'CONFLICT') void refresh().catch(() => undefined);
         return false;
       }
-      applyConfirmed(result.data);
+      applyConfirmed(result.data, method);
       if (result.data.notificationPending) {
         toast.warning('Pedido atualizado. A notificação em tempo real está pendente.');
       }
@@ -183,7 +192,7 @@ export function OrderCardPrimaryAction({
         orderNumber: order.orderNumber,
         actionLabel: ORDER_ACTION_PRESENTATION[action].errorVerb,
         error: NETWORK_ERROR,
-        retry: () => void execute(courierId),
+        retry: () => void execute(courierId, method),
       });
       return false;
     } finally {
@@ -235,18 +244,39 @@ export function OrderCardPrimaryAction({
   }
   if (!needsConfirmation(action)) return button;
 
-  const copy =
-    action === 'CONFIRM_PAYMENT' ? paymentConfirmationCopy(order) : completionCopy(order);
+  // Servir a mesa e entregar pedido já pago não recebem nada.
+  const receives =
+    action === 'CONFIRM_PAYMENT' ||
+    (action !== 'COMPLETE_DINE_IN' && order.paymentStatus === 'PENDING');
+  const copy = (method: PaymentMethod | null) =>
+    action === 'CONFIRM_PAYMENT'
+      ? paymentConfirmationCopy({ ...order, paymentMethod: method })
+      : completionCopy({
+          ...order,
+          paymentMethod: method ?? order.paymentMethod,
+          change: method === order.paymentMethod ? order.change : null,
+        });
 
   return (
     <>
       {cash.dialog}
-      <ConfirmDialog
-        {...copy}
-        confirmClassName={presentation.className}
-        onConfirm={() => execute()}
-        trigger={button}
-      />
+      {receives ? (
+        <ReceiveDialog
+          options={receiptOptions}
+          agreed={order.modality === 'DINE_IN' ? null : order.paymentMethod}
+          copy={copy}
+          confirmClassName={presentation.className}
+          onConfirm={(method) => execute(null, method)}
+          trigger={button}
+        />
+      ) : (
+        <ConfirmDialog
+          {...copy(order.paymentMethod)}
+          confirmClassName={presentation.className}
+          onConfirm={() => execute()}
+          trigger={button}
+        />
+      )}
     </>
   );
 }

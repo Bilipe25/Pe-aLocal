@@ -257,6 +257,12 @@ export async function findStoreScopeById(id: string, tenantId: string) {
       configurationVersion: true,
       settings: {
         select: {
+          acceptsPix: true,
+          acceptsCash: true,
+          acceptsCardOnDelivery: true,
+          acceptsCardInPerson: true,
+          pixKeyType: true,
+          pixKey: true,
           deliveryEnabled: true,
           pickupEnabled: true,
           minOrderValue: true,

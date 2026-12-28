@@ -30,6 +30,23 @@ const cancellationNoteSchema = z
   .optional();
 
 /** `expectedStoreId`: loja que a tela mostra; recusa a ação se a loja ativa mudou em outra aba. */
+/** Como o cliente pagou de fato; ausente mantém a forma combinada no pedido. */
+export const receiptMethodSchema = z
+  .enum(['PIX', 'CASH', 'CARD_ON_DELIVERY', 'CARD_IN_PERSON'], {
+    message: 'Escolha como o cliente pagou.',
+  })
+  .optional();
+
+export const confirmPaymentInputSchema = orderVersionInputSchema.extend({
+  method: receiptMethodSchema,
+});
+
+export const completeOrderInputSchema = orderVersionInputSchema.extend({
+  expectedStoreId: z.string().max(64).optional(),
+  cashHolder: z.enum(['store', 'courier']).optional(),
+  method: receiptMethodSchema,
+});
+
 export const orderStatusInputSchema = orderVersionInputSchema.extend({
   expectedStoreId: z.string().max(64).optional(),
 });
@@ -129,6 +146,8 @@ export const addInternalOrderNoteInputSchema = orderVersionInputSchema.extend({
 });
 
 export type OrderVersionInput = z.infer<typeof orderVersionInputSchema>;
+export type ConfirmPaymentInput = z.infer<typeof confirmPaymentInputSchema>;
+export type CompleteOrderInput = Omit<z.infer<typeof completeOrderInputSchema>, 'expectedStoreId'>;
 export type CancelOrderInput = z.infer<typeof cancelOrderInputSchema>;
 export type MarkPaymentFailedInput = z.infer<typeof markPaymentFailedInputSchema>;
 export type RefundPaymentInput = z.infer<typeof refundPaymentInputSchema>;
