@@ -120,12 +120,14 @@ describe('serviço agregado de relatórios V2', () => {
     mocks.getReportsModalities.mockResolvedValue([
       {
         modality: 'DELIVERY',
+        counter: false,
         orderCount: 121,
         cancelledOrders: 5,
         salesCents: BigInt(570000),
       },
       {
         modality: 'PICKUP',
+        counter: false,
         orderCount: 65,
         cancelledOrders: 2,
         salesCents: BigInt(272050),
@@ -311,12 +313,14 @@ describe('serviço agregado de relatórios V2', () => {
     mocks.getReportsModalities.mockReset().mockResolvedValue([
       {
         modality: 'DELIVERY',
+        counter: false,
         orderCount: 60,
         cancelledOrders: 2,
         salesCents: BigInt(270000),
       },
       {
         modality: 'PICKUP',
+        counter: false,
         orderCount: 40,
         cancelledOrders: 1,
         salesCents: BigInt(180000),
@@ -439,6 +443,7 @@ describe('serviço agregado de relatórios V2', () => {
     mocks.getReportsModalities.mockReset().mockResolvedValue([
       {
         modality: 'DELIVERY',
+        counter: false,
         orderCount: 186,
         cancelledOrders: 7,
         salesCents: BigInt(842050),
@@ -453,13 +458,52 @@ describe('serviço agregado de relatórios V2', () => {
 
     expect(result.modalities[1]).toEqual({
       modality: 'PICKUP',
-      label: 'Retirada',
+      label: 'Retirada e balcão',
       orderCount: 0,
       sharePercent: 0,
       salesCents: 0,
       averageTicketCents: 0,
       cancelledOrders: 0,
       cancelledRatePercent: 0,
+    });
+  });
+
+  it('separa balcão de retirada e os canais somam o total', async () => {
+    const row = (modality: string, counter: boolean, orderCount: number, salesCents: number) => ({
+      modality,
+      counter,
+      orderCount,
+      cancelledOrders: 1,
+      salesCents: BigInt(salesCents),
+    });
+    mocks.getReportsModalities
+      .mockReset()
+      .mockResolvedValue([
+        row('DELIVERY', false, 100, 500_000),
+        row('PICKUP', false, 46, 142_050),
+        row('PICKUP', true, 40, 200_000),
+        row('DINE_IN', false, 0, 0),
+      ]);
+    const { channels, modalities, summary } = await getAdvancedReports(
+      context,
+      { preset: 'LAST_7_DAYS' },
+      new Date('2026-08-18T15:34:00.000Z'),
+    );
+    // Mesa sem pedido não aparece.
+    expect(channels.map(({ label, orderCount }) => [label, orderCount])).toEqual([
+      ['Entrega', 100],
+      ['Retirada', 46],
+      ['Balcão', 40],
+    ]);
+    expect(channels[2]).toMatchObject({ sharePercent: 23.8, averageTicketCents: 5000 });
+    expect(channels.reduce((total, item) => total + item.salesCents, 0)).toBe(summary.salesCents);
+    expect(channels.reduce((total, item) => total + item.orderCount, 0)).toBe(summary.orderCount);
+    // A IA segue com os três tipos de sempre.
+    expect(modalities[1]).toMatchObject({
+      label: 'Retirada e balcão',
+      orderCount: 86,
+      salesCents: 342_050,
+      cancelledOrders: 2,
     });
   });
 

@@ -694,34 +694,47 @@ function TimesSection({ data, className }: CardProps) {
   );
 }
 
-function ModalitiesSection({ data, className }: CardProps) {
+function ChannelsSection({ data, className }: CardProps) {
+  const { channels, summary } = data;
   return (
-    <section className={cn('overview-card', className)} aria-labelledby="reports-modalities-title">
+    <section className={cn('overview-card', className)} aria-labelledby="reports-channels-title">
       <header className="overview-card-heading">
-        <h2 id="reports-modalities-title" className="overview-section-title">
-          Entrega, retirada e salão
+        <h2 id="reports-channels-title" className="overview-section-title">
+          De onde vem a venda
         </h2>
       </header>
       <ul>
-        {data.modalities.map((modality) => (
+        {channels.map((channel) => (
           <li
-            key={modality.modality}
-            className="border-border flex items-center justify-between gap-3 border-t px-4 py-2.5"
+            key={channel.channel}
+            className="border-border flex items-start justify-between gap-3 border-t px-4 py-2.5"
           >
-            <span className="text-text-primary text-sm font-semibold">{modality.label}</span>
-            <span className="text-text-secondary text-right text-[13px] leading-[18px]">
-              <span className="text-text-primary block text-sm font-bold">
-                {formatInteger(modality.orderCount)}{' '}
-                {modality.orderCount === 1 ? 'pedido' : 'pedidos'} (
-                {formatPercent(modality.sharePercent)})
+            <div className="min-w-0">
+              <p className="text-text-primary text-sm leading-5 font-semibold">{channel.label}</p>
+              <p className="text-text-secondary text-[13px] leading-[18px]">
+                {formatInteger(channel.orderCount)}{' '}
+                {channel.orderCount === 1 ? 'pedido' : 'pedidos'} · média{' '}
+                {formatCurrency(channel.averageTicketCents)}
+              </p>
+            </div>
+            <p className="text-text-secondary shrink-0 text-right text-[13px] leading-[18px]">
+              <span className="text-text-primary block text-sm leading-5 font-bold">
+                {formatCurrency(channel.salesCents)}
               </span>
-              {modality.orderCount > 0
-                ? `Média de ${formatCurrency(modality.averageTicketCents)}`
-                : null}
-            </span>
+              {formatPercent(channel.sharePercent)}
+            </p>
           </li>
         ))}
       </ul>
+      <p className="border-border text-text-primary flex items-start justify-between gap-3 border-t px-4 py-2.5 text-sm leading-5 font-bold">
+        <span>
+          Total{' '}
+          <span className="text-text-secondary text-[13px] font-normal">
+            {formatInteger(summary.orderCount)} {summary.orderCount === 1 ? 'pedido' : 'pedidos'}
+          </span>
+        </span>
+        <span>{formatCurrency(summary.salesCents)}</span>
+      </p>
     </section>
   );
 }
@@ -896,7 +909,7 @@ export function ReportsDashboard({
                 <WhatToDo data={data} className="order-3" />
                 <StoppedProducts data={data} className="order-5" />
                 <ProductMovements data={data} className="order-6" />
-                <ModalitiesSection data={data} className="order-9" />
+                <ChannelsSection data={data} className="order-9" />
               </div>
               <div className={COLUMN}>
                 <TopProducts data={data} className="order-2" />
@@ -924,6 +937,7 @@ export function ReportsDashboard({
             <li>Vendas somam os pedidos feitos no período, pagos ou não.</li>
             <li>A taxa de entrega entra na conta e os descontos já saíram.</li>
             <li>Cancelados, devolvidos e Pix online não pago ficam fora.</li>
+            <li>Balcão é o pedido para levar lançado no PDV. Mesa inclui o que o garçom lança.</li>
             <li>
               O valor de cada produto já tem os adicionais e ainda não tem descontos. O do combo é o
               preço cobrado.

@@ -194,6 +194,16 @@ export interface AdvancedReportsDTO {
     cancelledOrders: number;
     cancelledRatePercent: number;
   }>;
+  /** De onde vem a venda. Cada pedido está em um canal só: a soma é o total de Vendas. */
+  channels: Array<{
+    channel: 'DELIVERY' | 'PICKUP' | 'COUNTER' | 'TABLE';
+    label: string;
+    orderCount: number;
+    salesCents: number;
+    /** Parte das vendas em reais. */
+    sharePercent: number;
+    averageTicketCents: number;
+  }>;
   insights: AdvancedReportInsight[];
   intelligenceState: 'READY' | 'INSUFFICIENT';
 }

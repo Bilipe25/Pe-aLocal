@@ -169,13 +169,31 @@ function reportData(overrides: Partial<AdvancedReportsDTO> = {}): AdvancedReport
       },
       {
         modality: 'PICKUP',
-        label: 'Retirada',
+        label: 'Retirada e balcão',
         orderCount: 65,
         sharePercent: 34.9,
         salesCents: 272050,
         averageTicketCents: 4388,
         cancelledOrders: 2,
         cancelledRatePercent: 3.1,
+      },
+    ],
+    channels: [
+      {
+        channel: 'DELIVERY',
+        label: 'Entrega',
+        orderCount: 121,
+        salesCents: 570000,
+        sharePercent: 67.7,
+        averageTicketCents: 4711,
+      },
+      {
+        channel: 'COUNTER',
+        label: 'Balcão',
+        orderCount: 65,
+        salesCents: 272050,
+        sharePercent: 32.3,
+        averageTicketCents: 4185,
       },
     ],
     insights: [
@@ -239,7 +257,7 @@ describe('tela de Relatórios', () => {
       'Vendas por dia',
       'Produtos que mudaram',
       'Tempo e horários',
-      'Entrega, retirada e salão',
+      'De onde vem a venda',
     ]);
     const sales = screen.getByRole('region', { name: 'Quanto vendi' });
     expect(sales).toHaveTextContent(/R\$\s8\.420,50.*12% a mais.*antes R\$\s7\.518,30/);
@@ -248,6 +266,15 @@ describe('tela de Relatórios', () => {
     expect(sales).toHaveTextContent(/1 pedido devolvido \(R\$\s28,90\) fora das vendas/);
     expect(screen.getByText('2min 12s')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hoje' })).toHaveClass('min-h-11');
+  });
+
+  it('mostra de onde vem a venda, com valor, pedidos e o mesmo total de Vendas', () => {
+    render(<ReportsDashboard initialData={reportData()} />);
+    const card = screen.getByRole('region', { name: 'De onde vem a venda' });
+    expect(card).toHaveTextContent(
+      /Balcão\s*65 pedidos · média R\$\s41,85\s*R\$\s2\.720,50\s*32,3%/,
+    );
+    expect(card).toHaveTextContent(/Total 186 pedidos\s*R\$\s8\.420,50$/);
   });
 
   it('mostra 5 produtos com o valor e abre os 10', () => {
