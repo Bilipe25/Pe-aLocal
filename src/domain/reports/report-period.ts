@@ -58,6 +58,7 @@ export interface ResolvedReportPeriod {
   comparisonLabel: string;
   startLocalDate: string;
   endLocalDate: string;
+  todayLocalDate: string;
   previousStartLocalDate: string;
   previousEndLocalDate: string;
   durationDays: number;
@@ -83,6 +84,12 @@ export function resolveReportPeriod(
   if (input.preset === 'CUSTOM') {
     startLocalDate = input.startLocalDate;
     endLocalDate = input.endLocalDate;
+  } else if (input.preset === 'YESTERDAY') {
+    startLocalDate = addLocalDays(today, -1);
+    endLocalDate = startLocalDate;
+  } else if (input.preset === 'THIS_MONTH') {
+    startLocalDate = `${today.slice(0, 8)}01`;
+    endLocalDate = today;
   } else {
     const days = input.preset === 'TODAY' ? 1 : input.preset === 'LAST_7_DAYS' ? 7 : 30;
     startLocalDate = addLocalDays(today, -(days - 1));
@@ -118,17 +125,22 @@ export function resolveReportPeriod(
   const isToday = startLocalDate === today && endLocalDate === today;
   const previousLabel = isToday
     ? LAST_WEEKDAY[localDateToUtc(today).getUTCDay()]!
-    : formatPeriodLabel(previousStartLocalDate, previousEndLocalDate);
+    : input.preset === 'YESTERDAY'
+      ? `${formatLocalDate(previousStartLocalDate, { weekday: 'long' })} da semana anterior`
+      : formatPeriodLabel(previousStartLocalDate, previousEndLocalDate);
 
   return {
     preset: input.preset,
     label:
       input.preset === 'TODAY'
         ? `Hoje, até ${new Intl.DateTimeFormat('pt-BR', { timeZone: schedule.timeZone, hour: '2-digit', minute: '2-digit' }).format(now)}`
-        : formatPeriodLabel(startLocalDate, endLocalDate),
+        : input.preset === 'YESTERDAY'
+          ? `Ontem, ${formatLocalDate(startLocalDate, { day: 'numeric', month: 'long' })}`
+          : formatPeriodLabel(startLocalDate, endLocalDate),
     comparisonLabel: inProgress ? `${previousLabel}, até a mesma hora` : previousLabel,
     startLocalDate,
     endLocalDate,
+    todayLocalDate: today,
     previousStartLocalDate,
     previousEndLocalDate,
     durationDays,

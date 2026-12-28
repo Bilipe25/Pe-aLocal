@@ -22,6 +22,7 @@ function report(overrides: Partial<StoreFactsReport> = {}): StoreFactsReport {
       comparisonLabel: 'Os 7 dias anteriores',
       startLocalDate: '2026-12-11',
       endLocalDate: '2026-12-17',
+      todayLocalDate: '2026-12-17',
       timeZone: 'America/Sao_Paulo',
       granularity: 'DAY',
     },
@@ -34,6 +35,7 @@ function report(overrides: Partial<StoreFactsReport> = {}): StoreFactsReport {
       pendingCents: 2880,
       refundedOrders: 0,
       refundedCents: 0,
+      previous: null,
       comparisons: {
         sales: up,
         orderCount: up,

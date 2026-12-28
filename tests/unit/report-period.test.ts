@@ -58,6 +58,32 @@ describe('períodos dos relatórios avançados', () => {
     expect([month.durationDays, month.granularity]).toEqual([30, 'WEEK']);
   });
 
+  it('Ontem é o dia inteiro da loja contra o mesmo dia da semana anterior', () => {
+    const period = resolveReportPeriod({ preset: 'YESTERDAY' }, schedule, NOW);
+    expect(iso(period.current)).toEqual(['2026-08-17T08:00:00.000Z', '2026-08-18T08:00:00.000Z']);
+    expect(iso(period.previous)).toEqual(['2026-08-10T08:00:00.000Z', '2026-08-11T08:00:00.000Z']);
+    expect(period.label).toBe('Ontem, 17 de agosto');
+    expect(period.comparisonLabel).toBe('segunda-feira da semana anterior');
+    expect(period.todayLocalDate).toBe('2026-08-18');
+  });
+
+  it('Este mês vai do dia 1 até agora; no dia 1 é só o dia de hoje', () => {
+    const month = resolveReportPeriod({ preset: 'THIS_MONTH' }, schedule, NOW);
+    expect([month.startLocalDate, month.endLocalDate]).toEqual(['2026-08-01', '2026-08-18']);
+    // 18 dias voltam três semanas: sábado contra sábado, sem repetir nenhum dia.
+    expect([month.previousStartLocalDate, month.previousEndLocalDate]).toEqual([
+      '2026-07-11',
+      '2026-07-28',
+    ]);
+    // Madrugada do dia 1: a loja ainda está no último dia do mês anterior.
+    const night = new Date('2026-09-01T04:00:00.000Z');
+    expect(resolveReportPeriod({ preset: 'THIS_MONTH' }, schedule, night).startLocalDate).toBe(
+      '2026-08-01',
+    );
+    const first = new Date('2026-09-01T22:00:00.000Z');
+    expect(resolveReportPeriod({ preset: 'THIS_MONTH' }, schedule, first).durationDays).toBe(1);
+  });
+
   it('período fechado usa os dias inteiros; com hoje dentro, para na hora de agora', () => {
     const closed = resolveReportPeriod(
       { preset: 'CUSTOM', startLocalDate: '2026-08-08', endLocalDate: '2026-08-09' },

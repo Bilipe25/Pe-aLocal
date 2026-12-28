@@ -95,7 +95,7 @@ export function buildAdvancedReportInsights(
       priority: 80,
       tone: growing ? 'POSITIVE' : 'ATTENTION',
       title: growing ? 'Movimento melhor' : 'Movimento menor',
-      description: `${input.currentOperationalOrders.toLocaleString('pt-BR')} pedidos, ${formatPercent(input.operationalOrdersChangePercent)}% ${growing ? 'acima' : 'abaixo'} do intervalo anterior.`,
+      description: `${input.currentOperationalOrders.toLocaleString('pt-BR')} pedidos, ${formatPercent(input.operationalOrdersChangePercent)}% ${growing ? 'acima' : 'abaixo'} do período anterior.`,
       evidence: {
         metric: 'OPERATIONAL_ORDERS',
         current: input.currentOperationalOrders,
@@ -117,14 +117,14 @@ export function buildAdvancedReportInsights(
       tone: growing ? 'POSITIVE' : 'ATTENTION',
       title:
         productMovement.direction === 'NEW'
-          ? 'Produto novo no período'
+          ? 'Produto começou a sair'
           : growing
             ? 'Produto em alta'
             : 'Produto perdeu força',
       description:
         productMovement.direction === 'NEW'
-          ? `${productMovement.name} apareceu com ${productMovement.currentQuantity.toLocaleString('pt-BR')} unidades.`
-          : `${productMovement.name} vendeu ${productMovement.currentQuantity.toLocaleString('pt-BR')} unidades e ficou ${formatPercent(productMovement.changePercent ?? 0)}% ${growing ? 'acima' : 'abaixo'} do intervalo anterior.`,
+          ? `${productMovement.name} não vendia antes e saiu ${productMovement.currentQuantity.toLocaleString('pt-BR')} unidades.`
+          : `${productMovement.name} vendeu ${productMovement.currentQuantity.toLocaleString('pt-BR')} unidades e ficou ${formatPercent(productMovement.changePercent ?? 0)}% ${growing ? 'acima' : 'abaixo'} do período anterior.`,
       evidence: {
         metric: 'PRODUCT_QUANTITY',
         current: productMovement.currentQuantity,
