@@ -1,5 +1,6 @@
 'use client';
 
+import { LogoutForm } from '@/components/shared/logout-form';
 import { PratocaLogo } from '@/components/brand/pratoca-logo';
 import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { PANEL_APPS } from '@/lib/pwa/manifest';
@@ -324,7 +325,7 @@ function AccountMenu({
           )}
           {hasDevicePush && <DevicePushLink onNavigate={() => setOpen(false)} />}
           <InstallAppButton appName={PANEL_APPS.painel.shortName} appearance="menu" />
-          <form action="/api/auth/logout" method="POST">
+          <LogoutForm>
             <button
               ref={logoutRef}
               type="submit"
@@ -333,7 +334,7 @@ function AccountMenu({
               <LogOut className="h-4 w-4" aria-hidden="true" />
               Sair da conta
             </button>
-          </form>
+          </LogoutForm>
         </div>
       )}
     </div>
@@ -345,11 +346,11 @@ function AccountFooter({ userName, tenantRole }: { userName: string; tenantRole:
     <div className="border-border border-t pt-4">
       <p className="text-text-primary truncate px-3 text-sm font-semibold">{userName}</p>
       <p className="text-text-muted mt-0.5 px-3 text-xs">{TENANT_ROLE_LABELS[tenantRole]}</p>
-      <form action="/api/auth/logout" method="POST" className="mt-1">
+      <LogoutForm className="mt-1">
         <Button type="submit" variant="ghost" className="text-text-secondary w-full justify-start">
           <LogOut aria-hidden="true" /> Sair
         </Button>
-      </form>
+      </LogoutForm>
     </div>
   );
 }

@@ -598,6 +598,8 @@ export async function getPosWorkspace() {
   ]);
 
   return {
+    // Separa o que o PDV guarda no aparelho por pessoa.
+    userId: context.session.userId,
     store: {
       id: context.store.id,
       name: context.store.name,

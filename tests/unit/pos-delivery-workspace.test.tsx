@@ -39,6 +39,7 @@ const SAVED = '00000000-0000-4000-8000-0000000000a1';
 const LINE = '20000000-0000-4000-8000-000000000001';
 
 const initialData = {
+  userId: 'ana',
   store: { id: 'loja', name: 'Loja', slug: 'loja', city: 'Aracaju', phone: null },
   settings: {
     pickupEnabled: true,
@@ -94,30 +95,35 @@ function open(
   settings: Record<string, unknown> = {},
   loyaltyRewardId?: string,
 ) {
-  window.sessionStorage.setItem(
-    'pedidolocal:pos-cart:loja',
+  const deliveryAddress = {
+    deliveryZoneId: CENTRO,
+    postalCode: '',
+    street: 'Rua A',
+    number: '10',
+    complement: '',
+    neighborhood: 'Centro',
+    city: 'Aracaju',
+    state: 'SE',
+    reference: '',
+    label: 'OTHER',
+    ...address,
+  };
+  window.sessionStorage.setItem('pedidolocal:pos-tab', 'aba');
+  window.localStorage.setItem(
+    'pedidolocal:pos:v2:cart:loja:ana:aba',
     JSON.stringify({
-      version: 1,
+      tabId: 'aba',
+      savedAt: Date.now(),
       activeDraft: null,
+      address: deliveryAddress,
+      lines: [],
       intent: {
         modality: 'DELIVERY',
         loyaltyRewardId,
         customerId: undefined,
         customerName: 'Ana Ribeiro',
         customerPhone: '(79) 98888-0001',
-        deliveryAddress: {
-          deliveryZoneId: CENTRO,
-          postalCode: '',
-          street: 'Rua A',
-          number: '10',
-          complement: '',
-          neighborhood: 'Centro',
-          city: 'Aracaju',
-          state: 'SE',
-          reference: '',
-          label: 'OTHER',
-          ...address,
-        },
+        deliveryAddress,
         items: [
           { kind: 'PRODUCT', lineId: LINE, productId: 'p', quantity: 1, notes: '', optionIds: [] },
         ],
@@ -154,6 +160,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   window.sessionStorage.clear();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });

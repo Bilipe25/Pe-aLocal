@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { ShieldAlert } from 'lucide-react';
 
+import { LogoutForm } from '@/components/shared/logout-form';
 import { PratocaLogo } from '@/components/brand/pratoca-logo';
 import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { merchantSiteMetadata } from '@/lib/brand/merchant-metadata';
@@ -69,14 +70,14 @@ export default async function AccessPendingPage() {
           >
             Página inicial
           </Link>
-          <form action="/api/auth/logout" method="POST">
+          <LogoutForm>
             <button
               type="submit"
               className="bg-brand-500 hover:bg-brand-600 rounded-md px-4 py-2 text-sm font-medium text-white"
             >
               Sair
             </button>
-          </form>
+          </LogoutForm>
         </div>
       </section>
     </main>

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 
+import { LogoutForm } from '@/components/shared/logout-form';
 import { PratocaLogo } from '@/components/brand/pratoca-logo';
 import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { merchantMetadata } from '@/lib/brand/merchant-metadata';
@@ -57,7 +58,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <div className="flex items-center gap-4">
             <InstallAppButton appName="Admin" compact className="hidden sm:inline-flex" />
             <span className="text-text-secondary hidden text-sm xl:inline">{session.name}</span>
-            <form action="/api/auth/logout" method="POST">
+            <LogoutForm>
               <button
                 type="submit"
                 className="text-text-secondary hover:bg-surface-secondary hover:text-text-primary flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm"
@@ -65,7 +66,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
                 <LogOut className="h-4 w-4" aria-hidden="true" />
                 Sair
               </button>
-            </form>
+            </LogoutForm>
           </div>
         </div>
         <AdminNavigation mobile toReview={toReview} announcements={announcements} />

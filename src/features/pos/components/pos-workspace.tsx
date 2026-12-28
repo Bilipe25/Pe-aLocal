@@ -95,6 +95,8 @@ import {
   posPrintSheets,
   type PosPrintTarget,
 } from './pos-print';
+import { PosChoiceDialog } from './pos-choice-dialog';
+import { PosSubmissionStatus } from './pos-submission-status';
 import { ProductDialog } from './product-dialog';
 import { runOrderQuery } from '@/features/orders/query-client';
 import { readPaperWidth, rememberPaperWidth, type PaperWidth } from '@/features/printing/paper';
@@ -102,13 +104,25 @@ import { printThermal } from '@/features/printing/thermal-print';
 import { CashMovementSheet } from '@/features/store-day/components/cash-movement-sheet';
 import { addCartLine, describeCartLine, replaceCartLine, type PosCartLine } from '../pos-cart';
 import {
+  claimPosTab,
+  listPosCarts,
+  listPosSubmissions,
+  onPosSignedOut,
+  openPosTabs,
+  purgePosDevice,
+  removePosCart,
+  savePosCart,
+  type PosCartCopy,
+  type PosSubmission,
+} from '../pos-device-store';
+import { usePosSubmission } from '../use-pos-submission';
+import {
   countLabel,
   isIncompletePostalCode,
   isInvalidPosMoney,
   isPosNetworkError,
   parsePosMoneyToCents,
   posBlockingMessages,
-  stablePosKey,
   withNetworkGuard,
 } from '../pos-client-utils';
 
@@ -154,6 +168,13 @@ const POS_SHORTCUTS: Array<[string, string]> = [
   ['N', 'Na tela de pedido criado: começar outro'],
   ['?', 'Mostrar estes atalhos'],
 ];
+const PAYMENT_METHOD_LABEL = {
+  PIX: 'Pix',
+  CASH: 'Dinheiro',
+  CARD_ON_DELIVERY: 'Cartão na entrega',
+  CARD_IN_PERSON: 'Cartão',
+} as const;
+
 const AUTO_PRINT_STORAGE_KEY = 'pedidolocal:pos-autoprint';
 
 type Workspace = Awaited<ReturnType<typeof getPosWorkspace>>;
@@ -161,6 +182,8 @@ type PosManualDiscountReport = Awaited<ReturnType<typeof getPosManualDiscountRep
 type Product = Workspace['products'][number];
 type Offer = Workspace['offers'][number];
 type CartLine = PosCartLine;
+type PosReplacement =
+  { kind: 'draft'; draftId: string } | { kind: 'order'; orderId: string; keepCustomer: boolean };
 interface CustomerLookup {
   id: string;
   name: string;
@@ -237,6 +260,9 @@ function normalizeSearch(value: string) {
 }
 
 const parseCurrencyToCents = parsePosMoneyToCents;
+
+const formatClock = (at: number) =>
+  new Date(at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
 function parsePercentageToBasisPoints(value: string) {
   const amount = Number(value.trim().replace(',', '.'));
@@ -509,6 +535,8 @@ export function PosWorkspace({
   const [paymentMethod, setPaymentMethod] = useState<
     'PIX' | 'CASH' | 'CARD_ON_DELIVERY' | 'CARD_IN_PERSON' | ''
   >('');
+  // Forma marcada pela tela no começo do pedido. Depois de marcada, não troca sozinha.
+  const [startingMethod, setStartingMethod] = useState<typeof paymentMethod>('');
   // null = segue o padrão do terminal (balcão começa em "Pago agora").
   const [paidNow, setPaidNow] = useState<boolean | null>(null);
   const [paidNowDefault, setPaidNowDefault] = useState(true);
@@ -552,12 +580,26 @@ export function PosWorkspace({
   const autoPrintedRef = useRef<string | null>(null);
   const submittingRef = useRef(false);
   const searchRef = useRef<HTMLInputElement>(null);
-  const idempotencyAttemptRef = useRef<{ fingerprint: string; key: string } | null>(null);
-  const pendingSubmitRef = useRef<{ contentKey: string; input: PosOrderInput } | null>(null);
   const draftVersionUnknownRef = useRef(false);
   const pendingHoldDraftIdRef = useRef<string | null>(null);
   const [online, setOnline] = useState(true);
-  const cartStorageKey = `pedidolocal:pos-cart:${initialData.store.id}`;
+  const deviceScope = useMemo(
+    () => ({ storeId: initialData.store.id, userId: initialData.userId }),
+    [initialData.store.id, initialData.userId],
+  );
+  // Nome desta aba. Vazio até a tela saber se há um pedido para trazer de volta.
+  const [tabId, setTabId] = useState('');
+  // Pedido que ficou numa aba já fechada.
+  const [leftover, setLeftover] = useState<PosCartCopy | null>(null);
+  // Retomar ou Repetir com um pedido já montado: espera a escolha da pessoa.
+  const [replacing, setReplacing] = useState<PosReplacement | null>(null);
+  const submission = usePosSubmission({
+    scope: deviceScope,
+    send: createPosOrderAction,
+    onSent: handleOrderSent,
+    onReleased: handleOrderReleased,
+  });
+  const locked = !tabId || submission.phase !== 'idle' || submitState === 'loading';
 
   // Cada aparelho (terminal) lembra a última escolha de recebimento no balcão.
   useEffect(() => {
@@ -642,11 +684,22 @@ export function PosWorkspace({
     }
     return methods;
   }, [initialData.settings, modality]);
-  const activePaymentMethod = availablePaymentMethods.some(
-    (method) => method.value === paymentMethod,
-  )
-    ? paymentMethod
-    : (availablePaymentMethods[0]?.value ?? '');
+  const methodAvailable = (value: string) =>
+    availablePaymentMethods.some((method) => method.value === value);
+  const firstMethod = availablePaymentMethods[0]?.value ?? '';
+  if (
+    !paymentMethod &&
+    startingMethod !== firstMethod &&
+    (!startingMethod || (cart.length === 0 && !methodAvailable(startingMethod)))
+  ) {
+    setStartingMethod(firstMethod);
+  }
+  const chosenPaymentMethod = paymentMethod || startingMethod;
+  // Forma desligada no meio da venda (ou que não vale para este tipo de pedido):
+  // desmarca e avisa, sem escolher outra pela pessoa.
+  const activePaymentMethod = methodAvailable(chosenPaymentMethod) ? chosenPaymentMethod : '';
+  const unavailableMethodLabel =
+    chosenPaymentMethod && !activePaymentMethod ? PAYMENT_METHOD_LABEL[chosenPaymentMethod] : null;
   const activePaidNow =
     initialData.capabilities.canConfirmPayment &&
     (modality !== 'DELIVERY' || activePaymentMethod === 'PIX') &&
@@ -728,77 +781,136 @@ export function PosWorkspace({
   );
   const cartIsEmpty = cart.length === 0;
 
-  // Cópia do pedido em montagem nesta aba: recarregar a página (ou a internet
-  // cair e o operador atualizar) não perde o que já foi lançado. Some ao fechar
-  // a aba e ao finalizar.
-  const cartRestoreDoneRef = useRef(false);
+  const cartIsEmptyRef = useRef(true);
   useEffect(() => {
-    let saved: {
-      version: number;
-      intent: PosDraftIntentInput;
-      activeDraft: typeof activeDraft;
-      pendingSubmit?: { contentKey: string; input: PosOrderInput } | null;
-    } | null = null;
-    try {
-      const raw = window.sessionStorage.getItem(cartStorageKey);
-      saved = raw ? JSON.parse(raw) : null;
-    } catch {
-      saved = null;
-    }
-    const timeout = window.setTimeout(() => {
-      if (saved?.version === 1 && saved.intent?.items?.length) {
-        restoreDraftIntent(saved.intent);
-        setActiveDraft(saved.activeDraft ?? null);
-        if (saved.pendingSubmit) {
-          // A página foi recarregada logo depois de uma finalização sem resposta.
-          pendingSubmitRef.current = saved.pendingSubmit;
-          setSubmitError(
-            'A última finalização ficou sem resposta. Toque em Finalizar para conferir: se o pedido já foi criado, ele não é lançado de novo.',
-          );
-        }
+    cartIsEmptyRef.current = cartIsEmpty;
+  }, [cartIsEmpty]);
+
+  // Abertura do PDV: primeiro resolve um envio sem resposta, depois traz de
+  // volta o pedido desta aba ou oferece o que ficou numa aba fechada.
+  useEffect(() => {
+    let cancelled = false;
+    let release: () => void = () => undefined;
+    void claimPosTab().then(async (tab) => {
+      if (cancelled) return tab.release();
+      release = tab.release;
+      purgePosDevice();
+      const own = listPosCarts(deviceScope).find((copy) => copy.tabId === tab.tabId);
+      if (own) {
+        cartIsEmptyRef.current = false;
+        restoreCopy(own);
       }
-      cartRestoreDoneRef.current = true;
-    }, 0);
-    return () => window.clearTimeout(timeout);
+      setTabId(tab.tabId);
+      await openWaiting(tab.tabId, true);
+    });
+    const stopListening = onPosSignedOut(() => {
+      resetForNextOrder();
+      window.setTimeout(() => window.location.reload(), 1_500);
+    });
+    return () => {
+      cancelled = true;
+      release();
+      stopListening();
+    };
     // Só na abertura do PDV.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => {
-    if (!cartRestoreDoneRef.current || success) return;
-    try {
-      if (cart.length === 0) {
-        window.sessionStorage.removeItem(cartStorageKey);
-        return;
+
+  /** Envio sem resposta desta aba ou de uma aba fechada; sem nenhum, o pedido que ficou aberto. */
+  async function openWaiting(ownTabId: string, offerLeftover: boolean) {
+    const isOpen = await openPosTabs();
+    const pending = listPosSubmissions(deviceScope).find(
+      (entry) =>
+        entry.tabId === ownTabId ||
+        (cartIsEmptyRef.current &&
+          (isOpen ? !isOpen(entry.tabId) : Date.now() - entry.lastAt > 120_000)),
+    );
+    if (pending) return submission.resume(pending);
+    if (!offerLeftover || !cartIsEmptyRef.current || !isOpen) return;
+    setLeftover(
+      listPosCarts(deviceScope).find((copy) => copy.tabId !== ownTabId && !isOpen(copy.tabId)) ??
+        null,
+    );
+  }
+
+  function takeLeftover(copy: PosCartCopy) {
+    setLeftover(null);
+    const current = listPosCarts(deviceScope).find((entry) => entry.tabId === copy.tabId);
+    if (!current) {
+      setOperationError('Este pedido já foi aberto em outra aba.');
+      return;
+    }
+    removePosCart(deviceScope, copy.tabId);
+    restoreCopy(current);
+  }
+
+  /** Traz o pedido de volta com os preços de agora e diz o que mudou. */
+  function restoreCopy(copy: PosCartCopy) {
+    const restored = restoreDraftIntent(copy.intent);
+    setAddress({ ...EMPTY_ADDRESS, ...copy.address, postalCode: copy.address.postalCode ?? '' });
+    setTableId(copy.tableId);
+    setActiveDraft(copy.activeDraft);
+    const changes = copy.lines.flatMap((line) => {
+      const now = restored.find((entry) => entry.lineId === line.lineId);
+      if (!now) return [`${line.label} saiu do cardápio e foi tirado do pedido.`];
+      const product =
+        now.kind === 'COMBO'
+          ? null
+          : initialData.products.find((candidate) => candidate.id === now.productId);
+      if (product && (product.isSoldOut || !product.isAvailable)) {
+        return [`${line.label} acabou hoje.`];
       }
-      const intent: PosDraftIntentInput = {
+      return now.displayPrice !== line.price
+        ? [
+            `${line.label} mudou de preço: era ${formatCurrency(line.price)}, agora ${formatCurrency(now.displayPrice)}.`,
+          ]
+        : [];
+    });
+    if (changes.length > 0) setOperationError([...new Set(changes)].join(' '));
+  }
+
+  function buildCopy(draft: typeof activeDraft): PosCartCopy {
+    return {
+      tabId,
+      savedAt: Date.now(),
+      intent: {
         ...quoteIntent,
-        paymentMethod: activePaymentMethod || undefined,
+        paymentMethod: chosenPaymentMethod || undefined,
         paidNow: activePaidNow,
         changeFor: activePaymentMethod === 'CASH' ? parseCurrencyToCents(changeFor) : undefined,
         saveCustomerData,
-      };
-      window.sessionStorage.setItem(
-        cartStorageKey,
-        JSON.stringify({
-          version: 1,
-          intent,
-          activeDraft,
-          pendingSubmit: pendingSubmitRef.current,
-        }),
-      );
-    } catch {
-      // Armazenamento cheio ou bloqueado: segue sem a cópia local.
-    }
+      },
+      address,
+      tableId,
+      activeDraft: draft,
+      lines: cart.map((line) => ({
+        lineId: line.lineId,
+        label: line.label,
+        price: line.displayPrice,
+      })),
+    };
+  }
+
+  // O pedido em montagem fica guardado no aparelho: recarregar, fechar a aba ou
+  // ficar sem internet não perde o que já foi lançado.
+  useEffect(() => {
+    if (!tabId || success) return;
+    if (cart.length === 0) removePosCart(deviceScope, tabId);
+    else savePosCart(deviceScope, buildCopy(activeDraft));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     activeDraft,
     activePaidNow,
-    activePaymentMethod,
+    address,
     cart,
-    cartStorageKey,
     changeFor,
+    chosenPaymentMethod,
+    deviceScope,
     quoteIntent,
     saveCustomerData,
     success,
+    tabId,
+    tableId,
   ]);
   const deliveryFeeMode = initialData.settings?.deliveryFeeMode ?? 'ZONES';
   const postalCodeIncomplete =
@@ -997,6 +1109,7 @@ export function PosWorkspace({
     setOrderNotes('');
     setSaveCustomerData(false);
     setPaidNow(null);
+    setStartingMethod('');
     setChangeFor('');
     setManualDiscountValue('');
     setManualDiscountNote('');
@@ -1004,8 +1117,6 @@ export function PosWorkspace({
     setActiveDraft(null);
     setSuccess(null);
     setSubmitError(null);
-    idempotencyAttemptRef.current = null;
-    pendingSubmitRef.current = null;
     draftVersionUnknownRef.current = false;
     pendingHoldDraftIdRef.current = null;
     setCartOpen(false);
@@ -1068,10 +1179,12 @@ export function PosWorkspace({
       return [{ ...line, label: product.name, displayPrice: product.basePrice + optionsPrice }];
     });
     setCart(restored);
+    return restored;
   }
 
-  async function holdOrder() {
-    if (cart.length === 0 || operationState === 'loading') return;
+  /** Guarda o pedido aberto. Devolve `false` se não conseguiu. */
+  async function holdOrder({ showList = true } = {}): Promise<boolean> {
+    if (cart.length === 0 || operationState === 'loading') return false;
     setOperationState('loading');
     setOperationError(null);
     let draft = activeDraft;
@@ -1081,7 +1194,7 @@ export function PosWorkspace({
       if (!current.success) {
         setOperationState('idle');
         setOperationError(current.error.message);
-        return;
+        return false;
       }
       draftVersionUnknownRef.current = false;
       draft = { id: current.data.id, version: current.data.version };
@@ -1091,7 +1204,7 @@ export function PosWorkspace({
     const draftId = draft?.id ?? pendingHoldDraftIdRef.current ?? crypto.randomUUID();
     const intent: PosDraftIntentInput = {
       ...quoteIntent,
-      paymentMethod: activePaymentMethod || undefined,
+      paymentMethod: chosenPaymentMethod || undefined,
       paidNow: activePaidNow,
       changeFor: activePaymentMethod === 'CASH' ? parseCurrencyToCents(changeFor) : undefined,
       saveCustomerData,
@@ -1109,12 +1222,33 @@ export function PosWorkspace({
         else pendingHoldDraftIdRef.current = draftId;
       }
       setOperationError(result.error.message);
-      return;
+      return false;
     }
     pendingHoldDraftIdRef.current = null;
     resetForNextOrder();
     await refreshDrafts();
-    setDraftsOpen(true);
+    if (showList) setDraftsOpen(true);
+    return true;
+  }
+
+  /** Retomar ou Repetir nunca troca um pedido com itens sem perguntar. */
+  function openOrder(next: PosReplacement) {
+    if (cart.length > 0) setReplacing(next);
+    else void loadOrder(next);
+  }
+
+  async function replaceOrder(next: PosReplacement, keepCurrent: boolean) {
+    setReplacing(null);
+    setDraftsOpen(false);
+    setRecentsOpen(false);
+    if (keepCurrent && !(await holdOrder({ showList: false }))) return;
+    await loadOrder(next);
+  }
+
+  function loadOrder(next: PosReplacement) {
+    return next.kind === 'draft'
+      ? resumeDraft(next.draftId)
+      : repeatRecentOrder(next.orderId, next.keepCustomer);
   }
 
   async function resumeDraft(draftId: string) {
@@ -1127,6 +1261,7 @@ export function PosWorkspace({
       await refreshDrafts();
       return;
     }
+    resetForNextOrder();
     restoreDraftIntent(result.data.intent);
     draftVersionUnknownRef.current = false;
     pendingHoldDraftIdRef.current = null;
@@ -1141,7 +1276,7 @@ export function PosWorkspace({
     await refreshDrafts();
   }
 
-  async function repeatRecentOrder(orderId: string) {
+  async function repeatRecentOrder(orderId: string, keepCustomer: boolean) {
     setOperationState('loading');
     setOperationError(null);
     const result = await repeatPosOrderAction(orderId);
@@ -1149,6 +1284,15 @@ export function PosWorkspace({
     if (!result.success) {
       setOperationError(result.error.message);
       return;
+    }
+    // Com um pedido aberto, a pessoa já escolheu guardar ou substituir: nada dele passa adiante.
+    if (cart.length > 0) resetForNextOrder();
+    if (keepCustomer) {
+      setCustomerId(customerId);
+      setCustomerName(customerName);
+      setCustomerPhone(customerPhone);
+      setCustomerLookup(customerLookup);
+      setAddress(address);
     }
     setCart(
       result.data.readyItems.map((item) => ({
@@ -1257,6 +1401,7 @@ export function PosWorkspace({
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (locked || leftover || replacing) return;
       const target = event.target as HTMLElement | null;
       const editing = target?.matches('input, textarea, select, [contenteditable="true"]') ?? false;
       if (event.key === '/' && !editing) {
@@ -1365,61 +1510,63 @@ export function PosWorkspace({
     });
   }
 
-  async function sendOrder(
-    input: PosOrderInput,
-    contentKey: string,
-    printable: Omit<PosPrintableOrder, 'orderNumber' | 'createdAt'>,
+  function handleOrderSent(
+    sent: PosSubmission,
+    order: {
+      orderId: string;
+      orderNumber: number;
+      publicToken: string;
+      notificationPending: boolean;
+    },
   ) {
-    const result = await createPosOrderAction(input);
-    if (!result.success) {
-      if (isPosNetworkError(result)) {
-        // A resposta se perdeu: o pedido pode ou não ter sido criado. A próxima
-        // tentativa reenvia exatamente este pedido, com a mesma chave, e o
-        // servidor devolve o pedido já criado em vez de lançar outro.
-        pendingSubmitRef.current = { contentKey, input };
-        try {
-          const raw = window.sessionStorage.getItem(cartStorageKey);
-          const saved = raw ? JSON.parse(raw) : null;
-          if (saved) {
-            window.sessionStorage.setItem(
-              cartStorageKey,
-              JSON.stringify({ ...saved, pendingSubmit: pendingSubmitRef.current }),
-            );
-          }
-        } catch {
-          // Sem armazenamento local: a tentativa fica só na memória.
-        }
-        setSubmitError(
-          'Sem conexão ao finalizar. O pedido pode já ter sido criado: quando a internet voltar, toque em Finalizar de novo. O sistema confere e não lança duas vezes.',
-        );
-        return;
-      }
-      pendingSubmitRef.current = null;
-      setSubmitError(result.error.message);
-      setQuoteRevision((value) => value + 1);
-      return;
+    if (sent.content) {
+      setLeftover(null);
+      setSuccess({
+        orderId: order.orderId,
+        orderNumber: order.orderNumber,
+        publicToken: order.publicToken,
+        notificationPending: order.notificationPending,
+        printable: {
+          ...sent.content.printable,
+          orderNumber: order.orderNumber,
+          createdAt: new Date(sent.lastAt).toISOString(),
+        },
+      });
+    } else {
+      setOperationError(
+        `O pedido das ${formatClock(sent.firstAt)} foi enviado: é o #${order.orderNumber}. Veja em Últimos pedidos.`,
+      );
+      void openWaiting(tabId, true);
     }
-    pendingSubmitRef.current = null;
-    try {
-      window.sessionStorage.removeItem(cartStorageKey);
-    } catch {
-      // Sem armazenamento local: nada a limpar.
-    }
-    setSuccess({
-      orderId: result.data.orderId,
-      orderNumber: result.data.orderNumber,
-      publicToken: result.data.publicToken,
-      notificationPending: result.data.notificationPending,
-      printable: {
-        ...printable,
-        orderNumber: result.data.orderNumber,
-        createdAt: new Date().toISOString(),
-      },
-    });
     // "Últimos pedidos" passa a mostrar a venda que acabou de sair.
     void getPosOperationalOverviewAction().then((overview) => {
       if (overview.success) setOperations(overview.data);
     });
+  }
+
+  function handleOrderReleased(released: PosSubmission, message: string) {
+    if (!released.content) {
+      setOperationError(
+        `O pedido das ${formatClock(released.firstAt)} não foi enviado. Os itens foram apagados quando a conta saiu deste aparelho: monte de novo.`,
+      );
+      void openWaiting(tabId, true);
+      return;
+    }
+    if (released.tabId !== tabId || cartIsEmptyRef.current) {
+      removePosCart(deviceScope, released.tabId);
+      restoreCopy(released.content.copy);
+    }
+    setSubmitError(message);
+    setCartOpen(true);
+    setQuoteRevision((value) => value + 1);
+    // Uma recusa pode vir de algo que mudou na loja: preço, item ou forma de pagamento.
+    router.refresh();
+  }
+
+  function startNextOrder() {
+    resetForNextOrder();
+    cartIsEmptyRef.current = true;
+    void openWaiting(tabId, false);
   }
 
   function buildPrintable(): Omit<PosPrintableOrder, 'orderNumber' | 'createdAt'> {
@@ -1561,11 +1708,12 @@ export function PosWorkspace({
       if (target?.matches('input, textarea, select')) return;
       if (event.key.toLowerCase() === 'n' && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
-        resetForNextOrder();
+        startNextOrder();
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [success]);
 
   async function finalizeOrder() {
@@ -1574,26 +1722,6 @@ export function PosWorkspace({
     setSubmitState('loading');
     setSubmitError(null);
     const changeForCents = parseCurrencyToCents(changeFor);
-    const contentKey = stablePosKey({
-      quoteIntent,
-      activePaymentMethod,
-      activePaidNow,
-      changeForCents,
-      saveCustomerData,
-      selectedTerminalId,
-      draftId: activeDraft?.id ?? null,
-    });
-    const pending = pendingSubmitRef.current;
-    if (pending && pending.contentKey === contentKey) {
-      try {
-        await sendOrder(pending.input, contentKey, buildPrintable());
-      } finally {
-        submittingRef.current = false;
-        setSubmitState('idle');
-      }
-      return;
-    }
-    pendingSubmitRef.current = null;
     let finalDraft = activeDraft;
     if (activeDraft && draftVersionUnknownRef.current) {
       // O último salvamento do rascunho caiu sem resposta: busca a versão atual.
@@ -1654,15 +1782,21 @@ export function PosWorkspace({
       expectedDraftVersion: finalDraft?.version,
       expectedQuoteFingerprint: quote.quote.quoteFingerprint,
     };
-    const fingerprint = JSON.stringify(orderIntent);
-    const idempotencyKey =
-      idempotencyAttemptRef.current?.fingerprint === fingerprint
-        ? idempotencyAttemptRef.current.key
-        : crypto.randomUUID();
-    idempotencyAttemptRef.current = { fingerprint, key: idempotencyKey };
-    const input = { ...orderIntent, idempotencyKey } satisfies PosOrderInput;
+    const now = Date.now();
+    const key = crypto.randomUUID();
     try {
-      await sendOrder(input, contentKey, buildPrintable());
+      // A chave e o conteúdo ficam guardados no aparelho antes de sair daqui.
+      await submission.submit({
+        key,
+        tabId,
+        firstAt: now,
+        lastAt: now,
+        content: {
+          input: { ...orderIntent, idempotencyKey: key } satisfies PosOrderInput,
+          printable: buildPrintable(),
+          copy: buildCopy(finalDraft),
+        },
+      });
     } finally {
       submittingRef.current = false;
       setSubmitState('idle');
@@ -1719,7 +1853,7 @@ export function PosWorkspace({
             </p>
           )}
           <div className="mt-6 grid gap-3 sm:grid-cols-2">
-            <Button size="lg" autoFocus onClick={resetForNextOrder}>
+            <Button size="lg" autoFocus onClick={startNextOrder}>
               <CirclePlus aria-hidden="true" /> Novo pedido
               <kbd className="ml-1 rounded border border-white/40 px-1 text-xs">N</kbd>
             </Button>
@@ -1857,6 +1991,7 @@ export function PosWorkspace({
   return (
     <main
       data-focus-mode={focusMode || undefined}
+      inert={locked}
       className={cn(
         'pos-workspace bg-papel min-h-[calc(100dvh-4rem)] pb-28 lg:pb-0',
         focusMode && 'fixed inset-0 z-40 min-h-dvh overflow-y-auto',
@@ -2159,7 +2294,13 @@ export function PosWorkspace({
                         type="button"
                         variant="outline"
                         disabled={operationState === 'loading'}
-                        onClick={() => void repeatRecentOrder(customerLookup.usualOrder!.orderId)}
+                        onClick={() =>
+                          openOrder({
+                            kind: 'order',
+                            orderId: customerLookup.usualOrder!.orderId,
+                            keepCustomer: true,
+                          })
+                        }
                       >
                         O de sempre
                       </Button>
@@ -3020,6 +3161,15 @@ export function PosWorkspace({
                       </label>
                     ))}
                   </div>
+                  {unavailableMethodLabel ? (
+                    <p
+                      role="alert"
+                      className="bg-warning-light text-warning mt-2 rounded-xl p-3 text-sm font-semibold"
+                    >
+                      {unavailableMethodLabel} não está disponível para este pedido. Escolha outra
+                      forma de pagamento.
+                    </p>
+                  ) : null}
                 </fieldset>
                 {activePaymentMethod === 'PIX' ? (
                   <section
@@ -3594,7 +3744,7 @@ export function PosWorkspace({
                     <Button
                       className="flex-1"
                       disabled={operationState === 'loading'}
-                      onClick={() => void resumeDraft(draft.id)}
+                      onClick={() => openOrder({ kind: 'draft', draftId: draft.id })}
                     >
                       Retomar
                     </Button>
@@ -3680,7 +3830,9 @@ export function PosWorkspace({
                     className="mt-3 w-full"
                     variant="outline"
                     disabled={operationState === 'loading'}
-                    onClick={() => void repeatRecentOrder(order.id)}
+                    onClick={() =>
+                      openOrder({ kind: 'order', orderId: order.id, keepCustomer: false })
+                    }
                   >
                     Repetir pedido
                   </Button>
@@ -3727,6 +3879,50 @@ export function PosWorkspace({
         open={cashOpen}
         onOpenChange={setCashOpen}
       />
+      <PosChoiceDialog
+        open={Boolean(replacing)}
+        title="Já existe um pedido aberto"
+        description={`Ele tem ${countLabel(cartUnits, 'item', 'itens')}. O que fazer com ele?`}
+        choices={[
+          {
+            label: 'Guardar o pedido atual',
+            onChoose: () => replacing && void replaceOrder(replacing, true),
+          },
+          {
+            label: 'Substituir o pedido atual',
+            onChoose: () => replacing && void replaceOrder(replacing, false),
+          },
+          { label: 'Cancelar', onChoose: () => setReplacing(null) },
+        ]}
+        onClose={() => setReplacing(null)}
+      />
+      <PosChoiceDialog
+        open={Boolean(leftover)}
+        title="Continuar o pedido que ficou aberto?"
+        description={
+          leftover
+            ? `${countLabel(
+                leftover.intent.items.reduce((sum, item) => sum + item.quantity, 0),
+                'item',
+                'itens',
+              )}, das ${formatClock(leftover.savedAt)}. Os preços e o que acabou são conferidos de novo.`
+            : ''
+        }
+        choices={[
+          { label: 'Continuar', onChoose: () => leftover && takeLeftover(leftover) },
+          {
+            label: 'Descartar',
+            onChoose: () => {
+              if (leftover) removePosCart(deviceScope, leftover.tabId);
+              setLeftover(null);
+            },
+          },
+        ]}
+        onClose={() => setLeftover(null)}
+      />
+      {submission.phase === 'checking' ? (
+        <PosSubmissionStatus reason={submission.reason} onCheckNow={submission.checkNow} />
+      ) : null}
     </main>
   );
 }

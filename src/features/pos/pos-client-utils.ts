@@ -74,20 +74,3 @@ export function withNetworkGuard<Args extends unknown[], T>(
     }
   };
 }
-
-/**
- * JSON com as chaves em ordem alfabética e sem campos `undefined`: o mesmo
- * pedido gera a mesma chave mesmo depois de restaurado da cópia local.
- */
-export function stablePosKey(value: unknown): string {
-  return JSON.stringify(value, (_key, current: unknown) => {
-    if (current && typeof current === 'object' && !Array.isArray(current)) {
-      return Object.fromEntries(
-        Object.entries(current as Record<string, unknown>)
-          .filter(([, entry]) => entry !== undefined)
-          .sort(([left], [right]) => left.localeCompare(right)),
-      );
-    }
-    return current;
-  });
-}

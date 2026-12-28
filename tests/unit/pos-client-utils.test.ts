@@ -7,7 +7,6 @@ import {
   parsePosMoneyToCents,
   POS_NETWORK_ERROR_CODE,
   posBlockingMessages,
-  stablePosKey,
   withNetworkGuard,
 } from '@/features/pos/pos-client-utils';
 
@@ -89,17 +88,5 @@ describe('textos do pedido', () => {
       'Loja fechada.',
     ]);
     expect(posBlockingMessages(issues)[0]).toBe('Adicione mais itens.');
-  });
-});
-
-describe('stablePosKey', () => {
-  it('ignora a ordem das chaves e campos vazios, para reconhecer o mesmo pedido', () => {
-    expect(stablePosKey({ b: 1, a: { d: undefined, c: [2, { y: 1, x: 2 }] } })).toBe(
-      stablePosKey({ a: { c: [2, { x: 2, y: 1 }] }, b: 1 }),
-    );
-  });
-
-  it('muda quando o pedido muda', () => {
-    expect(stablePosKey({ items: [1] })).not.toBe(stablePosKey({ items: [1, 2] }));
   });
 });
