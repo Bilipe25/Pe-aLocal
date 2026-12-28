@@ -214,6 +214,7 @@ export async function getLoyaltyDashboard() {
     advancedEnabled: Boolean(context.store.entitlement?.loyaltyAdvancedRewardsEnabled),
     canEdit,
     posEnabled: Boolean(context.store.entitlement?.posEnabled),
+    tableOrdersEnabled: Boolean(context.store.entitlement?.dineInQrEnabled),
     averageOrderValue,
     metrics: {
       participating: participating.length,
@@ -256,6 +257,7 @@ function programTerms(program: LoyaltyProgram) {
     minimumOrderValue: program.minimumOrderValue,
     minimumEarningValue: program.minimumEarningValue,
     counterRedemptionEnabled: program.counterRedemptionEnabled,
+    dineInEarningEnabled: program.dineInEarningEnabled,
   };
 }
 
@@ -294,6 +296,7 @@ export async function setLoyaltyProgramActive(isActive: boolean) {
       minimumOrderValue: latest.minimumOrderValue,
       minimumEarningValue: latest.minimumEarningValue,
       counterRedemptionEnabled: latest.counterRedemptionEnabled,
+      dineInEarningEnabled: latest.dineInEarningEnabled,
       isActive: true,
     });
   });
@@ -359,6 +362,7 @@ async function publishLoyaltyProgram(
           minimumOrderValue: program.minimumOrderValue,
           minimumEarningValue: program.minimumEarningValue,
           counterRedemptionEnabled: program.counterRedemptionEnabled,
+          dineInEarningEnabled: program.dineInEarningEnabled,
           isActive: program.isActive,
         },
       },
@@ -426,6 +430,7 @@ async function resolveProgramTerms(
     minimumOrderValue: input.minimumOrderValue,
     minimumEarningValue: input.minimumEarningValue,
     counterRedemptionEnabled: input.counterRedemptionEnabled,
+    dineInEarningEnabled: input.dineInEarningEnabled,
     isActive: input.isActive,
   };
 }
@@ -441,6 +446,8 @@ async function verifiedIdentityForOrder(
     where: { id: orderId, tenantId, storeId, status: 'DELIVERED', paymentStatus: 'PAID' },
     select: {
       id: true,
+      origin: true,
+      diningTableSessionId: true,
       subtotal: true,
       createdAt: true,
       deliveredAt: true,
@@ -459,6 +466,8 @@ async function verifiedIdentityForOrder(
     ? {
         ...identity,
         itemsValue: order.subtotal,
+        fromTableQr: order.origin === 'DINE_IN_QR',
+        visitId: order.diningTableSessionId,
         orderedAt: order.createdAt,
         completedAt: order.deliveredAt ?? order.statusChangedAt ?? new Date(),
       }
@@ -498,18 +507,35 @@ async function settleLoyaltyForRefundedOrder(
     (await tx.loyaltyContribution.findFirst({
       where: pending,
       select: { consumerIdentityId: true },
-    }));
+    })) ??
+    (await findRefundedVisitOwner(tx, input));
   if (!found) return;
   await tx.$executeRaw(
     Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`loyalty:${input.storeId}:${found.consumerIdentityId}`}, 0))`,
   );
   if (usedReward) await restoreLoyaltyRewardForCancelledOrder(tx, input);
   // Relê com a trava: outro processamento do mesmo evento pode ter estornado antes.
+  const select = {
+    id: true,
+    consumerIdentityId: true,
+    cycleId: true,
+    cycle: { select: { minimumEarningValue: true } },
+    order: { select: { diningTableSessionId: true } },
+  } as const;
+  const visitId = 'visitId' in found ? found.visitId : null;
   const contribution = await tx.loyaltyContribution.findFirst({
-    where: pending,
-    select: { id: true, consumerIdentityId: true, cycleId: true },
+    where: visitId
+      ? {
+          ...scope,
+          consumerIdentityId: found.consumerIdentityId,
+          reversal: null,
+          order: { diningTableSessionId: visitId },
+        }
+      : pending,
+    select,
   });
   if (!contribution) return;
+  if (await visitStillEarns(tx, scope, contribution)) return;
   const plan = await planLoyaltyReversal(tx, scope, contribution);
   await tx.loyaltyContributionReversal.create({
     data: { ...scope, contributionId: contribution.id, ...plan },
@@ -521,6 +547,75 @@ async function settleLoyaltyForRefundedOrder(
       outcome: plan.outcome,
     }),
   );
+}
+
+/** Rodada reembolsada sem ponto próprio: o ponto da visita pode estar em outra rodada. */
+async function findRefundedVisitOwner(
+  tx: LoyaltyTx,
+  input: { tenantId: string; storeId: string; orderId: string },
+) {
+  const order = await tx.order.findFirst({
+    where: {
+      id: input.orderId,
+      tenantId: input.tenantId,
+      storeId: input.storeId,
+      paymentStatus: 'REFUNDED',
+      diningTableSessionId: { not: null },
+      loyaltyContribution: null,
+    },
+    select: {
+      diningTableSessionId: true,
+      customer: { select: { consumerIdentityId: true } },
+    },
+  });
+  const consumerIdentityId = order?.customer?.consumerIdentityId;
+  return consumerIdentityId && order.diningTableSessionId
+    ? { consumerIdentityId, visitId: order.diningTableSessionId }
+    : null;
+}
+
+/** Itens já concluídos e pagos do cliente na visita, fora os que valem ponto por conta própria. */
+async function getVisitItems(
+  tx: LoyaltyTx,
+  scope: { tenantId: string; storeId: string },
+  input: { visitId: string; consumerIdentityId: string; contributionId?: string },
+) {
+  const orders = await tx.order.findMany({
+    where: {
+      ...scope,
+      diningTableSessionId: input.visitId,
+      status: 'DELIVERED',
+      paymentStatus: 'PAID',
+      customer: { consumerIdentityId: input.consumerIdentityId },
+      OR: [
+        { loyaltyContribution: null },
+        ...(input.contributionId ? [{ loyaltyContribution: { id: input.contributionId } }] : []),
+      ],
+    },
+    select: { subtotal: true },
+  });
+  return { count: orders.length, value: orders.reduce((sum, order) => sum + order.subtotal, 0) };
+}
+
+/** Reembolsar uma rodada não tira o ponto enquanto o resto da visita ainda o garante. */
+async function visitStillEarns(
+  tx: LoyaltyTx,
+  scope: { tenantId: string; storeId: string },
+  contribution: {
+    id: string;
+    consumerIdentityId: string;
+    cycle?: { minimumEarningValue: number };
+    order?: { diningTableSessionId: string | null };
+  },
+) {
+  const visitId = contribution.order?.diningTableSessionId;
+  if (!visitId) return false;
+  const rest = await getVisitItems(tx, scope, {
+    visitId,
+    consumerIdentityId: contribution.consumerIdentityId,
+    contributionId: contribution.id,
+  });
+  return rest.count > 0 && rest.value >= (contribution.cycle?.minimumEarningValue ?? 0);
 }
 
 async function planLoyaltyReversal(
@@ -654,6 +749,33 @@ export async function processLoyaltyForOrder(
   if (program.rewardType !== 'FIXED_DISCOUNT' && !entitlement.loyaltyAdvancedRewardsEnabled) {
     return { credited: false as const, reason: 'disabled' as const };
   }
+  // Na mesa, cada visita vale um pedido: as rodadas somam e só uma leva o ponto. Pedido de
+  // mesa lançado pela equipe segue contando um a um enquanto a loja não liga a opção.
+  let itemsValue = identity.itemsValue;
+  if (identity.visitId) {
+    const scope = { tenantId: input.tenantId, storeId: input.storeId };
+    const perVisit = program.dineInEarningEnabled || identity.fromTableQr;
+    const credited = await tx.loyaltyContribution.findFirst({
+      where: {
+        ...scope,
+        consumerIdentityId: identity.id,
+        reversal: null,
+        order: {
+          diningTableSessionId: identity.visitId,
+          ...(perVisit ? {} : { origin: 'DINE_IN_QR' }),
+        },
+      },
+      select: { id: true },
+    });
+    if (credited) return { credited: false as const, reason: 'visit_already_credited' as const };
+    if (perVisit) {
+      const visit = await getVisitItems(tx, scope, {
+        visitId: identity.visitId,
+        consumerIdentityId: identity.id,
+      });
+      itemsValue = visit.value;
+    }
+  }
   let cycle = await tx.loyaltyCycle.findFirst({
     where: {
       tenantId: input.tenantId,
@@ -665,7 +787,7 @@ export async function processLoyaltyForOrder(
   });
   // Vale a regra da cartela aberta; a nova só entra na próxima. O valor é o dos itens,
   // sem entrega e antes de descontos: usar um prêmio não tira o ponto do pedido.
-  if (identity.itemsValue < (cycle ?? program).minimumEarningValue) {
+  if (itemsValue < (cycle ?? program).minimumEarningValue) {
     return { credited: false as const, reason: 'below_minimum' as const };
   }
   if (!cycle) {
@@ -1057,6 +1179,7 @@ export async function getConsumerLoyaltyState(input: {
           programActive: true,
           paused: false,
           tableOrdersEnabled: entitlement.dineInQrEnabled,
+          tableOrdersCount: activeProgram.dineInEarningEnabled,
           advancedEnabled: entitlement.loyaltyAdvancedRewardsEnabled,
           cycle: null,
           rewardOnHold: false,
@@ -1116,6 +1239,7 @@ export async function getConsumerLoyaltyState(input: {
     programActive: Boolean(activeProgram),
     paused,
     tableOrdersEnabled: entitlement.dineInQrEnabled,
+    tableOrdersCount: Boolean(activeProgram?.dineInEarningEnabled),
     advancedEnabled: entitlement.loyaltyAdvancedRewardsEnabled,
     cycle: activeProgram ? cycle : savedCycle,
     /** Um reembolso suspendeu o prêmio e o saldo dele está nesta cartela. */

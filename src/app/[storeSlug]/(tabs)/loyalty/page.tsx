@@ -296,7 +296,11 @@ export default async function ConsumerLoyaltyPage({
                       aria-hidden="true"
                     />
                     O pedido conta quando for concluído.
-                    {state.tableOrdersEnabled ? ' Pedidos na mesa ainda não contam.' : null}
+                    {!state.tableOrdersEnabled
+                      ? null
+                      : state.tableOrdersCount
+                        ? ' Na mesa, cada visita vale um pedido.'
+                        : ' Pedidos na mesa ainda não contam.'}
                   </li>
                   <li className="flex gap-3">
                     <Check

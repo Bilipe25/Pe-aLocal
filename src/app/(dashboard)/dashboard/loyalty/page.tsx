@@ -44,6 +44,7 @@ export default async function LoyaltyPage() {
       advancedEnabled={result.advancedEnabled}
       products={result.products}
       posEnabled={result.posEnabled}
+      tableOrdersEnabled={result.tableOrdersEnabled}
       averageOrderValue={result.averageOrderValue}
       metrics={result.metrics}
     />

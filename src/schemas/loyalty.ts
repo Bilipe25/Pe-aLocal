@@ -42,6 +42,8 @@ export const loyaltyProgramInputSchema = z
       .default(0),
     /** A equipe pode usar o prêmio do cliente no PDV. */
     counterRedemptionEnabled: z.boolean().default(false),
+    /** Pedidos pelo QR da mesa contam para quem está na conta. */
+    dineInEarningEnabled: z.boolean().default(false),
     isActive: z.boolean(),
   })
   .strict()

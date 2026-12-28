@@ -125,3 +125,14 @@ describe('migration do prêmio no balcão', () => {
     expect(counter).not.toMatch(/DROP|UPDATE|DELETE/);
   });
 });
+
+describe('migration dos pedidos na mesa', () => {
+  it('só acrescenta a opção, desligada para todas as lojas', () => {
+    const table = readFileSync(
+      resolve('prisma/migrations/20270113120000_loyalty_dine_in_earning/migration.sql'),
+      'utf8',
+    );
+    expect(table).toContain('ADD COLUMN "dineInEarningEnabled" BOOLEAN NOT NULL DEFAULT false');
+    expect(table).not.toMatch(/DROP|UPDATE|DELETE/);
+  });
+});

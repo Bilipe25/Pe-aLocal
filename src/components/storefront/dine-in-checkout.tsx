@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { Button } from '@/components/ui/button';
 import { OrderPushInvite } from '@/components/pwa/order-push-subscription';
 import { OrderSentCheck } from '@/components/storefront/order-sent-check';
+import { loyaltyEarningNote } from '@/features/storefront/benefits';
 import { prepareOrderSentSound } from '@/features/storefront/order-sent-sound';
 import { DiningSessionActions } from '@/components/storefront/dining-session-actions';
 import { DiningVisitNotice } from '@/components/storefront/dining-visit-notice';
@@ -42,8 +43,8 @@ interface DineInCheckoutProps {
   storeName: string;
   cartScopeId: string;
   publicVapidKey?: string | null;
-  /** Cliente na conta, em loja com Fidelidade ligada: pedido de mesa ainda não conta. */
-  showLoyaltyNote?: boolean;
+  /** Cliente na conta, em loja com Fidelidade ligada. Nulo: não há o que avisar. */
+  loyaltyNote?: { counts: boolean; minimumEarningValue: number } | null;
   paymentMethods: Array<{
     method: DineInPaymentMethod;
     processing: 'ONLINE' | 'MANUAL';
@@ -73,7 +74,7 @@ export function DineInCheckout({
   cartScopeId,
   paymentMethods,
   publicVapidKey = null,
-  showLoyaltyNote = false,
+  loyaltyNote = null,
 }: DineInCheckoutProps) {
   const items = useCartStore((state) => state.items);
   const activeStoreId = useCartStore((state) => state.storeId);
@@ -141,6 +142,16 @@ export function DineInCheckout({
           : (quote.quote?.issues[0]?.message ??
             quote.error?.message ??
             'Não foi possível calcular o total agora.');
+
+  const loyaltyText = !loyaltyNote
+    ? null
+    : !loyaltyNote.counts
+      ? 'Pedidos na mesa ainda não contam para a fidelidade.'
+      : !quote.quote
+        ? null
+        : quote.quote.subtotal < loyaltyNote.minimumEarningValue
+          ? loyaltyEarningNote(loyaltyNote.minimumEarningValue)
+          : 'Este pedido conta para a sua fidelidade.';
 
   function submit() {
     setSubmitError(null);
@@ -352,11 +363,7 @@ export function DineInCheckout({
             {quote.isLoading ? 'Atualizando…' : formatCurrency(quote.quote?.total ?? 0)}
           </strong>
         </div>
-        {showLoyaltyNote ? (
-          <p className="dine-in-checkout-note">
-            Pedidos na mesa ainda não contam para a fidelidade.
-          </p>
-        ) : null}
+        {loyaltyText ? <p className="dine-in-checkout-note">{loyaltyText}</p> : null}
       </section>
 
       <section className="dine-in-checkout-fields" aria-label="Seus dados e pagamento">

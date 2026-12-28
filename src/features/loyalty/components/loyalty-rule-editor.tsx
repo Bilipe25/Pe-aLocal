@@ -46,6 +46,7 @@ export function LoyaltyRuleEditor({
   products,
   advancedEnabled,
   posEnabled,
+  tableOrdersEnabled,
   averageOrderValue,
   firstTime,
   errors,
@@ -59,6 +60,7 @@ export function LoyaltyRuleEditor({
   products: LoyaltyProductOption[];
   advancedEnabled: boolean;
   posEnabled: boolean;
+  tableOrdersEnabled: boolean;
   averageOrderValue: number | null;
   firstTime: boolean;
   errors: LoyaltyFieldErrors;
@@ -89,20 +91,22 @@ export function LoyaltyRuleEditor({
   );
 
   const counter = posEnabled ? (
-    <div className="border-border flex items-center justify-between gap-4 border-t pt-4 md:col-span-full">
-      <label htmlFor="loyalty-counter" className="min-w-0 flex-1 cursor-pointer">
-        <span className="block font-semibold">Usar prêmio no balcão</span>
-        <span id="loyalty-counter-hint" className="text-text-secondary block text-sm">
-          A equipe digita o telefone no PDV e aplica.
-        </span>
-      </label>
-      <Switch
-        id="loyalty-counter"
-        aria-describedby="loyalty-counter-hint"
-        checked={draft.counterRedemptionEnabled}
-        onCheckedChange={(counterRedemptionEnabled) => onChange({ counterRedemptionEnabled })}
-      />
-    </div>
+    <OptionSwitch
+      id="loyalty-counter"
+      label="Usar prêmio no balcão"
+      hint="A equipe digita o telefone no PDV e aplica."
+      checked={draft.counterRedemptionEnabled}
+      onChange={(counterRedemptionEnabled) => onChange({ counterRedemptionEnabled })}
+    />
+  ) : null;
+  const table = tableOrdersEnabled ? (
+    <OptionSwitch
+      id="loyalty-table"
+      label="Contar pedidos na mesa"
+      hint="Para quem entrou na conta. Cada visita vale um pedido."
+      checked={draft.dineInEarningEnabled}
+      onChange={(dineInEarningEnabled) => onChange({ dineInEarningEnabled })}
+    />
   ) : null;
 
   return (
@@ -205,6 +209,7 @@ export function LoyaltyRuleEditor({
             <>
               {minimumEarning}
               {counter}
+              {table}
             </>
           ) : showMore ? (
             <div className={`border-border border-t pt-4 md:col-span-full ${FIELDS}`}>
@@ -222,6 +227,7 @@ export function LoyaltyRuleEditor({
               />
               {minimumEarning}
               {counter}
+              {table}
             </div>
           ) : (
             <button
@@ -262,13 +268,45 @@ export function LoyaltyRuleEditor({
   );
 }
 
+function OptionSwitch({
+  id,
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  hint: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="border-border flex items-center justify-between gap-4 border-t pt-4 md:col-span-full">
+      <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
+        <span className="block font-semibold">{label}</span>
+        <span id={`${id}-hint`} className="text-text-secondary block text-sm">
+          {hint}
+        </span>
+      </label>
+      <Switch
+        id={id}
+        aria-describedby={`${id}-hint`}
+        checked={checked}
+        onCheckedChange={onChange}
+      />
+    </div>
+  );
+}
+
 function moreSummary(draft: LoyaltyDraft) {
   const validity = draft.validityDays ? `Validade de ${draft.validityDays} dias` : 'Sem prazo';
   const minimum = Number(draft.minimumEarningValue.replace(/\./g, '').replace(',', '.'));
   const counter = draft.counterRedemptionEnabled ? ' · prêmio no balcão' : '';
+  const table = draft.dineInEarningEnabled ? ' · mesa conta' : '';
   return `${validity} · ${
     minimum > 0
       ? `conta a partir de ${formatCurrency(Math.round(minimum * 100))}`
       : 'todo pedido conta'
-  }${counter}`;
+  }${counter}${table}`;
 }

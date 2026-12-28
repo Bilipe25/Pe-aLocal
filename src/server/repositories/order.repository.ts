@@ -62,6 +62,7 @@ import {
   createPosOrderFingerprint,
 } from '@/server/services/order-idempotency.service';
 import { appendOrderOutboxEvent } from '@/server/services/order-outbox.service';
+import { findDineInLoyaltyCustomerId } from '@/server/services/dine-in-loyalty.service';
 import { applyPosLoyaltyReward } from '@/server/services/pos-loyalty.service';
 import { createLoyaltyNotificationEvent } from '@/server/services/operational-outbox.service';
 import {
@@ -87,6 +88,8 @@ type CreateOrderParams =
   | {
       input: DineInCheckoutInput;
       tableToken: string;
+      /** Quem está na conta: o pedido pode contar para a Fidelidade. */
+      consumerSessionTokenHash?: string | null;
     }
   | {
       input: PosOrderInput;
@@ -1035,6 +1038,19 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
               }),
             )
           : null;
+      // Fora da identidade do pedido: a repetição do envio não pode depender do login.
+      const dineInCustomerId =
+        dineIn &&
+        params.consumerSessionTokenHash &&
+        store.entitlement?.loyaltyEnabled &&
+        store.entitlement.consumerIdentityEnabled
+          ? await findDineInLoyaltyCustomerId(tx, {
+              tenantId: store.tenantId,
+              storeId: store.id,
+              sessionTokenHash: params.consumerSessionTokenHash,
+              now,
+            })
+          : null;
       const diningSession =
         dineIn || (pos && posInput!.modality === 'DINE_IN')
           ? await getOrCreateDiningSessionForCheckout(tx, diningTable!, now)
@@ -1105,7 +1121,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
         data: {
           tenantId: store.tenantId,
           storeId: store.id,
-          customerId: resolvedIdentity.customerId,
+          customerId: resolvedIdentity.customerId ?? dineInCustomerId,
           createdById: pos ? params.pos.userId : null,
           origin: pos ? 'POS' : dineIn ? 'DINE_IN_QR' : 'STOREFRONT',
           posTerminalId: posTerminal?.id ?? null,
@@ -1463,6 +1479,13 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
               deliveryZoneId: quote.deliveryZoneId,
               now,
             });
+
+      if (dineInCustomerId) {
+        await tx.customer.updateMany({
+          where: { id: dineInCustomerId, tenantId: store.tenantId },
+          data: { lastOrderAt: now },
+        });
+      }
 
       const recognitionSessionId =
         recognizedIdentity?.sessionId ?? activeUnconfirmedRecognition?.sessionId ?? null;

@@ -2708,6 +2708,8 @@ model LoyaltyProgram {
   minimumEarningValue     Int               @default(0)
   /// O PDV pode usar o prêmio do cliente. Vale a versão mais recente, para todos os prêmios.
   counterRedemptionEnabled Boolean          @default(false)
+  /// Pedidos do QR da mesa contam para quem está na conta. Cada visita vale um pedido.
+  dineInEarningEnabled    Boolean           @default(false)
   isActive                Boolean           @default(false)
   createdById             String?
   createdAt               DateTime          @default(now())

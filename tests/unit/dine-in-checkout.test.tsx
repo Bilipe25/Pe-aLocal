@@ -32,13 +32,20 @@ function quote(overrides: Record<string, unknown> = {}) {
     isLoading: false,
     error: null,
     refetch: vi.fn(),
-    quote: { canCheckout: true, total: 1_800, issues: [], quoteFingerprint: 'f', ...overrides },
+    quote: {
+      canCheckout: true,
+      subtotal: 1_800,
+      total: 1_800,
+      issues: [],
+      quoteFingerprint: 'f',
+      ...overrides,
+    },
   };
 }
 
 function checkout(
   paymentMethods: Parameters<typeof DineInCheckout>[0]['paymentMethods'],
-  showLoyaltyNote?: boolean,
+  loyaltyNote?: Parameters<typeof DineInCheckout>[0]['loyaltyNote'],
 ) {
   return render(
     <DineInCheckout
@@ -48,7 +55,7 @@ function checkout(
       storeName="Loja teste"
       cartScopeId={scope}
       paymentMethods={paymentMethods}
-      showLoyaltyNote={showLoyaltyNote}
+      loyaltyNote={loyaltyNote}
     />,
   );
 }
@@ -213,7 +220,16 @@ describe('fechamento do pedido na mesa', () => {
     const { unmount } = checkout([cash]);
     expect(screen.queryByText(/fidelidade/)).toBeNull();
     unmount();
-    checkout([cash], true);
+    checkout([cash], { counts: false, minimumEarningValue: 0 });
     expect(screen.getByText('Pedidos na mesa ainda não contam para a fidelidade.')).toBeVisible();
+  });
+
+  it('com a opção ligada, só promete o ponto quando o pedido alcança o mínimo', () => {
+    const { unmount } = checkout([cash], { counts: true, minimumEarningValue: 0 });
+    expect(screen.getByText('Este pedido conta para a sua fidelidade.')).toBeVisible();
+    unmount();
+    checkout([cash], { counts: true, minimumEarningValue: 900_000 });
+    expect(screen.queryByText('Este pedido conta para a sua fidelidade.')).toBeNull();
+    expect(screen.getByText(/Só ganham ponto pedidos a partir de/)).toBeVisible();
   });
 });

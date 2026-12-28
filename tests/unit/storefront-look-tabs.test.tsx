@@ -467,8 +467,12 @@ describe('vitrine: Loja, conta e fidelidade', () => {
     const { unmount } = await openLoyalty({});
     expect(screen.queryByText(/Pedidos na mesa/)).toBeNull();
     unmount();
-    await openLoyalty({ tableOrdersEnabled: true });
+    const { unmount: close } = await openLoyalty({ tableOrdersEnabled: true });
     expect(screen.getByText(/Pedidos na mesa ainda não contam\./)).toBeVisible();
+    close();
+    await openLoyalty({ tableOrdersEnabled: true, tableOrdersCount: true });
+    expect(screen.queryByText(/ainda não contam/)).toBeNull();
+    expect(screen.getByText(/Na mesa, cada visita vale um pedido\./)).toBeVisible();
   });
 
   it('marca só os pedidos já feitos no cartão de fidelidade', async () => {

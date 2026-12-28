@@ -11,20 +11,30 @@ import {
   CONSUMER_SESSION_COOKIE,
   requireConsumerForStore,
 } from '@/server/services/consumer-auth.service';
+import { getDineInEarningRule } from '@/server/services/dine-in-loyalty.service';
 import { getDineInStorefrontContext } from '@/server/services/dine-in-storefront.service';
 
 export const dynamic = 'force-dynamic';
 
 /** O aviso é só um complemento: se algo falhar aqui, o pedido da mesa segue sem ele. */
-async function shouldShowLoyaltyNote(store: { id: string; tenantId: string; slug: string }) {
+async function getLoyaltyNote(store: { id: string; tenantId: string; slug: string }) {
   const sessionToken = (await cookies()).get(CONSUMER_SESSION_COOKIE)?.value;
-  if (!sessionToken) return false;
+  if (!sessionToken) return null;
   try {
-    if (!(await getPublicLoyaltyPromise(store.id, store.tenantId))) return false;
-    await requireConsumerForStore({ storeSlug: store.slug, sessionToken });
-    return true;
+    if (!(await getPublicLoyaltyPromise(store.id, store.tenantId))) return null;
+    const { consumer } = await requireConsumerForStore({ storeSlug: store.slug, sessionToken });
+    const rule = await getDineInEarningRule({
+      tenantId: store.tenantId,
+      storeId: store.id,
+      consumerIdentityId: consumer.identityId,
+    });
+    if (!rule) return { counts: false, minimumEarningValue: 0 };
+    // Quem ainda não tem ficha nesta loja não ganha ponto na mesa: melhor não prometer.
+    return consumer.customer
+      ? { counts: true, minimumEarningValue: rule.minimumEarningValue }
+      : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -58,7 +68,7 @@ export default async function DineInCheckoutPage({
       cartScopeId={context.cartScopeId}
       paymentMethods={context.paymentMethods}
       publicVapidKey={getPublicVapidKey()}
-      showLoyaltyNote={await shouldShowLoyaltyNote(context.store)}
+      loyaltyNote={await getLoyaltyNote(context.store)}
     />
   );
 }

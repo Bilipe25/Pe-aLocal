@@ -40,6 +40,7 @@ const program = {
   minimumOrderValue: 5_000,
   minimumEarningValue: 0,
   counterRedemptionEnabled: false,
+  dineInEarningEnabled: false,
   isActive: true,
 };
 const BROWNIE = '4da03571-bffd-45ef-8c44-20686c487838';
@@ -73,6 +74,7 @@ const panel = (props: Props = {}) => (
     advancedEnabled
     products={products}
     posEnabled
+    tableOrdersEnabled
     averageOrderValue={3_180}
     metrics={metrics}
     {...props}
@@ -315,6 +317,27 @@ describe('tela da Fidelidade do lojista', () => {
       render(panel({ advancedEnabled: false, posEnabled: false }));
       click('Mudar regra');
       expect(screen.queryByRole('switch', { name: /balcão/ })).toBeNull();
+    });
+  });
+
+  describe('pedidos na mesa', () => {
+    it('começa desligado, liga ao salvar e some em loja sem QR na mesa', async () => {
+      const { unmount } = render(panel({ advancedEnabled: false }));
+      click('Mudar regra');
+      const option = screen.getByRole('switch', { name: /Contar pedidos na mesa/ });
+      expect(option).not.toBeChecked();
+      fireEvent.click(option);
+      click('Salvar');
+      await waitFor(() =>
+        expect(mocks.save).toHaveBeenCalledWith(
+          expect.objectContaining({ dineInEarningEnabled: true, counterRedemptionEnabled: false }),
+        ),
+      );
+      unmount();
+      window.history.replaceState(null, '', '/dashboard/loyalty');
+      render(panel({ advancedEnabled: false, tableOrdersEnabled: false }));
+      click('Mudar regra');
+      expect(screen.queryByRole('switch', { name: /mesa/ })).toBeNull();
     });
   });
 
