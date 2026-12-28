@@ -3,20 +3,14 @@
 import {
   AlertCircle,
   ArrowRight,
-  BadgePercent,
   Check,
-  ChevronRight,
-  Copy,
   History,
   Layers,
   Loader2,
   Maximize2,
   Minimize2,
-  Minus,
   PackageOpen,
-  Plus,
   ShoppingBag,
-  Trash2,
   Truck,
   Utensils,
   WifiOff,
@@ -29,12 +23,7 @@ import { toast } from 'sonner';
 
 import { selectedOptionIdsCharge } from '@/domain/catalog/option-pricing';
 import { applySelectedPizzaSize } from '@/domain/catalog/pizza-sizes';
-import {
-  CustomerStaffNotes,
-  type CustomerStaffProfile,
-} from '@/components/shared/customer-staff-notes';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { usePosChrome } from '@/components/dashboard/pos-chrome';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -65,16 +54,21 @@ import {
 } from '../actions';
 import { PosLoyaltyCard, type PosLoyaltyCustomer } from './pos-loyalty-card';
 import {
-  PosPixQr,
   type PosAutoPrint,
   type PosPrintableOrder,
   posPrintSheets,
   type PosPrintTarget,
 } from './pos-print';
 import { PosDraftsSheet, PosRecentOrdersSheet } from './pos-order-sheets';
-import { DISCOUNT_REASON_LABEL, PosSettingsDialog } from './pos-settings-dialog';
+import { PosSettingsDialog } from './pos-settings-dialog';
 import { PosShortcutsDialog } from './pos-shortcuts-dialog';
 import { OfferDialog } from './offer-dialog';
+import { PosAdjustments } from './pos-adjustments';
+import { PosCustomerForm } from './pos-customer-form';
+import { PosDeliveryForm } from './pos-delivery-form';
+import { PosOrderLines } from './pos-order-lines';
+import { PosPaymentFields } from './pos-payment-fields';
+import { PosTableForm } from './pos-table-form';
 import { PosSuccess, type PosSentOrder } from './pos-success';
 import { PosMenu } from './pos-menu';
 import { PosProductPicker } from './pos-product-picker';
@@ -108,7 +102,14 @@ import {
   posBlockingMessages,
   withNetworkGuard,
 } from '../pos-client-utils';
-import type { Offer, PosDraftSummary, Product, Workspace } from '../pos-types';
+import {
+  EMPTY_POS_ADDRESS,
+  type Offer,
+  type PosCustomerLookup,
+  type PosDraftSummary,
+  type Product,
+  type Workspace,
+} from '../pos-types';
 
 // Toda chamada ao servidor passa pela guarda: sem internet vira erro visível,
 // nunca um "carregando" eterno.
@@ -137,52 +138,10 @@ const AUTO_PRINT_STORAGE_KEY = 'pedidolocal:pos-autoprint';
 type CartLine = PosCartLine;
 type PosReplacement =
   { kind: 'draft'; draftId: string } | { kind: 'order'; orderId: string; keepCustomer: boolean };
-interface CustomerLookup {
-  id: string;
-  name: string;
-  phone: string;
-  completedOrders: number;
-  totalSpent: number;
-  lastOrderAt: Date | string | null;
-  classification: 'NEW' | 'RECURRING' | 'LAPSED' | null;
-  mostOrderedProductName: string | null;
-  mostOrderedCount: number;
-  profile?: CustomerStaffProfile;
-  v2Enabled: boolean;
-  usualOrder: { orderId: string; occurrences: number; summary: string } | null;
-  addresses: Array<{
-    id: string;
-    label: 'HOME' | 'WORK' | 'OTHER';
-    street: string;
-    number: string;
-    complement: string | null;
-    neighborhood: string;
-    city: string;
-    state: string;
-    zipCode: string | null;
-    reference: string | null;
-    deliveryZoneId: string | null;
-  }>;
-}
-
 interface PosQuoteData {
   quote: CheckoutQuoteDto;
   availabilityWarning: string | null;
 }
-
-const EMPTY_ADDRESS = {
-  customerAddressId: undefined as string | undefined,
-  deliveryZoneId: '',
-  postalCode: '',
-  street: '',
-  number: '',
-  complement: '',
-  neighborhood: '',
-  city: '',
-  state: '',
-  reference: '',
-  label: 'OTHER' as 'HOME' | 'WORK' | 'OTHER',
-};
 
 function stripCartMetadata(lines: CartLine[]): PosQuoteInput['items'] {
   return lines.map(({ label, displayPrice, ...line }) => {
@@ -242,8 +201,8 @@ export function PosWorkspace({
   const [customerId, setCustomerId] = useState<string | undefined>();
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
-  const [customerLookup, setCustomerLookup] = useState<CustomerLookup | null>(null);
-  const [customerResults, setCustomerResults] = useState<CustomerLookup[]>([]);
+  const [customerLookup, setCustomerLookup] = useState<PosCustomerLookup | null>(null);
+  const [customerResults, setCustomerResults] = useState<PosCustomerLookup[]>([]);
   const [lookupState, setLookupState] = useState<'idle' | 'loading' | 'not-found' | 'error'>(
     'idle',
   );
@@ -254,7 +213,7 @@ export function PosWorkspace({
     customer: PosLoyaltyCustomer | null;
   } | null>(null);
   const [loyaltyRewardId, setLoyaltyRewardId] = useState<string | undefined>();
-  const [address, setAddress] = useState(EMPTY_ADDRESS);
+  const [address, setAddress] = useState(EMPTY_POS_ADDRESS);
   const [tableId, setTableId] = useState<string | undefined>(presetTableId);
   // O cupom só vale (e só recalcula) quando o operador confirma: sair do campo,
   // Enter ou "Aplicar". Código pela metade não mostra erro vermelho.
@@ -562,7 +521,11 @@ export function PosWorkspace({
   /** Traz o pedido de volta com os preços de agora e diz o que mudou. */
   function restoreCopy(copy: PosCartCopy) {
     const restored = restoreDraftIntent(copy.intent);
-    setAddress({ ...EMPTY_ADDRESS, ...copy.address, postalCode: copy.address.postalCode ?? '' });
+    setAddress({
+      ...EMPTY_POS_ADDRESS,
+      ...copy.address,
+      postalCode: copy.address.postalCode ?? '',
+    });
     setTableId(copy.tableId);
     setActiveDraft(copy.activeDraft);
     const changes = copy.lines.flatMap((line) => {
@@ -797,7 +760,7 @@ export function PosWorkspace({
     setCustomerLookup(null);
     setLoyaltyLookup(null);
     setLoyaltyRewardId(undefined);
-    setAddress(EMPTY_ADDRESS);
+    setAddress(EMPTY_POS_ADDRESS);
     setTableId(undefined);
     setCouponCode('');
     setCouponInput('');
@@ -834,12 +797,12 @@ export function PosWorkspace({
     setAddress(
       intent.deliveryAddress
         ? {
-            ...EMPTY_ADDRESS,
+            ...EMPTY_POS_ADDRESS,
             ...intent.deliveryAddress,
             customerAddressId: intent.deliveryAddress.customerAddressId,
             postalCode: intent.deliveryAddress.postalCode ?? '',
           }
-        : EMPTY_ADDRESS,
+        : EMPTY_POS_ADDRESS,
     );
     setCouponCode(intent.couponCode ?? '');
     setCouponInput(intent.couponCode ?? '');
@@ -1120,7 +1083,7 @@ export function PosWorkspace({
     setLoyaltyRewardId(undefined);
   }
 
-  function selectCustomer(customer: CustomerLookup) {
+  function selectCustomer(customer: PosCustomerLookup) {
     if (customer.id !== orderCustomerId) setLoyaltyRewardId(undefined);
     setCustomerLookup(customer);
     setCustomerId(customer.id);
@@ -1129,7 +1092,7 @@ export function PosWorkspace({
     setCustomerResults([]);
   }
 
-  function selectSavedAddress(saved: CustomerLookup['addresses'][number]) {
+  function selectSavedAddress(saved: PosCustomerLookup['addresses'][number]) {
     setAddress({
       customerAddressId: saved.id,
       deliveryZoneId: saved.deliveryZoneId ?? '',
@@ -1715,708 +1678,85 @@ export function PosWorkspace({
               </button>
             ))}
           </div>
-          {cart.length === 0 ? (
-            <div className="text-text-secondary py-12 text-center">
-              <ShoppingBag className="mx-auto h-8 w-8 opacity-45" aria-hidden="true" />
-              <p className="mt-3 font-semibold">Pedido vazio</p>
-              <p className="mt-1 text-sm">Toque em um produto para começar.</p>
-            </div>
-          ) : (
-            <ul className="divide-border mt-3 divide-y">
-              {cart.map((line) => {
-                const description = describeCartLine(
-                  line,
-                  initialData.products,
-                  initialData.offers as Parameters<typeof describeCartLine>[2],
-                );
-                const editable = line.kind !== 'COMBO';
-                const outToday = quote?.quote.issues.filter(
-                  (issue) =>
-                    issue.code === 'OPTION_UNAVAILABLE' &&
-                    issue.lineId === line.lineId &&
-                    quotedIntentKey === pricingKey,
-                );
-                return (
-                  <li key={line.lineId} className="flex gap-3 py-3">
-                    <button
-                      type="button"
-                      disabled={!editable}
-                      onClick={() => editLine(line)}
-                      aria-label={editable ? `Editar ${line.label}` : undefined}
-                      className="focus-visible:ring-brand-500 hover:bg-surface-secondary -m-1 min-w-0 flex-1 rounded-lg p-1 text-left focus-visible:ring-2 focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent"
-                    >
-                      <span className="block font-semibold break-words">
-                        {line.quantity}× {line.label}
-                      </span>
-                      {description.details.length > 0 ? (
-                        <span className="text-text-secondary mt-0.5 block text-sm break-words">
-                          {description.details.join(' · ')}
-                        </span>
-                      ) : null}
-                      {outToday?.map((issue) => (
-                        <span
-                          key={issue.message}
-                          role="alert"
-                          className="text-error mt-0.5 block text-sm font-semibold break-words"
-                        >
-                          {issue.message}{' '}
-                          {editable ? 'Toque para trocar ou tirar.' : 'Tire o combo para seguir.'}
-                        </span>
-                      ))}
-                      {description.notes.map((note) => (
-                        <span
-                          key={note}
-                          className="text-warning mt-0.5 block text-sm font-semibold break-words"
-                        >
-                          Obs.: {note}
-                        </span>
-                      ))}
-                      <span className="text-text-secondary mt-1 block font-mono text-sm">
-                        {formatCurrency(line.displayPrice * line.quantity)}
-                        {editable ? (
-                          <span className="text-brand-700 ml-2 font-sans text-xs font-semibold whitespace-nowrap">
-                            Toque para editar
-                          </span>
-                        ) : null}
-                      </span>
-                    </button>
-                    <div className="flex items-center">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={
-                          line.quantity > 1 ? `Diminuir ${line.label}` : `Remover ${line.label}`
-                        }
-                        onClick={() =>
-                          setCart((current) =>
-                            current.flatMap((item) =>
-                              item.lineId === line.lineId
-                                ? item.quantity > 1
-                                  ? [{ ...item, quantity: item.quantity - 1 }]
-                                  : []
-                                : [item],
-                            ),
-                          )
-                        }
-                      >
-                        <Minus />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Aumentar ${line.label}`}
-                        onClick={() =>
-                          setCart((current) =>
-                            current.map((item) =>
-                              item.lineId === line.lineId
-                                ? { ...item, quantity: Math.min(99, item.quantity + 1) }
-                                : item,
-                            ),
-                          )
-                        }
-                      >
-                        <Plus />
-                      </Button>
-                      {/* Lixeira afastada do "+" para não remover sem querer. */}
-                      <span className="border-border mx-1.5 h-6 border-l" aria-hidden="true" />
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="text-error"
-                        aria-label={`Remover ${line.label}`}
-                        onClick={() =>
-                          setCart((current) =>
-                            current.filter((item) => item.lineId !== line.lineId),
-                          )
-                        }
-                      >
-                        <Trash2 />
-                      </Button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          <PosOrderLines
+            cart={cart}
+            initialData={initialData}
+            quote={quotedIntentKey === pricingKey ? quote?.quote : undefined}
+            onEdit={editLine}
+            setCart={setCart}
+          />
           {modality === 'DELIVERY' ? (
-            <section
-              className="border-border bg-surface rounded-2xl border p-4"
-              aria-labelledby="delivery-customer-heading"
-            >
-              <h2 id="delivery-customer-heading" className="font-bold">
-                Cliente e entrega
-              </h2>
-              {initialData.capabilities.canLookupCustomer ? (
-                <div className="mt-3 grid grid-cols-[1fr_auto] gap-3">
-                  <label className="text-sm font-semibold">
-                    Buscar cliente
-                    <Input
-                      className="mt-1"
-                      type="search"
-                      value={customerSearch}
-                      onChange={(event) => {
-                        setCustomerSearch(event.target.value);
-                        setCustomerResults([]);
-                        if (lookupState !== 'loading') setLookupState('idle');
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          void lookupCustomer();
-                        }
-                      }}
-                      placeholder="Nome ou telefone"
-                    />
-                  </label>
-                  <Button
-                    className="self-end"
-                    variant="outline"
-                    disabled={lookupState === 'loading' || customerSearch.trim().length < 2}
-                    onClick={() => void lookupCustomer()}
-                  >
-                    {lookupState === 'loading' ? <Loader2 className="animate-spin" /> : null}
-                    Buscar
-                  </Button>
-                </div>
-              ) : null}
-              <div aria-live="polite">
-                {lookupState === 'not-found' ? (
-                  <p className="text-text-secondary mt-2 text-sm">
-                    Cliente não encontrado. Preencha nome e telefone abaixo para um novo cadastro.
-                  </p>
-                ) : null}
-                {lookupState === 'error' ? (
-                  <p className="text-error mt-2 text-sm font-semibold">{lookupError}</p>
-                ) : null}
-              </div>
-              {customerResults.length > 0 ? (
-                <div
-                  className="border-border bg-surface mt-3 divide-y rounded-xl border"
-                  role="listbox"
-                  aria-label="Clientes encontrados"
-                >
-                  {customerResults.map((customer) => (
-                    <button
-                      key={customer.id}
-                      type="button"
-                      role="option"
-                      aria-selected="false"
-                      onClick={() => selectCustomer(customer)}
-                      className="hover:bg-surface-secondary focus-visible:ring-brand-500 flex min-h-16 w-full items-center justify-between gap-3 p-3 text-left focus-visible:ring-2 focus-visible:outline-none"
-                    >
-                      <span>
-                        <strong className="block text-sm">{customer.name}</strong>
-                        <span className="text-text-secondary mt-0.5 block text-xs">
-                          {customer.phone}
-                        </span>
-                        <CustomerStaffNotes profile={customer.profile} className="mt-1" />
-                      </span>
-                      <span className="text-right">
-                        <strong className="block font-mono text-sm">
-                          {customer.completedOrders} compra(s)
-                        </strong>
-                        {customer.classification ? (
-                          <span className="text-text-secondary block text-xs">
-                            {
-                              {
-                                NEW: 'Novo',
-                                RECURRING: 'Recorrente',
-                                LAPSED: 'Faz tempo que não pede',
-                              }[customer.classification]
-                            }
-                          </span>
-                        ) : null}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              {customerLookup ? (
-                <div className="bg-success-light mt-3 rounded-xl p-3">
-                  <p className="text-success font-semibold">
-                    Cliente encontrado · {customerLookup.name}
-                  </p>
-                  <CustomerStaffNotes profile={customerLookup.profile} className="mt-2" />
-                  <p className="text-success mt-1 text-xs">
-                    {customerLookup.completedOrders} compra(s) concluída(s) ·{' '}
-                    {formatCurrency(customerLookup.totalSpent)}
-                    {customerLookup.lastOrderAt
-                      ? ` · última em ${new Intl.DateTimeFormat('pt-BR').format(new Date(customerLookup.lastOrderAt))}`
-                      : ''}
-                  </p>
-                  {customerLookup.v2Enabled && customerLookup.mostOrderedProductName ? (
-                    <p className="text-success mt-2 text-sm">
-                      <strong>Mais pedido:</strong> {customerLookup.mostOrderedProductName}
-                      {customerLookup.mostOrderedCount > 0
-                        ? ` · em ${customerLookup.mostOrderedCount} compras`
-                        : ''}
-                    </p>
-                  ) : null}
-                  {customerLookup.v2Enabled && customerLookup.usualOrder ? (
-                    <div className="border-success/25 mt-3 flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between">
-                      <p className="text-success min-w-0 text-sm">
-                        <strong className="block">Pedido de sempre</strong>
-                        <span className="line-clamp-2">{customerLookup.usualOrder.summary}</span>
-                        <span className="block text-xs">
-                          Repetido {customerLookup.usualOrder.occurrences} vezes
-                        </span>
-                      </p>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={operationState === 'loading'}
-                        onClick={() =>
-                          openOrder({
-                            kind: 'order',
-                            orderId: customerLookup.usualOrder!.orderId,
-                            keepCustomer: true,
-                          })
-                        }
-                      >
-                        O de sempre
-                      </Button>
-                    </div>
-                  ) : null}
-                  {customerLookup.addresses.length > 0 ? (
-                    <div className="mt-2 grid gap-2">
-                      {customerLookup.addresses.map((saved) => (
-                        <button
-                          key={saved.id}
-                          type="button"
-                          onClick={() => selectSavedAddress(saved)}
-                          className="border-success/25 bg-surface focus-visible:ring-brand-500 min-h-12 rounded-lg border px-3 py-2 text-left text-sm focus-visible:ring-2 focus-visible:outline-none"
-                        >
-                          <strong>
-                            {saved.label === 'HOME'
-                              ? 'Casa'
-                              : saved.label === 'WORK'
-                                ? 'Trabalho'
-                                : 'Endereço'}
-                          </strong>
-                          <span className="text-text-secondary block">
-                            {saved.street}, {saved.number}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-text-secondary mt-1 text-sm">Sem endereço salvo.</p>
-                  )}
-                </div>
-              ) : null}
-              <div className="mt-3 grid grid-cols-2 gap-3">
-                <label className="text-sm font-semibold">
-                  Nome
-                  <Input
-                    className="mt-1"
-                    autoComplete="off"
-                    value={customerName}
-                    onChange={(event) => {
-                      setCustomerName(event.target.value);
-                      if (customerLookup && event.target.value !== customerLookup.name) {
-                        setCustomerId(undefined);
-                        setCustomerLookup(null);
-                      }
-                    }}
-                  />
-                </label>
-                <label className="text-sm font-semibold">
-                  Telefone
-                  <Input
-                    className="mt-1"
-                    inputMode="tel"
-                    autoComplete="off"
-                    value={customerPhone}
-                    aria-invalid={phoneIncomplete || undefined}
-                    onChange={(event) => changeCustomerPhone(event.target.value)}
-                    placeholder="Com DDD"
-                  />
-                  {phoneIncomplete ? (
-                    <span className="text-error mt-1 block text-xs font-normal">
-                      Telefone incompleto.
-                    </span>
-                  ) : null}
-                </label>
-                {deliveryFeeMode === 'ZONES' ? (
-                  <label className="text-sm font-semibold">
-                    Região de entrega
-                    <select
-                      className="border-border bg-surface focus-visible:ring-brand-500 mt-1 h-11 w-full rounded-lg border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
-                      value={address.deliveryZoneId}
-                      onChange={(event) => {
-                        const zone = initialData.deliveryZones.find(
-                          (item) => item.id === event.target.value,
-                        );
-                        setAddress((current) => ({
-                          ...current,
-                          deliveryZoneId: event.target.value,
-                          customerAddressId: undefined,
-                          neighborhood: current.neighborhood || zone?.name || '',
-                        }));
-                      }}
-                    >
-                      <option value="">Selecione</option>
-                      {initialData.deliveryZones.map((zone) => (
-                        <option key={zone.id} value={zone.id}>
-                          {zone.name} · {formatCurrency(zone.fee)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : (
-                  <p className="text-text-secondary self-end text-sm">
-                    {deliveryFeeMode === 'FIXED'
-                      ? 'Taxa de entrega fixa da loja.'
-                      : 'Taxa calculada pela distância até o CEP.'}
-                  </p>
-                )}
-                <label className="text-sm font-semibold">
-                  CEP
-                  <Input
-                    className="mt-1"
-                    inputMode="numeric"
-                    value={address.postalCode}
-                    aria-invalid={postalCodeIncomplete || undefined}
-                    onChange={(event) =>
-                      setAddress((current) => ({
-                        ...current,
-                        postalCode: event.target.value,
-                        customerAddressId: undefined,
-                      }))
-                    }
-                  />
-                  {postalCodeIncomplete ? (
-                    <span className="text-error mt-1 block text-xs font-normal">
-                      O CEP tem 8 números.
-                    </span>
-                  ) : null}
-                </label>
-                <label className="text-sm font-semibold">
-                  Rua
-                  <Input
-                    className="mt-1"
-                    value={address.street}
-                    onChange={(event) =>
-                      setAddress((current) => ({
-                        ...current,
-                        street: event.target.value,
-                        customerAddressId: undefined,
-                      }))
-                    }
-                  />
-                </label>
-                <label className="text-sm font-semibold">
-                  Número
-                  <Input
-                    className="mt-1"
-                    value={address.number}
-                    onChange={(event) =>
-                      setAddress((current) => ({
-                        ...current,
-                        number: event.target.value,
-                        customerAddressId: undefined,
-                      }))
-                    }
-                  />
-                </label>
-                <label className="text-sm font-semibold">
-                  Complemento
-                  <Input
-                    className="mt-1"
-                    value={address.complement}
-                    onChange={(event) =>
-                      setAddress((current) => ({
-                        ...current,
-                        complement: event.target.value,
-                        customerAddressId: undefined,
-                      }))
-                    }
-                  />
-                </label>
-                <label className="text-sm font-semibold">
-                  Bairro
-                  <Input
-                    className="mt-1"
-                    value={address.neighborhood}
-                    onChange={(event) =>
-                      setAddress((current) => ({
-                        ...current,
-                        neighborhood: event.target.value,
-                        customerAddressId: undefined,
-                      }))
-                    }
-                  />
-                </label>
-                <label className="text-sm font-semibold">
-                  Cidade
-                  <Input
-                    className="mt-1"
-                    value={address.city}
-                    onChange={(event) =>
-                      setAddress((current) => ({
-                        ...current,
-                        city: event.target.value,
-                        customerAddressId: undefined,
-                      }))
-                    }
-                  />
-                </label>
-                <label className="text-sm font-semibold">
-                  UF
-                  <Input
-                    className="mt-1 uppercase"
-                    maxLength={2}
-                    value={address.state}
-                    onChange={(event) =>
-                      setAddress((current) => ({
-                        ...current,
-                        state: event.target.value.toUpperCase(),
-                        customerAddressId: undefined,
-                      }))
-                    }
-                  />
-                </label>
-                <label className="text-sm font-semibold sm:col-span-2">
-                  Referência
-                  <Input
-                    className="mt-1"
-                    value={address.reference}
-                    onChange={(event) =>
-                      setAddress((current) => ({
-                        ...current,
-                        reference: event.target.value,
-                        customerAddressId: undefined,
-                      }))
-                    }
-                  />
-                </label>
-              </div>
-              <label className="mt-3 flex min-h-11 items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={saveCustomerData}
-                  onChange={(event) => setSaveCustomerData(event.target.checked)}
-                  className="accent-garrafa-900 h-4 w-4"
-                />
-                Salvar cliente e endereço para próximos atendimentos
-              </label>
-              {loyaltyCard}
-            </section>
+            <PosDeliveryForm
+              canLookupCustomer={initialData.capabilities.canLookupCustomer}
+              customerSearch={customerSearch}
+              setCustomerSearch={setCustomerSearch}
+              customerResults={customerResults}
+              setCustomerResults={setCustomerResults}
+              lookupState={lookupState}
+              setLookupState={setLookupState}
+              lookupError={lookupError}
+              lookupCustomer={lookupCustomer}
+              selectCustomer={selectCustomer}
+              customerLookup={customerLookup}
+              setCustomerLookup={setCustomerLookup}
+              setCustomerId={setCustomerId}
+              busy={operationState === 'loading'}
+              openOrder={openOrder}
+              selectSavedAddress={selectSavedAddress}
+              customerName={customerName}
+              setCustomerName={setCustomerName}
+              customerPhone={customerPhone}
+              changeCustomerPhone={changeCustomerPhone}
+              phoneIncomplete={phoneIncomplete}
+              deliveryFeeMode={deliveryFeeMode}
+              deliveryZones={initialData.deliveryZones}
+              address={address}
+              setAddress={setAddress}
+              postalCodeIncomplete={postalCodeIncomplete}
+              saveCustomerData={saveCustomerData}
+              setSaveCustomerData={setSaveCustomerData}
+              loyaltyCard={loyaltyCard}
+            />
           ) : modality === 'DINE_IN' ? (
-            <section
-              className="border-border bg-surface rounded-2xl border p-4"
-              aria-labelledby="table-heading"
-            >
-              <h2 id="table-heading" className="font-bold">
-                Escolha a mesa
-              </h2>
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                {initialData.tables.map((table) => (
-                  <button
-                    key={table.id}
-                    type="button"
-                    aria-pressed={tableId === table.id}
-                    onClick={() => setTableId(table.id)}
-                    className={cn(
-                      'border-border bg-surface focus-visible:ring-brand-500 min-h-16 rounded-xl border px-3 text-left focus-visible:ring-2 focus-visible:outline-none',
-                      tableId === table.id && 'border-garrafa-900! bg-garrafa-50',
-                    )}
-                  >
-                    <strong className="block">{table.label}</strong>
-                    <span className={cn('text-xs', table.session ? 'text-info' : 'text-success')}>
-                      {table.session ? 'Em atendimento' : 'Livre'}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              <label className="mt-3 block text-sm font-semibold">
-                Nome do cliente (opcional)
-                <Input
-                  className="mt-1"
-                  value={customerName}
-                  onChange={(event) => setCustomerName(event.target.value)}
-                />
-              </label>
-            </section>
+            <PosTableForm
+              tables={initialData.tables}
+              tableId={tableId}
+              setTableId={setTableId}
+              customerName={customerName}
+              setCustomerName={setCustomerName}
+            />
           ) : (
-            <section className="border-border bg-surface rounded-2xl border p-4">
-              <h2 className="font-bold">Cliente (opcional)</h2>
-              <div className="mt-3 grid grid-cols-2 gap-3">
-                <label className="text-sm font-semibold">
-                  Nome
-                  <Input
-                    className="mt-1"
-                    value={customerName}
-                    onChange={(event) => setCustomerName(event.target.value)}
-                  />
-                </label>
-                <label className="text-sm font-semibold">
-                  Telefone
-                  <Input
-                    className="mt-1"
-                    inputMode="tel"
-                    autoComplete="off"
-                    value={customerPhone}
-                    aria-invalid={phoneIncomplete || undefined}
-                    onChange={(event) => changeCustomerPhone(event.target.value)}
-                    placeholder="Com DDD"
-                  />
-                  {phoneIncomplete ? (
-                    <span className="text-error mt-1 block text-xs font-normal">
-                      Telefone incompleto.
-                    </span>
-                  ) : null}
-                </label>
-              </div>
-              {loyaltyCard}
-            </section>
+            <PosCustomerForm
+              customerName={customerName}
+              setCustomerName={setCustomerName}
+              customerPhone={customerPhone}
+              changeCustomerPhone={changeCustomerPhone}
+              phoneIncomplete={phoneIncomplete}
+              loyaltyCard={loyaltyCard}
+            />
           )}
           {cart.length > 0 ? (
             <div className="mt-5 space-y-4">
-              <div>
-                <label className="block text-sm font-semibold" htmlFor="pos-coupon">
-                  Cupom
-                </label>
-                <div className="mt-1 flex gap-2">
-                  <Input
-                    id="pos-coupon"
-                    className="uppercase"
-                    maxLength={32}
-                    value={couponInput}
-                    onChange={(event) => setCouponInput(event.target.value.toUpperCase())}
-                    onBlur={applyCoupon}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        applyCoupon();
-                      }
-                    }}
-                    placeholder="Código opcional"
-                  />
-                  {couponCode && couponInput.trim() === couponCode ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        setCouponInput('');
-                        setCouponCode('');
-                      }}
-                    >
-                      Remover
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={!couponInput.trim()}
-                      onClick={applyCoupon}
-                    >
-                      Aplicar
-                    </Button>
-                  )}
-                </div>
-              </div>
-              {initialData.capabilities.canApplyManualDiscount ? (
-                <section
-                  className="border-border rounded-xl border p-3"
-                  aria-labelledby="discount-heading"
-                >
-                  <button
-                    type="button"
-                    className="flex min-h-11 w-full items-center justify-between gap-3 text-left font-semibold"
-                    aria-expanded={showManualDiscount}
-                    onClick={() => {
-                      setShowManualDiscount((value) => !value);
-                      if (showManualDiscount) setManualDiscountValue('');
-                    }}
-                  >
-                    <span id="discount-heading" className="flex items-center gap-2">
-                      <BadgePercent className="text-brand-600 h-4 w-4" /> Desconto manual
-                    </span>
-                    <ChevronRight
-                      className={cn(
-                        'h-4 w-4 transition-transform',
-                        showManualDiscount && 'rotate-90',
-                      )}
-                    />
-                  </button>
-                  {showManualDiscount ? (
-                    <div className="mt-3 space-y-3">
-                      <div className="grid grid-cols-2 gap-2">
-                        <label className="text-sm font-semibold">
-                          Tipo
-                          <select
-                            className="border-border bg-surface mt-1 h-11 w-full rounded-lg border px-3"
-                            value={manualDiscountMode}
-                            onChange={(event) =>
-                              setManualDiscountMode(event.target.value as 'FIXED' | 'PERCENTAGE')
-                            }
-                          >
-                            <option value="FIXED">Valor</option>
-                            <option value="PERCENTAGE">Percentual</option>
-                          </select>
-                        </label>
-                        <label className="text-sm font-semibold">
-                          {manualDiscountMode === 'FIXED' ? 'Valor (R$)' : 'Percentual (%)'}
-                          <Input
-                            className="mt-1"
-                            inputMode="decimal"
-                            value={manualDiscountValue}
-                            aria-invalid={manualDiscountValueUnreadable || undefined}
-                            onChange={(event) => setManualDiscountValue(event.target.value)}
-                          />
-                          {manualDiscountValueUnreadable ? (
-                            <span className="text-error mt-1 block text-xs font-normal">
-                              {manualDiscountMode === 'FIXED'
-                                ? 'Valor inválido. Ex.: 10,00'
-                                : 'Use de 0,01 a 100.'}
-                            </span>
-                          ) : null}
-                        </label>
-                      </div>
-                      <label className="block text-sm font-semibold">
-                        Motivo
-                        <select
-                          className="border-border bg-surface mt-1 h-11 w-full rounded-lg border px-3"
-                          value={manualDiscountReason}
-                          onChange={(event) =>
-                            setManualDiscountReason(
-                              event.target.value as typeof manualDiscountReason,
-                            )
-                          }
-                        >
-                          {Object.entries(DISCOUNT_REASON_LABEL).map(([value, label]) => (
-                            <option key={value} value={value}>
-                              {label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      {manualDiscountReason === 'OTHER' ? (
-                        <label className="block text-sm font-semibold">
-                          Descreva o motivo
-                          <Input
-                            className="mt-1"
-                            maxLength={200}
-                            value={manualDiscountNote}
-                            aria-invalid={manualDiscountNoteMissing || undefined}
-                            onChange={(event) => setManualDiscountNote(event.target.value)}
-                          />
-                          {manualDiscountNoteMissing ? (
-                            <span className="text-error mt-1 block text-xs font-normal">
-                              Descreva o motivo em pelo menos 3 letras.
-                            </span>
-                          ) : null}
-                        </label>
-                      ) : null}
-                      <p className="text-text-secondary text-xs">
-                        Vale só para os produtos, depois das ofertas e do cupom. Fica registrado no
-                        seu nome.
-                      </p>
-                    </div>
-                  ) : null}
-                </section>
-              ) : null}
+              <PosAdjustments
+                couponCode={couponCode}
+                setCouponCode={setCouponCode}
+                couponInput={couponInput}
+                setCouponInput={setCouponInput}
+                applyCoupon={applyCoupon}
+                canApplyManualDiscount={initialData.capabilities.canApplyManualDiscount}
+                showManualDiscount={showManualDiscount}
+                setShowManualDiscount={setShowManualDiscount}
+                manualDiscountMode={manualDiscountMode}
+                setManualDiscountMode={setManualDiscountMode}
+                manualDiscountValue={manualDiscountValue}
+                setManualDiscountValue={setManualDiscountValue}
+                manualDiscountValueUnreadable={manualDiscountValueUnreadable}
+                manualDiscountReason={manualDiscountReason}
+                setManualDiscountReason={setManualDiscountReason}
+                manualDiscountNote={manualDiscountNote}
+                setManualDiscountNote={setManualDiscountNote}
+                manualDiscountNoteMissing={manualDiscountNoteMissing}
+              />
               <label className="block text-sm font-semibold">
                 Observação do pedido
                 <Textarea
@@ -2428,162 +1768,28 @@ export function PosWorkspace({
                 />
               </label>
 
-              <fieldset>
-                <legend className="font-bold">Pagamento</legend>
-                <div className="mt-2 grid gap-2">
-                  {availablePaymentMethods.map((method) => (
-                    <label
-                      key={method.value}
-                      className={cn(
-                        'border-border flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-3 text-sm font-semibold',
-                        activePaymentMethod === method.value && 'border-garrafa-900! bg-garrafa-50',
-                      )}
-                    >
-                      <input
-                        type="radio"
-                        name="pos-payment"
-                        checked={activePaymentMethod === method.value}
-                        onChange={() => {
-                          setPaymentMethod(method.value);
-                          if (modality === 'DELIVERY' && method.value !== 'PIX') {
-                            setPaidNow(null);
-                          }
-                        }}
-                        className="accent-garrafa-900 h-4 w-4"
-                      />
-                      {method.label}
-                    </label>
-                  ))}
-                </div>
-                {unavailableMethodLabel ? (
-                  <p
-                    role="alert"
-                    className="bg-warning-light text-warning mt-2 rounded-xl p-3 text-sm font-semibold"
-                  >
-                    {unavailableMethodLabel} não está disponível para este pedido. Escolha outra
-                    forma de pagamento.
-                  </p>
-                ) : null}
-              </fieldset>
-              {activePaymentMethod === 'PIX' ? (
-                <section
-                  className="border-border rounded-xl border p-3 text-center"
-                  aria-labelledby="pos-pix-heading"
-                >
-                  <h3 id="pos-pix-heading" className="text-sm font-bold">
-                    Pix para o cliente pagar
-                  </h3>
-                  {pixPayload ? (
-                    <>
-                      <div className="mt-2">
-                        <PosPixQr
-                          value={pixPayload}
-                          label={`QR Code Pix de ${formatCurrency(currentTotal)}`}
-                        />
-                      </div>
-                      <p className="mt-2 font-mono text-lg font-bold">
-                        {formatCurrency(currentTotal)}
-                      </p>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="mt-2"
-                        onClick={() => void copyPixPayload()}
-                      >
-                        {pixCopied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-                        {pixCopied ? 'Código copiado' : 'Copiar Pix copia e cola'}
-                      </Button>
-                      <p className="text-text-secondary mt-2 text-xs">
-                        Chave: {initialData.settings?.pixKey}. Confira o pagamento no app do banco
-                        antes de marcar como pago.
-                      </p>
-                    </>
-                  ) : (
-                    <p className="text-text-secondary mt-1 text-sm">
-                      {quoteReady
-                        ? `Chave Pix: ${initialData.settings?.pixKey ?? '—'}`
-                        : 'O QR Code aparece quando o total terminar de atualizar.'}
-                    </p>
-                  )}
-                </section>
-              ) : null}
-              {availablePaymentMethods.length === 0 ? (
-                <p role="alert" className="bg-warning-light text-warning rounded-lg p-3 text-sm">
-                  Nenhuma forma de pagamento está ligada para este tipo de pedido.
-                </p>
-              ) : null}
-              {canChoosePaidNow ? (
-                <fieldset>
-                  <legend className="text-sm font-semibold">Recebimento</legend>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    <label
-                      className={cn(
-                        'border-border flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm',
-                        !activePaidNow && 'border-garrafa-900! bg-garrafa-50',
-                      )}
-                    >
-                      <input
-                        type="radio"
-                        name="pos-receipt"
-                        className="accent-garrafa-900 size-5 shrink-0"
-                        checked={!activePaidNow}
-                        onChange={() => choosePaidNow(false)}
-                      />
-                      Receber depois
-                    </label>
-                    <label
-                      className={cn(
-                        'border-border flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm',
-                        activePaidNow && 'border-garrafa-900! bg-garrafa-50',
-                      )}
-                    >
-                      <input
-                        type="radio"
-                        name="pos-receipt"
-                        className="accent-garrafa-900 size-5 shrink-0"
-                        checked={activePaidNow}
-                        onChange={() => choosePaidNow(true)}
-                      />
-                      Pago agora
-                    </label>
-                  </div>
-                </fieldset>
-              ) : (
-                <p className="bg-info-light text-info rounded-lg p-3 text-sm">
-                  {initialData.capabilities.canConfirmPayment
-                    ? 'Dinheiro e cartão são recebidos na entrega.'
-                    : 'Seu acesso não recebe pagamentos. O pedido fica como a receber.'}
-                </p>
-              )}
-              {activePaymentMethod === 'CASH' ? (
-                <label className="block text-sm font-semibold">
-                  Valor recebido (R$)
-                  <Input
-                    className="mt-1"
-                    inputMode="decimal"
-                    value={changeFor}
-                    onChange={(event) => setChangeFor(event.target.value)}
-                    placeholder="Ex.: 100,00"
-                  />
-                  {changeForUnreadable ? (
-                    <span className="text-error mt-1 block text-xs">
-                      Valor inválido. Digite assim: 100,00
-                    </span>
-                  ) : changeForCents != null ? (
-                    <span
-                      className={cn(
-                        'mt-1 block text-xs',
-                        changeForCents < currentTotal ? 'text-error' : 'text-success',
-                      )}
-                    >
-                      {changeForCents < currentTotal
-                        ? `Valor menor que o total (${formatCurrency(currentTotal)}).`
-                        : `Troco: ${formatCurrency(changeForCents - currentTotal)}`}
-                    </span>
-                  ) : null}
-                </label>
-              ) : null}
+              <PosPaymentFields
+                modality={modality}
+                availablePaymentMethods={availablePaymentMethods}
+                activePaymentMethod={activePaymentMethod}
+                setPaymentMethod={setPaymentMethod}
+                setPaidNow={setPaidNow}
+                unavailableMethodLabel={unavailableMethodLabel}
+                pixPayload={pixPayload}
+                pixKey={initialData.settings?.pixKey}
+                pixCopied={pixCopied}
+                copyPixPayload={copyPixPayload}
+                quoteReady={Boolean(quoteReady)}
+                currentTotal={currentTotal}
+                canConfirmPayment={initialData.capabilities.canConfirmPayment}
+                canChoosePaidNow={canChoosePaidNow}
+                activePaidNow={activePaidNow}
+                choosePaidNow={choosePaidNow}
+                changeFor={changeFor}
+                setChangeFor={setChangeFor}
+                changeForCents={changeForCents}
+                changeForUnreadable={changeForUnreadable}
+              />
               <dl
                 className="border-border space-y-2 border-t pt-4 text-sm"
                 aria-busy={quoteUpdating}
