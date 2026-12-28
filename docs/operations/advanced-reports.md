@@ -20,7 +20,10 @@ A conta de vendas é uma só para Visão geral, Histórico, Relatórios e IA: `s
 - **Falta receber:** parte das vendas ainda não paga.
 - **Média:** vendas divididas pelos pedidos.
 - **Cancelados:** pedidos do período cujo estado atual é `CANCELLED`.
-- **Mais vendidos:** soma de `OrderItem.quantity` nos mesmos pedidos das vendas, agrupada por `productId`. O nome é o mais recente, priorizando o período atual.
+- **Mais vendidos:** soma de `OrderItem.quantity` nos mesmos pedidos das vendas, agrupada por `productId`. O nome é o mais recente, priorizando o período atual. A tela mostra 5 e abre 10; a IA e os avisos seguem com 5. O valor é a soma de `OrderItem.itemTotal`: já tem os adicionais e ainda não tem descontos.
+- **Pararam de vender:** 5 unidades ou mais no período anterior, nenhuma no atual e produto ainda no Catálogo. Só em períodos de 7 dias ou mais. Mostra se está à venda, esgotado ou pausado.
+- **Adicionais pagos:** opções com preço, somadas pelo nome, vezes a quantidade do item. Tamanho e grupos de sabor (média ou maior preço) ficam fora.
+- **Combos:** itens e adicionais do combo menos o desconto dele. Os itens também contam em Mais vendidos.
 - **Tempo para aceitar:** média entre o início da operação e `acceptedAt`, sem agendados e sem pedidos do PDV.
 - **Tempo de preparo:** média de `readyAt - preparingAt`.
 - **Pedidos atrasados:** quantidade distinta de pedidos com registro em `OrderOperationalSlaAlert`. Some se o SLA estiver desligado.
@@ -64,7 +67,7 @@ Limites centralizados atuais:
 
 A ordem é estável: gargalo operacional, mudança comercial, movimento de produto, composição por modalidade e pico horário. Empates usam identificadores estáveis.
 
-Movimentos percentuais de produto exigem base anterior válida. Um produto sem base anterior só aparece ao alcançar a quantidade mínima. O ranking e as tendências não incluem receita por item.
+Movimentos percentuais de produto exigem base anterior válida. Um produto sem base anterior só aparece ao alcançar a quantidade mínima. As tendências comparam só quantidade.
 
 ## Privacidade e dados adiados
 

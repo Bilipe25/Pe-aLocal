@@ -7,6 +7,9 @@ import { getAdvancedReports, getPartialReports } from '@/server/services/reports
 const mocks = vi.hoisted(() => ({
   getReportsHourSeries: vi.fn(),
   getReportsProductTrends: vi.fn(),
+  getReportsAddOns: vi.fn(),
+  getReportsCombos: vi.fn(),
+  getCatalogStatus: vi.fn(),
   getReportsHourDistribution: vi.fn(),
   getReportsDurations: vi.fn(),
   getReportsDurationsByHour: vi.fn(),
@@ -60,18 +63,23 @@ describe('serviço agregado de relatórios V2', () => {
       sales(160, 720000, { cancelledCount: 8 }),
     );
     salesMocks.firstOrderAt.mockReset().mockResolvedValue(new Date('2026-01-10T15:00:00.000Z'));
+    mocks.getReportsAddOns.mockResolvedValue([]);
+    mocks.getReportsCombos.mockResolvedValue([]);
+    mocks.getCatalogStatus.mockResolvedValue([]);
     mocks.getReportsProductTrends.mockResolvedValue([
       {
         productId: 'product-a',
         name: 'X-Bacon da Casa',
         currentQuantity: 74,
         previousQuantity: 50,
+        currentCents: 0,
       },
       {
         productId: 'product-b',
         name: 'Batata crocante',
         currentQuantity: 58,
         previousQuantity: 60,
+        currentCents: 0,
       },
     ]);
     mocks.getReportsHourDistribution.mockResolvedValue([
@@ -154,6 +162,7 @@ describe('serviço agregado de relatórios V2', () => {
       productId: 'product-a',
       name: 'X-Bacon da Casa',
       quantity: 74,
+      salesCents: 0,
     });
     expect(result.products.movements[0]).toMatchObject({ direction: 'UP', changePercent: 48 });
     expect(result.hours.peak).toMatchObject({ label: '19h–21h', orderCount: 64 });
@@ -241,18 +250,21 @@ describe('serviço agregado de relatórios V2', () => {
         name: 'Açaí 300 ml',
         currentQuantity: 5,
         previousQuantity: 10,
+        currentCents: 0,
       },
       {
         productId: 'new',
         name: 'Batata G',
         currentQuantity: 5,
         previousQuantity: 0,
+        currentCents: 0,
       },
       {
         productId: 'small-base',
         name: 'Porção pequena',
         currentQuantity: 2,
         previousQuantity: 1,
+        currentCents: 0,
       },
     ]);
 
@@ -279,6 +291,7 @@ describe('serviço agregado de relatórios V2', () => {
         name: 'X-Tudo',
         currentQuantity: 20,
         previousQuantity: 19,
+        currentCents: 0,
       },
     ]);
     mocks.getReportsDurations.mockReset();
@@ -471,7 +484,68 @@ describe('serviço agregado de relatórios V2', () => {
     expect(mocks.getReportsProductTrends).toHaveBeenCalledWith(
       expect.objectContaining({ tenantId: 'tenant-a', storeId: 'store-a' }),
       expect.objectContaining({ tenantId: 'tenant-a', storeId: 'store-a' }),
+      1000,
     );
+  });
+
+  describe('lista de produtos', () => {
+    const NOW = new Date('2026-08-18T15:34:00.000Z');
+    const row = (
+      productId: string,
+      currentQuantity: number,
+      previousQuantity: number,
+      currentCents = 0,
+    ) => ({ productId, name: productId, currentQuantity, previousQuantity, currentCents });
+
+    it('a tela recebe 10 produtos com o valor; a IA e os avisos seguem com 5', async () => {
+      const rows = Array.from({ length: 14 }, (_, index) =>
+        row(`p-${String(index).padStart(2, '0')}`, 40 - index, 40, 1000 + index),
+      );
+      mocks.getReportsProductTrends.mockResolvedValue(rows);
+      const full = await getAdvancedReports(context, { preset: 'LAST_7_DAYS' }, NOW);
+      expect(full.products.top).toHaveLength(10);
+      expect(full.products.top[1]).toMatchObject({ quantity: 39, salesCents: 1001 });
+
+      mockSales([[0, sales(20, 1000)]], sales(20, 1000));
+      const partial = await getPartialReports(
+        context,
+        { preset: 'LAST_7_DAYS' },
+        { products: true },
+        NOW,
+      );
+      expect(partial.products.top).toHaveLength(5);
+      expect(partial.products).toMatchObject({ stopped: [], addOns: [], combos: [] });
+    });
+
+    it('parou de vender: vendia bem, zerou e continua no Catálogo', async () => {
+      mocks.getReportsProductTrends.mockResolvedValue([
+        row('vende', 9, 9),
+        row('pausado', 0, 8),
+        row('arquivado', 0, 30),
+        row('a-venda', 0, 12),
+        row('vendia-pouco', 0, 4),
+      ]);
+      mocks.getCatalogStatus.mockResolvedValue([
+        { id: 'a-venda', isAvailable: true, isSoldOut: false },
+        { id: 'pausado', isAvailable: false, isSoldOut: true },
+      ]);
+      const { products } = await getAdvancedReports(context, { preset: 'LAST_7_DAYS' }, NOW);
+      expect(products.stopped).toEqual([
+        { productId: 'a-venda', name: 'a-venda', previousQuantity: 12, status: 'ON_SALE' },
+        { productId: 'pausado', name: 'pausado', previousQuantity: 8, status: 'PAUSED' },
+      ]);
+      expect(mocks.getCatalogStatus).toHaveBeenCalledWith(
+        expect.objectContaining({ tenantId: 'tenant-a', storeId: 'store-a' }),
+        ['arquivado', 'a-venda', 'pausado'],
+      );
+    });
+
+    it('em um dia só ninguém "parou de vender"', async () => {
+      mocks.getReportsProductTrends.mockResolvedValue([row('a-venda', 0, 12)]);
+      const { products } = await getAdvancedReports(context, { preset: 'TODAY' }, NOW);
+      expect(products.stopped).toEqual([]);
+      expect(mocks.getCatalogStatus).not.toHaveBeenCalled();
+    });
   });
 
   it('relatório parcial roda só as consultas pedidas e devolve o resto vazio', async () => {
@@ -485,6 +559,9 @@ describe('serviço agregado de relatórios V2', () => {
     expect(salesMocks.querySales).toHaveBeenCalledTimes(2);
     expect(mocks.getReportsProductTrends).toHaveBeenCalledTimes(1);
     for (const skipped of [
+      mocks.getReportsAddOns,
+      mocks.getReportsCombos,
+      mocks.getCatalogStatus,
       mocks.getReportsHourSeries,
       mocks.getReportsHourDistribution,
       mocks.getReportsDurations,
