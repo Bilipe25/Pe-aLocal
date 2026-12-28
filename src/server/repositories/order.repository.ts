@@ -62,6 +62,7 @@ import {
   createPosOrderFingerprint,
 } from '@/server/services/order-idempotency.service';
 import { appendOrderOutboxEvent } from '@/server/services/order-outbox.service';
+import { applyPosLoyaltyReward } from '@/server/services/pos-loyalty.service';
 import { createLoyaltyNotificationEvent } from '@/server/services/operational-outbox.service';
 import {
   getOrCreateDiningSessionForCheckout,
@@ -683,8 +684,24 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
       let quote = pos
         ? applyAuthorizedPosManualDiscount(baseQuote, posInput!.manualDiscount)
         : baseQuote;
-      const loyaltyRewardId = standardInput?.loyaltyRewardId;
-      if (loyaltyRewardId) {
+      const loyaltyRewardId = pos ? posInput!.loyaltyRewardId : standardInput?.loyaltyRewardId;
+      let loyaltyIdentityId = authenticatedIdentity?.consumerIdentity.id ?? null;
+      if (pos && loyaltyRewardId) {
+        const loyalty = await applyPosLoyaltyReward(
+          tx,
+          {
+            tenantId: store.tenantId,
+            storeId: store.id,
+            customerId: posCustomer?.id ?? null,
+            rewardId: loyaltyRewardId,
+            atTable: posInput!.modality === 'DINE_IN',
+            now,
+          },
+          quote,
+        );
+        quote = loyalty.quote;
+        loyaltyIdentityId = loyalty.consumerIdentityId;
+      } else if (loyaltyRewardId) {
         if (
           standardInput?.identityMode !== 'AUTHENTICATED' ||
           // Recompensa já emitida vale mesmo com a Fidelidade fora do plano.
@@ -1069,7 +1086,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
             id: loyaltyRewardId,
             tenantId: store.tenantId,
             storeId: store.id,
-            consumerIdentityId: authenticatedIdentity!.consumerIdentity.id,
+            consumerIdentityId: loyaltyIdentityId!,
             // O prazo já foi conferido nesta transação por getCheckoutLoyaltyRewards.
             status: 'AVAILABLE',
             orderId: null,
@@ -1211,7 +1228,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
             id: loyaltyRewardId,
             tenantId: store.tenantId,
             storeId: store.id,
-            consumerIdentityId: authenticatedIdentity!.consumerIdentity.id,
+            consumerIdentityId: loyaltyIdentityId!,
             status: 'RESERVED',
             orderId: null,
           },
@@ -1231,7 +1248,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
         await createLoyaltyNotificationEvent(tx, {
           tenantId: store.tenantId,
           storeId: store.id,
-          consumerIdentityId: authenticatedIdentity!.consumerIdentity.id,
+          consumerIdentityId: loyaltyIdentityId!,
           rewardId: loyaltyRewardId,
           eventType: 'LOYALTY_REWARD_REDEEMED',
           occurredAt: now,

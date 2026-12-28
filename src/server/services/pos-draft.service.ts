@@ -380,6 +380,8 @@ export async function rebuildPosOrderInputFromDraft(
   const intent = await decryptIntent(context, draft);
   return {
     ...intent,
+    // O prêmio que entrou no total conferido na tela, não o que estava guardado.
+    loyaltyRewardId: input.loyaltyRewardId,
     paymentMethod: input.paymentMethod,
     paidNow: input.paidNow,
     changeFor: input.changeFor,

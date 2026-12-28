@@ -306,7 +306,7 @@ type EvaluatedLoyaltyReward = {
   title: string;
 };
 
-function loyaltyRewardTitle(reward: AuthorizedLoyaltyReward) {
+export function loyaltyRewardTitle(reward: AuthorizedLoyaltyReward) {
   if (reward.rewardType === 'FIXED_DISCOUNT') {
     return `R$ ${((reward.value ?? 0) / 100).toFixed(2).replace('.', ',')} de desconto`;
   }

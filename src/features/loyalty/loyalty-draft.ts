@@ -35,6 +35,7 @@ export type LoyaltyProgramView = {
   validityDays: number | null;
   minimumOrderValue: number;
   minimumEarningValue: number;
+  counterRedemptionEnabled: boolean;
   isActive: boolean;
 };
 
@@ -56,6 +57,7 @@ export type LoyaltyDraft = {
   minimumOrderValue: string;
   minimumEarningValue: string;
   validityDays: 30 | 60 | 90 | null;
+  counterRedemptionEnabled: boolean;
   isActive: boolean;
 };
 
@@ -82,6 +84,7 @@ export function draftFromProgram(
         : advancedEnabled
           ? 30
           : null,
+    counterRedemptionEnabled: initial?.counterRedemptionEnabled ?? false,
     isActive: initial?.isActive ?? false,
   };
 }
@@ -126,6 +129,7 @@ export function buildInput(
     minimumEarningValue: draft.minimumEarningValue.trim()
       ? (inputToCents(draft.minimumEarningValue) ?? -1)
       : 0,
+    counterRedemptionEnabled: draft.counterRedemptionEnabled,
     isActive: draft.isActive,
   };
 }

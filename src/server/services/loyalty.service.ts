@@ -213,6 +213,7 @@ export async function getLoyaltyDashboard() {
     products,
     advancedEnabled: Boolean(context.store.entitlement?.loyaltyAdvancedRewardsEnabled),
     canEdit,
+    posEnabled: Boolean(context.store.entitlement?.posEnabled),
     averageOrderValue,
     metrics: {
       participating: participating.length,
@@ -254,6 +255,7 @@ function programTerms(program: LoyaltyProgram) {
     validityDays: program.validityDays,
     minimumOrderValue: program.minimumOrderValue,
     minimumEarningValue: program.minimumEarningValue,
+    counterRedemptionEnabled: program.counterRedemptionEnabled,
   };
 }
 
@@ -291,6 +293,7 @@ export async function setLoyaltyProgramActive(isActive: boolean) {
       validityDays: latest.validityDays as LoyaltyProgramInput['validityDays'],
       minimumOrderValue: latest.minimumOrderValue,
       minimumEarningValue: latest.minimumEarningValue,
+      counterRedemptionEnabled: latest.counterRedemptionEnabled,
       isActive: true,
     });
   });
@@ -355,6 +358,7 @@ async function publishLoyaltyProgram(
           validityDays: program.validityDays,
           minimumOrderValue: program.minimumOrderValue,
           minimumEarningValue: program.minimumEarningValue,
+          counterRedemptionEnabled: program.counterRedemptionEnabled,
           isActive: program.isActive,
         },
       },
@@ -421,6 +425,7 @@ async function resolveProgramTerms(
     validityDays: entitlement.loyaltyAdvancedRewardsEnabled ? input.validityDays : null,
     minimumOrderValue: input.minimumOrderValue,
     minimumEarningValue: input.minimumEarningValue,
+    counterRedemptionEnabled: input.counterRedemptionEnabled,
     isActive: input.isActive,
   };
 }

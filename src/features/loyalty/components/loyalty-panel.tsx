@@ -59,6 +59,7 @@ export function LoyaltyPanel({
   canEdit,
   advancedEnabled,
   products,
+  posEnabled,
   averageOrderValue,
   metrics,
 }: {
@@ -66,6 +67,8 @@ export function LoyaltyPanel({
   canEdit: boolean;
   advancedEnabled: boolean;
   products: LoyaltyProductOption[];
+  /** Sem o PDV na loja, não há onde usar o prêmio no balcão. */
+  posEnabled: boolean;
   /** Só para o dono, e só quando há pedidos bastantes para a média valer. */
   averageOrderValue: number | null;
   metrics: Metrics;
@@ -215,6 +218,7 @@ export function LoyaltyPanel({
         validityDays: input.validityDays ?? null,
         minimumOrderValue: input.minimumOrderValue,
         minimumEarningValue: input.minimumEarningValue,
+        counterRedemptionEnabled: input.counterRedemptionEnabled,
         isActive: next.isActive,
       });
       setDirty(false);
@@ -259,6 +263,7 @@ export function LoyaltyPanel({
         draft={draft}
         products={products}
         advancedEnabled={advancedEnabled}
+        posEnabled={posEnabled}
         averageOrderValue={averageOrderValue}
         firstTime={!program}
         errors={errors}

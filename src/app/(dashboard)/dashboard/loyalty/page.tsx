@@ -43,6 +43,7 @@ export default async function LoyaltyPage() {
       canEdit={result.canEdit}
       advancedEnabled={result.advancedEnabled}
       products={result.products}
+      posEnabled={result.posEnabled}
       averageOrderValue={result.averageOrderValue}
       metrics={result.metrics}
     />

@@ -40,6 +40,8 @@ export const loyaltyProgramInputSchema = z
       .min(0, 'O valor mínimo para ganhar ponto não pode ser negativo.')
       .max(100_000, 'Use no máximo R$ 1.000,00 para ganhar ponto.')
       .default(0),
+    /** A equipe pode usar o prêmio do cliente no PDV. */
+    counterRedemptionEnabled: z.boolean().default(false),
     isActive: z.boolean(),
   })
   .strict()

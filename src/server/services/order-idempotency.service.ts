@@ -32,6 +32,8 @@ export function createPosOrderFingerprint(
   const canonical = {
     origin: 'POS',
     modality: input.modality,
+    // Só entra quando há prêmio: pedido sem prêmio mantém a mesma impressão de sempre.
+    ...(input.loyaltyRewardId ? { loyaltyRewardId: input.loyaltyRewardId } : {}),
     customer: {
       id: resolved.customerId,
       name: input.customerName || null,

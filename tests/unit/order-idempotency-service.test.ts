@@ -94,6 +94,10 @@ describe('order idempotency fingerprint', () => {
     expect(createPosOrderFingerprint({ ...posInput, paidNow: true }, resolved)).not.toBe(
       createPosOrderFingerprint(posInput, resolved),
     );
+    // Com outro prêmio, não é a mesma tentativa.
+    expect(createPosOrderFingerprint({ ...posInput, loyaltyRewardId: 'r1' }, resolved)).not.toBe(
+      createPosOrderFingerprint(posInput, resolved),
+    );
   });
 
   it('permanece determinístico com customizações distintas do mesmo produto', () => {

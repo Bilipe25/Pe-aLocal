@@ -39,6 +39,7 @@ const program = {
   validityDays: 90,
   minimumOrderValue: 5_000,
   minimumEarningValue: 0,
+  counterRedemptionEnabled: false,
   isActive: true,
 };
 const BROWNIE = '4da03571-bffd-45ef-8c44-20686c487838';
@@ -71,6 +72,7 @@ const panel = (props: Props = {}) => (
     canEdit
     advancedEnabled
     products={products}
+    posEnabled
     averageOrderValue={3_180}
     metrics={metrics}
     {...props}
@@ -85,6 +87,14 @@ describe('tela da Fidelidade do lojista', () => {
     vi.clearAllMocks();
     window.history.replaceState(null, '', '/dashboard/loyalty');
     vi.stubGlobal('scrollTo', vi.fn());
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
     vi.stubGlobal(
       'confirm',
       vi.fn(() => true),
@@ -277,6 +287,35 @@ describe('tela da Fidelidade do lojista', () => {
       screen.getByText('Use em pedidos a partir de R$ 50,00. Sem prazo para usar.'),
     ).toBeVisible();
     expect(screen.getByLabelText('Só contar pedidos a partir de')).toBeVisible();
+  });
+
+  describe('prêmio no balcão', () => {
+    const option = () => screen.getByRole('switch', { name: /Usar prêmio no balcão/ });
+
+    it('começa desligado e só liga quando o dono salva', async () => {
+      render(panel());
+      click('Mudar regra');
+      click(/Mais opções/);
+      expect(option()).not.toBeChecked();
+      fireEvent.click(option());
+      click('Salvar');
+      await waitFor(() =>
+        expect(mocks.save).toHaveBeenCalledWith(
+          expect.objectContaining({ counterRedemptionEnabled: true, isActive: true }),
+        ),
+      );
+    });
+
+    it('fica à vista no plano básico e some em loja sem PDV', () => {
+      const { unmount } = render(panel({ advancedEnabled: false }));
+      click('Mudar regra');
+      expect(option()).toBeVisible();
+      unmount();
+      window.history.replaceState(null, '', '/dashboard/loyalty');
+      render(panel({ advancedEnabled: false, posEnabled: false }));
+      click('Mudar regra');
+      expect(screen.queryByRole('switch', { name: /balcão/ })).toBeNull();
+    });
   });
 
   describe('quanto custa', () => {

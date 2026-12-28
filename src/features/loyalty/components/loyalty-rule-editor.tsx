@@ -4,6 +4,7 @@ import { ArrowLeft, ChevronDown, LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import {
   CARD,
   Chips,
@@ -44,6 +45,7 @@ export function LoyaltyRuleEditor({
   draft,
   products,
   advancedEnabled,
+  posEnabled,
   averageOrderValue,
   firstTime,
   errors,
@@ -56,6 +58,7 @@ export function LoyaltyRuleEditor({
   draft: LoyaltyDraft;
   products: LoyaltyProductOption[];
   advancedEnabled: boolean;
+  posEnabled: boolean;
   averageOrderValue: number | null;
   firstTime: boolean;
   errors: LoyaltyFieldErrors;
@@ -84,6 +87,23 @@ export function LoyaltyRuleEditor({
       errors={errors.minimumEarningValue}
     />
   );
+
+  const counter = posEnabled ? (
+    <div className="border-border flex items-center justify-between gap-4 border-t pt-4 md:col-span-full">
+      <label htmlFor="loyalty-counter" className="min-w-0 flex-1 cursor-pointer">
+        <span className="block font-semibold">Usar prêmio no balcão</span>
+        <span id="loyalty-counter-hint" className="text-text-secondary block text-sm">
+          A equipe digita o telefone no PDV e aplica.
+        </span>
+      </label>
+      <Switch
+        id="loyalty-counter"
+        aria-describedby="loyalty-counter-hint"
+        checked={draft.counterRedemptionEnabled}
+        onCheckedChange={(counterRedemptionEnabled) => onChange({ counterRedemptionEnabled })}
+      />
+    </div>
+  ) : null;
 
   return (
     <form
@@ -182,7 +202,10 @@ export function LoyaltyRuleEditor({
             errors={errors.minimumOrderValue}
           />
           {!advancedEnabled ? (
-            minimumEarning
+            <>
+              {minimumEarning}
+              {counter}
+            </>
           ) : showMore ? (
             <div className={`border-border border-t pt-4 md:col-span-full ${FIELDS}`}>
               <Chips
@@ -198,6 +221,7 @@ export function LoyaltyRuleEditor({
                 ]}
               />
               {minimumEarning}
+              {counter}
             </div>
           ) : (
             <button
@@ -241,9 +265,10 @@ export function LoyaltyRuleEditor({
 function moreSummary(draft: LoyaltyDraft) {
   const validity = draft.validityDays ? `Validade de ${draft.validityDays} dias` : 'Sem prazo';
   const minimum = Number(draft.minimumEarningValue.replace(/\./g, '').replace(',', '.'));
+  const counter = draft.counterRedemptionEnabled ? ' · prêmio no balcão' : '';
   return `${validity} · ${
     minimum > 0
       ? `conta a partir de ${formatCurrency(Math.round(minimum * 100))}`
       : 'todo pedido conta'
-  }`;
+  }${counter}`;
 }

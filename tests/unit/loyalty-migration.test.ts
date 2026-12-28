@@ -112,3 +112,16 @@ describe('migration da Fidelidade V2', () => {
     expect(v2Migration).toContain("ADD VALUE 'LOYALTY_REWARD_REDEEMED'");
   });
 });
+
+describe('migration do prêmio no balcão', () => {
+  it('só acrescenta a opção, desligada para todas as lojas', () => {
+    const counter = readFileSync(
+      resolve('prisma/migrations/20270112120000_loyalty_counter_redemption/migration.sql'),
+      'utf8',
+    );
+    expect(counter).toContain(
+      'ADD COLUMN "counterRedemptionEnabled" BOOLEAN NOT NULL DEFAULT false',
+    );
+    expect(counter).not.toMatch(/DROP|UPDATE|DELETE/);
+  });
+});
