@@ -36,6 +36,7 @@ import { setProductAvailabilityAction } from '@/features/catalog/actions';
 import { OptionStockSheet } from '@/features/catalog/components/option-stock-sheet';
 import { toggleStoreStatusAction } from '@/features/stores/actions';
 import { ExtraPrepSheet } from '@/features/stores/components/extra-prep-sheet';
+import { StoreWhatsappInvite } from '@/features/store-whatsapp/components/store-whatsapp-invite';
 import { StoreShareCard } from '@/features/stores/components/store-share-card';
 import type { EffectiveStoreAvailability } from '@/features/stores/availability';
 import { businessDate, type StoreSchedule } from '@/features/stores/next-business-day';
@@ -78,6 +79,8 @@ type OverviewProps = {
   aiEnabled: boolean;
   savedSummary: { text: string; generatedAt: string } | null;
   setup?: ReactNode;
+  /** Convite discreto para "WhatsApp da loja". */
+  inviteToWhatsapp?: boolean;
 };
 
 const ORDERS = '/dashboard/orders';
@@ -932,6 +935,7 @@ export function MerchantOverview(initial: OverviewProps) {
           storeName={data.store.name}
           storeUrl={data.store.url}
         />
+        {data.inviteToWhatsapp && <StoreWhatsappInvite storeId={data.store.id} />}
       </div>
       {data.setup}
     </div>

@@ -30,6 +30,7 @@ import * as memberRepo from '@/server/repositories/tenant-member.repository';
 import { keepExtraPrepWithinOpening } from '@/server/services/extra-prep.service';
 import { getStoreAvailabilityStateForTenant } from '@/server/services/store-availability.service';
 import { getStoreReadinessStateForTenant } from '@/server/services/store-readiness.service';
+import { isStoreWhatsappEnabled } from '@/server/services/store-whatsapp.service';
 
 const CONFIGURATION_CONFLICT_MESSAGE =
   'As configurações foram alteradas em outra sessão. Recarregue a página antes de continuar.';
@@ -64,6 +65,7 @@ export interface StorePageCapabilities {
   viewDiningTables: boolean;
   manageTeam: boolean;
   managePrinting: boolean;
+  manageWhatsapp: boolean;
   changeStatus: boolean;
 }
 
@@ -86,6 +88,8 @@ export function getStorePageCapabilities(access: TenantAccess): StorePageCapabil
     viewDiningTables: hasTenantPermission(access, Permission.VIEW_DINING_TABLES),
     manageTeam: hasTenantPermission(access, Permission.MANAGE_TEAM),
     managePrinting: hasTenantPermission(access, Permission.MANAGE_ORDER_PRINTING),
+    manageWhatsapp:
+      isStoreWhatsappEnabled() && hasTenantPermission(access, Permission.MANAGE_STORE_WHATSAPP),
     changeStatus: hasTenantPermission(access, Permission.CHANGE_STORE_STATUS),
   };
 }

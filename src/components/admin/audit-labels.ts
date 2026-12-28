@@ -107,6 +107,7 @@ const ENTITY_LABELS: Record<string, string> = {
   StoreAsset: 'Imagem',
   StoreBanner: 'Banner',
   StoreDomain: 'Domínio',
+  StoreWhatsappMessage: 'Texto para o WhatsApp',
   OptionGroup: 'Grupo de opções',
   Option: 'Opção',
   ProductPromotion: 'Promoção',
