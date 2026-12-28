@@ -52,7 +52,12 @@ export const posDeliveryAddressSchema = z
       (value) => (value === '' || value === null ? undefined : value),
       z.guid().optional(),
     ),
-    postalCode: postalCodeSchema.optional(),
+    /** A tela manda '' quando o campo fica vazio; a cotação cobra o CEP se a loja precisar dele. */
+    postalCode: z.preprocess(
+      (value) =>
+        value === null || (typeof value === 'string' && value.trim() === '') ? undefined : value,
+      postalCodeSchema.optional(),
+    ),
     street: trimmed(160).min(2, 'Informe a rua.'),
     number: trimmed(30).min(1, 'Informe o número.'),
     complement: trimmed(120).optional().default(''),

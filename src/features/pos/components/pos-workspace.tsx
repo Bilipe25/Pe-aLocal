@@ -104,9 +104,11 @@ import { printThermal } from '@/features/printing/thermal-print';
 import { CashMovementSheet } from '@/features/store-day/components/cash-movement-sheet';
 import { addCartLine, describeCartLine, replaceCartLine, type PosCartLine } from '../pos-cart';
 import {
+  isIncompletePostalCode,
   isInvalidPosMoney,
   isPosNetworkError,
   parsePosMoneyToCents,
+  posBlockingMessages,
   stablePosKey,
   withNetworkGuard,
 } from '../pos-client-utils';
@@ -810,6 +812,8 @@ export function PosWorkspace({
     success,
   ]);
   const deliveryFeeMode = initialData.settings?.deliveryFeeMode ?? 'ZONES';
+  const postalCodeIncomplete =
+    modality === 'DELIVERY' && isIncompletePostalCode(address.postalCode);
   // Nome, observação e telefone pela metade não mudam o preço: ficam fora da
   // chave da cotação, para o total não piscar a cada letra digitada.
   const pricingKey = useMemo(
@@ -834,8 +838,9 @@ export function PosWorkspace({
       Boolean(
         customerName.trim() &&
         phoneComplete &&
+        !postalCodeIncomplete &&
         (deliveryFeeMode !== 'ZONES' || address.deliveryZoneId) &&
-        (deliveryFeeMode !== 'DISTANCE' || address.postalCode.replace(/\D/g, '').length === 8) &&
+        (deliveryFeeMode !== 'DISTANCE' || address.postalCode.trim()) &&
         address.street &&
         address.number &&
         address.neighborhood &&
@@ -1786,8 +1791,10 @@ export function PosWorkspace({
   }
 
   const localSubtotal = cart.reduce((sum, line) => sum + line.displayPrice * line.quantity, 0);
-  const quoteReady =
-    quoteState === 'ready' && quote?.quote.canCheckout && quotedIntentKey === pricingKey;
+  const quoteIsCurrent = quoteState === 'ready' && quotedIntentKey === pricingKey;
+  const quoteReady = quoteIsCurrent && quote?.quote.canCheckout;
+  const quoteBlocked = quoteIsCurrent && quote != null && !quote.quote.canCheckout;
+  const blockingMessages = quoteBlocked ? posBlockingMessages(quote.quote.issues) : [];
   const changeForCents = parseCurrencyToCents(changeFor);
   const currentTotal = quote?.quote.total ?? localSubtotal;
   const displayTotal = currentTotal;
@@ -1807,9 +1814,11 @@ export function PosWorkspace({
     ? null
     : quoteState === 'loading'
       ? 'atualizando…'
-      : quote
-        ? 'desatualizado'
-        : 'estimativa';
+      : quoteBlocked
+        ? 'incompleto'
+        : quote
+          ? 'desatualizado'
+          : 'estimativa';
   const changeForUnreadable = activePaymentMethod === 'CASH' && isInvalidPosMoney(changeFor);
   const cashChangeInvalid =
     changeForUnreadable ||
@@ -1843,7 +1852,7 @@ export function PosWorkspace({
       customer={loyaltyCustomer}
       selectedId={orderRewardId}
       quote={cartIsEmpty || !canRequestQuote ? undefined : quote?.quote}
-      loading={canRequestQuote && !quoteReady && quoteState !== 'error'}
+      loading={canRequestQuote && !quoteIsCurrent && quoteState !== 'error'}
       onSelect={setLoyaltyRewardId}
     />
   ) : null;
@@ -2245,6 +2254,7 @@ export function PosWorkspace({
                         setAddress((current) => ({
                           ...current,
                           deliveryZoneId: event.target.value,
+                          customerAddressId: undefined,
                           neighborhood: current.neighborhood || zone?.name || '',
                         }));
                       }}
@@ -2270,10 +2280,20 @@ export function PosWorkspace({
                     className="mt-1"
                     inputMode="numeric"
                     value={address.postalCode}
+                    aria-invalid={postalCodeIncomplete || undefined}
                     onChange={(event) =>
-                      setAddress((current) => ({ ...current, postalCode: event.target.value }))
+                      setAddress((current) => ({
+                        ...current,
+                        postalCode: event.target.value,
+                        customerAddressId: undefined,
+                      }))
                     }
                   />
+                  {postalCodeIncomplete ? (
+                    <span className="text-error mt-1 block text-xs font-normal">
+                      O CEP tem 8 números.
+                    </span>
+                  ) : null}
                 </label>
                 <label className="text-sm font-semibold">
                   Rua
@@ -3206,6 +3226,25 @@ export function PosWorkspace({
                       </button>
                     ) : null}
                   </div>
+                ) : null}
+                {blockingMessages.length > 0 ? (
+                  <div
+                    role="alert"
+                    className="bg-error-light text-error flex items-start gap-2 rounded-xl p-3 text-sm font-semibold"
+                  >
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      {blockingMessages.map((message) => (
+                        <p key={message}>{message}</p>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {/* No celular e no tablet o campo do CEP fica atrás desta gaveta. */}
+                {postalCodeIncomplete ? (
+                  <p className="bg-error-light text-error rounded-xl p-3 text-sm font-semibold lg:hidden">
+                    Confira o CEP do endereço para finalizar.
+                  </p>
                 ) : null}
                 {quote?.availabilityWarning ? (
                   <div className="bg-warning-light text-warning rounded-xl p-3 text-sm font-semibold">
