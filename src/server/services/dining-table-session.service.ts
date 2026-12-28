@@ -78,9 +78,16 @@ export function parseDiningInput<T>(
   );
 }
 
-/** Disputa entre duas transações. No `SELECT … FOR UPDATE` o Prisma a informa como P2010. */
+/**
+ * Disputa entre duas transações. No `SELECT … FOR UPDATE` o Prisma a informa como P2010;
+ * no fim da gravação (gatilhos adiados), o erro do driver chega sem código do Prisma.
+ */
 export function isRetryableTransactionError(error: unknown) {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
+    const cause =
+      error instanceof Error ? (error.cause as { originalCode?: unknown } | null) : null;
+    return cause?.originalCode === '40001' || cause?.originalCode === '40P01';
+  }
   return (
     error.code === 'P2034' || (error.code === 'P2010' && /\b(40001|40P01)\b/.test(error.message))
   );

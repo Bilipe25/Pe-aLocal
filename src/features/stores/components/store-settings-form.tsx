@@ -62,7 +62,7 @@ function paymentLabels(summary: PaymentSummary) {
     summary.acceptsPix ? 'Pix' : null,
     summary.acceptsCash ? 'Dinheiro' : null,
     summary.acceptsCardOnDelivery ? 'Cartão no recebimento' : null,
-    summary.acceptsCardInPerson ? 'Cartão na mesa' : null,
+    summary.acceptsCardInPerson ? 'Cartão na loja' : null,
   ].filter((label): label is string => Boolean(label));
 }
 
@@ -344,7 +344,8 @@ export function StoreSettingsForm({
                   }
                 />
                 <p id="minOrderValue-help" className="text-text-secondary text-sm">
-                  Aplica-se à retirada. Uma região de entrega pode exigir um valor maior.
+                  Vale para o cardápio e para entregas. A retirada feita no PDV não tem mínimo. Uma
+                  região de entrega pode exigir um valor maior.
                 </p>
                 <FieldMessage id="minOrderValue-error" errors={fieldErrors.minOrderValue} />
               </div>

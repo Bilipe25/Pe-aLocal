@@ -1264,6 +1264,38 @@ describe('cotação autoritativa do checkout', () => {
     expect(table?.minOrderValue).toBe(0);
   });
 
+  it('libera o mínimo só na retirada do PDV e ignora a origem enviada pela tela', async () => {
+    const quoteFor = async (
+      modality: 'PICKUP' | 'DELIVERY',
+      channel?: 'STOREFRONT' | 'POS',
+      extra: object = {},
+    ) => {
+      const client = createClient();
+      const store = await client.store.findUnique();
+      client.store.findUnique.mockResolvedValue({
+        ...store,
+        settings: { ...store.settings, minOrderValue: 9_000 },
+      });
+      const quote = await calculateCheckoutQuote(
+        'loja-a',
+        { ...input(), modality, ...extra } as never,
+        { client: client as never, now, channel },
+      );
+      return {
+        blocked: quote!.issues.some((issue) => issue.code === 'MIN_ORDER_NOT_REACHED'),
+        minimum: quote!.minOrderValue,
+      };
+    };
+
+    await expect(quoteFor('PICKUP', 'POS')).resolves.toEqual({ blocked: false, minimum: 0 });
+    await expect(quoteFor('DELIVERY', 'POS')).resolves.toMatchObject({ blocked: true });
+    await expect(quoteFor('PICKUP', 'STOREFRONT')).resolves.toMatchObject({ blocked: true });
+    await expect(quoteFor('PICKUP')).resolves.toMatchObject({ blocked: true });
+    await expect(
+      quoteFor('PICKUP', undefined, { channel: 'POS', source: 'POS', minOrderValue: 0 }),
+    ).resolves.toEqual({ blocked: true, minimum: 9_000 });
+  });
+
   it('resolve entrega por CEP e cupom somente dentro de tenant e loja', async () => {
     const client = createClient();
     client.deliveryZone.findMany.mockResolvedValue([

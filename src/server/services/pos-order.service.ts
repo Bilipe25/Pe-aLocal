@@ -86,9 +86,7 @@ async function resolveQuoteAddress(context: PosContext, input: PosQuoteInput) {
 async function resolveQuoteTable(context: PosContext, input: PosQuoteInput) {
   if (input.modality !== 'DINE_IN' || !input.diningTableId) return null;
   if (!context.store.entitlement?.dineInQrEnabled) {
-    throw new BusinessRuleError(
-      'A modalidade Mesa exige que o recurso de salão esteja habilitado.',
-    );
+    throw new BusinessRuleError('Para vender em mesa, o Salão precisa estar ligado.');
   }
   const table = await getDb().storeDiningTable.findFirst({
     where: {
@@ -196,9 +194,7 @@ export async function createPosOrder(input: PosOrderInput) {
     orderInput.paidNow &&
     orderInput.paymentMethod !== 'PIX'
   ) {
-    throw new BusinessRuleError(
-      'No Delivery, somente o Pix manual pode ser marcado como pago agora.',
-    );
+    throw new BusinessRuleError('Na entrega, só o Pix pode ser marcado como pago agora.');
   }
 
   console.info('[POS_ORDER_CREATE_STARTED]', {
@@ -587,7 +583,7 @@ export async function getPosWorkspace() {
     getPosOperationalOverview(context),
     getDb().store.findFirst({
       where: { id: context.store.id, tenantId: context.session.tenantId },
-      select: { address: { select: { city: true } } },
+      select: { address: { select: { city: true, state: true } } },
     }),
     hasTenantPermission(context.session, Permission.REGISTER_CASH_MOVEMENT)
       ? isDayClosingEnabled({ tenantId: context.session.tenantId, storeId: context.store.id })
@@ -602,15 +598,19 @@ export async function getPosWorkspace() {
   ]);
 
   return {
+    // Separa o que o PDV guarda no aparelho por pessoa.
+    userId: context.session.userId,
     store: {
       id: context.store.id,
       name: context.store.name,
       slug: context.store.slug,
       city: storeAddress?.address?.city ?? null,
+      state: storeAddress?.address?.state ?? null,
     },
     capabilities: {
       canLookupCustomer: hasTenantPermission(context.session, Permission.VIEW_CUSTOMER_CONTACT),
       canUseLoyaltyReward: counterRedemption,
+      canViewRecentOrders: hasTenantPermission(context.session, Permission.VIEW_ORDER_HISTORY),
       canConfirmPayment: hasTenantPermission(context.session, Permission.CONFIRM_MANUAL_PAYMENT),
       canUseDiningRoom: Boolean(
         context.store.entitlement?.dineInQrEnabled &&

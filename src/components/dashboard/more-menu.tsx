@@ -12,6 +12,7 @@ import {
   LogOut,
 } from 'lucide-react';
 
+import { LogoutForm } from '@/components/shared/logout-form';
 import type { DashboardStoreStatus } from '@/components/dashboard/mobile-store-status';
 import type { PanelNavItem } from '@/components/dashboard/panel-nav';
 import { useStorePushSubscription } from '@/components/dashboard/store-push-subscription';
@@ -199,11 +200,11 @@ export function MoreMenu({ panel = false }: { panel?: boolean }) {
           <strong className="block truncate text-[15px] leading-5">{data.userName}</strong>
           <span className="text-text-secondary block text-sm">{data.roleLabel}</span>
         </span>
-        <form action="/api/auth/logout" method="POST">
+        <LogoutForm>
           <Button type="submit" variant="outline" className="overview-button">
             <LogOut aria-hidden="true" /> Sair
           </Button>
-        </form>
+        </LogoutForm>
       </div>
     </div>
   );

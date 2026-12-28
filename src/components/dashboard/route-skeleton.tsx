@@ -296,16 +296,19 @@ export function CatalogProductsSkeleton() {
 
 function PosSkeleton() {
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
-      <div className="space-y-4">
-        <Bone className="h-11 w-full rounded-xl" />
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-4">
+    <div className="bg-papel min-h-[calc(100dvh-3.5rem)] md:grid md:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_25rem]">
+      <div className="space-y-3 p-4 xl:px-6">
+        <Bone className="h-12 w-full rounded-xl" />
+        <Bone className="h-11 w-3/4 rounded-full" />
+        <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3 2xl:grid-cols-4">
           {Array.from({ length: 9 }, (_, index) => (
-            <Bone key={index} className="h-28 rounded-[0.875rem]" />
+            <Bone key={index} className="h-24 rounded-xl" />
           ))}
         </div>
       </div>
-      <Bone className="hidden h-[32rem] rounded-[0.875rem] xl:block" />
+      <div className="bg-surface border-border hidden border-l p-4 md:block">
+        <Bone className="h-12 w-full rounded-xl" />
+      </div>
     </div>
   );
 }

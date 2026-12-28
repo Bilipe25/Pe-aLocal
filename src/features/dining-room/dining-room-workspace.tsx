@@ -45,6 +45,7 @@ import type {
   DiningRoomTableDto,
   DiningSessionDetailDto,
 } from '@/types/dining-room';
+import type { TablePaymentMethod } from '@/types/table-bill';
 
 type RoomFilter = 'ALL' | 'OPEN' | 'ATTENTION' | 'BILL';
 
@@ -273,15 +274,21 @@ export function DiningRoomWorkspace({
   authorizationScope,
   initialSnapshot,
   initialFilter = 'ALL',
+  initialTableId,
 }: {
   storeId: string;
   authorizationScope: string;
   initialSnapshot: DiningRoomSnapshotDto;
   initialFilter?: RoomFilter;
+  /** Mesa que já abre na tela, vinda do PDV. */
+  initialTableId?: string;
 }) {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState<RoomFilter>(initialFilter);
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
+    () =>
+      initialSnapshot.tables.find((table) => table.tableId === initialTableId)?.sessionId ?? null,
+  );
   const [nowMs, setNowMs] = useState(() => Date.parse(initialSnapshot.generatedAt));
   const [busyId, setBusyId] = useState<string | null>(null);
   const [destinationTableId, setDestinationTableId] = useState('');
@@ -365,12 +372,13 @@ export function DiningRoomWorkspace({
     }
   }
 
-  async function receiveBill(orders: DiningSessionDetailDto['orders']) {
+  async function receiveBill(orders: DiningSessionDetailDto['orders'], method: TablePaymentMethod) {
     if (!detail.data) return false;
     setBusyId('receive');
     try {
       const result = await receiveDiningBillAction(storeId, {
         sessionId: detail.data.sessionId,
+        method,
         orders: orders.map((order) => ({ orderId: order.id, expectedVersion: order.version })),
       });
       if (!result.success) {

@@ -84,12 +84,16 @@ describe('receber a conta da mesa', () => {
   it('recebe parte da conta e mantém o pedido de conta aberto', async () => {
     const tx = database();
     await expect(
-      receiveDiningBill('store-a', { sessionId, orders: [{ orderId: first, expectedVersion: 3 }] }),
+      receiveDiningBill('store-a', {
+        sessionId,
+        method: 'CARD_IN_PERSON',
+        orders: [{ orderId: first, expectedVersion: 3 }],
+      }),
     ).resolves.toEqual({ receivedCents: 2_000, orderCount: 1, settled: false });
     expect(mocks.confirm).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({ canConfirmPayment: true, userId: 'user-a' }),
-      { orderId: first, expectedVersion: 3 },
+      { orderId: first, expectedVersion: 3, method: 'CARD_IN_PERSON' },
     );
     expect(tx.diningTableServiceRequest.updateMany).not.toHaveBeenCalled();
     expect(mocks.roomUpdated).not.toHaveBeenCalled();
@@ -100,6 +104,7 @@ describe('receber a conta da mesa', () => {
     await expect(
       receiveDiningBill('store-a', {
         sessionId,
+        method: 'CARD_IN_PERSON',
         orders: [
           { orderId: first, expectedVersion: 3 },
           { orderId: second, expectedVersion: 1 },
@@ -121,7 +126,11 @@ describe('receber a conta da mesa', () => {
     database();
     mocks.confirm.mockRejectedValueOnce(new Error('versão antiga'));
     await expect(
-      receiveDiningBill('store-a', { sessionId, orders: [{ orderId: first, expectedVersion: 3 }] }),
+      receiveDiningBill('store-a', {
+        sessionId,
+        method: 'CARD_IN_PERSON',
+        orders: [{ orderId: first, expectedVersion: 3 }],
+      }),
     ).rejects.toThrow('versão antiga');
     expect(mocks.dispatch).not.toHaveBeenCalled();
   });
@@ -129,7 +138,11 @@ describe('receber a conta da mesa', () => {
   it('não mistura com a conta que já está sendo paga por pessoa', async () => {
     database('OPEN', [{ id: 'payment-a' }]);
     await expect(
-      receiveDiningBill('store-a', { sessionId, orders: [{ orderId: first, expectedVersion: 3 }] }),
+      receiveDiningBill('store-a', {
+        sessionId,
+        method: 'CARD_IN_PERSON',
+        orders: [{ orderId: first, expectedVersion: 3 }],
+      }),
     ).rejects.toThrow('por pessoa');
     expect(mocks.confirm).not.toHaveBeenCalled();
   });
@@ -140,17 +153,42 @@ describe('receber a conta da mesa', () => {
     await expect(
       receiveDiningBill('store-a', {
         sessionId,
+        method: 'CARD_IN_PERSON',
         orders: [{ orderId: foreign, expectedVersion: 0 }],
       }),
     ).rejects.toThrow('não pertence a esta mesa');
     const repeated = { orderId: first, expectedVersion: 3 };
     await expect(
-      receiveDiningBill('store-a', { sessionId, orders: [repeated, repeated] }),
+      receiveDiningBill('store-a', {
+        sessionId,
+        method: 'CARD_IN_PERSON',
+        orders: [repeated, repeated],
+      }),
     ).rejects.toThrow();
     database('CLOSED');
-    await expect(receiveDiningBill('store-a', { sessionId, orders: [repeated] })).rejects.toThrow(
-      'encerrado',
-    );
+    await expect(
+      receiveDiningBill('store-a', { sessionId, method: 'CARD_IN_PERSON', orders: [repeated] }),
+    ).rejects.toThrow('encerrado');
     expect(mocks.confirm).not.toHaveBeenCalled();
+  });
+
+  it('disputa percebida só no fim da gravação: repete sozinho, sem mostrar erro', async () => {
+    const tx = database();
+    const conflict = Object.assign(new Error('TransactionWriteConflict'), {
+      cause: { originalCode: '40001', kind: 'TransactionWriteConflict' },
+    });
+    mocks.transaction.mockImplementationOnce(async (operation: (client: unknown) => unknown) => {
+      await operation(tx);
+      throw conflict;
+    });
+    await expect(
+      receiveDiningBill('store-a', {
+        sessionId,
+        method: 'PIX',
+        orders: [{ orderId: first, expectedVersion: 3 }],
+      }),
+    ).resolves.toMatchObject({ orderCount: 1, receivedCents: 2_000 });
+    expect(mocks.transaction).toHaveBeenCalledTimes(2);
+    expect(mocks.dispatch).toHaveBeenCalledOnce();
   });
 });

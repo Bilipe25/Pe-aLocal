@@ -14,6 +14,7 @@ export default async function DiningRoomPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  const { filtro, mesa } = await searchParams;
   const context = await getActiveStoreContext(Permission.VIEW_DINING_ROOM);
   if (!context) redirect('/dashboard/stores');
   const initialSnapshot = await getDiningRoomSnapshotForStore({
@@ -34,7 +35,8 @@ export default async function DiningRoomPage({
         storeId={context.store.id}
         authorizationScope={authorizationScope}
         initialSnapshot={initialSnapshot}
-        initialFilter={(await searchParams).filtro === 'contas' ? 'BILL' : 'ALL'}
+        initialFilter={filtro === 'contas' ? 'BILL' : 'ALL'}
+        initialTableId={typeof mesa === 'string' ? mesa : undefined}
       />
     </HydrationBoundary>
   );

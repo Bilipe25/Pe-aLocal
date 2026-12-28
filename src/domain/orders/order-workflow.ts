@@ -41,7 +41,7 @@ const ACTION_LABELS: Record<OrderOperationalAction, string> = {
   COMPLETE_DELIVERY: 'Concluir entrega',
 };
 
-const STATUS_LABELS: Record<OrderStatus, string> = {
+export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   PENDING: 'Novo',
   AWAITING_PAYMENT: 'Aguardando pagamento',
   CONFIRMED: 'Aceito',
@@ -155,7 +155,7 @@ export function assertOrderTransition(
       );
     }
     throw new BusinessRuleError(
-      `Não é permitido mudar o pedido de “${STATUS_LABELS[context.status]}” para “${STATUS_LABELS[nextStatus]}”.`,
+      `Não é permitido mudar o pedido de “${ORDER_STATUS_LABELS[context.status]}” para “${ORDER_STATUS_LABELS[nextStatus]}”.`,
     );
   }
 }

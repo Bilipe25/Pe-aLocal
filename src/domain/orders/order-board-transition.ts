@@ -11,7 +11,7 @@ import type {
   OrderBoardSummaryDTO,
   OrderQueueItemDTO,
 } from '@/types/order-query';
-import type { OrderStatus, PaymentStatus } from '@/types';
+import type { OrderStatus, PaymentMethod, PaymentStatus } from '@/types';
 
 import { isOrderLate } from './order-lateness';
 import { getOrderStageLabel } from './order-operations';
@@ -34,6 +34,8 @@ export interface ConfirmedOrderTransition {
   orderId: string;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
+  /** Só quando o cliente pagou de outra forma. */
+  paymentMethod?: PaymentMethod;
   version: number;
   /** Ausente quando só o pagamento mudou. */
   statusChangedAt?: string;
@@ -72,6 +74,7 @@ export function applyTransitionToItem<T extends OrderQueueItemDTO>(
     ...item,
     status: transition.status,
     paymentStatus: transition.paymentStatus,
+    ...(transition.paymentMethod ? { paymentMethod: transition.paymentMethod } : {}),
     version: transition.version,
     nextActionLabel: nextActionLabelFor(item, transition),
     stageAlerts,

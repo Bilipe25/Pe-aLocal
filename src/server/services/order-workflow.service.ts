@@ -15,6 +15,7 @@ import { assertOrderTransition } from '@/domain/orders/order-workflow';
 import { assertPaymentTransition } from '@/domain/orders/payment-workflow';
 import type {
   CancelOrderInput,
+  CompleteOrderInput,
   DispatchOrderInput,
   OrderVersionInput,
 } from '@/features/orders/schemas';
@@ -38,6 +39,11 @@ import {
 import * as orderAudit from './order-audit.service';
 import { appendOrderOutboxEvent } from './order-outbox.service';
 import { appendPaymentStatusHistory } from './order-payment-history.service';
+import {
+  confirmManualPaymentInTransaction,
+  receiptChangeNote,
+  resolveReceiptMethod,
+} from './order-payment.service';
 import type { OrderMutationContext, OrderStatusMutationResult } from './order-mutation.types';
 
 export type {
@@ -246,15 +252,23 @@ export async function transitionOrderInTransaction(
   targetStatus: OrderStatus,
   courierId: string | null = null,
 ): Promise<OrderStatusMutationResult> {
-  const order = await getOrderSnapshot(tx, context, input.orderId);
-  assertExpectedVersion(order, input.expectedVersion);
+  const agreed = await getOrderSnapshot(tx, context, input.orderId);
+  assertExpectedVersion(agreed, input.expectedVersion);
+  // Daqui em diante vale a forma recebida; `agreed` guarda a que estava combinada.
+  const { receiptMethod } = context;
+  const order = receiptMethod ? { ...agreed, paymentMethod: receiptMethod } : agreed;
   assertOrderTransition(order, targetStatus);
   const courier = courierId ? await requireActiveCourier(tx, context.tenantId, courierId) : null;
 
   if (order.modality === 'DELIVERY') {
     if (targetStatus === 'OUT_FOR_DELIVERY' && courier)
       await assignStop(tx, context, order.id, courier.id);
-    if (targetStatus === 'DELIVERED') await recordDelivery(tx, context, order);
+    if (targetStatus === 'DELIVERED')
+      await recordDelivery(
+        tx,
+        receiptMethod ? { ...context, originalMethod: agreed.paymentMethod } : context,
+        order,
+      );
   }
   const changedAt = new Date();
   const confirmPaymentOnCompletion =
@@ -296,6 +310,7 @@ export async function transitionOrderInTransaction(
       version: { increment: 1 },
       ...statusTimestampData(targetStatus, changedAt),
       ...(courier ? { courierId: courier.id } : {}),
+      ...(receiptMethod ? { paymentMethod: receiptMethod, changeFor: null } : {}),
     },
   });
   if (updated.count !== 1) conflict();
@@ -312,6 +327,7 @@ export async function transitionOrderInTransaction(
       actorNameSnapshot: context.userName,
       source: 'DASHBOARD',
       reasonCode: 'ORDER_COMPLETED',
+      note: receiptMethod ? receiptChangeNote(agreed.paymentMethod, receiptMethod) : undefined,
       orderVersionFrom: input.expectedVersion,
       orderVersionTo: input.expectedVersion + 1,
       createdAt: changedAt,
@@ -319,10 +335,11 @@ export async function transitionOrderInTransaction(
     const paymentUpdated = await tx.payment.updateMany({
       where: {
         orderId: order.id,
-        method: order.paymentMethod,
+        method: agreed.paymentMethod,
         status: order.paymentStatus,
       },
       data: {
+        ...(receiptMethod ? { method: receiptMethod } : {}),
         status: 'PAID',
         paidAt: changedAt,
         confirmedBy: context.userId,
@@ -382,6 +399,7 @@ export async function transitionOrderInTransaction(
       nextStatus: 'PAID',
       previousVersion: input.expectedVersion,
       nextVersion: input.expectedVersion + 1,
+      ...(receiptMethod ? { methodChange: { from: agreed.paymentMethod, to: receiptMethod } } : {}),
     });
     const paymentEvent = await appendOrderOutboxEvent(tx, {
       tenantId: context.tenantId,
@@ -467,16 +485,34 @@ export function dispatchOrder(
 
 export function completeOrder(
   context: OrderMutationContext,
-  input: OrderVersionInput & Pick<OrderMutationContext, 'cashHolder'>,
+  { method, cashHolder, ...input }: CompleteOrderInput,
 ): Promise<OrderStatusMutationResult> {
-  return transitionOrder(
-    {
-      ...context,
-      cashHolder: input.cashHolder,
-    },
-    input,
-    'DELIVERED',
-  );
+  const completing = { ...context, cashHolder };
+  if (!method) return transitionOrder(completing, input, 'DELIVERED');
+  return getDb().$transaction(async (tx) => {
+    const order = await getOrderSnapshot(tx, completing, input.orderId);
+    assertExpectedVersion(order, input.expectedVersion);
+    if (order.modality === 'DINE_IN') {
+      throw new BusinessRuleError('Servir não registra o pagamento. Receba pela conta da mesa.');
+    }
+    const receiptMethod = await resolveReceiptMethod(tx, order, method);
+    if (receiptMethod !== 'PIX') {
+      return transitionOrderInTransaction(tx, { ...completing, receiptMethod }, input, 'DELIVERED');
+    }
+    // O Pix é confirmado antes: um pedido em Pix só pode ser concluído já pago.
+    const paid = await confirmManualPaymentInTransaction(tx, completing, { ...input, method });
+    const completed = await transitionOrderInTransaction(
+      tx,
+      { ...completing, originalMethod: order.paymentMethod },
+      { ...input, expectedVersion: paid.version },
+      'DELIVERED',
+    );
+    return {
+      ...completed,
+      paymentUpdated: true,
+      outboxEventIds: [...paid.outboxEventIds, ...completed.outboxEventIds],
+    };
+  });
 }
 
 export function cancelOrder(

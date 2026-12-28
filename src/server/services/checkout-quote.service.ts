@@ -712,6 +712,7 @@ export async function calculateCheckoutQuote(
     now?: Date;
     savedAddress?: ResolvedSavedCheckoutAddress | null;
     diningTable?: ResolvedDiningTableQuoteContext | null;
+    /** Origem definida pelo servidor após autenticar; nunca vem do pedido enviado pela tela. */
     channel?: 'STOREFRONT' | 'POS';
     /** Server-resolved, never read from the submitted cart. */
     verifiedOfferIdentityId?: string | null;
@@ -1787,9 +1788,11 @@ export async function calculateCheckoutQuote(
     });
   }
 
-  // Pedido mínimo cobre o custo da entrega: quem está na mesa pode pedir só uma água.
+  // Pedido mínimo cobre o custo da entrega: quem está na mesa ou no balcão pode
+  // pedir só uma água. A retirada pelo cardápio e toda entrega continuam com mínimo.
+  const counterPickup = options.channel === 'POS' && input.modality === 'PICKUP';
   const minOrderValue =
-    input.modality === 'DINE_IN'
+    input.modality === 'DINE_IN' || counterPickup
       ? 0
       : Math.max(store.settings?.minOrderValue ?? 0, zoneMinOrderValue);
   const missingForMinimum = Math.max(0, minOrderValue - subtotal);

@@ -46,6 +46,8 @@ import {
 } from './order-action-error';
 import { cn } from '@/lib/utils';
 import { ORDER_ACTION_PRESENTATION } from './order-action-presentation';
+import { ReceiveDialog, useReceiptOptions } from './receive-dialog';
+import type { PaymentMethod } from '@/types';
 
 interface OrderActionsInput {
   order: OrderDetailsDTO;
@@ -77,11 +79,15 @@ export function useOrderActions({ order, storeId, onOrderChanged, onDone }: Orde
   }
 
   /** Atualiza o quadro na hora e só espera o detalhe deste pedido. */
-  function settleConfirmed(data: OrderActionData & { statusChangedAt?: string }) {
+  function settleConfirmed(
+    data: OrderActionData & { statusChangedAt?: string },
+    paymentMethod?: PaymentMethod,
+  ) {
     applyConfirmedOrderTransition(queryClient, storeId, {
       orderId: data.orderId,
       status: data.status,
       paymentStatus: data.paymentStatus,
+      paymentMethod,
       version: data.version,
       statusChangedAt: data.statusChangedAt,
     });
@@ -93,8 +99,10 @@ export function useOrderActions({ order, storeId, onOrderChanged, onDone }: Orde
     successMessage: string,
     allowUndo = true,
     errorVerb = 'atualizar o pedido',
+    paymentMethod?: PaymentMethod,
   ): Promise<boolean> {
-    const retry = () => void handleMutation(mutation, successMessage, allowUndo, errorVerb);
+    const retry = () =>
+      void handleMutation(mutation, successMessage, allowUndo, errorVerb, paymentMethod);
     setLoading(true);
     try {
       const result = await mutation({ orderId: order.id, expectedVersion: order.version });
@@ -110,7 +118,7 @@ export function useOrderActions({ order, storeId, onOrderChanged, onDone }: Orde
         }
         return false;
       }
-      await settleConfirmed(result.data);
+      await settleConfirmed(result.data, paymentMethod);
       if (result.data.notificationPending) {
         toast.warning('Operação concluída. A atualização em tempo real está pendente.');
       }
@@ -192,8 +200,10 @@ export function useOrderActions({ order, storeId, onOrderChanged, onDone }: Orde
     input: unknown,
     successMessage: string,
     errorVerb = 'atualizar o pagamento do pedido',
+    paymentMethod?: PaymentMethod,
   ): Promise<boolean> {
-    const retry = () => void handleFinancialMutation(mutation, input, successMessage, errorVerb);
+    const retry = () =>
+      void handleFinancialMutation(mutation, input, successMessage, errorVerb, paymentMethod);
     setLoading(true);
     try {
       const result = await mutation(input);
@@ -213,7 +223,7 @@ export function useOrderActions({ order, storeId, onOrderChanged, onDone }: Orde
       if (result.data.notificationPending) {
         toast.warning('Pagamento salvo. A atualização em tempo real está pendente.');
       }
-      await settleConfirmed(result.data);
+      await settleConfirmed(result.data, paymentMethod);
       onOrderChanged?.(order.id);
       return true;
     } catch {
@@ -336,19 +346,25 @@ export function useOrderActions({ order, storeId, onOrderChanged, onDone }: Orde
         ORDER_ACTION_PRESENTATION.MARK_ORDER_READY.errorVerb,
       ),
     dispatch: startDispatch,
-    complete: () =>
+    /** `method`: como o cliente pagou, quando a conclusão também recebe. */
+    complete: (method?: PaymentMethod) =>
       handleMutation(
-        order.modality === 'DELIVERY' ? cash.complete : completeOrderAction,
+        (input) =>
+          (order.modality === 'DELIVERY' ? cash.complete : completeOrderAction)(
+            method ? { ...input, method } : input,
+          ),
         order.modality === 'DINE_IN' ? 'Pedido servido na mesa.' : 'Pedido concluído.',
         false,
         ORDER_ACTION_PRESENTATION.COMPLETE_DELIVERY.errorVerb,
+        method,
       ),
-    confirmPayment: () =>
+    confirmPayment: (method: PaymentMethod) =>
       handleFinancialMutation(
         confirmPaymentAction,
-        { orderId: order.id, expectedVersion: order.version },
+        { orderId: order.id, expectedVersion: order.version, method },
         'Pagamento confirmado.',
         ORDER_ACTION_PRESENTATION.CONFIRM_PAYMENT.errorVerb,
+        method,
       ),
     paymentFailed: handlePaymentFailed,
     retryPayment: () =>
@@ -419,6 +435,7 @@ export function OrderFooterActions({
   courierRecorded?: boolean;
 }) {
   const { allowedActions } = order;
+  const receiptOptions = useReceiptOptions(order.modality, order.payment.method);
   const note = footerNote(order, courierRecorded);
   const complete = allowedActions.complete && !courierRecorded;
   const direct = allowedActions.accept
@@ -432,6 +449,17 @@ export function OrderFooterActions({
           : null;
   const main = direct ?? (complete ? COMPLETE_PRESENTATION[order.modality] : null);
   if (!main && !note) return null;
+  const receives = order.modality !== 'DINE_IN' && order.payment.status === 'PENDING';
+  const copy = (method: PaymentMethod | null) =>
+    completionCopy({
+      orderNumber: order.orderNumber,
+      modality: order.modality,
+      total: order.payment.amount ?? order.totals.total,
+      paymentMethod: method ?? order.payment.method,
+      paymentStatus: order.payment.status,
+      change: method === order.payment.method ? order.payment.change : null,
+      courierName: order.courier?.name,
+    });
 
   const Icon = direct && 'icon' in direct ? direct.icon : null;
   const button = main ? (
@@ -472,19 +500,20 @@ export function OrderFooterActions({
           ) : null}
           {direct ? (
             button
-          ) : (
-            <ConfirmDialog
-              {...completionCopy({
-                orderNumber: order.orderNumber,
-                modality: order.modality,
-                total: order.payment.amount ?? order.totals.total,
-                paymentMethod: order.payment.method,
-                paymentStatus: order.payment.status,
-                change: order.payment.change,
-                courierName: order.courier?.name,
-              })}
+          ) : receives ? (
+            <ReceiveDialog
+              options={receiptOptions}
+              agreed={order.payment.method}
+              copy={copy}
               confirmClassName={main?.className}
               onConfirm={actions.complete}
+              trigger={button}
+            />
+          ) : (
+            <ConfirmDialog
+              {...copy(order.payment.method)}
+              confirmClassName={main?.className}
+              onConfirm={() => actions.complete()}
               trigger={button}
             />
           )}
@@ -506,6 +535,7 @@ export function OrderPaymentActions({
   actions: OrderActions;
 }) {
   const { allowedActions, payment } = order;
+  const receiptOptions = useReceiptOptions(order.modality, payment.method);
   const pix = payment.method === 'PIX';
   const registersHere =
     order.modality === 'DINE_IN' || (order.modality === 'PICKUP' && payment.method !== 'CASH');
@@ -522,12 +552,13 @@ export function OrderPaymentActions({
   return (
     <div className="mt-3 flex flex-wrap gap-2" data-order-print-hide>
       {canConfirm ? (
-        <ConfirmDialog
-          {...paymentConfirmationCopy({
-            orderNumber: order.orderNumber,
-            total,
-            paymentMethod: payment.method,
-          })}
+        <ReceiveDialog
+          options={receiptOptions}
+          // Na mesa a forma do pedido é provisória: quem recebe escolhe.
+          agreed={order.modality === 'DINE_IN' ? null : payment.method}
+          copy={(paymentMethod) =>
+            paymentConfirmationCopy({ orderNumber: order.orderNumber, total, paymentMethod })
+          }
           confirmClassName={ORDER_ACTION_PRESENTATION.CONFIRM_PAYMENT.className}
           onConfirm={actions.confirmPayment}
           trigger={

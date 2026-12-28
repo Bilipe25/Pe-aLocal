@@ -132,7 +132,7 @@ export function CashCount({
         className="w-full"
         onClick={() => setMoving(true)}
       >
-        <Plus aria-hidden="true" /> Lançar retirada ou entrada
+        <Plus aria-hidden="true" /> Tirar ou colocar dinheiro
       </Button>
 
       <MoneyField

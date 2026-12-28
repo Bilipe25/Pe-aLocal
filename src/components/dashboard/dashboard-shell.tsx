@@ -1,31 +1,23 @@
 'use client';
 
+import { LogoutForm } from '@/components/shared/logout-form';
 import { PratocaLogo } from '@/components/brand/pratoca-logo';
 import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { PANEL_APPS } from '@/lib/pwa/manifest';
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type ReactNode,
-} from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import * as Dialog from '@radix-ui/react-dialog';
 import {
   ArrowLeft,
   Bell,
   ChevronDown,
   LockKeyhole,
   LogOut,
-  Menu,
   Moon,
   Search,
   Sun,
   Volume2,
   VolumeX,
-  X,
 } from 'lucide-react';
 
 import { MoreMenuContext } from '@/components/dashboard/more-menu';
@@ -41,9 +33,9 @@ import { StoreSwitcher, type StoreSwitcherItem } from '@/components/dashboard/st
 import { Button } from '@/components/ui/button';
 import { NotificationBell } from '@/features/notifications/components/notification-bell';
 import { useNotifications } from '@/features/notifications/components/notifications-provider';
-import { StoreShareCard } from '@/features/stores/components/store-share-card';
 import { cn, getInitials } from '@/lib/utils';
 import type { TenantRole } from '@/server/permissions';
+import { PosChromeContext } from '@/components/dashboard/pos-chrome';
 import { useDashboardOperations } from '@/components/dashboard/dashboard-operations-context';
 import {
   MobileStoreStatus,
@@ -324,7 +316,7 @@ function AccountMenu({
           )}
           {hasDevicePush && <DevicePushLink onNavigate={() => setOpen(false)} />}
           <InstallAppButton appName={PANEL_APPS.painel.shortName} appearance="menu" />
-          <form action="/api/auth/logout" method="POST">
+          <LogoutForm>
             <button
               ref={logoutRef}
               type="submit"
@@ -333,31 +325,11 @@ function AccountMenu({
               <LogOut className="h-4 w-4" aria-hidden="true" />
               Sair da conta
             </button>
-          </form>
+          </LogoutForm>
         </div>
       )}
     </div>
   );
-}
-
-function AccountFooter({ userName, tenantRole }: { userName: string; tenantRole: TenantRole }) {
-  return (
-    <div className="border-border border-t pt-4">
-      <p className="text-text-primary truncate px-3 text-sm font-semibold">{userName}</p>
-      <p className="text-text-muted mt-0.5 px-3 text-xs">{TENANT_ROLE_LABELS[tenantRole]}</p>
-      <form action="/api/auth/logout" method="POST" className="mt-1">
-        <Button type="submit" variant="ghost" className="text-text-secondary w-full justify-start">
-          <LogOut aria-hidden="true" /> Sair
-        </Button>
-      </form>
-    </div>
-  );
-}
-
-function handleMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-  if (event.key === 'Home') {
-    event.currentTarget.querySelector<HTMLAnchorElement>('a')?.focus();
-  }
 }
 
 export function DashboardShell({
@@ -382,13 +354,25 @@ export function DashboardShell({
   const deviceTheme = useDeviceTheme('pedidolocal:dashboard-theme');
   const theme = DARK_THEME_AVAILABLE ? deviceTheme.theme : 'light';
   const toggleTheme = deviceTheme.toggle;
-  const [menuOpen, setMenuOpen] = useState(false);
   const isMore = pathname === MORE_HREF;
   // Busca e som são da Central; a página de antigos é uma página comum.
   const isOrdersWorkspace = pathname === '/dashboard/orders';
   const isKdsWorkspace = pathname.startsWith('/dashboard/kds');
   // Fora do plano, a tela do PDV é só o convite: a barra de baixo continua.
   const isPosWorkspace = pathname.startsWith('/dashboard/pos') && access.canOperatePos === true;
+  const [posActions, setPosActions] = useState<HTMLElement | null>(null);
+  const [posTools, setPosTools] = useState<HTMLElement | null>(null);
+  const [posFullScreen, setPosFullScreen] = useState(false);
+  const fullScreen = isPosWorkspace && posFullScreen;
+  const posChrome = useMemo(
+    () => ({
+      actions: posActions,
+      tools: posTools,
+      fullScreen: posFullScreen,
+      setFullScreen: setPosFullScreen,
+    }),
+    [posActions, posFullScreen, posTools],
+  );
   const operations = useDashboardOperations();
   const hasNotifications = useNotifications() !== null;
   const newOrderCount = useNewOrderBadge(
@@ -412,14 +396,20 @@ export function DashboardShell({
   ) : (
     <div
       className={cn(
-        'dashboard-shell bg-surface-secondary min-h-dvh xl:grid xl:grid-cols-[15rem_minmax(0,1fr)]',
+        'dashboard-shell bg-surface-secondary min-h-dvh',
+        !fullScreen && 'xl:grid xl:grid-cols-[15rem_minmax(0,1fr)]',
         hasRail && 'md:grid md:grid-cols-[4.875rem_minmax(0,1fr)]',
         (isOverview || isMore) && 'overview-shell',
         isOverview && theme === 'dark' && 'dark theme-dark',
       )}
       data-bottom-nav={isPosWorkspace ? 'false' : 'true'}
     >
-      <aside className="dashboard-sidebar bg-garrafa-900 sticky top-0 hidden h-dvh p-4 xl:flex xl:flex-col">
+      <aside
+        className={cn(
+          'dashboard-sidebar bg-garrafa-900 sticky top-0 hidden h-dvh p-4',
+          !fullScreen && 'xl:flex xl:flex-col',
+        )}
+      >
         <div className="px-1">
           <Brand inverse />
         </div>
@@ -449,53 +439,77 @@ export function DashboardShell({
         <header className="dashboard-header border-border bg-surface/95 sticky top-0 z-30 flex items-center gap-1 border-b backdrop-blur-md">
           <div className="dashboard-header-store">
             {isPosWorkspace ? (
-              <Button asChild variant="outline" className="mr-2 hidden shrink-0 md:flex xl:hidden">
-                <Link href="/dashboard">
-                  <ArrowLeft aria-hidden="true" /> Sair do PDV
-                </Link>
-              </Button>
-            ) : null}
-            {activeStore ? (
-              <>
-                <Link
-                  href="/dashboard"
-                  aria-label={`${MERCHANT_BRAND_NAME} — ir para a visão geral`}
-                  className="focus-visible:ring-brand-500 -ml-1 grid size-11 shrink-0 place-items-center rounded-md focus-visible:ring-2 focus-visible:outline-none md:hidden"
+              <div className="flex min-w-0 items-center gap-1 md:gap-3 xl:hidden">
+                <Button
+                  asChild
+                  variant="ghost"
+                  className="md:border-border-strong -ml-2 min-h-11 min-w-11 shrink-0 px-0 md:ml-0 md:border md:px-4"
                 >
-                  <PratocaLogo
-                    variant="symbol"
-                    tone={isOverview && theme === 'dark' ? 'dark' : 'light'}
-                    alt=""
-                    className="size-9"
-                  />
-                </Link>
-                {stores.length > 1 ? (
-                  <StoreSwitcher
-                    asTitle
-                    stores={stores}
-                    activeStore={activeStore}
-                    returnTo={pathname}
-                  />
-                ) : (
-                  <span className="dashboard-store-name">{activeStore.name}</span>
-                )}
-              </>
-            ) : (
-              <>
-                <div className="md:hidden">
-                  <Brand inverse={isOverview && theme === 'dark'} />
+                  <Link href="/dashboard" aria-label="Sair do PDV">
+                    <ArrowLeft className="size-5!" aria-hidden="true" />
+                    <span className="max-md:hidden">Sair</span>
+                  </Link>
+                </Button>
+                <div className="min-w-0">
+                  <h1 className="text-text-primary truncate text-lg leading-tight font-bold">
+                    Novo pedido
+                  </h1>
+                  {/* Com mais de uma loja, a pessoa precisa ver em qual está vendendo. */}
+                  {stores.length > 1 && activeStore ? (
+                    <p className="text-text-secondary truncate text-xs">{activeStore.name}</p>
+                  ) : null}
                 </div>
-                <StoreSwitcher
-                  stores={stores}
-                  activeStore={null}
-                  returnTo={pathname}
-                  className="hidden w-64 md:block"
-                />
-              </>
-            )}
+              </div>
+            ) : null}
+            <div
+              className={
+                isPosWorkspace ? 'hidden min-w-0 items-center gap-1.5 xl:flex' : 'contents'
+              }
+            >
+              {activeStore ? (
+                <>
+                  <Link
+                    href="/dashboard"
+                    aria-label={`${MERCHANT_BRAND_NAME} — ir para a visão geral`}
+                    className="focus-visible:ring-brand-500 -ml-1 grid size-11 shrink-0 place-items-center rounded-md focus-visible:ring-2 focus-visible:outline-none md:hidden"
+                  >
+                    <PratocaLogo
+                      variant="symbol"
+                      tone={isOverview && theme === 'dark' ? 'dark' : 'light'}
+                      alt=""
+                      className="size-9"
+                    />
+                  </Link>
+                  {stores.length > 1 ? (
+                    <StoreSwitcher
+                      asTitle
+                      stores={stores}
+                      activeStore={activeStore}
+                      returnTo={pathname}
+                    />
+                  ) : (
+                    <span className="dashboard-store-name">{activeStore.name}</span>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="md:hidden">
+                    <Brand inverse={isOverview && theme === 'dark'} />
+                  </div>
+                  <StoreSwitcher
+                    stores={stores}
+                    activeStore={null}
+                    returnTo={pathname}
+                    className="hidden w-64 md:block"
+                  />
+                </>
+              )}
+            </div>
           </div>
           {storeStatus && !storeHome ? (
-            <MobileStoreStatus storeStatus={storeStatus} share={share} />
+            <div className={isPosWorkspace ? 'hidden xl:block' : 'contents'}>
+              <MobileStoreStatus storeStatus={storeStatus} share={share} />
+            </div>
           ) : null}
           {isOrdersWorkspace ? (
             <div className="relative hidden max-w-xl min-w-52 flex-1 xl:block">
@@ -569,8 +583,10 @@ export function DashboardShell({
                 </Button>
               </div>
             )}
+            {isPosWorkspace ? <div ref={setPosActions} className="mr-1 empty:hidden" /> : null}
             <NotificationBell />
-            <div className="hidden md:block">
+            {isPosWorkspace ? <div ref={setPosTools} className="min-w-11" /> : null}
+            <div className={isPosWorkspace ? 'hidden xl:block' : 'hidden md:block'}>
               <AccountMenu
                 userName={userName}
                 tenantRole={tenantRole}
@@ -590,80 +606,6 @@ export function DashboardShell({
                 onToggleTheme={DARK_THEME_AVAILABLE && isOverview ? toggleTheme : undefined}
               />
             </div>
-            {/* No celular, o PDV não tem a barra de baixo: a saída dele é este menu. */}
-            {isPosWorkspace ? (
-              <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
-                <Dialog.Trigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="md:hidden"
-                    aria-label="Abrir menu do painel"
-                  >
-                    <Menu aria-hidden="true" />
-                  </Button>
-                </Dialog.Trigger>
-                <Dialog.Portal>
-                  <Dialog.Overlay className="panel-backdrop fixed inset-0 z-40 bg-[rgb(20_18_15/0.45)]" />
-                  <Dialog.Content className="bg-surface shadow-overlay panel-motion panel-motion-drawer fixed inset-y-0 right-0 z-50 flex w-[min(88vw,20rem)] flex-col rounded-l-2xl p-4 focus:outline-none">
-                    <div className="flex min-h-11 items-center justify-between">
-                      <Dialog.Title className="text-text-primary text-lg font-bold">
-                        Menu do painel
-                      </Dialog.Title>
-                      <Dialog.Close asChild>
-                        <Button variant="ghost" size="icon" aria-label="Fechar menu do painel">
-                          <X aria-hidden="true" />
-                        </Button>
-                      </Dialog.Close>
-                    </div>
-                    <div className="mt-4 flex-1 overflow-y-auto" onKeyDown={handleMenuKeyDown}>
-                      <StoreSwitcher
-                        effectiveStatus={storeStatus}
-                        stores={stores}
-                        activeStore={activeStore}
-                        returnTo={pathname}
-                        className="mb-5 w-full"
-                      />
-                      {activeStore && activeStoreUrl ? (
-                        <StoreShareCard
-                          variant="compact"
-                          className="border-border mb-5 border-b pb-5"
-                          storeName={activeStore.name}
-                          storeUrl={activeStoreUrl}
-                        />
-                      ) : null}
-                      <Navigation
-                        items={items}
-                        pathname={pathname}
-                        activeStoreId={activeStoreId}
-                        onNavigate={() => setMenuOpen(false)}
-                      />
-                      <InstallAppButton
-                        appName={PANEL_APPS.painel.shortName}
-                        className="mt-5 w-full"
-                      />
-                      {hasDeviceAlerts && <DevicePushLink onNavigate={() => setMenuOpen(false)} />}
-                    </div>
-                    {DARK_THEME_AVAILABLE && isOverview && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={toggleTheme}
-                        className="mb-2 w-full"
-                      >
-                        {theme === 'dark' ? (
-                          <Sun aria-hidden="true" />
-                        ) : (
-                          <Moon aria-hidden="true" />
-                        )}
-                        {theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
-                      </Button>
-                    )}
-                    <AccountFooter userName={userName} tenantRole={tenantRole} />
-                  </Dialog.Content>
-                </Dialog.Portal>
-              </Dialog.Root>
-            ) : null}
           </div>
         </header>
 
@@ -674,12 +616,12 @@ export function DashboardShell({
             storeSettings && 'store-workspace',
             isOrdersWorkspace
               ? 'px-3 py-4 sm:px-4 xl:max-w-none xl:px-4 xl:py-4'
-              : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 xl:px-8 xl:py-8',
+              : !isPosWorkspace && 'mx-auto max-w-7xl px-4 py-6 sm:px-6 xl:px-8 xl:py-8',
             // Espaço para a barra inferior do celular.
             !isPosWorkspace && 'pb-24 md:pb-8',
           )}
         >
-          {children}
+          <PosChromeContext value={posChrome}>{children}</PosChromeContext>
         </main>
         {/* O PDV tem a própria barra inferior (carrinho) no celular. */}
         {isPosWorkspace ? null : <MobileBottomNav {...shortcuts} />}
@@ -687,6 +629,8 @@ export function DashboardShell({
         !isMore &&
         !storeSettings &&
         !isReports &&
+        // No PDV o botão flutuante cobriria o total e o botão de finalizar.
+        !isPosWorkspace &&
         access.canUseAssistant &&
         activeStore ? (
           <AiAssistantLauncher storeId={activeStore.id} />

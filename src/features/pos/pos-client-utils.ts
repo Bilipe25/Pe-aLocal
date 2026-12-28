@@ -1,4 +1,5 @@
 import { parseChangeForCents } from '@/lib/storefront/checkout-change';
+import { formatCurrency } from '@/lib/utils';
 import type { ActionResult } from '@/server/errors';
 import type { CheckoutQuoteIssueDto } from '@/types/storefront';
 
@@ -27,11 +28,23 @@ export function isIncompletePostalCode(value: string): boolean {
   return value.trim() !== '' && value.replace(/\D/g, '').length !== 8;
 }
 
+/** "1 item", "2 itens". */
+export function countLabel(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
 /** Motivos que travam o pedido, sem os que já aparecem no próprio item. */
-export function posBlockingMessages(issues: CheckoutQuoteIssueDto[]): string[] {
+export function posBlockingMessages(
+  issues: CheckoutQuoteIssueDto[],
+  missingForMinimum = 0,
+): string[] {
   const messages = issues
     .filter((issue) => !(issue.code === 'OPTION_UNAVAILABLE' && issue.lineId))
-    .map((issue) => issue.message);
+    .map((issue) =>
+      issue.code === 'MIN_ORDER_NOT_REACHED' && missingForMinimum > 0
+        ? `Faltam ${formatCurrency(missingForMinimum)} para o pedido mínimo.`
+        : issue.message,
+    );
   return [...new Set(messages)];
 }
 
@@ -60,21 +73,4 @@ export function withNetworkGuard<Args extends unknown[], T>(
       };
     }
   };
-}
-
-/**
- * JSON com as chaves em ordem alfabética e sem campos `undefined`: o mesmo
- * pedido gera a mesma chave mesmo depois de restaurado da cópia local.
- */
-export function stablePosKey(value: unknown): string {
-  return JSON.stringify(value, (_key, current: unknown) => {
-    if (current && typeof current === 'object' && !Array.isArray(current)) {
-      return Object.fromEntries(
-        Object.entries(current as Record<string, unknown>)
-          .filter(([, entry]) => entry !== undefined)
-          .sort(([left], [right]) => left.localeCompare(right)),
-      );
-    }
-    return current;
-  });
 }

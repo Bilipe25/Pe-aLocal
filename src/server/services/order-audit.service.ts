@@ -73,6 +73,8 @@ export async function writePaymentAudit(
     source?: OrderChangeSource;
     reasonCode?: string;
     hasNote?: boolean;
+    /** Só quando a forma recebida foi outra. */
+    methodChange?: { from: string; to: string };
   },
 ): Promise<string> {
   const audit = await auditRepo.createAuditLog(
@@ -92,6 +94,9 @@ export async function writePaymentAudit(
         nextOrderVersion: data.nextVersion,
         ...(data.reasonCode ? { reasonCode: data.reasonCode } : {}),
         ...(data.hasNote !== undefined ? { hasNote: data.hasNote } : {}),
+        ...(data.methodChange
+          ? { previousMethod: data.methodChange.from, nextMethod: data.methodChange.to }
+          : {}),
       },
     },
     tx,

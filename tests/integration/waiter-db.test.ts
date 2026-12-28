@@ -559,6 +559,7 @@ describe.skipIf(!databaseUrl)('tela do garçom no banco', { timeout: 30_000 }, a
     await expect(
       receiveDiningBill(shop.storeId, {
         sessionId,
+        method: 'CASH',
         orders: [{ orderId: order.id, expectedVersion: order.version }],
       }),
     ).rejects.toThrow('por pessoa');

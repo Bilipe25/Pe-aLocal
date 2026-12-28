@@ -20,14 +20,14 @@ const POS_DRAFT_CLEANUP_LIMIT = 25;
 
 function draftUnavailable() {
   return new BusinessRuleError(
-    'Este pedido em espera foi alterado em outro terminal. Atualize a lista.',
+    'Este pedido guardado foi alterado em outro aparelho. Atualize a lista.',
   );
 }
 
 /**
  * Quando o rascunho já virou pedido (por exemplo, numa tentativa anterior cuja
  * resposta se perdeu na rede), diz qual pedido foi criado em vez de sugerir
- * que outro terminal mexeu nele: evita que o operador lance tudo de novo.
+ * que outro aparelho mexeu nele: evita que o operador lance tudo de novo.
  */
 async function draftUnavailableExplained(context: PosContext, draftId: string) {
   const draft = await getDb().posDraft.findFirst({
@@ -45,8 +45,8 @@ async function draftUnavailableExplained(context: PosContext, draftId: string) {
   });
   return new BusinessRuleError(
     order
-      ? `Este pedido em espera já foi finalizado como pedido #${order.orderNumber}. Confira na Central antes de lançar de novo.`
-      : 'Este pedido em espera já foi finalizado. Confira na Central antes de lançar de novo.',
+      ? `Este pedido guardado já foi finalizado como pedido #${order.orderNumber}. Confira em Pedidos antes de lançar de novo.`
+      : 'Este pedido guardado já foi finalizado. Confira em Pedidos antes de lançar de novo.',
   );
 }
 
@@ -61,7 +61,7 @@ async function assertActiveTerminal(context: PosContext, terminalId: string | un
     },
     select: { id: true, name: true },
   });
-  if (!terminal) throw new BusinessRuleError('O terminal selecionado está inativo ou não existe.');
+  if (!terminal) throw new BusinessRuleError('Este balcão foi desativado. Escolha outro.');
   return terminal;
 }
 
@@ -97,20 +97,20 @@ async function decryptIntent(
       }),
     );
   } catch {
-    throw new BusinessRuleError('Não foi possível abrir este pedido em espera com segurança.');
+    throw new BusinessRuleError('Não foi possível abrir este pedido guardado.');
   }
   let raw: unknown;
   try {
     raw = JSON.parse(plaintext);
   } catch {
     throw new BusinessRuleError(
-      'Este pedido em espera contém dados inválidos e precisa ser descartado.',
+      'Este pedido guardado não pode mais ser aberto. Descarte e monte de novo.',
     );
   }
   const parsed = posDraftIntentSchema.safeParse(raw);
   if (!parsed.success) {
     throw new BusinessRuleError(
-      'Este pedido em espera contém dados inválidos e precisa ser descartado.',
+      'Este pedido guardado não pode mais ser aberto. Descarte e monte de novo.',
     );
   }
   return parsed.data;

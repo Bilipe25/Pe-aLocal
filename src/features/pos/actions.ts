@@ -77,7 +77,7 @@ export async function savePosDraftAction(
   try {
     const parsed = savePosDraftSchema.safeParse(rawInput);
     if (!parsed.success) {
-      throw invalidPosInput('Revise os dados do pedido em espera.', parsed.error.issues);
+      throw invalidPosInput('Revise os dados do pedido guardado.', parsed.error.issues);
     }
     const result = await savePosDraft(parsed.data);
     console.info('[POS_DRAFT_HELD]', { draftId: result.id, version: result.version });
@@ -102,7 +102,7 @@ export async function resumePosDraftAction(
 ): Promise<ActionResult<Awaited<ReturnType<typeof resumePosDraft>>>> {
   try {
     const parsed = mutatePosDraftSchema.shape.draftId.safeParse(draftId);
-    if (!parsed.success) throw invalidPosInput('Pedido em espera inválido.', parsed.error.issues);
+    if (!parsed.success) throw invalidPosInput('Pedido guardado inválido.', parsed.error.issues);
     return actionSuccess(await resumePosDraft(parsed.data));
   } catch (error) {
     return actionError(error);
@@ -115,7 +115,7 @@ export async function discardPosDraftAction(
   try {
     const parsed = mutatePosDraftSchema.safeParse(rawInput);
     if (!parsed.success) {
-      throw invalidPosInput('Pedido em espera inválido.', parsed.error.issues);
+      throw invalidPosInput('Pedido guardado inválido.', parsed.error.issues);
     }
     return actionSuccess(await discardPosDraft(parsed.data.draftId, parsed.data.expectedVersion));
   } catch (error) {

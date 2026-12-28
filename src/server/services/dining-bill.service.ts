@@ -65,7 +65,12 @@ export async function receiveDiningBill(storeId: string, rawInput: ReceiveDining
     for (const selected of input.orders) {
       const order = byId.get(selected.orderId);
       if (!order) throw new BusinessRuleError('Um dos pedidos não pertence a esta mesa.');
-      payments.push(await confirmManualPaymentInTransaction(tx, context, selected));
+      payments.push(
+        await confirmManualPaymentInTransaction(tx, context, {
+          ...selected,
+          method: input.method,
+        }),
+      );
       receivedCents += order.total;
       order.paymentStatus = 'PAID';
     }
@@ -92,6 +97,7 @@ export async function receiveDiningBill(storeId: string, rawInput: ReceiveDining
           diningTableId: current.diningTableId,
           orderCount: payments.length,
           receivedCents,
+          method: input.method,
           settled,
         },
       },

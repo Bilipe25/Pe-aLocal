@@ -391,14 +391,14 @@ export function PaymentSettingsForm({
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Label htmlFor="acceptsCardInPerson" className="font-semibold">
-                      Cartão na mesa
+                      Cartão na loja
                     </Label>
                     <Badge variant={acceptsCardInPerson ? 'success' : 'secondary'}>
                       {acceptsCardInPerson ? 'Ativo' : 'Inativo'}
                     </Badge>
                   </div>
                   <p className="text-text-secondary mt-0.5 text-sm">
-                    Pagamento presencial por maquininha nos pedidos do salão.
+                    Vale para o balcão e para as mesas. A cobrança é feita na maquininha.
                   </p>
                 </div>
               </div>
