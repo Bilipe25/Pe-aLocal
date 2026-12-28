@@ -578,8 +578,16 @@ export function OrdersPanel({
   useEffect(() => {
     selectedOrderRef.current = selectedOrderId;
     const query = filtersToUrl(filters, selectedOrderId);
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
-  }, [filters, pathname, router, selectedOrderId]);
+    const url = query ? `${pathname}?${query}` : pathname;
+    // Só troca o endereço, sem router.replace: a navegação descarta a server action em
+    // andamento e o Next perde a ação tocada até ela terminar (botão preso em "Enviando…").
+    // O timer deixa a troca sozinha na fila do Next, depois de ele assumir o histórico.
+    const timeout = window.setTimeout(() => {
+      if (url === `${window.location.pathname}${window.location.search}`) return;
+      window.history.replaceState(null, '', url);
+    }, 0);
+    return () => window.clearTimeout(timeout);
+  }, [filters, pathname, selectedOrderId]);
 
   useEffect(() => {
     let timeout: number;
