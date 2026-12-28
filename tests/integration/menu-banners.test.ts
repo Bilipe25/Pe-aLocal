@@ -330,3 +330,34 @@ it('filtra no servidor a lista para o cardápio e não envia campos administrati
   expect(await eligibleMenuBannerTargets(scope, input)).toEqual([]);
   expect(queries).toBe(0);
 });
+
+it('bloqueia a produção e consulta em lote na prévia do cardápio', async () => {
+  const { menuBatch } = await import('@/server/queries/public-banners');
+  const input = {
+    tenantStatus: 'ACTIVE' as const,
+    storeStatus: 'CLOSED' as const,
+    isActive: true,
+    isReady: true,
+    timeZone: 'America/Sao_Paulo',
+    openingHours: [],
+    scheduleExceptions: [],
+  };
+  const read = () => menuBatch({ id: storeId, tenantId }, [], [], false, input);
+  await save();
+  vi.stubEnv('MENU_BANNERS_PREVIEW', 'true');
+  vi.stubEnv('NODE_ENV', 'production');
+  queries = 0;
+  expect(await read()).toBeUndefined();
+  expect(queries).toBe(0);
+  vi.stubEnv('NODE_ENV', 'test');
+  queries = 0;
+  expect((await read())?.cards).toHaveLength(1);
+  const one = queries;
+  expect(one).toBeGreaterThan(0);
+  await save();
+  await save();
+  queries = 0;
+  expect((await read())?.cards).toHaveLength(3);
+  expect(queries).toBe(one);
+  console.info('SELECTs adicionais para 1 e 3 avisos', one, queries);
+});

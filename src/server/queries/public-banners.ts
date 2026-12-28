@@ -1,4 +1,7 @@
 import 'server-only';
+import { buildMenuBatch } from '@/domain/banners/menu-batch';
+import type { PublicStorefrontCategoryDto, PublicStorefrontOfferDto } from '@/types/storefront';
+import { getPublicStoreAvailabilityInputForTenant } from '@/server/services/store-availability.service';
 import type { StoreOfferModality } from '@prisma/client';
 import { resolveBannerPositions } from '@/domain/banners/eligibility';
 import {
@@ -36,7 +39,7 @@ export function bannerStoreContext(
   };
 }
 
-// Uso interno. A etapa 1 não conecta este resolvedor a nenhuma rota pública.
+// Uso interno. A prévia pública recebe somente os cartões montados por menuBatch.
 // Reutiliza o expediente já consultado para a loja. Não exporta o objeto administrativo.
 export async function eligibleMenuBannerTargets(
   scope: BannerScope,
@@ -61,10 +64,43 @@ export async function eligibleMenuBannerTargets(
       id,
       kind,
       offerId,
-      productId,
+      productId: productId ?? sources.offers.get(offerId ?? '')?.productPrice?.productId ?? null,
+      currentBase: sources.products.get(
+        productId ?? sources.offers.get(offerId ?? '')?.productPrice?.productId ?? '',
+      )?.basePrice,
+      fixedPrice: sources.offers.get(offerId ?? '')?.productPrice?.fixedPrice,
       couponId,
       badgeText,
       endsAt: status.endsAt,
       ...(kind === 'NOTICE' ? { title, subtitle } : {}),
     }));
+}
+
+export function previewMenuEnabled() {
+  return (
+    process.env.NODE_ENV !== 'production' &&
+    process.env.MENU_BANNERS_PREVIEW === 'true' &&
+    menuBannerSchemaReady()
+  );
+}
+export async function menuBatch(
+  store: { id: string; tenantId: string },
+  categories: PublicStorefrontCategoryDto[],
+  offers: PublicStorefrontOfferDto[],
+  table: boolean,
+  input?: PublicStoreAvailabilityInput,
+) {
+  if (!previewMenuEnabled()) return undefined;
+  try {
+    const available =
+      input ?? (await getPublicStoreAvailabilityInputForTenant(store.tenantId, store.id));
+    const targets = await eligibleMenuBannerTargets(
+      { tenantId: store.tenantId, storeId: store.id },
+      available,
+      table ? 'DINE_IN' : undefined,
+    );
+    return buildMenuBatch(targets, categories, offers, available.timeZone, new Date());
+  } catch {
+    return { cards: [], validForMs: 60000 };
+  }
 }

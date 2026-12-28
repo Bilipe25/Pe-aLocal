@@ -1,3 +1,4 @@
+import { menuBatch } from '@/server/queries/public-banners';
 import { notFound, redirect } from 'next/navigation';
 
 import { storefrontDeliveryOffer } from '@/domain/delivery/storefront-offer';
@@ -70,6 +71,7 @@ export default async function StorePage({ params }: StorePageProps) {
     ]);
   const deliveryOffer = storefrontDeliveryOffer(store.settings, deliveryZones);
   const minDeliveryFee = deliveryOffer.minDeliveryFee;
+  const initialMenu = await menuBatch(store, categories, offers, false, availability.input);
   const config = store.customization.config;
   const canonicalUrl = getStorefrontCanonicalUrl({
     slug: store.slug,
@@ -122,7 +124,8 @@ export default async function StorePage({ params }: StorePageProps) {
           storeId: store.id,
           storeSlug: store.slug,
           customization: config,
-          banners: store.customization.banners,
+          initialMenu,
+          banners: initialMenu ? [] : store.customization.banners,
           showFeaturedProductsSection: store.settings?.showFeaturedProductsSection ?? true,
           minOrderValue: store.settings?.minOrderValue,
           loyalty,
