@@ -23,6 +23,7 @@ A conta de vendas é uma só para Visão geral, Histórico, Relatórios e IA: `s
 - **Mais vendidos:** soma de `OrderItem.quantity` nos mesmos pedidos das vendas, agrupada por `productId`. O nome é o mais recente, priorizando o período atual. A tela mostra 5 e abre 10; a IA e os avisos seguem com 5. O valor é a soma de `OrderItem.itemTotal`: já tem os adicionais e ainda não tem descontos.
 - **Pararam de vender:** 5 unidades ou mais no período anterior, nenhuma no atual e produto ainda no Catálogo. Só em períodos de 7 dias ou mais. Mostra se está à venda, esgotado ou pausado.
 - **Adicionais pagos:** opções com preço, somadas pelo nome, vezes a quantidade do item. Tamanho e grupos de sabor (média ou maior preço) ficam fora.
+- **De onde vem a venda:** Entrega, Retirada, Balcão (`PICKUP` com origem `POS`) e Mesa (`DINE_IN`, com o que o garçom lança). Cada pedido entra em um canal só e a soma é o total de Vendas; a porcentagem é sobre o valor. A IA recebe Retirada e balcão juntos.
 - **Combos:** itens e adicionais do combo menos o desconto dele. Os itens também contam em Mais vendidos.
 - **Tempo para aceitar:** média entre o início da operação e `acceptedAt`, sem agendados e sem pedidos do PDV.
 - **Tempo de preparo:** média de `readyAt - preparingAt`.

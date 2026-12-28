@@ -322,6 +322,15 @@ describe.skipIf(!databaseUrl)('vendas da loja no banco', { timeout: 60_000 }, as
       });
       expect(report.products.top[0]?.quantity).toBe(11);
       expect(report.modalities.reduce((total, item) => total + item.salesCents, 0)).toBe(431_83);
+      expect(
+        report.channels.map(({ label, orderCount, salesCents }) => [label, orderCount, salesCents]),
+      ).toEqual([
+        ['Entrega', 6, 238_83],
+        ['Retirada', 1, 36_80],
+        ['Balcão', 2, 58_90],
+        ['Mesa', 2, 97_30],
+      ]);
+      expect(report.channels.reduce((total, item) => total + item.salesCents, 0)).toBe(431_83);
       expect(report.series.reduce((total, item) => total + item.salesCents, 0)).toBe(431_83);
     }
 

@@ -236,6 +236,8 @@ export async function getReportsDurationsByHour(scope: ReportsQueryScope) {
 
 export interface ModalityRow {
   modality: 'DELIVERY' | 'PICKUP' | 'DINE_IN';
+  /** Para levar, lançado no PDV: a Cozinha também chama de Balcão. */
+  counter: boolean;
   orderCount: number;
   cancelledOrders: number;
   salesCents: bigint | number;
@@ -245,13 +247,14 @@ export async function getReportsModalities(scope: ReportsQueryScope) {
   return getDb().$queryRaw<ModalityRow[]>(Prisma.sql`
     SELECT
       orders."modality",
+      (orders."modality" = 'PICKUP' AND orders."origin" IS NOT DISTINCT FROM 'POS') AS "counter",
       COUNT(*) FILTER (WHERE ${IS_SALE})::integer AS "orderCount",
       COUNT(*) FILTER (WHERE ${IS_CANCELLED})::integer AS "cancelledOrders",
       COALESCE(SUM(orders."total") FILTER (WHERE ${IS_SALE}), 0)::bigint AS "salesCents"
     FROM "orders" AS orders
     WHERE ${placedIn(scope)}
-    GROUP BY orders."modality"
-    ORDER BY orders."modality" ASC
+    GROUP BY 1, 2
+    ORDER BY 1, 2
   `);
 }
 

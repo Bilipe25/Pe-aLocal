@@ -325,6 +325,32 @@ async function findStoppedProducts(
     .slice(0, LISTED_EXTRAS);
 }
 
+const CHANNELS = [
+  { channel: 'DELIVERY', label: 'Entrega', modality: 'DELIVERY', counter: false },
+  { channel: 'PICKUP', label: 'Retirada', modality: 'PICKUP', counter: false },
+  { channel: 'COUNTER', label: 'Balcão', modality: 'PICKUP', counter: true },
+  { channel: 'TABLE', label: 'Mesa', modality: 'DINE_IN', counter: false },
+] as const;
+
+function buildChannels(rows: reportsRepo.ModalityRow[]): AdvancedReportsDTO['channels'] {
+  const totalCents = rows.reduce((total, row) => total + safeNumber(row.salesCents), 0);
+  return CHANNELS.flatMap(({ channel, label, modality, counter }) => {
+    const row = rows.find((item) => item.modality === modality && item.counter === counter);
+    if (!row || row.orderCount === 0) return [];
+    const salesCents = safeNumber(row.salesCents);
+    return [
+      {
+        channel,
+        label,
+        orderCount: row.orderCount,
+        salesCents,
+        sharePercent: totalCents > 0 ? roundOne((salesCents / totalCents) * 100) : 0,
+        averageTicketCents: Math.round(salesCents / row.orderCount),
+      },
+    ];
+  });
+}
+
 function buildProductViews(
   allRows: reportsRepo.ProductTrendRow[],
   hasBase: boolean,
@@ -522,7 +548,7 @@ export async function getAdvancedReports(
   return unstable_cache(
     () => computeAdvancedReports(context, input, minute),
     [
-      'advanced-reports-v4',
+      'advanced-reports-v5',
       context.tenantId,
       context.storeId,
       JSON.stringify(context.schedule),
@@ -705,15 +731,15 @@ async function computeAdvancedReports(
     preparationComparison,
   );
 
-  const modalityByName = new Map(modalityRows.map((row) => [row.modality, row]));
   const modalities = (['DELIVERY', 'PICKUP', 'DINE_IN'] as const).map((modality) => {
-    const row = modalityByName.get(modality);
-    const orderCount = row?.orderCount ?? 0;
-    const salesCents = safeNumber(row?.salesCents ?? 0);
-    const cancelledOrders = row?.cancelledOrders ?? 0;
+    const rows = modalityRows.filter((row) => row.modality === modality);
+    const orderCount = rows.reduce((total, row) => total + row.orderCount, 0);
+    const salesCents = rows.reduce((total, row) => total + safeNumber(row.salesCents), 0);
+    const cancelledOrders = rows.reduce((total, row) => total + row.cancelledOrders, 0);
     return {
       modality,
-      label: modality === 'DELIVERY' ? 'Entrega' : modality === 'DINE_IN' ? 'Salão' : 'Retirada',
+      label:
+        modality === 'DELIVERY' ? 'Entrega' : modality === 'DINE_IN' ? 'Mesa' : 'Retirada e balcão',
       orderCount,
       sharePercent: current.orderCount > 0 ? roundOne((orderCount / current.orderCount) * 100) : 0,
       salesCents,
@@ -807,6 +833,7 @@ async function computeAdvancedReports(
       sla,
     },
     modalities,
+    channels: buildChannels(modalityRows),
     insights,
     intelligenceState:
       current.orderCount >= ADVANCED_REPORT_THRESHOLDS.minimumInsightOrders &&
