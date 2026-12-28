@@ -26,6 +26,7 @@ async function getPublicLoyaltyPromiseFromDb(
       percentageBasisPoints: true,
       freeProductNameSnapshot: true,
       minimumOrderValue: true,
+      minimumEarningValue: true,
     },
   });
   if (!program || program.requiredOrders < 1) return null;
@@ -33,6 +34,7 @@ async function getPublicLoyaltyPromiseFromDb(
     requiredOrders: program.requiredOrders,
     rewardLabel: loyaltyRewardLabel(program),
     minimumOrderValue: program.minimumOrderValue,
+    minimumEarningValue: program.minimumEarningValue,
   };
 }
 

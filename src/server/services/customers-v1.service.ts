@@ -19,7 +19,10 @@ import { createAuditLog } from '@/server/repositories/audit-log.repository';
 import { BusinessRuleError, NotFoundError } from '@/server/errors';
 import { Permission } from '@/server/permissions';
 import { getCustomerRepurchaseShortcuts } from '@/server/services/consumer-repurchase.service';
-import { getCustomerLoyaltySummary } from '@/server/services/loyalty.service';
+import {
+  getCustomerLoyaltySummary,
+  processClaimedDeliveredOrders,
+} from '@/server/services/loyalty.service';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
 
 export type CustomerClassification = CustomerRelationshipSegment | 'LAPSED' | null;
@@ -1073,6 +1076,39 @@ export async function mergeCustomers(targetId: string, sourceId: string) {
     },
     { timeout: 20_000 },
   );
+  await creditMergedOrders(tenantId, targetId);
+}
+
+/**
+ * Pedidos que vieram da outra ficha passam a valer ponto, na cartela de cada loja. As
+ * fichas já estão juntas: uma falha aqui não desfaz isso, e a próxima entrada do cliente
+ * na conta conta o que faltou.
+ */
+async function creditMergedOrders(tenantId: string, customerId: string) {
+  try {
+    const stores = await getDb().order.findMany({
+      where: {
+        tenantId,
+        customerId,
+        status: 'DELIVERED',
+        loyaltyContribution: null,
+        customer: { consumerIdentityId: { not: null } },
+      },
+      distinct: ['storeId'],
+      select: { storeId: true },
+    });
+    for (const { storeId } of stores) {
+      await getDb().$transaction(
+        (tx) => processClaimedDeliveredOrders(tx, { tenantId, storeId, customerId }),
+        { timeout: 20_000 },
+      );
+    }
+  } catch (error) {
+    console.error('[LOYALTY_MERGE_CREDIT_FAILED]', {
+      tenantId,
+      error: error instanceof Error ? error.message.slice(0, 500) : 'unknown',
+    });
+  }
 }
 
 const EXPORT_LIMIT = 5000;

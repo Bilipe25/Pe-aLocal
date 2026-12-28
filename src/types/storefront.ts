@@ -390,6 +390,8 @@ export interface CheckoutLoyaltyBenefitDto {
   savings: number;
   eligible: boolean;
   reason: string | null;
+  /** Produto que saiu do cardápio e deu lugar a este desconto. */
+  replacedProductName?: string | null;
   expiresAt: string | null;
   freeProductId: string | null;
   recommended: boolean;
@@ -495,4 +497,6 @@ export interface PublicLoyaltyPromiseDto {
   requiredOrders: number;
   rewardLabel: string;
   minimumOrderValue: number;
+  /** Valor dos itens a partir do qual o pedido vale ponto; zero quando todo pedido vale. */
+  minimumEarningValue?: number;
 }

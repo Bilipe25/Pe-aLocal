@@ -62,6 +62,8 @@ import {
   createPosOrderFingerprint,
 } from '@/server/services/order-idempotency.service';
 import { appendOrderOutboxEvent } from '@/server/services/order-outbox.service';
+import { findDineInLoyaltyCustomerId } from '@/server/services/dine-in-loyalty.service';
+import { applyPosLoyaltyReward } from '@/server/services/pos-loyalty.service';
 import { createLoyaltyNotificationEvent } from '@/server/services/operational-outbox.service';
 import {
   getOrCreateDiningSessionForCheckout,
@@ -86,6 +88,8 @@ type CreateOrderParams =
   | {
       input: DineInCheckoutInput;
       tableToken: string;
+      /** Quem está na conta: o pedido pode contar para a Fidelidade. */
+      consumerSessionTokenHash?: string | null;
     }
   | {
       input: PosOrderInput;
@@ -683,8 +687,24 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
       let quote = pos
         ? applyAuthorizedPosManualDiscount(baseQuote, posInput!.manualDiscount)
         : baseQuote;
-      const loyaltyRewardId = standardInput?.loyaltyRewardId;
-      if (loyaltyRewardId) {
+      const loyaltyRewardId = pos ? posInput!.loyaltyRewardId : standardInput?.loyaltyRewardId;
+      let loyaltyIdentityId = authenticatedIdentity?.consumerIdentity.id ?? null;
+      if (pos && loyaltyRewardId) {
+        const loyalty = await applyPosLoyaltyReward(
+          tx,
+          {
+            tenantId: store.tenantId,
+            storeId: store.id,
+            customerId: posCustomer?.id ?? null,
+            rewardId: loyaltyRewardId,
+            atTable: posInput!.modality === 'DINE_IN',
+            now,
+          },
+          quote,
+        );
+        quote = loyalty.quote;
+        loyaltyIdentityId = loyalty.consumerIdentityId;
+      } else if (loyaltyRewardId) {
         if (
           standardInput?.identityMode !== 'AUTHENTICATED' ||
           // Recompensa já emitida vale mesmo com a Fidelidade fora do plano.
@@ -744,6 +764,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
           automaticDiscount: quote.automaticDiscount ?? 0,
           couponDiscount: quote.couponDiscount ?? 0,
           manualDiscount: quote.manualDiscount ?? 0,
+          loyaltyDiscount: quote.loyaltyDiscount ?? 0,
           discount: quote.discount,
           deliveryFee: quote.deliveryFee,
           total: quote.total,
@@ -1017,6 +1038,19 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
               }),
             )
           : null;
+      // Fora da identidade do pedido: a repetição do envio não pode depender do login.
+      const dineInCustomerId =
+        dineIn &&
+        params.consumerSessionTokenHash &&
+        store.entitlement?.loyaltyEnabled &&
+        store.entitlement.consumerIdentityEnabled
+          ? await findDineInLoyaltyCustomerId(tx, {
+              tenantId: store.tenantId,
+              storeId: store.id,
+              sessionTokenHash: params.consumerSessionTokenHash,
+              now,
+            })
+          : null;
       const diningSession =
         dineIn || (pos && posInput!.modality === 'DINE_IN')
           ? await getOrCreateDiningSessionForCheckout(tx, diningTable!, now)
@@ -1068,10 +1102,10 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
             id: loyaltyRewardId,
             tenantId: store.tenantId,
             storeId: store.id,
-            consumerIdentityId: authenticatedIdentity!.consumerIdentity.id,
+            consumerIdentityId: loyaltyIdentityId!,
+            // O prazo já foi conferido nesta transação por getCheckoutLoyaltyRewards.
             status: 'AVAILABLE',
             orderId: null,
-            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
           },
           data: { status: 'RESERVED', reservedAt: now },
         });
@@ -1087,7 +1121,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
         data: {
           tenantId: store.tenantId,
           storeId: store.id,
-          customerId: resolvedIdentity.customerId,
+          customerId: resolvedIdentity.customerId ?? dineInCustomerId,
           createdById: pos ? params.pos.userId : null,
           origin: pos ? 'POS' : dineIn ? 'DINE_IN_QR' : 'STOREFRONT',
           posTerminalId: posTerminal?.id ?? null,
@@ -1210,7 +1244,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
             id: loyaltyRewardId,
             tenantId: store.tenantId,
             storeId: store.id,
-            consumerIdentityId: authenticatedIdentity!.consumerIdentity.id,
+            consumerIdentityId: loyaltyIdentityId!,
             status: 'RESERVED',
             orderId: null,
           },
@@ -1230,7 +1264,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
         await createLoyaltyNotificationEvent(tx, {
           tenantId: store.tenantId,
           storeId: store.id,
-          consumerIdentityId: authenticatedIdentity!.consumerIdentity.id,
+          consumerIdentityId: loyaltyIdentityId!,
           rewardId: loyaltyRewardId,
           eventType: 'LOYALTY_REWARD_REDEEMED',
           occurredAt: now,
@@ -1445,6 +1479,13 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
               deliveryZoneId: quote.deliveryZoneId,
               now,
             });
+
+      if (dineInCustomerId) {
+        await tx.customer.updateMany({
+          where: { id: dineInCustomerId, tenantId: store.tenantId },
+          data: { lastOrderAt: now },
+        });
+      }
 
       const recognitionSessionId =
         recognizedIdentity?.sessionId ?? activeUnconfirmedRecognition?.sessionId ?? null;

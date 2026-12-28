@@ -85,6 +85,7 @@ describe('dados do cliente na aba Loja', () => {
     mocks.verificationReady.mockReturnValue(true);
     mocks.loyalty.mockResolvedValue({
       program: null,
+      paused: false,
       cycle: {
         progress: 8,
         requiredOrders: 10,
@@ -121,7 +122,13 @@ describe('dados do cliente na aba Loja', () => {
     expect(await openPage()).toEqual({
       account: 'verified',
       loyalty: {
-        cycle: { progress: 8, requiredOrders: 10, rewardLabel: 'X-Bacon grátis' },
+        paused: false,
+        cycle: {
+          progress: 8,
+          requiredOrders: 10,
+          rewardLabel: 'X-Bacon grátis',
+          earningNote: null,
+        },
         availableRewards: 0,
         nearestExpiryLabel: null,
       },

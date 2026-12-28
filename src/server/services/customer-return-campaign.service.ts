@@ -3,6 +3,7 @@ import 'server-only';
 import { Prisma } from '@prisma/client';
 
 import type { CustomerRelationshipSegment } from '@/domain/customers/relationship';
+import { getStoreDayStart } from '@/lib/time/store-time';
 import {
   customerReturnCampaignInputSchema,
   type CustomerReturnCampaignInput,
@@ -253,7 +254,12 @@ export async function getCustomerReturnCampaignDashboard() {
   await refreshCustomerRelationshipSegments({ tenantId, storeId });
   const now = new Date();
   await getDb().customerReturnCampaign.updateMany({
-    where: { tenantId, storeId, status: 'ACTIVE', endsAt: { lte: now } },
+    where: {
+      tenantId,
+      storeId,
+      status: 'ACTIVE',
+      endsAt: { lt: getStoreDayStart(now, context.store.timeZone) },
+    },
     data: { status: 'ENDED' },
   });
   await getDb().customerReturnCampaignRecipient.updateMany({
@@ -339,6 +345,8 @@ export async function getCustomerReturnCampaignDashboard() {
           tenantId,
           storeId,
           adjustmentType: 'LOYALTY',
+          // Pedido cancelado ou reembolsado devolve o prêmio: o desconto não custou nada.
+          order: { status: { not: 'CANCELLED' }, paymentStatus: { not: 'REFUNDED' } },
           sourceIdSnapshot: { in: recipientRewards.map((recipient) => recipient.rewardId) },
         },
         _sum: { amount: true },

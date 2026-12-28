@@ -167,6 +167,11 @@ export function formatOrderDateForStore(
   return new Intl.DateTimeFormat('pt-BR', { ...options, timeZone }).format(date);
 }
 
+/** Começo do dia da loja que contém `date`. */
+export function getStoreDayStart(date: Date, timeZone: string): Date {
+  return getStoreDayRangeUtc(getStoreLocalDate(date, timeZone), timeZone).start;
+}
+
 export function getNextStoreMidnight(date: Date, timeZone: string): Date {
   assertValidDate(date);
   const localDate = parseLocalDate(getStoreLocalDate(date, timeZone));

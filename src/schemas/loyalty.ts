@@ -33,6 +33,17 @@ export const loyaltyProgramInputSchema = z
       .int()
       .min(0, 'O pedido mínimo não pode ser negativo.')
       .max(10_000_000, 'O pedido mínimo informado é muito alto.'),
+    /** Valor dos itens a partir do qual o pedido vale ponto. Zero = todo pedido vale. */
+    minimumEarningValue: z.coerce
+      .number()
+      .int()
+      .min(0, 'O valor mínimo para ganhar ponto não pode ser negativo.')
+      .max(100_000, 'Use no máximo R$ 1.000,00 para ganhar ponto.')
+      .default(0),
+    /** A equipe pode usar o prêmio do cliente no PDV. */
+    counterRedemptionEnabled: z.boolean().default(false),
+    /** Pedidos pelo QR da mesa contam para quem está na conta. */
+    dineInEarningEnabled: z.boolean().default(false),
     isActive: z.boolean(),
   })
   .strict()
@@ -42,7 +53,7 @@ export const loyaltyProgramInputSchema = z
         context.addIssue({
           code: 'custom',
           path: ['rewardValue'],
-          message: 'Informe um benefício entre R$ 1,00 e R$ 1.000,00.',
+          message: 'Informe um prêmio entre R$ 1,00 e R$ 1.000,00.',
         });
       }
       if (
@@ -54,7 +65,7 @@ export const loyaltyProgramInputSchema = z
         context.addIssue({
           code: 'custom',
           path: ['rewardValue'],
-          message: 'O benefício não pode ser maior que o pedido mínimo.',
+          message: 'O prêmio não pode ser maior que o pedido mínimo.',
         });
       }
     }

@@ -22,6 +22,11 @@ import {
 import { getEffectiveStoreAvailabilityForTenant } from '@/server/services/store-availability.service';
 import { requirePosContext, type PosContext } from '@/server/services/pos-context.service';
 import { rebuildPosOrderInputFromDraft } from '@/server/services/pos-draft.service';
+import {
+  attachPosLoyaltyBenefits,
+  getPosLoyaltyRewards,
+  isCounterRedemptionEnabled,
+} from '@/server/services/pos-loyalty.service';
 import { getPosOperationalOverview } from '@/server/services/pos-operations.service';
 import { isDayClosingEnabled } from '@/server/services/store-day.service';
 
@@ -97,6 +102,15 @@ async function resolveQuoteTable(context: PosContext, input: PosQuoteInput) {
   return table;
 }
 
+async function resolveQuoteLoyalty(context: PosContext, input: PosQuoteInput) {
+  const customerId = input.customerId;
+  if (!customerId || input.modality === 'DINE_IN') return null;
+  if (!hasTenantPermission(context.session, Permission.VIEW_CUSTOMER_CONTACT)) return null;
+  const scope = { tenantId: context.session.tenantId, storeId: context.store.id };
+  if (!(await isCounterRedemptionEnabled(getDb(), scope))) return null;
+  return getDb().$transaction((tx) => getPosLoyaltyRewards(tx, { ...scope, customerId }));
+}
+
 export async function calculatePosQuote(input: PosQuoteInput) {
   const context = await requirePosContext();
   if (
@@ -135,7 +149,11 @@ export async function calculatePosQuote(input: PosQuoteInput) {
     diningTable,
   });
   if (!baseQuote) throw new BusinessRuleError('A loja ativa não está disponível.');
-  const quote = applyAuthorizedPosManualDiscount(baseQuote, input.manualDiscount);
+  const manualQuote = applyAuthorizedPosManualDiscount(baseQuote, input.manualDiscount);
+  const loyalty = await resolveQuoteLoyalty(context, input);
+  const quote = loyalty
+    ? attachPosLoyaltyBenefits(manualQuote, loyalty.rewards, input.loyaltyRewardId)
+    : manualQuote;
   return {
     quote: toPublicCheckoutQuote(quote),
     availabilityWarning:
@@ -153,6 +171,12 @@ export async function createPosOrder(input: PosOrderInput) {
     !hasTenantPermission(context.session, Permission.APPLY_POS_MANUAL_DISCOUNT)
   ) {
     throw new AuthorizationError('Seu perfil não pode aplicar desconto manual.');
+  }
+  if (
+    orderInput.loyaltyRewardId &&
+    !hasTenantPermission(context.session, Permission.VIEW_CUSTOMER_CONTACT)
+  ) {
+    throw new AuthorizationError('Seu perfil não pode usar o prêmio de um cliente.');
   }
   if (
     orderInput.modality === 'DINE_IN' &&
@@ -520,6 +544,7 @@ export async function getPosWorkspace() {
     operations,
     storeAddress,
     dayClosing,
+    counterRedemption,
   ] = await Promise.all([
     getStaffCatalog({ tenantId: context.session.tenantId, storeId: context.store.id }),
     getPublicOffers(context.store.id, context.session.tenantId, context.store.timeZone),
@@ -567,6 +592,13 @@ export async function getPosWorkspace() {
     hasTenantPermission(context.session, Permission.REGISTER_CASH_MOVEMENT)
       ? isDayClosingEnabled({ tenantId: context.session.tenantId, storeId: context.store.id })
       : false,
+    context.store.entitlement?.consumerIdentityEnabled &&
+    hasTenantPermission(context.session, Permission.VIEW_CUSTOMER_CONTACT)
+      ? isCounterRedemptionEnabled(getDb(), {
+          tenantId: context.session.tenantId,
+          storeId: context.store.id,
+        })
+      : false,
   ]);
 
   return {
@@ -578,6 +610,7 @@ export async function getPosWorkspace() {
     },
     capabilities: {
       canLookupCustomer: hasTenantPermission(context.session, Permission.VIEW_CUSTOMER_CONTACT),
+      canUseLoyaltyReward: counterRedemption,
       canConfirmPayment: hasTenantPermission(context.session, Permission.CONFIRM_MANUAL_PAYMENT),
       canUseDiningRoom: Boolean(
         context.store.entitlement?.dineInQrEnabled &&

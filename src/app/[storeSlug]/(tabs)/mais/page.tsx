@@ -12,7 +12,7 @@ import { StorefrontLiveRefresh } from '@/components/storefront/storefront-live-r
 import { currentPrepRange, formatPrepRange, toPrepTime } from '@/domain/orders/prep-time';
 import { evaluateEffectiveStoreAvailability } from '@/features/stores/availability';
 import { buildStoreWeek, storeStatusSummary } from '@/features/stores/week-schedule';
-import { loyaltyRewardLabel } from '@/features/storefront/benefits';
+import { loyaltyEarningNote, loyaltyRewardLabel } from '@/features/storefront/benefits';
 import { getStorefrontCanonicalUrl } from '@/lib/storefront/urls';
 import { getPublicStoreCoupons } from '@/server/queries/public-coupons';
 import {
@@ -77,11 +77,13 @@ async function getLoyaltyProgress(
   if (!state) return null;
   const promise = state.cycle ?? state.program;
   return {
+    paused: state.paused,
     cycle: promise
       ? {
           progress: state.cycle?.progress ?? 0,
           requiredOrders: promise.requiredOrders,
           rewardLabel: loyaltyRewardLabel(promise),
+          earningNote: loyaltyEarningNote(promise.minimumEarningValue),
         }
       : null,
     availableRewards: state.availableRewards,

@@ -77,6 +77,7 @@ import {
   deactivatePosTerminalAction as rawDeactivatePosTerminalAction,
   deletePosShortcutAction as rawDeletePosShortcutAction,
   discardPosDraftAction as rawDiscardPosDraftAction,
+  findPosLoyaltyCustomerAction as rawFindPosLoyaltyCustomerAction,
   getPosManualDiscountReportAction as rawGetPosManualDiscountReportAction,
   getPosOperationalOverviewAction as rawGetPosOperationalOverviewAction,
   listOpenPosDraftsAction as rawListOpenPosDraftsAction,
@@ -88,6 +89,7 @@ import {
   savePosDraftAction as rawSavePosDraftAction,
   savePosTerminalAction as rawSavePosTerminalAction,
 } from '../actions';
+import { PosLoyaltyCard, type PosLoyaltyCustomer } from './pos-loyalty-card';
 import {
   PosPixQr,
   type PosAutoPrint,
@@ -118,6 +120,7 @@ const createPosShortcutAction = withNetworkGuard(rawCreatePosShortcutAction);
 const deactivatePosTerminalAction = withNetworkGuard(rawDeactivatePosTerminalAction);
 const deletePosShortcutAction = withNetworkGuard(rawDeletePosShortcutAction);
 const discardPosDraftAction = withNetworkGuard(rawDiscardPosDraftAction);
+const findPosLoyaltyCustomerAction = withNetworkGuard(rawFindPosLoyaltyCustomerAction);
 const getPosManualDiscountReportAction = withNetworkGuard(rawGetPosManualDiscountReportAction);
 const getPosOperationalOverviewAction = withNetworkGuard(rawGetPosOperationalOverviewAction);
 const listOpenPosDraftsAction = withNetworkGuard(rawListOpenPosDraftsAction);
@@ -488,6 +491,12 @@ export function PosWorkspace({
     'idle',
   );
   const [lookupError, setLookupError] = useState<string | null>(null);
+  // Dono do telefone digitado e o prêmio escolhido, quando a loja usa prêmio no balcão.
+  const [loyaltyLookup, setLoyaltyLookup] = useState<{
+    phone: string;
+    customer: PosLoyaltyCustomer | null;
+  } | null>(null);
+  const [loyaltyRewardId, setLoyaltyRewardId] = useState<string | undefined>();
   const [address, setAddress] = useState(EMPTY_ADDRESS);
   const [tableId, setTableId] = useState<string | undefined>(presetTableId);
   // O cupom só vale (e só recalcula) quando o operador confirma: sair do campo,
@@ -676,29 +685,55 @@ export function PosWorkspace({
     manualDiscountValue,
     showManualDiscount,
   ]);
+  const phoneComplete = validateBrazilianPhone(customerPhone);
+  const phoneIncomplete = customerPhone.trim() !== '' && !phoneComplete;
+  const loyaltyPhone =
+    initialData.capabilities.canUseLoyaltyReward && modality !== 'DINE_IN' && phoneComplete
+      ? normalizePhone(customerPhone)
+      : null;
+  const loyaltyCustomer =
+    loyaltyPhone && loyaltyLookup?.phone === loyaltyPhone ? loyaltyLookup.customer : null;
+  const orderCustomerId = customerId ?? loyaltyCustomer?.customerId;
+  const orderRewardId = loyaltyPhone ? loyaltyRewardId : undefined;
+  useEffect(() => {
+    if (!loyaltyPhone) return;
+    let cancelled = false;
+    void findPosLoyaltyCustomerAction(loyaltyPhone).then((result) => {
+      // Sem resposta, o pedido segue normal, só sem oferecer o prêmio.
+      if (cancelled || !result.success) return;
+      setLoyaltyLookup({ phone: loyaltyPhone, customer: result.data });
+      const name = result.data?.name;
+      if (name) setCustomerName((current) => (current.trim() ? current : name));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [loyaltyPhone]);
   const quoteIntent = useMemo<PosQuoteInput>(
     () => ({
       modality,
       diningTableId: modality === 'DINE_IN' ? tableId : undefined,
-      customerId,
+      customerId: orderCustomerId,
       customerName,
       customerPhone,
       deliveryAddress: modality === 'DELIVERY' ? address : undefined,
       items: stripCartMetadata(cart),
       couponCode: couponCode.trim() || undefined,
       manualDiscount,
+      loyaltyRewardId: orderRewardId,
       notes: orderNotes,
     }),
     [
       address,
       cart,
       couponCode,
-      customerId,
       customerName,
       customerPhone,
       modality,
       manualDiscount,
+      orderCustomerId,
       orderNotes,
+      orderRewardId,
       tableId,
     ],
   );
@@ -777,8 +812,6 @@ export function PosWorkspace({
     success,
   ]);
   const deliveryFeeMode = initialData.settings?.deliveryFeeMode ?? 'ZONES';
-  const phoneComplete = validateBrazilianPhone(customerPhone);
-  const phoneIncomplete = customerPhone.trim() !== '' && !phoneComplete;
   const postalCodeIncomplete =
     modality === 'DELIVERY' && isIncompletePostalCode(address.postalCode);
   // Nome, observação e telefone pela metade não mudam o preço: ficam fora da
@@ -965,6 +998,8 @@ export function PosWorkspace({
     setCustomerName('');
     setCustomerPhone('');
     setCustomerLookup(null);
+    setLoyaltyLookup(null);
+    setLoyaltyRewardId(undefined);
     setAddress(EMPTY_ADDRESS);
     setTableId(undefined);
     setCouponCode('');
@@ -999,6 +1034,7 @@ export function PosWorkspace({
     setCustomerId(intent.customerId);
     setCustomerName(intent.customerName);
     setCustomerPhone(intent.customerPhone);
+    setLoyaltyRewardId(intent.loyaltyRewardId);
     setAddress(
       intent.deliveryAddress
         ? {
@@ -1300,7 +1336,16 @@ export function PosWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customerSearch]);
 
+  /** Outro telefone, outro cliente: solta o cadastro e o prêmio do anterior. */
+  function changeCustomerPhone(value: string) {
+    setCustomerPhone(formatPhoneInput(value));
+    setCustomerId(undefined);
+    setCustomerLookup(null);
+    setLoyaltyRewardId(undefined);
+  }
+
   function selectCustomer(customer: CustomerLookup) {
+    if (customer.id !== orderCustomerId) setLoyaltyRewardId(undefined);
     setCustomerLookup(customer);
     setCustomerId(customer.id);
     setCustomerName(customer.name);
@@ -1384,6 +1429,7 @@ export function PosWorkspace({
   function buildPrintable(): Omit<PosPrintableOrder, 'orderNumber' | 'createdAt'> {
     const total = quote?.quote.total ?? 0;
     const manual = quote?.quote.manualDiscount ?? 0;
+    const loyalty = quote?.quote.loyaltyDiscount ?? 0;
     return {
       storeName: initialData.store.name,
       modality,
@@ -1420,7 +1466,8 @@ export function PosWorkspace({
         };
       }),
       subtotal: quote?.quote.subtotal ?? 0,
-      promotionsDiscount: Math.max(0, (quote?.quote.discount ?? 0) - manual),
+      promotionsDiscount: Math.max(0, (quote?.quote.discount ?? 0) - manual - loyalty),
+      loyaltyDiscount: loyalty,
       manualDiscount: manual,
       deliveryFee: quote?.quote.deliveryFee ?? 0,
       total,
@@ -1592,13 +1639,15 @@ export function PosWorkspace({
     const orderIntent = {
       modality,
       diningTableId: modality === 'DINE_IN' ? tableId : undefined,
-      customerId,
+      customerId: orderCustomerId,
       customerName,
       customerPhone,
       deliveryAddress: modality === 'DELIVERY' ? address : undefined,
       items: stripCartMetadata(cart),
       couponCode: couponCode.trim() || undefined,
       manualDiscount,
+      // Só o prêmio que está no total conferido na tela.
+      loyaltyRewardId: quote.quote.appliedLoyaltyRewardId ?? undefined,
       notes: orderNotes,
       paymentMethod: activePaymentMethod,
       paidNow: activePaidNow,
@@ -1785,6 +1834,10 @@ export function PosWorkspace({
     manualDiscountValue.trim() !== '' &&
     manualDiscountReason === 'OTHER' &&
     manualDiscountNote.trim().length < 3;
+  const promotionsDiscount =
+    (quote?.quote.discount ?? 0) -
+    (quote?.quote.manualDiscount ?? 0) -
+    (quote?.quote.loyaltyDiscount ?? 0);
   // Desconto aberto e preenchido errado não pode sumir em silêncio.
   const manualDiscountInvalid = manualDiscountValueUnreadable || manualDiscountNoteMissing;
   const finalizeBlocked =
@@ -1794,6 +1847,15 @@ export function PosWorkspace({
     phoneIncomplete ||
     manualDiscountInvalid ||
     submitState === 'loading';
+  const loyaltyCard = loyaltyPhone ? (
+    <PosLoyaltyCard
+      customer={loyaltyCustomer}
+      selectedId={orderRewardId}
+      quote={cartIsEmpty || !canRequestQuote ? undefined : quote?.quote}
+      loading={canRequestQuote && !quoteIsCurrent && quoteState !== 'error'}
+      onSelect={setLoyaltyRewardId}
+    />
+  ) : null;
   const canChoosePaidNow =
     initialData.capabilities.canConfirmPayment &&
     (modality !== 'DELIVERY' || activePaymentMethod === 'PIX');
@@ -2170,13 +2232,7 @@ export function PosWorkspace({
                     autoComplete="off"
                     value={customerPhone}
                     aria-invalid={phoneIncomplete || undefined}
-                    onChange={(event) => {
-                      setCustomerPhone(formatPhoneInput(event.target.value));
-                      if (customerLookup) {
-                        setCustomerId(undefined);
-                        setCustomerLookup(null);
-                      }
-                    }}
+                    onChange={(event) => changeCustomerPhone(event.target.value)}
                     placeholder="(11) 99999-9999"
                   />
                   {phoneIncomplete ? (
@@ -2348,6 +2404,7 @@ export function PosWorkspace({
                 />
                 Salvar cliente e endereço para próximos atendimentos
               </label>
+              {loyaltyCard}
             </section>
           ) : modality === 'DINE_IN' ? (
             <section
@@ -2405,7 +2462,7 @@ export function PosWorkspace({
                     autoComplete="off"
                     value={customerPhone}
                     aria-invalid={phoneIncomplete || undefined}
-                    onChange={(event) => setCustomerPhone(formatPhoneInput(event.target.value))}
+                    onChange={(event) => changeCustomerPhone(event.target.value)}
                     placeholder="(11) 99999-9999"
                   />
                   {phoneIncomplete ? (
@@ -2415,6 +2472,7 @@ export function PosWorkspace({
                   ) : null}
                 </label>
               </div>
+              {loyaltyCard}
             </section>
           )}
 
@@ -3107,12 +3165,17 @@ export function PosWorkspace({
                       {formatCurrency(quote?.quote.subtotal ?? localSubtotal)}
                     </dd>
                   </div>
-                  {(quote?.quote.discount ?? 0) - (quote?.quote.manualDiscount ?? 0) > 0 ? (
+                  {promotionsDiscount > 0 ? (
                     <div className="text-success flex justify-between">
                       <dt>Promoções e cupom</dt>
-                      <dd className="font-mono">
-                        -
-                        {formatCurrency(quote!.quote.discount - (quote!.quote.manualDiscount ?? 0))}
+                      <dd className="font-mono">-{formatCurrency(promotionsDiscount)}</dd>
+                    </div>
+                  ) : null}
+                  {(quote?.quote.loyaltyDiscount ?? 0) > 0 ? (
+                    <div className="text-success flex justify-between gap-3">
+                      <dt>Prêmio da fidelidade</dt>
+                      <dd className="font-mono whitespace-nowrap">
+                        -{formatCurrency(quote!.quote.loyaltyDiscount ?? 0)}
                       </dd>
                     </div>
                   ) : null}

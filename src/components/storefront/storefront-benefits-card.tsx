@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { ProductImage } from '@/components/storefront/product-image';
 import { useOptionalStorefrontClientState } from '@/components/storefront/storefront-client-state-provider';
 import { StorefrontSkeletonLine } from '@/components/storefront/storefront-tab-loading';
+import { savedOrdersNote } from '@/features/storefront/benefits';
 import { useCartStore } from '@/stores/cart-store';
 import { useFavoritesStore } from '@/stores/favorites-store';
 import type { PublicStoreCouponDto } from '@/types/storefront';
@@ -17,8 +18,16 @@ const MAX_STAMPS = 10;
 const MAX_FAVORITES_LOOKUP = 50;
 
 export interface StorefrontLoyaltyProgress {
-  /** `null` quando a loja pausou o programa e só restam prêmios a usar. */
-  cycle: { progress: number; requiredOrders: number; rewardLabel: string } | null;
+  /** A loja pausou: o que o cliente juntou aparece como guardado. */
+  paused?: boolean;
+  /** `null` quando não há progresso a mostrar e só restam prêmios a usar. */
+  cycle: {
+    progress: number;
+    requiredOrders: number;
+    rewardLabel: string;
+    /** Só existe quando a loja pede um valor mínimo para o pedido valer ponto. */
+    earningNote?: string | null;
+  } | null;
   availableRewards: number;
   nearestExpiryLabel: string | null;
 }
@@ -50,7 +59,8 @@ function LoyaltyRows({
 }) {
   const state = useStreamedValue(loyalty);
   if (!state) return null;
-  const { cycle, availableRewards } = state;
+  const { cycle, availableRewards, paused } = state;
+  const note = cycle && (paused ? savedOrdersNote(cycle.progress) : cycle.earningNote);
   const missing = cycle ? Math.max(0, cycle.requiredOrders - cycle.progress) : 0;
 
   return (
@@ -76,11 +86,17 @@ function LoyaltyRows({
         <Link href={href} className="storefront-shop-loyalty">
           <span className="storefront-shop-loyalty-heading">
             <span className="storefront-shop-loyalty-missing">
-              {missing === 1 ? 'Falta ' : 'Faltam '}
-              <strong>
-                {missing} {missing === 1 ? 'pedido' : 'pedidos'}
-              </strong>{' '}
-              para {cycle.rewardLabel}
+              {paused ? (
+                <strong>Fidelidade pausada pela loja</strong>
+              ) : (
+                <>
+                  {missing === 1 ? 'Falta ' : 'Faltam '}
+                  <strong>
+                    {missing} {missing === 1 ? 'pedido' : 'pedidos'}
+                  </strong>{' '}
+                  para {cycle.rewardLabel}
+                </>
+              )}
             </span>
             <span className="storefront-shop-loyalty-count">
               {cycle.progress} de {cycle.requiredOrders}
@@ -108,6 +124,7 @@ function LoyaltyRows({
               <span style={{ width: `${(cycle.progress / cycle.requiredOrders) * 100}%` }} />
             </span>
           )}
+          {note && <span className="storefront-shop-loyalty-note">{note}</span>}
         </Link>
       )}
     </>

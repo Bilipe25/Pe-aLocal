@@ -406,7 +406,14 @@ export async function createDineInOrderAction(
       }
     }
 
-    const order = await createOrder({ input: parsed.data, tableToken });
+    const consumerSessionToken = (await cookies()).get(CONSUMER_SESSION_COOKIE)?.value;
+    const order = await createOrder({
+      input: parsed.data,
+      tableToken,
+      consumerSessionTokenHash: isConsumerSecret(consumerSessionToken)
+        ? await hashConsumerSecret(consumerSessionToken)
+        : null,
+    });
     let onlinePaymentState: CreateOrderData['onlinePaymentState'] = null;
     if (order.onlinePayment && order.mercadoPagoPaymentId) {
       const sync = await ensureMercadoPagoPixCreated(order.mercadoPagoPaymentId, {

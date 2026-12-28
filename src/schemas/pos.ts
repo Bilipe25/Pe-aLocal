@@ -96,6 +96,8 @@ const baseShape = {
     .max(MAX_CHECKOUT_LINES),
   couponCode: couponCodeSchema.optional(),
   manualDiscount: posManualDiscountSchema.optional(),
+  /** Prêmio da Fidelidade do cliente escolhido. */
+  loyaltyRewardId: z.guid().optional(),
   notes: trimmed(500).optional().default(''),
 } as const;
 

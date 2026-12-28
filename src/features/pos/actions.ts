@@ -19,6 +19,7 @@ import {
   createPosOrder,
   searchPosCustomers,
 } from '@/server/services/pos-order.service';
+import { findPosLoyaltyCustomer } from '@/server/services/pos-loyalty.service';
 import {
   discardPosDraft,
   listOpenPosDrafts,
@@ -263,6 +264,16 @@ export async function lookupPosCustomerAction(
 ): Promise<ActionResult<Awaited<ReturnType<typeof searchPosCustomers>>>> {
   try {
     return actionSuccess(await searchPosCustomers(search));
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function findPosLoyaltyCustomerAction(
+  phone: string,
+): Promise<ActionResult<Awaited<ReturnType<typeof findPosLoyaltyCustomer>>>> {
+  try {
+    return actionSuccess(await findPosLoyaltyCustomer(String(phone).slice(0, 40)));
   } catch (error) {
     return actionError(error);
   }

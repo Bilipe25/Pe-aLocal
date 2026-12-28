@@ -12,6 +12,7 @@ vi.mock('@/features/pos/actions', () => ({
   discardPosDraftAction: vi.fn(),
   getPosManualDiscountReportAction: vi.fn(),
   getPosOperationalOverviewAction: vi.fn(),
+  findPosLoyaltyCustomerAction: vi.fn(async () => ({ success: true, data: null })),
   listOpenPosDraftsAction: vi.fn(async () => ({ success: true, data: [] })),
   lookupPosCustomerAction: vi.fn(),
   quotePosOrderAction: quote,
@@ -88,7 +89,11 @@ function quoted(issues: Array<{ code: string; message: string; lineId?: string }
 }
 
 /** Abre o PDV com um pedido de entrega em montagem, como ao recarregar a página. */
-function open(address: Record<string, unknown> = {}, settings: Record<string, unknown> = {}) {
+function open(
+  address: Record<string, unknown> = {},
+  settings: Record<string, unknown> = {},
+  loyaltyRewardId?: string,
+) {
   window.sessionStorage.setItem(
     'pedidolocal:pos-cart:loja',
     JSON.stringify({
@@ -96,6 +101,7 @@ function open(address: Record<string, unknown> = {}, settings: Record<string, un
       activeDraft: null,
       intent: {
         modality: 'DELIVERY',
+        loyaltyRewardId,
         customerId: undefined,
         customerName: 'Ana Ribeiro',
         customerPhone: '(79) 98888-0001',
@@ -121,7 +127,16 @@ function open(address: Record<string, unknown> = {}, settings: Record<string, un
   );
   render(
     <PosWorkspace
-      initialData={{ ...initialData, settings: { ...initialData.settings, ...settings } } as never}
+      initialData={
+        {
+          ...initialData,
+          settings: { ...initialData.settings, ...settings },
+          capabilities: {
+            ...initialData.capabilities,
+            canUseLoyaltyReward: Boolean(loyaltyRewardId),
+          },
+        } as never
+      }
     />,
   );
 }
@@ -163,6 +178,14 @@ describe('entrega no PDV', () => {
     fireEvent.change(screen.getByLabelText('CEP'), { target: { value: '49000000' } });
     await waitFor(() => expect((finalize() as HTMLButtonElement).disabled).toBe(false));
     expect(screen.queryByText('O CEP informado não pertence à região escolhida.')).toBeNull();
+  });
+
+  it('com o pedido bloqueado, o prêmio diz por que não entrou em vez de seguir calculando', async () => {
+    quote.mockResolvedValue(quoted([{ code: 'DELIVERY_ZONE', message: 'Escolha outra região.' }]));
+    open({}, {}, 'r1');
+    expect(await screen.findByText('Escolha outra região.')).toBeVisible();
+    expect(screen.getByText('O prêmio não entrou neste pedido')).toBeVisible();
+    expect(screen.queryByText('Calculando…')).toBeNull();
   });
 
   it('não repete perto do total o aviso que já aparece no item', async () => {
