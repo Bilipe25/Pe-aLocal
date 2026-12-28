@@ -68,7 +68,13 @@ describe('resumo do dia: os números são do sistema', () => {
           sales: { direction: changePercent === null ? 'NO_BASE' : 'DOWN', changePercent },
         },
       },
-      products: { top: [{ productId: 'x', name: 'X-Bacon', quantity: 4 }], movements: [] },
+      products: {
+        top: [{ productId: 'x', name: 'X-Bacon', quantity: 4, salesCents: 0 }],
+        stopped: [],
+        addOns: [],
+        combos: [],
+        movements: [],
+      },
       hours: { peak: null, quiet: null },
     });
     const input = (changePercent: number | null) =>

@@ -387,6 +387,130 @@ describe.skipIf(!databaseUrl)('vendas da loja no banco', { timeout: 60_000 }, as
     }
   });
 
+  it('produtos com valor, adicionais pagos e combos pelo preço cobrado', async () => {
+    const shop = await createStore();
+    const category = await db.category.create({
+      data: { tenantId: shop.tenantId, storeId: shop.storeId, name: 'Lanches' },
+    });
+    const product = await db.product.create({
+      data: {
+        tenantId: shop.tenantId,
+        storeId: shop.storeId,
+        categoryId: category.id,
+        name: 'Pizza',
+        basePrice: 3000,
+      },
+    });
+    const size = await db.productOptionGroup.create({
+      data: { productId: product.id, title: 'Tamanho', kind: 'SIZE' },
+    });
+    const option = (optionName: string, optionPrice: number, groupId: string = randomUUID()) => ({
+      optionId: randomUUID(),
+      optionName,
+      optionPrice,
+      groupId,
+      groupName: 'Grupo',
+    });
+    const item = (position: number, unitPrice: number, quantity: number) => ({
+      position,
+      productId: product.id,
+      productName: 'Pizza',
+      unitPrice,
+      quantity,
+      itemTotal: unitPrice * quantity,
+    });
+    // Todo pedido nasce com o pagamento.
+    const paymentOf = (row: ReturnType<typeof orderData>) => ({
+      create: {
+        method: 'PIX' as const,
+        status: row.paymentStatus,
+        amount: row.total,
+        paidAt: row.paymentStatus === 'PAID' ? row.createdAt : null,
+        cancelledAt: row.paymentStatus === 'CANCELLED' ? row.createdAt : null,
+      },
+    });
+    // Duas pizzas grandes com bacon (30 + 10 + 5), um molho grátis, e outra só com bacon.
+    const plain = orderData(shop, 125_00, at('13:00'));
+    await db.order.create({
+      data: {
+        ...plain,
+        payment: paymentOf(plain),
+        items: {
+          create: [
+            {
+              ...item(0, 45_00, 2),
+              options: {
+                create: [option('Grande', 1000, size.id), option('Bacon', 500), option('Molho', 0)],
+              },
+            },
+            { ...item(1, 35_00, 1), options: { create: [option(' bacon ', 500)] } },
+          ],
+        },
+      },
+    });
+    // Combo de 60,00 em itens que saiu por 50,00.
+    const combo = orderData(shop, 50_00, at('14:00'), { subtotal: 60_00, discount: 10_00 });
+    await db.order.create({ data: { ...combo, payment: paymentOf(combo) } });
+    const group = await db.orderOfferGroup.create({
+      data: {
+        tenantId: shop.tenantId,
+        storeId: shop.storeId,
+        orderId: combo.id,
+        offerType: 'COMBO',
+        sourceOfferIdSnapshot: 'combo-1',
+        sourceOfferVersion: 1,
+        nameSnapshot: 'Combo Casal',
+        quantity: 1,
+        regularBaseAmount: 60_00,
+        offerBaseAmount: 50_00,
+        discountAmount: 10_00,
+      },
+    });
+    await db.orderItem.create({
+      data: {
+        ...item(0, 30_00, 2),
+        orderId: combo.id,
+        offerGroupId: group.id,
+        offerComponentPosition: 0,
+      },
+    });
+    // Cancelado não conta em nenhuma das listas.
+    const cancelled = orderData(shop, 35_00, at('15:00'), {
+      status: 'CANCELLED',
+      paymentStatus: 'CANCELLED',
+    });
+    await db.order.create({
+      data: {
+        ...cancelled,
+        payment: paymentOf(cancelled),
+        items: { create: { ...item(0, 35_00, 1), options: { create: [option('Bacon', 500)] } } },
+      },
+    });
+
+    const { products, summary } = await getPartialReports(
+      shop,
+      { preset: 'TODAY' },
+      { products: true, productDetails: true },
+      NOW,
+    );
+    expect(summary.salesCents).toBe(175_00);
+    expect(products.top).toEqual([
+      { productId: product.id, name: 'Pizza', quantity: 5, salesCents: 185_00 },
+    ]);
+    expect(products.addOns).toEqual([
+      { name: expect.stringMatching(/bacon/i), quantity: 3, salesCents: 15_00 },
+    ]);
+    expect(products.combos).toEqual([{ name: 'Combo Casal', quantity: 1, salesCents: 50_00 }]);
+
+    const answer = await createStoreToolbox({ ...shop, advanced: true }).execute({
+      id: '1',
+      name: 'vendas_produto',
+      arguments: JSON.stringify({ produto: 'Pizza', inicio: DAY, fim: DAY }),
+    });
+    // A IA responde o mesmo valor que a tela.
+    expect(JSON.stringify(answer)).toMatch(/5 vendidos em 2 pedidos, R\$.{1,8}185,00/);
+  });
+
   it('loja nova não ganha alta falsa por comparar com dias sem loja', async () => {
     const shop = await createStore();
     for (const date of ['2026-12-23', '2026-12-24', '2026-12-25']) {

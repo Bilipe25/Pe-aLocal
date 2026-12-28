@@ -112,7 +112,20 @@ export interface AdvancedReportsDTO {
       productId: string;
       name: string;
       quantity: number;
+      /** Itens vendidos com os adicionais, antes de descontos. */
+      salesCents: number;
     }>;
+    /** Vendiam no período anterior, continuam no Catálogo e agora não venderam nada. */
+    stopped: Array<{
+      productId: string;
+      name: string;
+      previousQuantity: number;
+      status: 'ON_SALE' | 'SOLD_OUT' | 'PAUSED';
+    }>;
+    /** Adicionais pagos. Tamanho e sabor não entram. */
+    addOns: Array<{ name: string; quantity: number; salesCents: number }>;
+    /** Combos pelo preço cobrado, com os adicionais. */
+    combos: Array<{ name: string; quantity: number; salesCents: number }>;
     movements: Array<{
       productId: string;
       name: string;

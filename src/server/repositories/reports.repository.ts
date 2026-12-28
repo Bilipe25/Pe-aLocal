@@ -42,6 +42,7 @@ export interface ProductTrendRow {
   name: string;
   currentQuantity: number;
   previousQuantity: number;
+  currentCents: bigint | number;
 }
 
 export async function getReportsProductTrends(
@@ -56,6 +57,7 @@ export async function getReportsProductTrends(
         items."productId" AS "productId",
         items."productName" AS "productName",
         items."quantity" AS "quantity",
+        items."itemTotal" AS "itemTotal",
         orders."createdAt" AS "createdAt",
         CASE
           WHEN orders."createdAt" >= ${current.start}
@@ -83,13 +85,76 @@ export async function getReportsProductTrends(
           ORDER BY ("period" = 'current') DESC, "createdAt" DESC
         ))[1] AS "name",
         COALESCE(SUM("quantity") FILTER (WHERE "period" = 'current'), 0)::integer AS "currentQuantity",
-        COALESCE(SUM("quantity") FILTER (WHERE "period" = 'previous'), 0)::integer AS "previousQuantity"
+        COALESCE(SUM("quantity") FILTER (WHERE "period" = 'previous'), 0)::integer AS "previousQuantity",
+        COALESCE(SUM("itemTotal") FILTER (WHERE "period" = 'current'), 0)::bigint AS "currentCents"
       FROM scoped_items
       GROUP BY "productId"
     )
-    SELECT "productId", "name", "currentQuantity", "previousQuantity"
+    SELECT "productId", "name", "currentQuantity", "previousQuantity", "currentCents"
     FROM aggregated
     ORDER BY ${ranking === 'menos' ? Prisma.sql`"currentQuantity" ASC` : ranking === 'mais' ? Prisma.sql`"currentQuantity" DESC` : Prisma.sql`GREATEST("currentQuantity","previousQuantity") DESC`}, "productId" ASC
+    LIMIT ${limit}
+  `);
+}
+
+/** Como estão no Catálogo os produtos que pararam de vender. Os arquivados não voltam. */
+export async function getCatalogStatus(
+  { tenantId, storeId }: Pick<ReportsQueryScope, 'tenantId' | 'storeId'>,
+  productIds: string[],
+) {
+  return getDb().product.findMany({
+    where: { tenantId, storeId, id: { in: productIds }, archivedAt: null },
+    select: { id: true, isAvailable: true, isSoldOut: true },
+  });
+}
+
+export interface NamedSalesRow {
+  name: string;
+  quantity: number;
+  salesCents: bigint | number;
+}
+
+/**
+ * Adicionais pagos mais vendidos. Cada produto tem a própria cópia do adicional, então a
+ * soma é pelo nome. Tamanho e sabor são o próprio produto e ficam fora.
+ */
+export async function getReportsAddOns(scope: ReportsQueryScope, limit: number) {
+  return getDb().$queryRaw<NamedSalesRow[]>(Prisma.sql`
+    SELECT
+      (ARRAY_AGG(options."optionName" ORDER BY orders."createdAt" DESC, options."id"))[1] AS "name",
+      SUM(items."quantity")::integer AS "quantity",
+      SUM(options."optionPrice"::bigint * items."quantity")::bigint AS "salesCents"
+    FROM "orders" AS orders
+    INNER JOIN "order_items" AS items ON items."orderId" = orders."id"
+    INNER JOIN "order_item_options" AS options ON options."orderItemId" = items."id"
+    LEFT JOIN "product_option_groups" AS groups ON groups."id" = options."groupId"
+    WHERE ${placedIn(scope)} AND ${IS_SALE}
+      AND options."optionPrice" > 0
+      AND COALESCE(groups."kind", 'STANDARD') = 'STANDARD'
+      AND COALESCE(groups."pricingMode", 'SUM') = 'SUM'
+    GROUP BY LOWER(BTRIM(options."optionName"))
+    ORDER BY "quantity" DESC, "salesCents" DESC, "name" ASC
+    LIMIT ${limit}
+  `);
+}
+
+/** Combos mais vendidos, pelo preço cobrado: itens e adicionais menos o desconto do combo. */
+export async function getReportsCombos(scope: ReportsQueryScope, limit: number) {
+  return getDb().$queryRaw<NamedSalesRow[]>(Prisma.sql`
+    SELECT
+      (ARRAY_AGG(combos."nameSnapshot" ORDER BY orders."createdAt" DESC, combos."id"))[1] AS "name",
+      SUM(combos."quantity")::integer AS "quantity",
+      SUM(contents."total" - combos."discountAmount")::bigint AS "salesCents"
+    FROM "orders" AS orders
+    INNER JOIN "order_offer_groups" AS combos ON combos."orderId" = orders."id"
+    CROSS JOIN LATERAL (
+      SELECT COALESCE(SUM(items."itemTotal"), 0)::bigint AS "total"
+      FROM "order_items" AS items
+      WHERE items."offerGroupId" = combos."id"
+    ) AS contents
+    WHERE ${placedIn(scope)} AND ${IS_SALE}
+    GROUP BY combos."sourceOfferIdSnapshot"
+    ORDER BY "quantity" DESC, "salesCents" DESC, "name" ASC
     LIMIT ${limit}
   `);
 }

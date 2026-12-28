@@ -314,7 +314,9 @@ function SalesCard({ data, className }: CardProps) {
 }
 
 function TopProducts({ data, className }: CardProps) {
-  const products = data.products.top;
+  const [showAll, setShowAll] = useState(false);
+  const { top } = data.products;
+  const products = showAll ? top : top.slice(0, 5);
   const most = products[0]?.quantity ?? 1;
   return (
     <section className={cn('overview-card', className)} aria-labelledby="reports-top-title">
@@ -324,7 +326,7 @@ function TopProducts({ data, className }: CardProps) {
         </h2>
       </header>
       {products.length > 0 ? (
-        <ol className="space-y-3 px-4 pb-4">
+        <ol id="reports-top-list" className="space-y-3 px-4 pb-4">
           {products.map((product) => (
             <li key={product.productId}>
               <div className="flex items-start justify-between gap-3 text-sm leading-5">
@@ -338,21 +340,44 @@ function TopProducts({ data, className }: CardProps) {
                   </span>
                 </span>
               </div>
-              <span
-                className="bg-surface-tertiary mt-1.5 block h-1.5 overflow-hidden rounded-full"
-                aria-hidden="true"
-              >
+              <div className="mt-0.5 flex items-center gap-3">
                 <span
-                  className="bg-brand-700 block h-full rounded-full"
-                  style={{ width: `${(product.quantity / most) * 100}%` }}
-                />
-              </span>
+                  className="bg-surface-tertiary block h-1.5 min-w-0 flex-1 overflow-hidden rounded-full"
+                  aria-hidden="true"
+                >
+                  <span
+                    className="bg-brand-700 block h-full rounded-full"
+                    style={{ width: `${(product.quantity / most) * 100}%` }}
+                  />
+                </span>
+                <span className="text-text-secondary min-w-20 shrink-0 text-right text-[13px] leading-[18px]">
+                  {formatCurrency(product.salesCents)}
+                </span>
+              </div>
             </li>
           ))}
         </ol>
       ) : (
         <p className="text-text-secondary px-4 pb-4 text-sm">Nenhum produto vendido no período.</p>
       )}
+      {top.length > 5 ? (
+        <button
+          type="button"
+          aria-expanded={showAll}
+          aria-controls="reports-top-list"
+          onClick={() => setShowAll((current) => !current)}
+          className={cn(
+            'border-border text-brand-700 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-b-xl border-t text-sm font-semibold',
+            FOCUS,
+          )}
+        >
+          {showAll ? 'Mostrar só 5' : `Ver os ${top.length} mais vendidos`}
+          <ChevronDown
+            className={cn('h-4 w-4 transition-transform', showAll && 'rotate-180')}
+            aria-hidden="true"
+          />
+        </button>
+      ) : null}
     </section>
   );
 }
@@ -457,8 +482,98 @@ const MOVEMENT_STYLE = {
   NEW: { icon: Plus, tone: 'text-info' },
 } as const;
 
+const STOPPED_STATUS = {
+  ON_SALE: 'Está à venda no Catálogo',
+  SOLD_OUT: 'Está esgotado no Catálogo',
+  PAUSED: 'Está pausado no Catálogo',
+} as const;
+
+function StoppedProducts({ data, className }: CardProps) {
+  const { stopped } = data.products;
+  if (stopped.length === 0) return null;
+  return (
+    <section className={cn('overview-card', className)} aria-labelledby="reports-stopped-title">
+      <header className="overview-card-heading">
+        <h2 id="reports-stopped-title" className="overview-section-title">
+          Pararam de vender
+        </h2>
+      </header>
+      <ul>
+        {stopped.map((product) => (
+          <li
+            key={product.productId}
+            className="border-border flex items-center justify-between gap-3 border-t px-4 py-2.5"
+          >
+            <div className="min-w-0">
+              <p className="text-text-primary text-sm leading-5 font-semibold break-words">
+                {product.name}
+              </p>
+              <p className="text-text-secondary text-[13px] leading-[18px]">
+                {STOPPED_STATUS[product.status]}
+              </p>
+            </div>
+            <p className="text-text-secondary shrink-0 text-right text-[13px] leading-[18px]">
+              <span className="text-error block text-sm font-bold">0 vendidos</span>
+              antes {formatInteger(product.previousQuantity)}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function ExtrasList({
+  title,
+  items,
+}: {
+  title: string;
+  items: AdvancedReportsDTO['products']['addOns'];
+}) {
+  if (items.length === 0) return null;
+  return (
+    <div className="border-border border-t px-4 py-2.5">
+      <h3 className="text-text-secondary text-[13px] leading-[18px]">{title}</h3>
+      <ul className="mt-1 space-y-2">
+        {items.map((item) => (
+          <li key={item.name} className="flex items-start justify-between gap-3 text-sm leading-5">
+            <span className="text-text-primary min-w-0 font-semibold break-words">{item.name}</span>
+            <span className="text-text-primary shrink-0 text-right font-bold">
+              {formatInteger(item.quantity)}
+              <span className="text-text-secondary font-normal">
+                {item.quantity === 1 ? ' vendido' : ' vendidos'}
+              </span>
+              <span className="text-text-secondary block text-[13px] leading-[18px] font-normal">
+                {formatCurrency(item.salesCents)}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ExtrasSection({ data, className }: CardProps) {
+  const { addOns, combos } = data.products;
+  if (addOns.length + combos.length === 0) return null;
+  return (
+    <section className={cn('overview-card', className)} aria-labelledby="reports-extras-title">
+      <header className="overview-card-heading">
+        <h2 id="reports-extras-title" className="overview-section-title">
+          Adicionais e combos
+        </h2>
+      </header>
+      <ExtrasList title="Adicionais pagos" items={addOns} />
+      <ExtrasList title="Combos" items={combos} />
+    </section>
+  );
+}
+
 function ProductMovements({ data, className }: CardProps) {
-  const { movements } = data.products;
+  // Quem parou de vender já tem o próprio cartão.
+  const stopped = new Set(data.products.stopped.map((product) => product.productId));
+  const movements = data.products.movements.filter((product) => !stopped.has(product.productId));
   if (movements.length === 0) return null;
   return (
     <section className={cn('overview-card', className)} aria-labelledby="reports-movements-title">
@@ -779,13 +894,15 @@ export function ReportsDashboard({
               <div className={COLUMN}>
                 <SalesCard data={data} className="order-1" />
                 <WhatToDo data={data} className="order-3" />
-                <ProductMovements data={data} className="order-5" />
-                <ModalitiesSection data={data} className="order-7" />
+                <StoppedProducts data={data} className="order-5" />
+                <ProductMovements data={data} className="order-6" />
+                <ModalitiesSection data={data} className="order-9" />
               </div>
               <div className={COLUMN}>
                 <TopProducts data={data} className="order-2" />
                 <SalesChart data={data} className="order-4" />
-                <TimesSection data={data} className="order-6" />
+                <ExtrasSection data={data} className="order-7" />
+                <TimesSection data={data} className="order-8" />
               </div>
             </div>
           </>
@@ -807,6 +924,11 @@ export function ReportsDashboard({
             <li>Vendas somam os pedidos feitos no período, pagos ou não.</li>
             <li>A taxa de entrega entra na conta e os descontos já saíram.</li>
             <li>Cancelados, devolvidos e Pix online não pago ficam fora.</li>
+            <li>
+              O valor de cada produto já tem os adicionais e ainda não tem descontos. O do combo é o
+              preço cobrado.
+            </li>
+            <li>Os itens de um combo também contam em Mais vendidos.</li>
             <li>A madrugada conta para a noite anterior.</li>
             <li>A comparação usa os mesmos dias da semana e para na mesma hora.</li>
             <li>

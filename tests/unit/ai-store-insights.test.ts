@@ -53,7 +53,10 @@ function report(overrides: Partial<StoreFactsReport> = {}): StoreFactsReport {
       },
     ],
     products: {
-      top: [{ productId: 'p1', name: 'X-Bacon', quantity: 12 }],
+      top: [{ productId: 'p1', name: 'X-Bacon', quantity: 12, salesCents: 0 }],
+      stopped: [],
+      addOns: [],
+      combos: [],
       movements: [
         {
           productId: 'p1',

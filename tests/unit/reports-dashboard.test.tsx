@@ -98,9 +98,12 @@ function reportData(overrides: Partial<AdvancedReportsDTO> = {}): AdvancedReport
     ],
     products: {
       top: [
-        { productId: 'product-a', name: 'X-Bacon da Casa', quantity: 74 },
-        { productId: 'product-b', name: 'Batata crocante', quantity: 58 },
+        { productId: 'product-a', name: 'X-Bacon da Casa', quantity: 74, salesCents: 221260 },
+        { productId: 'product-b', name: 'Batata crocante', quantity: 58, salesCents: 92220 },
       ],
+      stopped: [],
+      addOns: [],
+      combos: [],
       movements: [
         {
           productId: 'product-a',
@@ -225,7 +228,7 @@ describe('tela de Relatórios', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'Relatórios' })).toBeInTheDocument();
     // No celular a ordem na tela vem do `order` de cada cartão.
-    const position = (card: HTMLElement) => Number(/\border-(\d)/.exec(card.className)?.[1]);
+    const position = (card: HTMLElement) => Number(/\border-(\d+)/.exec(card.className)?.[1]);
     const cards = screen.getAllByRole('region').sort((a, b) => position(a) - position(b));
     expect(
       cards.map((card) => within(card).getByRole('heading', { level: 2 }).textContent),
@@ -245,6 +248,65 @@ describe('tela de Relatórios', () => {
     expect(sales).toHaveTextContent(/1 pedido devolvido \(R\$\s28,90\) fora das vendas/);
     expect(screen.getByText('2min 12s')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hoje' })).toHaveClass('min-h-11');
+  });
+
+  it('mostra 5 produtos com o valor e abre os 10', () => {
+    const data = reportData();
+    data.products.top = Array.from({ length: 10 }, (_, index) => ({
+      productId: `p-${index}`,
+      name: `Produto ${index + 1}`,
+      quantity: 20 - index,
+      salesCents: 100_000 - index * 1000,
+    }));
+    render(<ReportsDashboard initialData={data} />);
+    const top = within(screen.getByRole('region', { name: 'Mais vendidos' }));
+    expect(top.getAllByRole('listitem')).toHaveLength(5);
+    expect(top.getAllByRole('listitem')[0]).toHaveTextContent(
+      /Produto 1\s*20 vendidos\s*R\$\s1\.000,00/,
+    );
+
+    const toggle = top.getByRole('button', { name: 'Ver os 10 mais vendidos' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(top.getAllByRole('listitem')).toHaveLength(10);
+    fireEvent.click(top.getByRole('button', { name: 'Mostrar só 5' }));
+    expect(top.getAllByRole('listitem')).toHaveLength(5);
+  });
+
+  it('mostra quem parou de vender uma vez só, com a situação no Catálogo', () => {
+    const data = reportData();
+    data.products.stopped = [
+      { productId: 'product-c', name: 'Açaí', previousQuantity: 9, status: 'PAUSED' },
+    ];
+    data.products.movements.push({
+      productId: 'product-c',
+      name: 'Açaí',
+      currentQuantity: 0,
+      previousQuantity: 9,
+      direction: 'DOWN',
+      changePercent: -100,
+      label: '−100%',
+    });
+    render(<ReportsDashboard initialData={data} />);
+    expect(screen.getByRole('region', { name: 'Pararam de vender' })).toHaveTextContent(
+      /Açaí\s*Está pausado no Catálogo\s*0 vendidos\s*antes 9/,
+    );
+    expect(screen.getByRole('region', { name: 'Produtos que mudaram' })).not.toHaveTextContent(
+      'Açaí',
+    );
+  });
+
+  it('mostra adicionais e combos só quando existem', () => {
+    const { unmount } = render(<ReportsDashboard initialData={reportData()} />);
+    expect(screen.queryByRole('region', { name: 'Adicionais e combos' })).not.toBeInTheDocument();
+    unmount();
+
+    const data = reportData();
+    data.products.addOns = [{ name: 'Bacon extra', quantity: 1, salesCents: 500 }];
+    render(<ReportsDashboard initialData={data} />);
+    const extras = screen.getByRole('region', { name: 'Adicionais e combos' });
+    expect(extras).toHaveTextContent(/Adicionais pagos\s*Bacon extra\s*1 vendido\s*R\$\s5,00/);
+    expect(within(extras).queryByRole('heading', { name: 'Combos' })).not.toBeInTheDocument();
   });
 
   it('o gráfico escreve o valor e os pedidos de cada dia', () => {

@@ -274,22 +274,79 @@ function strongestWeekday(
   };
 }
 
-function buildProductViews(
+/** Quantos produtos entram na comparação que alimenta as dicas, a IA e os avisos. */
+const TREND_PRODUCTS = 25;
+/** Só a tela lê todos os produtos vendidos: ela mostra 10 e procura os que pararam. */
+const ALL_PRODUCTS = 1000;
+const LISTED_PRODUCTS = 10;
+const LISTED_EXTRAS = 5;
+/** Em um dia só, não vender é comum: não quer dizer que o produto parou. */
+const MINIMUM_DAYS_TO_STOP = 7;
+
+function namedSales(rows: reportsRepo.NamedSalesRow[]) {
+  return rows.map((row) => ({ ...row, salesCents: safeNumber(row.salesCents) }));
+}
+
+async function findStoppedProducts(
+  context: ReportsServiceContext,
   rows: reportsRepo.ProductTrendRow[],
+): Promise<AdvancedReportsDTO['products']['stopped']> {
+  const candidates = rows
+    .filter(
+      (row) =>
+        row.currentQuantity === 0 &&
+        row.previousQuantity >= ADVANCED_REPORT_THRESHOLDS.minimumProductReferenceQuantity,
+    )
+    .sort((left, right) => right.previousQuantity - left.previousQuantity);
+  if (candidates.length === 0) return [];
+  const catalog = new Map(
+    (
+      await reportsRepo.getCatalogStatus(
+        context,
+        candidates.map((row) => row.productId),
+      )
+    ).map((product) => [product.id, product]),
+  );
+  return candidates
+    .flatMap((row) => {
+      const product = catalog.get(row.productId);
+      if (!product) return [];
+      const status: AdvancedReportsDTO['products']['stopped'][number]['status'] =
+        !product.isAvailable ? 'PAUSED' : product.isSoldOut ? 'SOLD_OUT' : 'ON_SALE';
+      return [
+        {
+          productId: row.productId,
+          name: row.name,
+          previousQuantity: row.previousQuantity,
+          status,
+        },
+      ];
+    })
+    .slice(0, LISTED_EXTRAS);
+}
+
+function buildProductViews(
+  allRows: reportsRepo.ProductTrendRow[],
   hasBase: boolean,
-): AdvancedReportsDTO['products'] {
-  const top = rows
+  listed: number,
+): Pick<AdvancedReportsDTO['products'], 'top' | 'movements'> {
+  const top = allRows
     .filter((row) => row.currentQuantity > 0)
     .sort(
       (left, right) =>
         right.currentQuantity - left.currentQuantity ||
         left.productId.localeCompare(right.productId),
     )
-    .slice(0, 5)
-    .map((row) => ({ productId: row.productId, name: row.name, quantity: row.currentQuantity }));
+    .slice(0, listed)
+    .map((row) => ({
+      productId: row.productId,
+      name: row.name,
+      quantity: row.currentQuantity,
+      salesCents: safeNumber(row.currentCents),
+    }));
 
   // Sem período anterior, todo produto pareceria novo.
-  const movements = (hasBase ? rows : [])
+  const movements = (hasBase ? allRows.slice(0, TREND_PRODUCTS) : [])
     .flatMap<AdvancedReportsDTO['products']['movements'][number]>((row) => {
       if (
         row.previousQuantity === 0 &&
@@ -465,7 +522,7 @@ export async function getAdvancedReports(
   return unstable_cache(
     () => computeAdvancedReports(context, input, minute),
     [
-      'advanced-reports-v3',
+      'advanced-reports-v4',
       context.tenantId,
       context.storeId,
       JSON.stringify(context.schedule),
@@ -486,6 +543,8 @@ export interface ReportSections {
   series: boolean;
   products: boolean;
   rankCurrentProducts?: boolean;
+  /** Lista de 10 produtos, os que pararam, adicionais e combos: só a tela usa. */
+  productDetails: boolean;
   hours: boolean;
   operation: boolean;
   modalities: boolean;
@@ -495,6 +554,7 @@ export interface ReportSections {
 const ALL_SECTIONS: ReportSections = {
   series: true,
   products: true,
+  productDetails: true,
   hours: true,
   operation: true,
   modalities: true,
@@ -521,6 +581,7 @@ export function getPartialReports(
   const only: ReportSections = {
     series: false,
     products: false,
+    productDetails: false,
     hours: false,
     operation: false,
     modalities: false,
@@ -554,6 +615,8 @@ async function computeAdvancedReports(
     { days, current, previous, hasBase, firstOrder },
     hourSeries,
     productRows,
+    addOnRows,
+    comboRows,
     hourRows,
     currentDurations,
     previousDurations,
@@ -568,8 +631,18 @@ async function computeAdvancedReports(
       : Promise.resolve([]),
     sections.products
       ? sections.rankCurrentProducts
-        ? reportsRepo.getReportsProductTrends(currentScope, previousScope, 25, 'mais')
-        : reportsRepo.getReportsProductTrends(currentScope, previousScope)
+        ? reportsRepo.getReportsProductTrends(currentScope, previousScope, TREND_PRODUCTS, 'mais')
+        : reportsRepo.getReportsProductTrends(
+            currentScope,
+            previousScope,
+            sections.productDetails ? ALL_PRODUCTS : TREND_PRODUCTS,
+          )
+      : Promise.resolve([]),
+    sections.productDetails
+      ? reportsRepo.getReportsAddOns(currentScope, LISTED_EXTRAS)
+      : Promise.resolve([]),
+    sections.productDetails
+      ? reportsRepo.getReportsCombos(currentScope, LISTED_EXTRAS)
       : Promise.resolve([]),
     sections.hours ? reportsRepo.getReportsHourDistribution(currentScope) : Promise.resolve([]),
     sections.operation
@@ -593,7 +666,15 @@ async function computeAdvancedReports(
   const cancelledRatePercent =
     placedOrders > 0 ? roundOne((current.cancelledCount / placedOrders) * 100) : 0;
   const orderCountComparison = comparison(current.orderCount, previous.orderCount);
-  const products = buildProductViews(productRows, hasBase);
+  const products: AdvancedReportsDTO['products'] = {
+    ...buildProductViews(productRows, hasBase, sections.productDetails ? LISTED_PRODUCTS : 5),
+    stopped:
+      sections.productDetails && hasBase && period.durationDays >= MINIMUM_DAYS_TO_STOP
+        ? await findStoppedProducts(context, productRows)
+        : [],
+    addOns: namedSales(addOnRows),
+    combos: namedSales(comboRows),
+  };
   const hours = buildHourPatterns(hourRows, current.orderCount, period.durationDays);
   if (sections.hours) {
     hours.strongestWeekday = strongestWeekday(
