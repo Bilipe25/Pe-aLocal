@@ -64,3 +64,11 @@ export const EMPTY_POS_ADDRESS = {
 export type PosAddress = typeof EMPTY_POS_ADDRESS;
 export type PosModality = 'PICKUP' | 'DELIVERY' | 'DINE_IN';
 export type PosPaymentMethod = 'PIX' | 'CASH' | 'CARD_ON_DELIVERY' | 'CARD_IN_PERSON';
+
+/** Como o pedido vai ser pago, escolhido na hora de enviar. */
+export interface PosPayment {
+  method: PosPaymentMethod;
+  paidNow: boolean;
+  /** Dinheiro que o cliente entrega, em centavos. Vazio quando não há troco. */
+  changeFor?: number;
+}

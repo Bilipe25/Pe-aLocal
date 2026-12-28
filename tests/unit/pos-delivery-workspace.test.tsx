@@ -146,7 +146,7 @@ function open(
     />,
   );
 }
-const finalize = () => screen.getByRole('button', { name: 'Finalizar pedido' });
+const finalize = () => screen.getByRole('button', { name: 'Escolher pagamento' });
 const sentAddress = () => quote.mock.calls.at(-1)?.[0].deliveryAddress;
 
 beforeEach(() => {

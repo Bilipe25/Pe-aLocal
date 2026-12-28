@@ -248,12 +248,12 @@ describe('menu e teclado', () => {
     await waitFor(() => expect(order().getByText('Pedido vazio')).toBeVisible());
   });
 
-  it('F2 finaliza; Ctrl+Enter num campo ou com janela aberta não faz nada', async () => {
+  it('F2 leva ao pagamento e confirma; Ctrl+Enter num campo ou com janela aberta não faz nada', async () => {
     // O jsdom não calcula a tela: o botão conta como visível.
     vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockReturnValue(document.body);
     await open();
     fireEvent.click(card('Batata'));
-    const finalize = () => order().getByRole('button', { name: /Finaliz/ });
+    const finalize = () => order().getByRole('button', { name: /^Receber R/ });
     await waitFor(() => expect(finalize()).toBeEnabled());
     const idle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
@@ -269,6 +269,12 @@ describe('menu e teclado', () => {
     expect(mocks.create).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Fechar o menu' }));
 
+    fireEvent.keyDown(document.body, { key: 'F2' });
+    fireEvent.click(await order().findByRole('radio', { name: 'Dinheiro' }));
+    fireEvent.keyDown(document.body, { key: 'F2' });
+    await idle();
+    expect(mocks.create).not.toHaveBeenCalled();
+    fireEvent.click(order().getByRole('radio', { name: 'Certinho' }));
     fireEvent.keyDown(document.body, { key: 'F2' });
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
     vi.restoreAllMocks();

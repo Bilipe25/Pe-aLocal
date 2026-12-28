@@ -252,10 +252,11 @@ describe('entrega', () => {
     fill('Número', '10');
     fill('Referência', 'portão verde');
     expect(await order().findByText(/Com entrega de R\$\s5,00/)).toBeVisible();
-    fireEvent.click(order().getByRole('radio', { name: 'Dinheiro' }));
-    fill('Precisa de troco para quanto?', '20');
-    expect(order().getByText(/Levar de troco: R\$\s5,00/)).toBeVisible();
     await waitFor(() => expect(main()).toBeEnabled());
+    fireEvent.click(main());
+    fireEvent.click(order().getByRole('radio', { name: 'Dinheiro' }));
+    fireEvent.click(order().getByRole('radio', { name: /^R\$\s20$/ }));
+    expect(order().getByRole('status')).toHaveTextContent(/Levar de troco\s*R\$\s5,00/);
     fireEvent.click(main());
     await waitFor(() => expect(mocks.create).toHaveBeenCalled());
     expect(sent()).toMatchObject({
@@ -341,16 +342,13 @@ describe('mesa', () => {
   it('escolhe em janela, envia para a cozinha sem receber e oferece a conta', async () => {
     await open();
     add('Batata');
-    // Valor da retirada menor que o total não pode travar a mesa.
-    fill('Valor recebido (R$)', '1');
     type('Mesa');
     await screen.findByRole('dialog', { name: 'Escolha a mesa' });
     fireEvent.click(screen.getByRole('button', { name: 'Fechar a escolha de mesa' }));
     expect(main()).toHaveTextContent('Escolher a mesa');
     fireEvent.click(main());
     fireEvent.click(await screen.findByRole('button', { name: /Mesa 01/ }));
-    expect(order().queryByText('Pagamento')).toBeNull();
-    expect(order().queryByText('Pago agora')).toBeNull();
+    expect(order().queryByRole('button', { name: 'Enviar e receber depois' })).toBeNull();
     await waitFor(() => expect(main()).toBeEnabled());
     expect(main()).toHaveTextContent('Enviar para a cozinha');
     fireEvent.click(main());
@@ -390,7 +388,87 @@ describe('mesa', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Mesa 01/ }));
     await waitFor(() => expect(main()).toBeEnabled());
     fireEvent.click(main());
-    await screen.findByRole('link', { name: 'Ver na Central' });
+    await screen.findByRole('link', { name: 'Ver pedido' });
     expect(screen.queryByRole('link', { name: 'Abrir conta da mesa' })).toBeNull();
+  });
+});
+
+describe('receber na retirada', () => {
+  const card = (name: string | RegExp) => fireEvent.click(order().getByRole('radio', { name }));
+
+  it('mexer no pedido volta para ele, e a etapa não reabre sozinha', async () => {
+    await open();
+    add('Batata');
+    await waitFor(() => expect(main()).toBeEnabled());
+    fireEvent.click(main());
+    expect(order().getByRole('heading', { name: 'Receber' })).toHaveFocus();
+    card('Cartão');
+    add('Coca');
+    expect(order().queryByRole('heading', { name: 'Receber' })).toBeNull();
+    click('Remover Coca');
+    expect(order().queryByRole('heading', { name: 'Receber' })).toBeNull();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it('mostra número, tipo, valor e o troco a devolver', async () => {
+    await open();
+    add('Batata');
+    await waitFor(() => expect(main()).toBeEnabled());
+    fireEvent.click(main());
+    card('Dinheiro');
+    card(/^R\$\s50$/);
+    fireEvent.click(main());
+    expect(await screen.findByRole('heading', { name: 'Pedido #1 enviado' })).toBeVisible();
+    expect(screen.getByText(/^Retirada · R\$\s10,00 em dinheiro$/)).toBeVisible();
+    expect(screen.getByText('Devolva de troco')).toHaveTextContent(/R\$\s40,00/);
+    expect(sent()).toMatchObject({ paymentMethod: 'CASH', paidNow: true, changeFor: 5000 });
+    fireEvent.click(screen.getByRole('button', { name: /Novo pedido/ }));
+    add('Coca');
+    await waitFor(() => expect(main()).toBeEnabled());
+    fireEvent.click(main());
+    expect(order().getByRole('radio', { name: 'Dinheiro' })).not.toBeChecked();
+  });
+
+  it('enviar e receber depois não conta como recebido', async () => {
+    await open();
+    add('Batata');
+    await waitFor(() => expect(main()).toBeEnabled());
+    click('Enviar e receber depois');
+    card('Cartão');
+    fireEvent.click(main());
+    expect(await screen.findByText(/R\$\s10,00 a receber no cartão$/)).toBeVisible();
+    expect(sent()).toMatchObject({ paymentMethod: 'CARD_IN_PERSON', paidNow: false });
+  });
+
+  it('quem não recebe pagamentos só envia para receber depois', async () => {
+    await open({ capabilities: { ...base.capabilities, canConfirmPayment: false } });
+    add('Batata');
+    await waitFor(() => expect(main()).toBeEnabled());
+    expect(main()).toHaveTextContent('Enviar e receber depois');
+    fireEvent.click(main());
+    card('Dinheiro');
+    fireEvent.click(main());
+    await waitFor(() => expect(mocks.create).toHaveBeenCalled());
+    expect(sent()).toMatchObject({ paymentMethod: 'CASH', paidNow: false });
+  });
+
+  it('entrega em dinheiro diz quanto levar de troco', async () => {
+    mocks.lookup.mockResolvedValue({ success: true, data: [customer()] });
+    await open();
+    add('Batata');
+    type('Entrega');
+    phone();
+    await waitFor(() => expect(main()).toBeEnabled());
+    expect(main()).toHaveTextContent('Escolher pagamento');
+    fireEvent.click(main());
+    card('Dinheiro');
+    card(/^R\$\s20$/);
+    fireEvent.click(main());
+    expect(await screen.findByText('Levar de troco')).toHaveTextContent(/R\$\s5,00/);
+    expect(screen.getByText(/a receber em dinheiro na entrega$/)).toBeVisible();
+    // Só um atalho: nada é enviado ao cliente sem a pessoa tocar.
+    expect(
+      screen.getByRole('link', { name: 'Enviar acompanhamento por WhatsApp' }),
+    ).toHaveAttribute('target', '_blank');
   });
 });

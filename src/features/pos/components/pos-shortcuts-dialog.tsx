@@ -7,16 +7,16 @@ import { Button } from '@/components/ui/button';
 
 const POS_SHORTCUTS: Array<[string, string]> = [
   ['/', 'Ir para a busca de produtos'],
-  ['Enter', 'Na busca: lança o primeiro produto encontrado'],
+  ['Enter', 'Na busca: lança o primeiro produto. No pagamento: confirma'],
   ['↑ ↓ ← →', 'Andar entre os produtos'],
-  ['Esc', 'Limpar a busca ou fechar a janela'],
-  ['F2', 'Finalizar o pedido'],
-  ['Ctrl+Enter', 'Finalizar o pedido'],
+  ['Esc', 'Limpar a busca, voltar ou fechar a janela'],
+  ['F2', 'Ir para o pagamento ou confirmar'],
+  ['Ctrl+Enter', 'O mesmo que F2'],
   ['Alt+1', 'Retirada'],
   ['Alt+2', 'Entrega'],
   ['Alt+3', 'Mesa'],
   ['Alt+H', 'Guardar o pedido para depois'],
-  ['N', 'Na tela de pedido criado: começar outro'],
+  ['N', 'Na tela de pedido enviado: começar outro'],
   ['?', 'Mostrar estes atalhos'],
 ];
 

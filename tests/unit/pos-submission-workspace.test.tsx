@@ -102,7 +102,16 @@ const stored = (prefix: string) =>
   Object.keys(window.localStorage).filter((key) => key.startsWith(prefix));
 const pending = () => stored(PENDING).map((key) => JSON.parse(window.localStorage.getItem(key)!));
 const main = () => document.querySelector('main')!;
-const finalize = () => screen.getByRole('button', { name: 'Finalizar pedido' });
+const RECEIVE = /^Receber R\$/;
+const finalize = () => screen.getByRole('button', { name: RECEIVE });
+const received = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Recebi R\$/ });
+/** Do pedido até o último botão: dinheiro certinho. */
+function pay() {
+  fireEvent.click(finalize());
+  fireEvent.click(screen.getByRole('radio', { name: 'Dinheiro' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Certinho' }));
+  fireEvent.click(received());
+}
 const checking = () => screen.findByText('Conferindo se o pedido foi enviado');
 const checkNow = () => fireEvent.click(screen.getByRole('button', { name: 'Conferir agora' }));
 const keys = () => mocks.create.mock.calls.map(([input]) => input.idempotencyKey);
@@ -199,7 +208,10 @@ describe('envio sem resposta', () => {
       return new Promise((resolve) => (reply = resolve));
     });
     await readyToFinalize();
-    const button = finalize();
+    fireEvent.click(finalize());
+    fireEvent.click(screen.getByRole('radio', { name: 'Dinheiro' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Certinho' }));
+    const button = received();
     fireEvent.click(button);
     fireEvent.click(button);
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
@@ -220,7 +232,7 @@ describe('envio sem resposta', () => {
     mocks.create.mockRejectedValue(new TypeError('Failed to fetch'));
     lookup.mockImplementation(async () => found());
     await readyToFinalize();
-    fireEvent.click(finalize());
+    pay();
     expect(await screen.findByText('#12')).toBeVisible();
     expect(mocks.create).toHaveBeenCalledTimes(1);
     expect(stored('pedidolocal:pos:v2:')).toEqual([]);
@@ -229,7 +241,7 @@ describe('envio sem resposta', () => {
   it('queda antes de o servidor gravar: reenvia com a mesma chave e o mesmo conteúdo', async () => {
     mocks.create.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     await readyToFinalize();
-    fireEvent.click(finalize());
+    pay();
     await checking();
     expect(await screen.findByText('#12', {}, { timeout: 3_000 })).toBeVisible();
     expect(mocks.create).toHaveBeenCalledTimes(2);
@@ -240,7 +252,7 @@ describe('envio sem resposta', () => {
     mocks.create.mockRejectedValue(new TypeError('Failed to fetch'));
     lookup.mockImplementation(offline);
     await readyToFinalize();
-    fireEvent.click(finalize());
+    pay();
     await checking();
     expect(main().hasAttribute('inert')).toBe(true);
     fireEvent.keyDown(window, { key: 'F2' });
@@ -256,7 +268,7 @@ describe('envio sem resposta', () => {
   it('página recarregada durante o envio: confere o mesmo envio antes de tudo', async () => {
     mocks.create.mockReturnValue(new Promise(() => undefined));
     await readyToFinalize();
-    fireEvent.click(finalize());
+    pay();
     await waitFor(() => expect(pending()).toHaveLength(1));
     const [{ key }] = pending();
     cleanup();
@@ -270,7 +282,7 @@ describe('envio sem resposta', () => {
   it('aba fechada durante o envio: a próxima aba confere e não oferece o pedido de novo', async () => {
     mocks.create.mockReturnValue(new Promise(() => undefined));
     await readyToFinalize();
-    fireEvent.click(finalize());
+    pay();
     await waitFor(() => expect(pending()).toHaveLength(1));
     closeTab();
     lookup.mockImplementation(async () => found());
@@ -286,13 +298,13 @@ describe('envio sem resposta', () => {
       error: { code: 'CART_INVALID', message: 'O preço mudou. Confira o total.' },
     });
     await readyToFinalize();
-    fireEvent.click(finalize());
+    pay();
     expect(await screen.findByText('O preço mudou. Confira o total.')).toBeVisible();
     expect(main().hasAttribute('inert')).toBe(false);
     expect(pending()).toEqual([]);
     add('Coca');
     await waitFor(() => expect(finalize()).toBeEnabled());
-    fireEvent.click(finalize());
+    pay();
     expect(await screen.findByText('#12')).toBeVisible();
     expect(new Set(keys()).size).toBe(2);
     expect(mocks.create.mock.calls[1]![0].items).toHaveLength(2);
@@ -305,14 +317,14 @@ describe('envio sem resposta', () => {
     });
     lookup.mockImplementation(async () => found());
     await readyToFinalize();
-    fireEvent.click(finalize());
+    pay();
     expect(await screen.findByText('#12')).toBeVisible();
   });
 
   it('envio antigo que não chegou: devolve o pedido para conferir, sem enviar sozinho', async () => {
     mocks.create.mockReturnValue(new Promise(() => undefined));
     await readyToFinalize();
-    fireEvent.click(finalize());
+    pay();
     await waitFor(() => expect(pending()).toHaveLength(1));
     cleanup();
     const [key] = stored(PENDING);
@@ -329,7 +341,7 @@ describe('envio sem resposta', () => {
     mocks.create.mockRejectedValue(new TypeError('Failed to fetch'));
     lookup.mockImplementation(async () => answer({ userId: 'bia', order: null }));
     await readyToFinalize();
-    fireEvent.click(finalize());
+    pay();
     await checking();
     expect(await screen.findByText(/Entre de novo com a mesma conta/)).toBeVisible();
     expect(mocks.create).toHaveBeenCalledTimes(1);
@@ -366,7 +378,7 @@ describe('pedido guardado no aparelho', () => {
     await open(data);
     await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(screen.queryByText('Continuar o pedido que ficou aberto?')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Finalizar pedido' })).toBeNull();
+    expect(screen.queryByRole('button', { name: RECEIVE })).toBeNull();
   });
 
   it('vence em 12 horas', async () => {
@@ -381,7 +393,7 @@ describe('pedido guardado no aparelho', () => {
       JSON.stringify({ ...copy, savedAt: Date.now() - 12 * 60 * 60_000 - 1 }),
     );
     await open();
-    expect(screen.queryByRole('button', { name: 'Finalizar pedido' })).toBeNull();
+    expect(screen.queryByRole('button', { name: RECEIVE })).toBeNull();
     expect(stored(CART)).toEqual([]);
   });
 
@@ -436,7 +448,7 @@ describe('sair da conta', () => {
     openCustomer();
     fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Carla Souza' } });
     await waitFor(() => expect(finalize()).toBeEnabled());
-    fireEvent.click(finalize());
+    pay();
     await checking();
     vi.resetModules();
     const { clearPosDevice } = await import('@/features/pos/pos-device-store');
@@ -520,24 +532,44 @@ describe('Retomar e Repetir com um pedido aberto', () => {
 });
 
 describe('forma de pagamento desligada durante a venda', () => {
-  it.each([
-    ['marcada pela tela', false],
-    ['escolhida pela pessoa', true],
-  ])('%s: desmarca, avisa e não troca sozinha, nem depois de recarregar', async (_name, chosen) => {
+  it('desmarca, avisa e não troca sozinha', async () => {
     const view = await open();
     add();
-    if (chosen) fireEvent.click(screen.getByRole('radio', { name: 'Dinheiro' }));
     await waitFor(() => expect(finalize()).toBeEnabled());
-    const settings = { ...initialData.settings, acceptsCash: false };
-    view.rerender(element({ settings }));
+    fireEvent.click(finalize());
+    fireEvent.click(screen.getByRole('radio', { name: 'Dinheiro' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Certinho' }));
+    expect(received()).toBeEnabled();
+    view.rerender(element({ settings: { ...initialData.settings, acceptsCash: false } }));
     expect(await screen.findByText(/Dinheiro não está disponível/)).toBeVisible();
+    expect(screen.queryByRole('radio', { name: 'Dinheiro' })).toBeNull();
     expect(screen.getByRole('radio', { name: 'Pix' })).not.toBeChecked();
-    expect(finalize()).toBeDisabled();
-    cleanup();
-    await open({ settings });
-    expect(await screen.findByText(/Dinheiro não está disponível/)).toBeVisible();
-    expect(screen.getByRole('radio', { name: 'Pix' })).not.toBeChecked();
+    expect(received()).toBeDisabled();
     fireEvent.click(screen.getByRole('radio', { name: 'Pix' }));
+    expect(received()).toBeEnabled();
+    expect(screen.queryByText(/não está disponível/)).toBeNull();
+  });
+
+  it('recusada pelo servidor: continua na etapa, com o motivo', async () => {
+    mocks.create.mockResolvedValueOnce({
+      success: false,
+      error: { code: 'X', message: 'A loja não aceita mais dinheiro.' },
+    });
+    await readyToFinalize();
+    pay();
+    expect(await screen.findByText('A loja não aceita mais dinheiro.')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Receber' })).toBeVisible();
+  });
+
+  it('recarregar volta ao pedido, sem forma marcada', async () => {
+    await readyToFinalize();
+    fireEvent.click(finalize());
+    fireEvent.click(screen.getByRole('radio', { name: 'Pix' }));
+    cleanup();
+    await open();
     await waitFor(() => expect(finalize()).toBeEnabled());
+    fireEvent.click(finalize());
+    expect(screen.getByRole('radio', { name: 'Pix' })).not.toBeChecked();
+    expect(received()).toBeDisabled();
   });
 });
