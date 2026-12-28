@@ -46,6 +46,43 @@ describe('contrato do PDV', () => {
     );
   });
 
+  describe('CEP da entrega', () => {
+    const delivery = (postalCode?: unknown) => ({
+      modality: 'DELIVERY',
+      items: [item],
+      customerName: 'Ana Ribeiro',
+      customerPhone: '(79) 98888-0001',
+      deliveryAddress: {
+        postalCode,
+        street: 'Rua A',
+        number: '10',
+        neighborhood: 'Centro',
+        city: 'Aracaju',
+        state: 'SE',
+      },
+      notes: '',
+    });
+
+    it.each([undefined, null, '', '   '])(
+      'aceita CEP em branco (%j) como não informado',
+      (value) => {
+        const result = posQuoteSchema.safeParse(delivery(value));
+        expect(result.success).toBe(true);
+        expect(result.data?.deliveryAddress?.postalCode).toBeUndefined();
+      },
+    );
+
+    it('guarda só os números do CEP preenchido', () => {
+      expect(posQuoteSchema.parse(delivery('49000-000')).deliveryAddress?.postalCode).toBe(
+        '49000000',
+      );
+    });
+
+    it.each(['4900', 'abc', 49000000])('recusa CEP incompleto ou ilegível (%j)', (value) => {
+      expect(posQuoteSchema.safeParse(delivery(value)).success).toBe(false);
+    });
+  });
+
   it('impede cartão na entrega fora de Delivery e cartão presencial em Delivery', () => {
     const common = {
       items: [item],
