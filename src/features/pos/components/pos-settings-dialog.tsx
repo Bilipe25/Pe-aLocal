@@ -158,7 +158,12 @@ export function PosSettingsDialog({
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
-              <Button variant="ghost" size="icon" aria-label="Fechar configurações do PDV">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-11 shrink-0"
+                aria-label="Fechar configurações do PDV"
+              >
                 <X />
               </Button>
             </Dialog.Close>

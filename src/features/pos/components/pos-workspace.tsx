@@ -2,36 +2,29 @@
 
 import {
   AlertCircle,
+  ArrowRight,
   BadgePercent,
   Check,
   ChevronRight,
+  Copy,
+  History,
+  Layers,
   Loader2,
   Maximize2,
+  Minimize2,
   Minus,
   PackageOpen,
   Plus,
-  Search,
-  Settings2,
-  Star,
   ShoppingBag,
   Trash2,
   Truck,
-  UserRoundSearch,
   Utensils,
-  X,
   WifiOff,
-  Eraser,
-  Copy,
-  History,
-  Wallet,
-  ListOrdered,
-  ReceiptText,
-  PauseCircle,
-  Keyboard,
+  X,
 } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 
 import { selectedOptionIdsCharge } from '@/domain/catalog/option-pricing';
@@ -43,7 +36,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { NotificationBell } from '@/features/notifications/components/notification-bell';
+import { usePosChrome } from '@/components/dashboard/pos-chrome';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useOrderRealtime } from '@/hooks/use-order-realtime';
 import { formatPhoneInput, normalizePhone, validateBrazilianPhone } from '@/lib/brazil';
 import { buildStaticPixPayload } from '@/lib/pix/br-code';
@@ -82,6 +76,8 @@ import { DISCOUNT_REASON_LABEL, PosSettingsDialog } from './pos-settings-dialog'
 import { PosShortcutsDialog } from './pos-shortcuts-dialog';
 import { OfferDialog } from './offer-dialog';
 import { PosSuccess, type PosSentOrder } from './pos-success';
+import { PosMenu } from './pos-menu';
+import { PosProductPicker } from './pos-product-picker';
 import { PosChoiceDialog } from './pos-choice-dialog';
 import { PosSubmissionStatus } from './pos-submission-status';
 import { ProductDialog } from './product-dialog';
@@ -196,14 +192,6 @@ function stripCartMetadata(lines: CartLine[]): PosQuoteInput['items'] {
   });
 }
 
-function normalizeSearch(value: string) {
-  return value
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLocaleLowerCase('pt-BR')
-    .trim();
-}
-
 const parseCurrencyToCents = parsePosMoneyToCents;
 
 const formatClock = (at: number) =>
@@ -241,8 +229,6 @@ export function PosWorkspace({
   const [modality, setModality] = useState<'PICKUP' | 'DELIVERY' | 'DINE_IN'>(
     presetTableId ? 'DINE_IN' : firstModality,
   );
-  const [search, setSearch] = useState('');
-  const [categoryId, setCategoryId] = useState<string | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [productDialog, setProductDialog] = useState<Product | null>(null);
   const [editingLine, setEditingLine] = useState<CartLine | null>(null);
@@ -250,7 +236,6 @@ export function PosWorkspace({
   const [pixCopied, setPixCopied] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const productGridRef = useRef<HTMLDivElement>(null);
   const cartHeadingRef = useRef<HTMLHeadingElement>(null);
   const cartUnits = cart.reduce((sum, line) => sum + line.quantity, 0);
   const [offerDialog, setOfferDialog] = useState<Offer | null>(null);
@@ -302,7 +287,7 @@ export function PosWorkspace({
   const [recentsOpen, setRecentsOpen] = useState(false);
   const [operationState, setOperationState] = useState<'idle' | 'loading'>('idle');
   const [operationError, setOperationError] = useState<string | null>(null);
-  const [focusMode, setFocusMode] = useState(false);
+  const chrome = usePosChrome();
   const [selectedTerminalId, setSelectedTerminalId] = useState('');
   const [operations, setOperations] = useState(initialData.operations);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -393,15 +378,6 @@ export function PosWorkspace({
     }, 0);
     return () => window.clearTimeout(timeout);
   }, [operations.terminals]);
-
-  const filteredProducts = useMemo(() => {
-    const query = normalizeSearch(search);
-    return initialData.products.filter(
-      (product) =>
-        (!categoryId || product.categoryId === categoryId) &&
-        (!query || normalizeSearch(product.name).includes(query)),
-    );
-  }, [categoryId, initialData.products, search]);
 
   const availablePaymentMethods = useMemo(() => {
     const settings = initialData.settings;
@@ -1050,40 +1026,48 @@ export function PosWorkspace({
     if (warnings.length > 0) setOperationError([...new Set(warnings)].join(' '));
   }
 
+  function chooseModality(value: typeof modality) {
+    if (!modalityEnabled(value)) return;
+    setModality(value);
+    setPaidNow(null);
+  }
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (locked || leftover || replacing) return;
+      if (locked || success) return;
+      // Com uma janela aberta, o teclado é dela: nada acontece no pedido por trás.
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       const target = event.target as HTMLElement | null;
-      const editing = target?.matches('input, textarea, select, [contenteditable="true"]') ?? false;
-      if (event.key === '/' && !editing) {
+      const editing =
+        target?.matches(
+          'input:not([type="radio"]):not([type="checkbox"]), textarea, select, [contenteditable="true"]',
+        ) ?? false;
+      if (event.key === 'F2' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
         event.preventDefault();
-        searchRef.current?.focus();
-      } else if (event.altKey && !editing && event.key === '1') {
-        event.preventDefault();
-        setModality('PICKUP');
-      } else if (event.altKey && !editing && event.key === '2') {
-        event.preventDefault();
-        setModality('DELIVERY');
-      } else if (event.altKey && !editing && event.key === '3') {
-        event.preventDefault();
-        setModality('DINE_IN');
-      } else if (event.altKey && !editing && event.key.toLocaleLowerCase() === 'h') {
-        event.preventDefault();
-        void holdOrder();
-      } else if (
-        event.key === 'F2' ||
-        (event.key === 'Enter' && (event.ctrlKey || event.metaKey))
-      ) {
-        // Finalizar pelo teclado, com as mesmas travas do botão.
-        event.preventDefault();
-        const button = document.querySelector<HTMLButtonElement>('[data-pos-finalize]');
-        if (!button) return;
-        if (button.offsetParent === null) setCartOpen(true);
-        else if (!button.disabled) button.click();
-      } else if (event.key === '?' && !editing) {
-        event.preventDefault();
-        setHelpOpen(true);
+        // Enter dentro de um campo é do campo; ali, só o F2 finaliza.
+        if (editing && event.key !== 'F2') return;
+        // Sair do campo aplica o que ele guarda (o cupom, por exemplo) antes de conferir o botão.
+        if (editing) target?.blur();
+        window.setTimeout(() => {
+          const button = document.querySelector<HTMLButtonElement>('[data-pos-finalize]');
+          if (!button) return;
+          if (button.offsetParent === null) setCartOpen(true);
+          else if (!button.disabled) button.click();
+        }, 0);
+        return;
       }
+      if (editing) return;
+      const action = event.altKey
+        ? {
+            '1': () => chooseModality('PICKUP'),
+            '2': () => chooseModality('DELIVERY'),
+            '3': () => chooseModality('DINE_IN'),
+            h: () => void holdOrder(),
+          }[event.key.toLocaleLowerCase()]
+        : { '/': () => searchRef.current?.focus(), '?': () => setHelpOpen(true) }[event.key];
+      if (!action) return;
+      event.preventDefault();
+      action();
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -1544,155 +1528,171 @@ export function PosWorkspace({
     initialData.capabilities.canConfirmPayment &&
     (modality !== 'DELIVERY' || activePaymentMethod === 'PIX');
 
+  const headerActions = (
+    <div className="hidden items-center gap-2 md:flex" inert={locked}>
+      <Button variant="outline" className="min-h-11" onClick={() => setDraftsOpen(true)}>
+        <Layers aria-hidden="true" /> Guardados
+        {drafts.length > 0 ? (
+          <span className="bg-garrafa-900 grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold text-white tabular-nums">
+            {drafts.length}
+          </span>
+        ) : null}
+      </Button>
+      {initialData.capabilities.canViewRecentOrders ? (
+        <Button
+          variant="outline"
+          className="hidden min-h-11 lg:inline-flex"
+          onClick={() => setRecentsOpen(true)}
+        >
+          <History aria-hidden="true" /> Últimos
+        </Button>
+      ) : null}
+    </div>
+  );
+  const headerTools = (
+    <div className="flex items-center" inert={locked}>
+      {chrome ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="hidden size-11 xl:inline-flex"
+          aria-label={chrome.fullScreen ? 'Sair da tela cheia' : 'Tela cheia'}
+          onClick={() => chrome.setFullScreen(!chrome.fullScreen)}
+        >
+          {chrome.fullScreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+        </Button>
+      ) : null}
+      <PosMenu
+        capabilities={initialData.capabilities}
+        canHold={cart.length > 0 && operationState !== 'loading'}
+        canClear={cart.length > 0 || Boolean(customerName.trim() || customerPhone.trim())}
+        draftCount={drafts.length}
+        openTableCount={initialData.tables.filter((table) => table.session).length}
+        terminals={operations.terminals.filter((terminal) => terminal.isActive)}
+        terminalId={selectedTerminalId}
+        onTerminalChange={(id) => {
+          setSelectedTerminalId(id);
+          rememberPrintSetting('pedidolocal:pos-terminal', id);
+        }}
+        onHold={() => void holdOrder()}
+        onOpenDrafts={() => setDraftsOpen(true)}
+        onOpenRecents={() => setRecentsOpen(true)}
+        onOpenCash={() => setCashOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenShortcuts={() => setHelpOpen(true)}
+        onClear={() => setConfirmClear(true)}
+      />
+    </div>
+  );
+
   return (
     <main
-      data-focus-mode={focusMode || undefined}
       inert={locked}
-      className={cn(
-        'pos-workspace bg-papel min-h-[calc(100dvh-4rem)] pb-28 lg:pb-0',
-        focusMode && 'fixed inset-0 z-40 min-h-dvh overflow-y-auto',
-      )}
+      className="pos-workspace bg-papel min-h-[calc(100dvh-3.5rem)] pb-28 md:grid md:grid-cols-[minmax(0,1fr)_21rem] md:pb-0 xl:min-h-[calc(100dvh-4rem)] xl:grid-cols-[minmax(0,1fr)_25rem]"
     >
-      <div className="border-border bg-surface sticky top-0 z-20 border-b px-4 py-3 sm:px-6">
-        <div className="mx-auto flex max-w-[96rem] flex-wrap items-center justify-between gap-x-4 gap-y-3">
-          <div>
-            <h1 className="font-display text-text-primary sm:text-title text-[1.75rem] leading-[1.1] font-semibold tracking-[-0.01em]">
-              Novo pedido
-            </h1>
-            <p className="text-text-secondary text-sm">{initialData.store.name} · PDV</p>
+      {/* Os botões ficam no topo do painel, que é um só em todas as telas. */}
+      {chrome ? (
+        <>
+          {chrome.actions ? createPortal(headerActions, chrome.actions) : null}
+          {chrome.tools ? createPortal(headerTools, chrome.tools) : null}
+        </>
+      ) : (
+        <div className="flex justify-end gap-2 md:col-span-2">
+          {headerActions}
+          {headerTools}
+        </div>
+      )}
+
+      <section className="min-w-0 px-4 pb-6 xl:px-6" aria-label="Produtos">
+        {initialData.availability.blocksPos ? (
+          <div className="bg-error-light text-error mt-3 flex items-start gap-2 rounded-xl px-4 py-3 text-sm font-semibold">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            {initialData.availability.reason}
           </div>
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-            {operations.terminals.some((terminal) => terminal.isActive) ? (
-              <label className="sr-only" htmlFor="pos-terminal">
-                Balcão
-              </label>
-            ) : null}
-            {operations.terminals.some((terminal) => terminal.isActive) ? (
-              <select
-                id="pos-terminal"
-                className="border-border bg-surface focus-visible:ring-brand-500 h-11 max-w-44 rounded-lg border px-3 text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none"
-                value={selectedTerminalId}
-                onChange={(event) => {
-                  setSelectedTerminalId(event.target.value);
-                  window.localStorage.setItem('pedidolocal:pos-terminal', event.target.value);
-                }}
-              >
-                {operations.terminals
-                  .filter((terminal) => terminal.isActive)
-                  .map((terminal) => (
-                    <option key={terminal.id} value={terminal.id}>
-                      {terminal.name}
-                    </option>
-                  ))}
-              </select>
-            ) : null}
-            {initialData.capabilities.canUseDiningRoom ? (
-              <Button asChild variant="outline">
-                <Link href="/dashboard/dining-room?filtro=contas">
-                  <ReceiptText aria-hidden="true" /> Contas das mesas
-                </Link>
-              </Button>
-            ) : null}
-            {initialData.capabilities.canRegisterCashMovement ? (
-              <Button variant="outline" onClick={() => setCashOpen(true)}>
-                <Wallet aria-hidden="true" /> Tirar ou colocar dinheiro
-              </Button>
-            ) : null}
-            <Button variant="outline" onClick={() => setDraftsOpen(true)}>
-              <ListOrdered aria-hidden="true" /> Pedidos guardados{' '}
-              {drafts.length > 0 ? `(${drafts.length})` : ''}
-            </Button>
-            <Button variant="outline" onClick={() => setRecentsOpen(true)}>
-              <History aria-hidden="true" /> Últimos pedidos
-            </Button>
-            <Button
-              variant="outline"
-              disabled={cart.length === 0 || operationState === 'loading'}
-              onClick={() => void holdOrder()}
-              title="Guardar este pedido para continuar depois (Alt+H)"
+        ) : !initialData.availability.state.startsWith('OPEN') ? (
+          <div className="bg-warning-light text-warning mt-3 flex items-start gap-2 rounded-xl px-4 py-3 text-sm font-semibold">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            Loja fechada para o público. O PDV continua disponível para a equipe.
+          </div>
+        ) : null}
+        <PosProductPicker
+          data={initialData}
+          shortcuts={operations.shortcuts}
+          cart={cart}
+          searchRef={searchRef}
+          onAddProduct={addProduct}
+          onOpenOffer={setOfferDialog}
+          notice={
+            <>
+              {!online ? (
+                <div
+                  role="alert"
+                  className="bg-error-light text-error mb-3 flex items-start gap-2 rounded-xl px-4 py-3 text-sm font-semibold"
+                >
+                  <WifiOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  Sem internet. O pedido montado continua aqui; finalize quando a conexão voltar.
+                </div>
+              ) : null}
+              {operationError ? (
+                <div
+                  role="status"
+                  className="bg-warning-light text-warning mb-3 flex items-start justify-between gap-3 rounded-xl px-4 py-3 text-sm font-semibold"
+                >
+                  <span>{operationError}</span>
+                  <button
+                    type="button"
+                    aria-label="Fechar aviso"
+                    className="-my-2.5 -mr-3 grid size-11 shrink-0 place-items-center rounded-lg"
+                    onClick={() => setOperationError(null)}
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : null}
+              {tableId && modality === 'DINE_IN' ? (
+                <p className="text-text-primary mb-2 text-sm font-semibold md:hidden">
+                  Pedido para {initialData.tables.find((table) => table.id === tableId)?.label}
+                </p>
+              ) : null}
+            </>
+          }
+        />
+      </section>
+
+      <aside
+        id="pos-order-panel"
+        aria-label="Pedido atual"
+        className={cn(
+          'bg-surface border-border md:sticky md:inset-auto md:top-14 md:z-auto md:flex md:h-[calc(100dvh-3.5rem)] md:flex-col md:border-l xl:top-16 xl:h-[calc(100dvh-4rem)]',
+          // No celular o pedido abre numa gaveta por cima dos produtos.
+          cartOpen ? 'fixed inset-0 z-40 flex h-dvh flex-col' : 'hidden',
+        )}
+      >
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 xl:p-5">
+          <div className="flex min-h-11 items-center justify-between gap-2">
+            <h2
+              className="flex items-center gap-2 text-lg font-bold focus:outline-none"
+              ref={cartHeadingRef}
+              tabIndex={-1}
             >
-              {operationState === 'loading' ? (
-                <Loader2 className="animate-spin" />
-              ) : (
-                <PauseCircle aria-hidden="true" />
-              )}
-              Guardar pedido
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Atalhos de teclado"
-              title="Atalhos de teclado (?)"
-              onClick={() => setHelpOpen(true)}
-            >
-              <Keyboard aria-hidden="true" />
-            </Button>
-            {/* A tela cheia cobre o topo do painel, então o sininho vem junto. */}
-            {focusMode ? <NotificationBell /> : null}
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={focusMode ? 'Sair da tela cheia' : 'Tela cheia'}
-              onClick={() => setFocusMode((value) => !value)}
-            >
-              {focusMode ? <X /> : <Maximize2 />}
-            </Button>
-            {initialData.capabilities.canManagePosShortcuts ||
-            initialData.capabilities.canManagePosTerminals ? (
+              <ShoppingBag className="h-5 w-5" aria-hidden="true" /> Pedido
+            </h2>
+            <div className="flex items-center gap-1">
+              <span className="text-text-secondary text-sm">
+                {countLabel(cartUnits, 'item', 'itens')}
+              </span>
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Configurar o PDV"
-                onClick={() => setSettingsOpen(true)}
+                className="size-11 md:hidden"
+                aria-label="Fechar pedido e voltar aos produtos"
+                onClick={() => setCartOpen(false)}
               >
-                <Settings2 />
+                <X aria-hidden="true" />
               </Button>
-            ) : null}
+            </div>
           </div>
-        </div>
-      </div>
-
-      {!online ? (
-        <div
-          role="alert"
-          className="bg-error-light text-error mx-auto mt-3 flex max-w-[96rem] items-start gap-2 rounded-xl px-4 py-3 text-sm font-semibold"
-        >
-          <WifiOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          Sem internet. O pedido montado continua aqui; finalize quando a conexão voltar.
-        </div>
-      ) : null}
-
-      {operationError ? (
-        <div
-          role="status"
-          className="bg-warning-light text-warning mx-auto mt-3 flex max-w-[96rem] items-start justify-between gap-3 rounded-xl px-4 py-3 text-sm font-semibold"
-        >
-          <span>{operationError}</span>
-          <button type="button" aria-label="Fechar aviso" onClick={() => setOperationError(null)}>
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      ) : null}
-
-      {initialData.availability.blocksPos ? (
-        <div className="bg-error-light text-error mx-auto mt-4 flex max-w-[96rem] items-start gap-2 rounded-xl px-4 py-3 text-sm font-semibold">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          {initialData.availability.reason}
-        </div>
-      ) : !initialData.availability.state.startsWith('OPEN') ? (
-        <div className="bg-warning-light text-warning mx-auto mt-4 flex max-w-[96rem] items-start gap-2 rounded-xl px-4 py-3 text-sm font-semibold">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          Loja fechada para o público. O PDV continua disponível para a equipe.
-        </div>
-      ) : null}
-
-      <div className="mx-auto grid max-w-[96rem] lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_25rem]">
-        <section className="lg:border-border min-w-0 p-4 sm:p-6 lg:border-r">
-          <div
-            className="grid grid-cols-3 gap-2"
-            role="radiogroup"
-            aria-label="Modalidade do pedido"
-          >
+          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Tipo do pedido">
             {[
               { value: 'PICKUP' as const, label: 'Retirada', icon: PackageOpen },
               { value: 'DELIVERY' as const, label: 'Entrega', icon: Truck },
@@ -1704,13 +1704,10 @@ export function PosWorkspace({
                 role="radio"
                 aria-checked={modality === item.value}
                 disabled={!modalityEnabled(item.value)}
-                onClick={() => {
-                  setModality(item.value);
-                  setPaidNow(null);
-                }}
+                onClick={() => chooseModality(item.value)}
                 className={cn(
-                  'border-border bg-surface focus-visible:ring-brand-500 flex min-h-14 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45',
-                  modality === item.value && 'border-brand-500 bg-brand-50 text-brand-700',
+                  'border-border-strong bg-surface text-text-primary focus-visible:ring-brand-600 flex min-h-12 items-center justify-center gap-1.5 rounded-xl border px-2 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45',
+                  modality === item.value && 'border-garrafa-900! bg-garrafa-900 text-white',
                 )}
               >
                 <item.icon className="h-4 w-4" aria-hidden="true" />
@@ -1718,17 +1715,139 @@ export function PosWorkspace({
               </button>
             ))}
           </div>
-
+          {cart.length === 0 ? (
+            <div className="text-text-secondary py-12 text-center">
+              <ShoppingBag className="mx-auto h-8 w-8 opacity-45" aria-hidden="true" />
+              <p className="mt-3 font-semibold">Pedido vazio</p>
+              <p className="mt-1 text-sm">Toque em um produto para começar.</p>
+            </div>
+          ) : (
+            <ul className="divide-border mt-3 divide-y">
+              {cart.map((line) => {
+                const description = describeCartLine(
+                  line,
+                  initialData.products,
+                  initialData.offers as Parameters<typeof describeCartLine>[2],
+                );
+                const editable = line.kind !== 'COMBO';
+                const outToday = quote?.quote.issues.filter(
+                  (issue) =>
+                    issue.code === 'OPTION_UNAVAILABLE' &&
+                    issue.lineId === line.lineId &&
+                    quotedIntentKey === pricingKey,
+                );
+                return (
+                  <li key={line.lineId} className="flex gap-3 py-3">
+                    <button
+                      type="button"
+                      disabled={!editable}
+                      onClick={() => editLine(line)}
+                      aria-label={editable ? `Editar ${line.label}` : undefined}
+                      className="focus-visible:ring-brand-500 hover:bg-surface-secondary -m-1 min-w-0 flex-1 rounded-lg p-1 text-left focus-visible:ring-2 focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent"
+                    >
+                      <span className="block font-semibold break-words">
+                        {line.quantity}× {line.label}
+                      </span>
+                      {description.details.length > 0 ? (
+                        <span className="text-text-secondary mt-0.5 block text-sm break-words">
+                          {description.details.join(' · ')}
+                        </span>
+                      ) : null}
+                      {outToday?.map((issue) => (
+                        <span
+                          key={issue.message}
+                          role="alert"
+                          className="text-error mt-0.5 block text-sm font-semibold break-words"
+                        >
+                          {issue.message}{' '}
+                          {editable ? 'Toque para trocar ou tirar.' : 'Tire o combo para seguir.'}
+                        </span>
+                      ))}
+                      {description.notes.map((note) => (
+                        <span
+                          key={note}
+                          className="text-warning mt-0.5 block text-sm font-semibold break-words"
+                        >
+                          Obs.: {note}
+                        </span>
+                      ))}
+                      <span className="text-text-secondary mt-1 block font-mono text-sm">
+                        {formatCurrency(line.displayPrice * line.quantity)}
+                        {editable ? (
+                          <span className="text-brand-700 ml-2 font-sans text-xs font-semibold whitespace-nowrap">
+                            Toque para editar
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                    <div className="flex items-center">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={
+                          line.quantity > 1 ? `Diminuir ${line.label}` : `Remover ${line.label}`
+                        }
+                        onClick={() =>
+                          setCart((current) =>
+                            current.flatMap((item) =>
+                              item.lineId === line.lineId
+                                ? item.quantity > 1
+                                  ? [{ ...item, quantity: item.quantity - 1 }]
+                                  : []
+                                : [item],
+                            ),
+                          )
+                        }
+                      >
+                        <Minus />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Aumentar ${line.label}`}
+                        onClick={() =>
+                          setCart((current) =>
+                            current.map((item) =>
+                              item.lineId === line.lineId
+                                ? { ...item, quantity: Math.min(99, item.quantity + 1) }
+                                : item,
+                            ),
+                          )
+                        }
+                      >
+                        <Plus />
+                      </Button>
+                      {/* Lixeira afastada do "+" para não remover sem querer. */}
+                      <span className="border-border mx-1.5 h-6 border-l" aria-hidden="true" />
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="text-error"
+                        aria-label={`Remover ${line.label}`}
+                        onClick={() =>
+                          setCart((current) =>
+                            current.filter((item) => item.lineId !== line.lineId),
+                          )
+                        }
+                      >
+                        <Trash2 />
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           {modality === 'DELIVERY' ? (
             <section
-              className="border-border bg-surface mt-4 rounded-2xl border p-4"
+              className="border-border bg-surface rounded-2xl border p-4"
               aria-labelledby="delivery-customer-heading"
             >
               <h2 id="delivery-customer-heading" className="font-bold">
                 Cliente e entrega
               </h2>
               {initialData.capabilities.canLookupCustomer ? (
-                <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]">
+                <div className="mt-3 grid grid-cols-[1fr_auto] gap-3">
                   <label className="text-sm font-semibold">
                     Buscar cliente
                     <Input
@@ -1746,7 +1865,7 @@ export function PosWorkspace({
                           void lookupCustomer();
                         }
                       }}
-                      placeholder="Nome ou telefone de quem já comprou"
+                      placeholder="Nome ou telefone"
                     />
                   </label>
                   <Button
@@ -1755,11 +1874,7 @@ export function PosWorkspace({
                     disabled={lookupState === 'loading' || customerSearch.trim().length < 2}
                     onClick={() => void lookupCustomer()}
                   >
-                    {lookupState === 'loading' ? (
-                      <Loader2 className="animate-spin" />
-                    ) : (
-                      <UserRoundSearch />
-                    )}
+                    {lookupState === 'loading' ? <Loader2 className="animate-spin" /> : null}
                     Buscar
                   </Button>
                 </div>
@@ -1863,7 +1978,7 @@ export function PosWorkspace({
                     </div>
                   ) : null}
                   {customerLookup.addresses.length > 0 ? (
-                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <div className="mt-2 grid gap-2">
                       {customerLookup.addresses.map((saved) => (
                         <button
                           key={saved.id}
@@ -1889,7 +2004,7 @@ export function PosWorkspace({
                   )}
                 </div>
               ) : null}
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div className="mt-3 grid grid-cols-2 gap-3">
                 <label className="text-sm font-semibold">
                   Nome
                   <Input
@@ -1914,7 +2029,7 @@ export function PosWorkspace({
                     value={customerPhone}
                     aria-invalid={phoneIncomplete || undefined}
                     onChange={(event) => changeCustomerPhone(event.target.value)}
-                    placeholder="(11) 99999-9999"
+                    placeholder="Com DDD"
                   />
                   {phoneIncomplete ? (
                     <span className="text-error mt-1 block text-xs font-normal">
@@ -2081,7 +2196,7 @@ export function PosWorkspace({
                   type="checkbox"
                   checked={saveCustomerData}
                   onChange={(event) => setSaveCustomerData(event.target.checked)}
-                  className="accent-brand-600 h-4 w-4"
+                  className="accent-garrafa-900 h-4 w-4"
                 />
                 Salvar cliente e endereço para próximos atendimentos
               </label>
@@ -2089,13 +2204,13 @@ export function PosWorkspace({
             </section>
           ) : modality === 'DINE_IN' ? (
             <section
-              className="border-border bg-surface mt-4 rounded-2xl border p-4"
+              className="border-border bg-surface rounded-2xl border p-4"
               aria-labelledby="table-heading"
             >
               <h2 id="table-heading" className="font-bold">
                 Escolha a mesa
               </h2>
-              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+              <div className="mt-3 grid grid-cols-2 gap-2">
                 {initialData.tables.map((table) => (
                   <button
                     key={table.id}
@@ -2104,7 +2219,7 @@ export function PosWorkspace({
                     onClick={() => setTableId(table.id)}
                     className={cn(
                       'border-border bg-surface focus-visible:ring-brand-500 min-h-16 rounded-xl border px-3 text-left focus-visible:ring-2 focus-visible:outline-none',
-                      tableId === table.id && 'border-brand-500 bg-brand-50',
+                      tableId === table.id && 'border-garrafa-900! bg-garrafa-50',
                     )}
                   >
                     <strong className="block">{table.label}</strong>
@@ -2124,9 +2239,9 @@ export function PosWorkspace({
               </label>
             </section>
           ) : (
-            <section className="border-border bg-surface mt-4 rounded-2xl border p-4">
+            <section className="border-border bg-surface rounded-2xl border p-4">
               <h2 className="font-bold">Cliente (opcional)</h2>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div className="mt-3 grid grid-cols-2 gap-3">
                 <label className="text-sm font-semibold">
                   Nome
                   <Input
@@ -2144,7 +2259,7 @@ export function PosWorkspace({
                     value={customerPhone}
                     aria-invalid={phoneIncomplete || undefined}
                     onChange={(event) => changeCustomerPhone(event.target.value)}
-                    placeholder="(11) 99999-9999"
+                    placeholder="Com DDD"
                   />
                   {phoneIncomplete ? (
                     <span className="text-error mt-1 block text-xs font-normal">
@@ -2156,834 +2271,477 @@ export function PosWorkspace({
               {loyaltyCard}
             </section>
           )}
-
-          <div className="mt-5 flex items-center gap-2">
-            <Search className="text-text-muted h-5 w-5" aria-hidden="true" />
-            <Input
-              ref={searchRef}
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  // Enter lança o primeiro produto disponível da busca.
-                  event.preventDefault();
-                  const first = filteredProducts.find(
-                    (product) => product.isAvailable && !product.isSoldOut,
-                  );
-                  if (first && search.trim()) {
-                    addProduct(first);
-                    setSearch('');
-                  }
-                } else if (event.key === 'Escape' && search) {
-                  event.preventDefault();
-                  setSearch('');
-                } else if (event.key === 'ArrowDown') {
-                  event.preventDefault();
-                  productGridRef.current
-                    ?.querySelector<HTMLButtonElement>('button:not(:disabled)')
-                    ?.focus();
-                }
-              }}
-              placeholder="Buscar produto por nome (Enter lança o primeiro)"
-              aria-label="Buscar produto por nome"
-            />
-          </div>
-          {operations.shortcuts.length > 0 ? (
-            <section className="mt-4" aria-labelledby="pos-shortcuts-heading">
-              <div className="flex items-center justify-between gap-3">
-                <h2 id="pos-shortcuts-heading" className="flex items-center gap-2 font-bold">
-                  <Star className="text-brand-600 h-4 w-4" /> Produtos rápidos
-                </h2>
-                <span className="text-text-secondary text-xs">Atalhos da loja</span>
-              </div>
-              <div className="mt-2 flex gap-2 overflow-x-auto pb-2">
-                {operations.shortcuts.map((shortcut) => {
-                  const product = shortcut.product
-                    ? initialData.products.find((item) => item.id === shortcut.product!.id)
-                    : null;
-                  const offer = shortcut.offer
-                    ? initialData.offers.find((item) => item.id === shortcut.offer!.id)
-                    : null;
-                  const available =
-                    shortcut.product?.available ?? shortcut.offer?.available ?? false;
-                  return (
-                    <button
-                      key={shortcut.id}
+          {cart.length > 0 ? (
+            <div className="mt-5 space-y-4">
+              <div>
+                <label className="block text-sm font-semibold" htmlFor="pos-coupon">
+                  Cupom
+                </label>
+                <div className="mt-1 flex gap-2">
+                  <Input
+                    id="pos-coupon"
+                    className="uppercase"
+                    maxLength={32}
+                    value={couponInput}
+                    onChange={(event) => setCouponInput(event.target.value.toUpperCase())}
+                    onBlur={applyCoupon}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        applyCoupon();
+                      }
+                    }}
+                    placeholder="Código opcional"
+                  />
+                  {couponCode && couponInput.trim() === couponCode ? (
+                    <Button
                       type="button"
-                      disabled={!available}
+                      variant="outline"
                       onClick={() => {
-                        if (product) addProduct(product);
-                        if (offer) setOfferDialog(offer);
+                        setCouponInput('');
+                        setCouponCode('');
                       }}
-                      className="border-border bg-surface focus-visible:ring-brand-500 flex min-h-16 min-w-44 shrink-0 items-center justify-between gap-3 rounded-xl border px-3 text-left focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50"
                     >
-                      <span className="min-w-0">
-                        <strong className="block truncate">
-                          {shortcut.product?.name ?? shortcut.offer?.name}
-                        </strong>
-                        <small className="text-text-secondary">
-                          {available ? 'Adicionar ao pedido' : 'Indisponível'}
-                        </small>
-                      </span>
-                      {available ? (
-                        <Plus className="h-4 w-4" />
-                      ) : (
-                        <AlertCircle className="h-4 w-4" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          ) : null}
-          <div className="mt-3 flex gap-2 overflow-x-auto pb-2" aria-label="Categorias">
-            <button
-              type="button"
-              onClick={() => setCategoryId(null)}
-              className={cn(
-                'border-border min-h-11 shrink-0 rounded-full border px-4 text-sm font-semibold',
-                !categoryId && 'border-brand-500 bg-brand-50 text-brand-700',
-              )}
-            >
-              Todos
-            </button>
-            {initialData.categories.map((category) => (
-              <button
-                key={category.id}
-                type="button"
-                onClick={() => setCategoryId(category.id)}
-                className={cn(
-                  'border-border min-h-11 shrink-0 rounded-full border px-4 text-sm font-semibold',
-                  categoryId === category.id && 'border-brand-500 bg-brand-50 text-brand-700',
-                )}
-              >
-                {category.name}
-              </button>
-            ))}
-          </div>
-
-          {initialData.offers.some(
-            (offer) => offer.kind === 'COMBO' || offer.kind === 'FLEXIBLE_COMBO',
-          ) &&
-          !search &&
-          !categoryId ? (
-            <section className="mt-4" aria-labelledby="pos-combos-heading">
-              <h2 id="pos-combos-heading" className="flex items-center gap-2 font-bold">
-                <BadgePercent className="text-brand-600 h-4 w-4" /> Combos
-              </h2>
-              <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {initialData.offers
-                  .filter((offer) => offer.kind === 'COMBO' || offer.kind === 'FLEXIBLE_COMBO')
-                  .map((offer) => (
-                    <button
-                      key={offer.id}
-                      type="button"
-                      onClick={() => setOfferDialog(offer)}
-                      className="border-border bg-kraft/45 focus-visible:ring-brand-500 flex min-h-20 items-center justify-between gap-3 rounded-xl border p-3 text-left focus-visible:ring-2 focus-visible:outline-none"
-                    >
-                      <span>
-                        <strong className="block">{offer.name}</strong>
-                        <span className="text-text-secondary text-sm">
-                          {formatCurrency(offer.offerPrice)}
-                        </span>
-                      </span>
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
-                  ))}
-              </div>
-            </section>
-          ) : null}
-
-          <section className="mt-5" aria-labelledby="pos-products-heading">
-            <div className="flex items-center justify-between">
-              <h2 id="pos-products-heading" className="font-bold">
-                Produtos
-              </h2>
-              <span className="text-text-secondary text-sm">
-                {countLabel(filteredProducts.length, 'produto', 'produtos')}
-              </span>
-            </div>
-            <div
-              ref={productGridRef}
-              onKeyDown={(event) => {
-                // Setas andam entre os produtos; Esc volta para a busca.
-                const buttons = Array.from(
-                  event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
-                );
-                const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-                if (index < 0) return;
-                if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-                  event.preventDefault();
-                  buttons[Math.min(buttons.length - 1, index + 1)]?.focus();
-                } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-                  event.preventDefault();
-                  if (index === 0) searchRef.current?.focus();
-                  else buttons[index - 1]?.focus();
-                } else if (event.key === 'Escape') {
-                  event.preventDefault();
-                  searchRef.current?.focus();
-                }
-              }}
-              className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
-            >
-              {filteredProducts.map((product) => {
-                const disabled = !product.isAvailable || product.isSoldOut;
-                return (
-                  <button
-                    key={product.id}
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => addProduct(product)}
-                    className="border-border bg-surface hover:border-brand-300 focus-visible:ring-brand-500 min-h-24 rounded-xl border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <strong className="text-text-primary line-clamp-2 block">{product.name}</strong>
-                    <span className="text-brand-700 mt-2 block font-mono font-bold">
-                      {formatCurrency(product.basePrice)}
-                    </span>
-                    {disabled ? (
-                      <span className="text-error mt-1 block text-xs font-semibold">
-                        {product.isSoldOut ? 'Acabou hoje' : 'Indisponível'}
-                      </span>
-                    ) : product.optionGroups.length > 0 ? (
-                      <span className="text-text-secondary mt-1 block text-xs">
-                        Configurar opções
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-            {filteredProducts.length === 0 ? (
-              <div className="border-border bg-surface text-text-secondary mt-3 rounded-xl border border-dashed p-6 text-center text-sm">
-                Nenhum produto corresponde à busca ou categoria selecionada.
-              </div>
-            ) : null}
-          </section>
-        </section>
-
-        <aside
-          id="pos-order-panel"
-          aria-label="Pedido atual"
-          className={cn(
-            'bg-surface lg:sticky lg:top-[4.5rem] lg:block lg:h-[calc(100dvh-4.5rem)] lg:overflow-y-auto',
-            // Abaixo de 1.024 px o pedido abre numa gaveta por cima dos produtos.
-            cartOpen ? 'fixed inset-0 z-40 overflow-y-auto pb-28 lg:z-auto lg:pb-0' : 'hidden',
-          )}
-        >
-          <div className="p-4 sm:p-6">
-            <div className="flex items-center justify-between gap-2">
-              <h2
-                className="flex items-center gap-2 text-lg font-bold"
-                ref={cartHeadingRef}
-                tabIndex={-1}
-              >
-                <ShoppingBag className="h-5 w-5" aria-hidden="true" /> Pedido
-              </h2>
-              <div className="flex items-center gap-1">
-                <span className="font-mono text-sm">{countLabel(cartUnits, 'item', 'itens')}</span>
-                {cart.length > 0 ? (
-                  confirmClear ? (
-                    <span className="flex items-center gap-1">
-                      <Button size="sm" variant="destructive" onClick={clearOrder}>
-                        Limpar tudo
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={() => setConfirmClear(false)}>
-                        Manter
-                      </Button>
-                    </span>
-                  ) : (
-                    <Button size="sm" variant="ghost" onClick={() => setConfirmClear(true)}>
-                      <Eraser aria-hidden="true" /> Limpar
+                      Remover
                     </Button>
-                  )
-                ) : null}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="lg:hidden"
-                  aria-label="Fechar pedido e voltar aos produtos"
-                  onClick={() => setCartOpen(false)}
-                >
-                  <X aria-hidden="true" />
-                </Button>
-              </div>
-            </div>
-            {cart.length === 0 ? (
-              <div className="text-text-secondary py-12 text-center">
-                <ShoppingBag className="mx-auto h-8 w-8 opacity-45" aria-hidden="true" />
-                <p className="mt-3 font-semibold">Pedido vazio</p>
-                <p className="mt-1 text-sm">Toque em um produto para começar.</p>
-              </div>
-            ) : (
-              <ul className="divide-border mt-3 divide-y">
-                {cart.map((line) => {
-                  const description = describeCartLine(
-                    line,
-                    initialData.products,
-                    initialData.offers as Parameters<typeof describeCartLine>[2],
-                  );
-                  const editable = line.kind !== 'COMBO';
-                  const outToday = quote?.quote.issues.filter(
-                    (issue) =>
-                      issue.code === 'OPTION_UNAVAILABLE' &&
-                      issue.lineId === line.lineId &&
-                      quotedIntentKey === pricingKey,
-                  );
-                  return (
-                    <li key={line.lineId} className="flex gap-3 py-3">
-                      <button
-                        type="button"
-                        disabled={!editable}
-                        onClick={() => editLine(line)}
-                        aria-label={editable ? `Editar ${line.label}` : undefined}
-                        className="focus-visible:ring-brand-500 hover:bg-surface-secondary -m-1 min-w-0 flex-1 rounded-lg p-1 text-left focus-visible:ring-2 focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent"
-                      >
-                        <span className="block font-semibold break-words">
-                          {line.quantity}× {line.label}
-                        </span>
-                        {description.details.length > 0 ? (
-                          <span className="text-text-secondary mt-0.5 block text-sm break-words">
-                            {description.details.join(' · ')}
-                          </span>
-                        ) : null}
-                        {outToday?.map((issue) => (
-                          <span
-                            key={issue.message}
-                            role="alert"
-                            className="text-error mt-0.5 block text-sm font-semibold break-words"
-                          >
-                            {issue.message}{' '}
-                            {editable ? 'Toque para trocar ou tirar.' : 'Tire o combo para seguir.'}
-                          </span>
-                        ))}
-                        {description.notes.map((note) => (
-                          <span
-                            key={note}
-                            className="text-warning mt-0.5 block text-sm font-semibold break-words"
-                          >
-                            Obs.: {note}
-                          </span>
-                        ))}
-                        <span className="text-text-secondary mt-1 block font-mono text-sm">
-                          {formatCurrency(line.displayPrice * line.quantity)}
-                          {editable ? (
-                            <span className="text-brand-700 ml-2 font-sans text-xs font-semibold">
-                              Toque para editar
-                            </span>
-                          ) : null}
-                        </span>
-                      </button>
-                      <div className="flex items-center">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={
-                            line.quantity > 1 ? `Diminuir ${line.label}` : `Remover ${line.label}`
-                          }
-                          onClick={() =>
-                            setCart((current) =>
-                              current.flatMap((item) =>
-                                item.lineId === line.lineId
-                                  ? item.quantity > 1
-                                    ? [{ ...item, quantity: item.quantity - 1 }]
-                                    : []
-                                  : [item],
-                              ),
-                            )
-                          }
-                        >
-                          <Minus />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Aumentar ${line.label}`}
-                          onClick={() =>
-                            setCart((current) =>
-                              current.map((item) =>
-                                item.lineId === line.lineId
-                                  ? { ...item, quantity: Math.min(99, item.quantity + 1) }
-                                  : item,
-                              ),
-                            )
-                          }
-                        >
-                          <Plus />
-                        </Button>
-                        {/* Lixeira afastada do "+" para não remover sem querer. */}
-                        <span className="border-border mx-1.5 h-6 border-l" aria-hidden="true" />
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="text-error"
-                          aria-label={`Remover ${line.label}`}
-                          onClick={() =>
-                            setCart((current) =>
-                              current.filter((item) => item.lineId !== line.lineId),
-                            )
-                          }
-                        >
-                          <Trash2 />
-                        </Button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-
-            {cart.length > 0 ? (
-              <div className="mt-5 space-y-4">
-                <div>
-                  <label className="block text-sm font-semibold" htmlFor="pos-coupon">
-                    Cupom
-                  </label>
-                  <div className="mt-1 flex gap-2">
-                    <Input
-                      id="pos-coupon"
-                      className="uppercase"
-                      maxLength={32}
-                      value={couponInput}
-                      onChange={(event) => setCouponInput(event.target.value.toUpperCase())}
-                      onBlur={applyCoupon}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          applyCoupon();
-                        }
-                      }}
-                      placeholder="Código opcional"
-                    />
-                    {couponCode && couponInput.trim() === couponCode ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => {
-                          setCouponInput('');
-                          setCouponCode('');
-                        }}
-                      >
-                        Remover
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={!couponInput.trim()}
-                        onClick={applyCoupon}
-                      >
-                        Aplicar
-                      </Button>
-                    )}
-                  </div>
-                </div>
-                {initialData.capabilities.canApplyManualDiscount ? (
-                  <section
-                    className="border-border rounded-xl border p-3"
-                    aria-labelledby="discount-heading"
-                  >
-                    <button
+                  ) : (
+                    <Button
                       type="button"
-                      className="flex min-h-11 w-full items-center justify-between gap-3 text-left font-semibold"
-                      aria-expanded={showManualDiscount}
-                      onClick={() => {
-                        setShowManualDiscount((value) => !value);
-                        if (showManualDiscount) setManualDiscountValue('');
-                      }}
+                      variant="outline"
+                      disabled={!couponInput.trim()}
+                      onClick={applyCoupon}
                     >
-                      <span id="discount-heading" className="flex items-center gap-2">
-                        <BadgePercent className="text-brand-600 h-4 w-4" /> Desconto manual
-                      </span>
-                      <ChevronRight
-                        className={cn(
-                          'h-4 w-4 transition-transform',
-                          showManualDiscount && 'rotate-90',
-                        )}
-                      />
-                    </button>
-                    {showManualDiscount ? (
-                      <div className="mt-3 space-y-3">
-                        <div className="grid grid-cols-2 gap-2">
-                          <label className="text-sm font-semibold">
-                            Tipo
-                            <select
-                              className="border-border bg-surface mt-1 h-11 w-full rounded-lg border px-3"
-                              value={manualDiscountMode}
-                              onChange={(event) =>
-                                setManualDiscountMode(event.target.value as 'FIXED' | 'PERCENTAGE')
-                              }
-                            >
-                              <option value="FIXED">Valor</option>
-                              <option value="PERCENTAGE">Percentual</option>
-                            </select>
-                          </label>
-                          <label className="text-sm font-semibold">
-                            {manualDiscountMode === 'FIXED' ? 'Valor (R$)' : 'Percentual (%)'}
-                            <Input
-                              className="mt-1"
-                              inputMode="decimal"
-                              value={manualDiscountValue}
-                              aria-invalid={manualDiscountValueUnreadable || undefined}
-                              onChange={(event) => setManualDiscountValue(event.target.value)}
-                            />
-                            {manualDiscountValueUnreadable ? (
-                              <span className="text-error mt-1 block text-xs font-normal">
-                                {manualDiscountMode === 'FIXED'
-                                  ? 'Valor inválido. Ex.: 10,00'
-                                  : 'Use de 0,01 a 100.'}
-                              </span>
-                            ) : null}
-                          </label>
-                        </div>
-                        <label className="block text-sm font-semibold">
-                          Motivo
+                      Aplicar
+                    </Button>
+                  )}
+                </div>
+              </div>
+              {initialData.capabilities.canApplyManualDiscount ? (
+                <section
+                  className="border-border rounded-xl border p-3"
+                  aria-labelledby="discount-heading"
+                >
+                  <button
+                    type="button"
+                    className="flex min-h-11 w-full items-center justify-between gap-3 text-left font-semibold"
+                    aria-expanded={showManualDiscount}
+                    onClick={() => {
+                      setShowManualDiscount((value) => !value);
+                      if (showManualDiscount) setManualDiscountValue('');
+                    }}
+                  >
+                    <span id="discount-heading" className="flex items-center gap-2">
+                      <BadgePercent className="text-brand-600 h-4 w-4" /> Desconto manual
+                    </span>
+                    <ChevronRight
+                      className={cn(
+                        'h-4 w-4 transition-transform',
+                        showManualDiscount && 'rotate-90',
+                      )}
+                    />
+                  </button>
+                  {showManualDiscount ? (
+                    <div className="mt-3 space-y-3">
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="text-sm font-semibold">
+                          Tipo
                           <select
                             className="border-border bg-surface mt-1 h-11 w-full rounded-lg border px-3"
-                            value={manualDiscountReason}
+                            value={manualDiscountMode}
                             onChange={(event) =>
-                              setManualDiscountReason(
-                                event.target.value as typeof manualDiscountReason,
-                              )
+                              setManualDiscountMode(event.target.value as 'FIXED' | 'PERCENTAGE')
                             }
                           >
-                            {Object.entries(DISCOUNT_REASON_LABEL).map(([value, label]) => (
-                              <option key={value} value={value}>
-                                {label}
-                              </option>
-                            ))}
+                            <option value="FIXED">Valor</option>
+                            <option value="PERCENTAGE">Percentual</option>
                           </select>
                         </label>
-                        {manualDiscountReason === 'OTHER' ? (
-                          <label className="block text-sm font-semibold">
-                            Descreva o motivo
-                            <Input
-                              className="mt-1"
-                              maxLength={200}
-                              value={manualDiscountNote}
-                              aria-invalid={manualDiscountNoteMissing || undefined}
-                              onChange={(event) => setManualDiscountNote(event.target.value)}
-                            />
-                            {manualDiscountNoteMissing ? (
-                              <span className="text-error mt-1 block text-xs font-normal">
-                                Descreva o motivo em pelo menos 3 letras.
-                              </span>
-                            ) : null}
-                          </label>
-                        ) : null}
-                        <p className="text-text-secondary text-xs">
-                          Vale só para os produtos, depois das ofertas e do cupom. Fica registrado
-                          no seu nome.
-                        </p>
-                      </div>
-                    ) : null}
-                  </section>
-                ) : null}
-                <label className="block text-sm font-semibold">
-                  Observação do pedido
-                  <Textarea
-                    className="mt-1"
-                    maxLength={500}
-                    value={orderNotes}
-                    onChange={(event) => setOrderNotes(event.target.value)}
-                    placeholder="Ex.: embalar separado"
-                  />
-                </label>
-
-                <fieldset>
-                  <legend className="font-bold">Pagamento</legend>
-                  <div className="mt-2 grid gap-2">
-                    {availablePaymentMethods.map((method) => (
-                      <label
-                        key={method.value}
-                        className={cn(
-                          'border-border flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-3 text-sm font-semibold',
-                          activePaymentMethod === method.value && 'border-brand-500 bg-brand-50',
-                        )}
-                      >
-                        <input
-                          type="radio"
-                          name="pos-payment"
-                          checked={activePaymentMethod === method.value}
-                          onChange={() => {
-                            setPaymentMethod(method.value);
-                            if (modality === 'DELIVERY' && method.value !== 'PIX') {
-                              setPaidNow(null);
-                            }
-                          }}
-                          className="accent-brand-600 h-4 w-4"
-                        />
-                        {method.label}
-                      </label>
-                    ))}
-                  </div>
-                  {unavailableMethodLabel ? (
-                    <p
-                      role="alert"
-                      className="bg-warning-light text-warning mt-2 rounded-xl p-3 text-sm font-semibold"
-                    >
-                      {unavailableMethodLabel} não está disponível para este pedido. Escolha outra
-                      forma de pagamento.
-                    </p>
-                  ) : null}
-                </fieldset>
-                {activePaymentMethod === 'PIX' ? (
-                  <section
-                    className="border-border rounded-xl border p-3 text-center"
-                    aria-labelledby="pos-pix-heading"
-                  >
-                    <h3 id="pos-pix-heading" className="text-sm font-bold">
-                      Pix para o cliente pagar
-                    </h3>
-                    {pixPayload ? (
-                      <>
-                        <div className="mt-2">
-                          <PosPixQr
-                            value={pixPayload}
-                            label={`QR Code Pix de ${formatCurrency(currentTotal)}`}
+                        <label className="text-sm font-semibold">
+                          {manualDiscountMode === 'FIXED' ? 'Valor (R$)' : 'Percentual (%)'}
+                          <Input
+                            className="mt-1"
+                            inputMode="decimal"
+                            value={manualDiscountValue}
+                            aria-invalid={manualDiscountValueUnreadable || undefined}
+                            onChange={(event) => setManualDiscountValue(event.target.value)}
                           />
-                        </div>
-                        <p className="mt-2 font-mono text-lg font-bold">
-                          {formatCurrency(currentTotal)}
-                        </p>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="mt-2"
-                          onClick={() => void copyPixPayload()}
+                          {manualDiscountValueUnreadable ? (
+                            <span className="text-error mt-1 block text-xs font-normal">
+                              {manualDiscountMode === 'FIXED'
+                                ? 'Valor inválido. Ex.: 10,00'
+                                : 'Use de 0,01 a 100.'}
+                            </span>
+                          ) : null}
+                        </label>
+                      </div>
+                      <label className="block text-sm font-semibold">
+                        Motivo
+                        <select
+                          className="border-border bg-surface mt-1 h-11 w-full rounded-lg border px-3"
+                          value={manualDiscountReason}
+                          onChange={(event) =>
+                            setManualDiscountReason(
+                              event.target.value as typeof manualDiscountReason,
+                            )
+                          }
                         >
-                          {pixCopied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-                          {pixCopied ? 'Código copiado' : 'Copiar Pix copia e cola'}
-                        </Button>
-                        <p className="text-text-secondary mt-2 text-xs">
-                          Chave: {initialData.settings?.pixKey}. Confira o pagamento no app do banco
-                          antes de marcar como pago.
-                        </p>
-                      </>
-                    ) : (
-                      <p className="text-text-secondary mt-1 text-sm">
-                        {quoteReady
-                          ? `Chave Pix: ${initialData.settings?.pixKey ?? '—'}`
-                          : 'O QR Code aparece quando o total terminar de atualizar.'}
-                      </p>
-                    )}
-                  </section>
-                ) : null}
-                {availablePaymentMethods.length === 0 ? (
-                  <p role="alert" className="bg-warning-light text-warning rounded-lg p-3 text-sm">
-                    Nenhuma forma de pagamento está ligada para este tipo de pedido.
-                  </p>
-                ) : null}
-                {canChoosePaidNow ? (
-                  <fieldset>
-                    <legend className="text-sm font-semibold">Recebimento</legend>
-                    <div className="mt-2 grid grid-cols-2 gap-2">
-                      <label
-                        className={cn(
-                          'border-border flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm',
-                          !activePaidNow && 'border-brand-500 bg-brand-50',
-                        )}
-                      >
-                        <input
-                          type="radio"
-                          name="pos-receipt"
-                          checked={!activePaidNow}
-                          onChange={() => choosePaidNow(false)}
-                        />
-                        Receber depois
+                          {Object.entries(DISCOUNT_REASON_LABEL).map(([value, label]) => (
+                            <option key={value} value={value}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
                       </label>
-                      <label
-                        className={cn(
-                          'border-border flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm',
-                          activePaidNow && 'border-brand-500 bg-brand-50',
-                        )}
-                      >
-                        <input
-                          type="radio"
-                          name="pos-receipt"
-                          checked={activePaidNow}
-                          onChange={() => choosePaidNow(true)}
-                        />
-                        Pago agora
-                      </label>
-                    </div>
-                  </fieldset>
-                ) : (
-                  <p className="bg-info-light text-info rounded-lg p-3 text-sm">
-                    {initialData.capabilities.canConfirmPayment
-                      ? 'Dinheiro e cartão são recebidos na entrega.'
-                      : 'Seu acesso não recebe pagamentos. O pedido fica como a receber.'}
-                  </p>
-                )}
-                {activePaymentMethod === 'CASH' ? (
-                  <label className="block text-sm font-semibold">
-                    Valor recebido (R$)
-                    <Input
-                      className="mt-1"
-                      inputMode="decimal"
-                      value={changeFor}
-                      onChange={(event) => setChangeFor(event.target.value)}
-                      placeholder="Ex.: 100,00"
-                    />
-                    {changeForUnreadable ? (
-                      <span className="text-error mt-1 block text-xs">
-                        Valor inválido. Digite assim: 100,00
-                      </span>
-                    ) : changeForCents != null ? (
-                      <span
-                        className={cn(
-                          'mt-1 block text-xs',
-                          changeForCents < currentTotal ? 'text-error' : 'text-success',
-                        )}
-                      >
-                        {changeForCents < currentTotal
-                          ? `Valor menor que o total (${formatCurrency(currentTotal)}).`
-                          : `Troco: ${formatCurrency(changeForCents - currentTotal)}`}
-                      </span>
-                    ) : null}
-                  </label>
-                ) : null}
-
-                <dl
-                  className="border-border space-y-2 border-t pt-4 text-sm"
-                  aria-busy={quoteUpdating}
-                >
-                  {shownQuote ? (
-                    <div className="flex justify-between">
-                      <dt>Subtotal</dt>
-                      <dd className="font-mono">{formatCurrency(shownQuote.subtotal)}</dd>
-                    </div>
-                  ) : null}
-                  {promotionsDiscount > 0 ? (
-                    <div className="text-success flex justify-between">
-                      <dt>Promoções e cupom</dt>
-                      <dd className="font-mono">-{formatCurrency(promotionsDiscount)}</dd>
-                    </div>
-                  ) : null}
-                  {(shownQuote?.loyaltyDiscount ?? 0) > 0 ? (
-                    <div className="text-success flex justify-between gap-3">
-                      <dt>Prêmio da fidelidade</dt>
-                      <dd className="font-mono whitespace-nowrap">
-                        -{formatCurrency(shownQuote!.loyaltyDiscount ?? 0)}
-                      </dd>
-                    </div>
-                  ) : null}
-                  {(shownQuote?.manualDiscount ?? 0) > 0 ? (
-                    <div className="text-success flex justify-between">
-                      <dt>Desconto manual</dt>
-                      <dd className="font-mono">
-                        -{formatCurrency(shownQuote!.manualDiscount ?? 0)}
-                      </dd>
-                    </div>
-                  ) : null}
-                  {modality === 'DELIVERY' ? (
-                    <div className="flex justify-between">
-                      <dt>Entrega</dt>
-                      <dd className="font-mono">
-                        {shownQuote
-                          ? formatCurrency(shownQuote.deliveryFee)
-                          : quoteUpdating
-                            ? 'Atualizando'
-                            : 'A calcular'}
-                      </dd>
-                    </div>
-                  ) : null}
-                  <div className="flex items-baseline justify-between text-lg font-bold">
-                    <dt>
-                      {shownQuote || quoteUpdating ? 'Total' : 'Soma dos itens'}
-                      {quoteUpdating ? (
-                        <span className="text-text-secondary ml-2 text-xs font-medium">
-                          Atualizando
-                        </span>
+                      {manualDiscountReason === 'OTHER' ? (
+                        <label className="block text-sm font-semibold">
+                          Descreva o motivo
+                          <Input
+                            className="mt-1"
+                            maxLength={200}
+                            value={manualDiscountNote}
+                            aria-invalid={manualDiscountNoteMissing || undefined}
+                            onChange={(event) => setManualDiscountNote(event.target.value)}
+                          />
+                          {manualDiscountNoteMissing ? (
+                            <span className="text-error mt-1 block text-xs font-normal">
+                              Descreva o motivo em pelo menos 3 letras.
+                            </span>
+                          ) : null}
+                        </label>
                       ) : null}
-                    </dt>
-                    <dd className="text-brand-700 font-mono text-xl">
-                      {formatCurrency(displayTotal)}
+                      <p className="text-text-secondary text-xs">
+                        Vale só para os produtos, depois das ofertas e do cupom. Fica registrado no
+                        seu nome.
+                      </p>
+                    </div>
+                  ) : null}
+                </section>
+              ) : null}
+              <label className="block text-sm font-semibold">
+                Observação do pedido
+                <Textarea
+                  className="mt-1"
+                  maxLength={500}
+                  value={orderNotes}
+                  onChange={(event) => setOrderNotes(event.target.value)}
+                  placeholder="Ex.: embalar separado"
+                />
+              </label>
+
+              <fieldset>
+                <legend className="font-bold">Pagamento</legend>
+                <div className="mt-2 grid gap-2">
+                  {availablePaymentMethods.map((method) => (
+                    <label
+                      key={method.value}
+                      className={cn(
+                        'border-border flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-3 text-sm font-semibold',
+                        activePaymentMethod === method.value && 'border-garrafa-900! bg-garrafa-50',
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="pos-payment"
+                        checked={activePaymentMethod === method.value}
+                        onChange={() => {
+                          setPaymentMethod(method.value);
+                          if (modality === 'DELIVERY' && method.value !== 'PIX') {
+                            setPaidNow(null);
+                          }
+                        }}
+                        className="accent-garrafa-900 h-4 w-4"
+                      />
+                      {method.label}
+                    </label>
+                  ))}
+                </div>
+                {unavailableMethodLabel ? (
+                  <p
+                    role="alert"
+                    className="bg-warning-light text-warning mt-2 rounded-xl p-3 text-sm font-semibold"
+                  >
+                    {unavailableMethodLabel} não está disponível para este pedido. Escolha outra
+                    forma de pagamento.
+                  </p>
+                ) : null}
+              </fieldset>
+              {activePaymentMethod === 'PIX' ? (
+                <section
+                  className="border-border rounded-xl border p-3 text-center"
+                  aria-labelledby="pos-pix-heading"
+                >
+                  <h3 id="pos-pix-heading" className="text-sm font-bold">
+                    Pix para o cliente pagar
+                  </h3>
+                  {pixPayload ? (
+                    <>
+                      <div className="mt-2">
+                        <PosPixQr
+                          value={pixPayload}
+                          label={`QR Code Pix de ${formatCurrency(currentTotal)}`}
+                        />
+                      </div>
+                      <p className="mt-2 font-mono text-lg font-bold">
+                        {formatCurrency(currentTotal)}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="mt-2"
+                        onClick={() => void copyPixPayload()}
+                      >
+                        {pixCopied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                        {pixCopied ? 'Código copiado' : 'Copiar Pix copia e cola'}
+                      </Button>
+                      <p className="text-text-secondary mt-2 text-xs">
+                        Chave: {initialData.settings?.pixKey}. Confira o pagamento no app do banco
+                        antes de marcar como pago.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-text-secondary mt-1 text-sm">
+                      {quoteReady
+                        ? `Chave Pix: ${initialData.settings?.pixKey ?? '—'}`
+                        : 'O QR Code aparece quando o total terminar de atualizar.'}
+                    </p>
+                  )}
+                </section>
+              ) : null}
+              {availablePaymentMethods.length === 0 ? (
+                <p role="alert" className="bg-warning-light text-warning rounded-lg p-3 text-sm">
+                  Nenhuma forma de pagamento está ligada para este tipo de pedido.
+                </p>
+              ) : null}
+              {canChoosePaidNow ? (
+                <fieldset>
+                  <legend className="text-sm font-semibold">Recebimento</legend>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <label
+                      className={cn(
+                        'border-border flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm',
+                        !activePaidNow && 'border-garrafa-900! bg-garrafa-50',
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="pos-receipt"
+                        className="accent-garrafa-900 size-5 shrink-0"
+                        checked={!activePaidNow}
+                        onChange={() => choosePaidNow(false)}
+                      />
+                      Receber depois
+                    </label>
+                    <label
+                      className={cn(
+                        'border-border flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm',
+                        activePaidNow && 'border-garrafa-900! bg-garrafa-50',
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="pos-receipt"
+                        className="accent-garrafa-900 size-5 shrink-0"
+                        checked={activePaidNow}
+                        onChange={() => choosePaidNow(true)}
+                      />
+                      Pago agora
+                    </label>
+                  </div>
+                </fieldset>
+              ) : (
+                <p className="bg-info-light text-info rounded-lg p-3 text-sm">
+                  {initialData.capabilities.canConfirmPayment
+                    ? 'Dinheiro e cartão são recebidos na entrega.'
+                    : 'Seu acesso não recebe pagamentos. O pedido fica como a receber.'}
+                </p>
+              )}
+              {activePaymentMethod === 'CASH' ? (
+                <label className="block text-sm font-semibold">
+                  Valor recebido (R$)
+                  <Input
+                    className="mt-1"
+                    inputMode="decimal"
+                    value={changeFor}
+                    onChange={(event) => setChangeFor(event.target.value)}
+                    placeholder="Ex.: 100,00"
+                  />
+                  {changeForUnreadable ? (
+                    <span className="text-error mt-1 block text-xs">
+                      Valor inválido. Digite assim: 100,00
+                    </span>
+                  ) : changeForCents != null ? (
+                    <span
+                      className={cn(
+                        'mt-1 block text-xs',
+                        changeForCents < currentTotal ? 'text-error' : 'text-success',
+                      )}
+                    >
+                      {changeForCents < currentTotal
+                        ? `Valor menor que o total (${formatCurrency(currentTotal)}).`
+                        : `Troco: ${formatCurrency(changeForCents - currentTotal)}`}
+                    </span>
+                  ) : null}
+                </label>
+              ) : null}
+              <dl
+                className="border-border space-y-2 border-t pt-4 text-sm"
+                aria-busy={quoteUpdating}
+              >
+                {shownQuote ? (
+                  <div className="flex justify-between">
+                    <dt>Subtotal</dt>
+                    <dd className="font-mono">{formatCurrency(shownQuote.subtotal)}</dd>
+                  </div>
+                ) : null}
+                {promotionsDiscount > 0 ? (
+                  <div className="text-success flex justify-between">
+                    <dt>Promoções e cupom</dt>
+                    <dd className="font-mono">-{formatCurrency(promotionsDiscount)}</dd>
+                  </div>
+                ) : null}
+                {(shownQuote?.loyaltyDiscount ?? 0) > 0 ? (
+                  <div className="text-success flex justify-between gap-3">
+                    <dt>Prêmio da fidelidade</dt>
+                    <dd className="font-mono whitespace-nowrap">
+                      -{formatCurrency(shownQuote!.loyaltyDiscount ?? 0)}
                     </dd>
                   </div>
-                </dl>
-                {quoteState === 'error' || submitError ? (
-                  <div
-                    role="alert"
-                    className="bg-error-light text-error flex items-start gap-2 rounded-xl p-3 text-sm font-semibold"
+                ) : null}
+                {(shownQuote?.manualDiscount ?? 0) > 0 ? (
+                  <div className="text-success flex justify-between">
+                    <dt>Desconto manual</dt>
+                    <dd className="font-mono">
+                      -{formatCurrency(shownQuote!.manualDiscount ?? 0)}
+                    </dd>
+                  </div>
+                ) : null}
+                {modality === 'DELIVERY' ? (
+                  <div className="flex justify-between">
+                    <dt>Entrega</dt>
+                    <dd className="font-mono">
+                      {shownQuote
+                        ? formatCurrency(shownQuote.deliveryFee)
+                        : quoteUpdating
+                          ? 'Atualizando'
+                          : 'A calcular'}
+                    </dd>
+                  </div>
+                ) : null}
+              </dl>
+            </div>
+          ) : null}
+        </div>
+        {cart.length > 0 ? (
+          <div className="border-border space-y-3 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))] xl:px-5">
+            {quoteState === 'error' || submitError ? (
+              <div
+                role="alert"
+                className="bg-error-light text-error flex items-start gap-2 rounded-xl p-3 text-sm font-semibold"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span className="min-w-0 flex-1">{submitError ?? quoteError}</span>
+                {quoteState === 'error' ? (
+                  <button
+                    type="button"
+                    className="shrink-0 underline underline-offset-2"
+                    onClick={() => setQuoteRevision((value) => value + 1)}
                   >
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span className="min-w-0 flex-1">{submitError ?? quoteError}</span>
-                    {quoteState === 'error' ? (
-                      <button
-                        type="button"
-                        className="shrink-0 underline underline-offset-2"
-                        onClick={() => setQuoteRevision((value) => value + 1)}
-                      >
-                        Tentar de novo
-                      </button>
-                    ) : null}
-                  </div>
+                    Tentar de novo
+                  </button>
                 ) : null}
-                {blockingMessages.length > 0 ? (
-                  <div
-                    role="alert"
-                    className="bg-error-light text-error flex items-start gap-2 rounded-xl p-3 text-sm font-semibold"
-                  >
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      {blockingMessages.map((message) => (
-                        <p key={message}>{message}</p>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-                {/* No celular e no tablet o campo do CEP fica atrás desta gaveta. */}
-                {postalCodeIncomplete ? (
-                  <p className="bg-error-light text-error rounded-xl p-3 text-sm font-semibold lg:hidden">
-                    Confira o CEP do endereço para finalizar.
-                  </p>
-                ) : null}
-                {quote?.availabilityWarning ? (
-                  <div className="bg-warning-light text-warning rounded-xl p-3 text-sm font-semibold">
-                    {quote.availabilityWarning}
-                  </div>
-                ) : null}
-                <span className="sr-only" aria-live="polite">
-                  {quoteState === 'loading'
-                    ? 'Recalculando total.'
-                    : quoteState === 'ready'
-                      ? `Total atualizado: ${formatCurrency(currentTotal)}.`
-                      : ''}
-                </span>
-                <Button
-                  className="w-full"
-                  size="lg"
-                  disabled={finalizeBlocked}
-                  data-pos-finalize=""
-                  onClick={finalizeOrder}
-                >
-                  {submitState === 'loading' ? <Loader2 className="animate-spin" /> : <Check />}{' '}
-                  {submitState === 'loading' ? 'Finalizando…' : 'Finalizar pedido'}
-                </Button>
               </div>
             ) : null}
+            {blockingMessages.length > 0 ? (
+              <div
+                role="alert"
+                className="bg-error-light text-error flex items-start gap-2 rounded-xl p-3 text-sm font-semibold"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  {blockingMessages.map((message) => (
+                    <p key={message}>{message}</p>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {postalCodeIncomplete ? (
+              <p className="bg-error-light text-error rounded-xl p-3 text-sm font-semibold">
+                Confira o CEP do endereço para finalizar.
+              </p>
+            ) : null}
+            {quote?.availabilityWarning ? (
+              <div className="bg-warning-light text-warning rounded-xl p-3 text-sm font-semibold">
+                {quote.availabilityWarning}
+              </div>
+            ) : null}
+
+            <dl>
+              <div className="flex items-baseline justify-between text-lg font-bold">
+                <dt>
+                  {shownQuote || quoteUpdating ? 'Total' : 'Soma dos itens'}
+                  {quoteUpdating ? (
+                    <span className="text-text-secondary ml-2 text-xs font-medium">
+                      Atualizando
+                    </span>
+                  ) : null}
+                </dt>
+                <dd className="text-brand-700 font-mono text-xl">{formatCurrency(displayTotal)}</dd>
+              </div>
+            </dl>
+            <span className="sr-only" aria-live="polite">
+              {quoteState === 'loading'
+                ? 'Recalculando total.'
+                : quoteState === 'ready'
+                  ? `Total atualizado: ${formatCurrency(currentTotal)}.`
+                  : ''}
+            </span>
+            <Button
+              className="w-full"
+              size="lg"
+              disabled={finalizeBlocked}
+              data-pos-finalize=""
+              onClick={finalizeOrder}
+            >
+              {submitState === 'loading' ? <Loader2 className="animate-spin" /> : <Check />}{' '}
+              {submitState === 'loading' ? 'Finalizando…' : 'Finalizar pedido'}
+            </Button>
           </div>
-        </aside>
-      </div>
+        ) : null}
+      </aside>
 
       {cart.length > 0 && !cartOpen ? (
-        <div className="border-border bg-surface fixed inset-x-0 bottom-0 z-30 border-t p-3 lg:hidden">
-          {/* Em tablet e celular, finalizar só dentro do pedido, depois de ver o pagamento. */}
+        <div className="border-border bg-surface fixed inset-x-0 bottom-0 z-30 border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
+          {/* No celular, finalizar só dentro do pedido, depois de ver o pagamento. */}
           <Button
-            className="w-full"
-            size="lg"
+            className="h-14 w-full justify-between rounded-xl px-4 text-base"
             aria-controls="pos-order-panel"
             aria-expanded={cartOpen}
             onClick={() => setCartOpen(true)}
           >
-            <ShoppingBag aria-hidden="true" /> Ver pedido ({cartUnits}) ·{' '}
-            <span className="font-mono">{formatCurrency(displayTotal)}</span>
+            <span className="flex items-center gap-2">
+              <ShoppingBag className="size-5!" aria-hidden="true" />
+              <span className="sr-only">Ver pedido: </span>
+              {countLabel(cartUnits, 'item', 'itens')}
+            </span>
+            <span className="flex items-center gap-2">
+              {formatCurrency(displayTotal)}
+              <ArrowRight className="size-5!" aria-hidden="true" />
+            </span>
           </Button>
         </div>
       ) : null}
 
+      <ConfirmDialog
+        open={confirmClear}
+        onOpenChange={setConfirmClear}
+        title="Limpar o pedido?"
+        description="Os itens e os dados digitados serão apagados."
+        confirmLabel="Limpar pedido"
+        cancelLabel="Manter pedido"
+        destructive
+        onConfirm={clearOrder}
+      />
       <PosSettingsDialog
         data={initialData}
         operations={operations}

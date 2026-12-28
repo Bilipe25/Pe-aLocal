@@ -35,7 +35,7 @@ export function PosShortcutsDialog({
           <div className="flex items-start justify-between gap-4">
             <Dialog.Title className="text-xl font-bold">Atalhos de teclado</Dialog.Title>
             <Dialog.Close asChild>
-              <Button variant="ghost" size="icon" aria-label="Fechar">
+              <Button variant="ghost" size="icon" className="size-11 shrink-0" aria-label="Fechar">
                 <X />
               </Button>
             </Dialog.Close>

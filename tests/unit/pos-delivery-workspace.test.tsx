@@ -47,7 +47,7 @@ const initialData = {
     deliveryFeeMode: 'ZONES',
     acceptsCash: true,
   },
-  capabilities: { canConfirmPayment: true },
+  capabilities: { canConfirmPayment: true, canViewRecentOrders: true },
   availability: { blocksPos: false, state: 'OPEN' },
   categories: [],
   products: [
@@ -233,7 +233,7 @@ describe('textos do PDV', () => {
         }
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Últimos pedidos' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Últimos' }));
     expect(screen.getByText('Entregue')).toBeVisible();
     expect(screen.getByText('Saiu para entrega')).toBeVisible();
     expect(screen.getAllByText(/^1 item ·/)).toHaveLength(2);

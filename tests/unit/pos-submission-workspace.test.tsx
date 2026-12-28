@@ -65,7 +65,7 @@ const initialData = {
     pixKey: 'loja@exemplo.com',
     pixKeyType: 'EMAIL',
   },
-  capabilities: { canConfirmPayment: true },
+  capabilities: { canConfirmPayment: true, canViewRecentOrders: true },
   availability: { blocksPos: false, state: 'OPEN' },
   categories: [],
   products: [product('x', 'X-Bacon', 3000), product('c', 'Coca', 700)],
@@ -476,7 +476,7 @@ describe('Retomar e Repetir com um pedido aberto', () => {
   async function askToRepeat() {
     await readyToFinalize();
     fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Carla' } });
-    fireEvent.click(screen.getByRole('button', { name: /Últimos pedidos/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Últimos' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Repetir pedido' }));
     expect(await screen.findByText('Já existe um pedido aberto')).toBeVisible();
     expect(mocks.repeat).not.toHaveBeenCalled();

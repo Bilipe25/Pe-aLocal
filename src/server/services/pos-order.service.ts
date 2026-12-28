@@ -609,6 +609,7 @@ export async function getPosWorkspace() {
     capabilities: {
       canLookupCustomer: hasTenantPermission(context.session, Permission.VIEW_CUSTOMER_CONTACT),
       canUseLoyaltyReward: counterRedemption,
+      canViewRecentOrders: hasTenantPermission(context.session, Permission.VIEW_ORDER_HISTORY),
       canConfirmPayment: hasTenantPermission(context.session, Permission.CONFIRM_MANUAL_PAYMENT),
       canUseDiningRoom: Boolean(
         context.store.entitlement?.dineInQrEnabled &&

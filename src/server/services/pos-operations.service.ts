@@ -1,7 +1,5 @@
 import 'server-only';
 
-import { Prisma } from '@prisma/client';
-
 import { storeAssetUrl } from '@/features/assets/urls';
 import { getDb } from '@/server/database/client';
 import { AuthorizationError, BusinessRuleError, ConcurrencyError } from '@/server/errors';
@@ -11,7 +9,6 @@ import { rebuildOrderIntentFromHistory } from '@/server/services/repeat-order.se
 
 const MAX_POS_SHORTCUTS = 24;
 const RECENT_POS_ORDERS_LIMIT = 20;
-const TOP_POS_PRODUCTS_LIMIT = 12;
 
 function normalizeTerminalName(name: string) {
   return name
@@ -286,52 +283,16 @@ export async function getRecentPosOrders(providedContext?: PosContext) {
   });
 }
 
-export async function getTopPosProducts(providedContext?: PosContext) {
-  const context = providedContext ?? (await requirePosContext());
-  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1_000);
-  return getDb()
-    .$queryRaw<
-      Array<{ productId: string; productName: string; units: bigint; orderCount: bigint }>
-    >(
-      Prisma.sql`
-    SELECT
-      oi."productId" AS "productId",
-      MAX(oi."productName") AS "productName",
-      SUM(oi."quantity")::bigint AS "units",
-      COUNT(DISTINCT o."id")::bigint AS "orderCount"
-    FROM "orders" o
-    INNER JOIN "order_items" oi ON oi."orderId" = o."id"
-    WHERE o."tenantId" = ${context.session.tenantId}
-      AND o."storeId" = ${context.store.id}
-      AND o."origin" = 'POS'::"OrderOrigin"
-      AND o."status" <> 'CANCELLED'::"OrderStatus"
-      AND o."createdAt" >= ${since}
-    GROUP BY oi."productId"
-    ORDER BY SUM(oi."quantity") DESC, COUNT(DISTINCT o."id") DESC, oi."productId" ASC
-    LIMIT ${TOP_POS_PRODUCTS_LIMIT}
-  `,
-    )
-    .then((rows) =>
-      rows.map((row) => ({
-        productId: row.productId,
-        productName: row.productName,
-        units: Number(row.units),
-        orderCount: Number(row.orderCount),
-      })),
-    );
-}
-
 export async function getPosOperationalOverview(providedContext?: PosContext) {
   const context = providedContext ?? (await requirePosContext());
-  const [terminals, shortcuts, recentOrders, topProducts] = await Promise.all([
+  const [terminals, shortcuts, recentOrders] = await Promise.all([
     listPosTerminals(context),
     listPosShortcuts(context),
     hasTenantPermission(context.session, Permission.VIEW_ORDER_HISTORY)
       ? getRecentPosOrders(context)
       : Promise.resolve([]),
-    getTopPosProducts(context),
   ]);
-  return { terminals, shortcuts, recentOrders, topProducts };
+  return { terminals, shortcuts, recentOrders };
 }
 
 export async function repeatPosOrder(orderId: string) {

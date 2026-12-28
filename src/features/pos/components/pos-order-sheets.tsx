@@ -40,7 +40,12 @@ export function PosDraftsSheet({
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
-              <Button variant="ghost" size="icon" aria-label="Fechar pedidos guardados">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-11 shrink-0"
+                aria-label="Fechar pedidos guardados"
+              >
                 <X />
               </Button>
             </Dialog.Close>
@@ -67,7 +72,11 @@ export function PosDraftsSheet({
                   <Clock3 className="text-brand-600 h-4 w-4 shrink-0" />
                 </div>
                 <div className="mt-3 flex gap-2">
-                  <Button className="flex-1" disabled={busy} onClick={() => onResume(draft.id)}>
+                  <Button
+                    className="min-h-11 flex-1"
+                    disabled={busy}
+                    onClick={() => onResume(draft.id)}
+                  >
                     Retomar
                   </Button>
                   {confirmDiscardId === draft.id ? (
@@ -90,6 +99,7 @@ export function PosDraftsSheet({
                     <Button
                       variant="ghost"
                       size="icon"
+                      className="size-11 shrink-0"
                       aria-label={`Descartar pedido de ${draft.customerName}`}
                       onClick={() => setConfirmDiscardId(draft.id)}
                     >
@@ -137,7 +147,12 @@ export function PosRecentOrdersSheet({
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
-              <Button variant="ghost" size="icon" aria-label="Fechar últimos pedidos">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-11 shrink-0"
+                aria-label="Fechar últimos pedidos"
+              >
                 <X />
               </Button>
             </Dialog.Close>
@@ -165,7 +180,7 @@ export function PosRecentOrdersSheet({
                   </span>
                 </div>
                 <Button
-                  className="mt-3 w-full"
+                  className="mt-3 min-h-11 w-full"
                   variant="outline"
                   disabled={busy}
                   onClick={() => onRepeat(order.id)}
