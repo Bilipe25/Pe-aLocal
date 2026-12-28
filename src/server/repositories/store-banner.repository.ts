@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 
+import { legacyBannerFilter } from '@/server/banners/rollout';
 import { getDb } from '@/server/database/client';
 
 export const bannerSelect = {
@@ -31,7 +32,7 @@ export const bannerSelect = {
 
 export function listAdminStoreBanners(tenantId: string, storeId: string) {
   return getDb().storeBanner.findMany({
-    where: { tenantId, storeId },
+    where: { tenantId, storeId, ...legacyBannerFilter() },
     orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
     select: bannerSelect,
   });
@@ -39,7 +40,7 @@ export function listAdminStoreBanners(tenantId: string, storeId: string) {
 
 export function findScopedStoreBanner(tenantId: string, storeId: string, bannerId: string) {
   return getDb().storeBanner.findFirst({
-    where: { id: bannerId, tenantId, storeId },
+    where: { id: bannerId, tenantId, storeId, ...legacyBannerFilter() },
     select: bannerSelect,
   });
 }
@@ -49,6 +50,7 @@ export function listPublicStoreBanners(tenantId: string, storeId: string, now: D
     where: {
       tenantId,
       storeId,
+      ...legacyBannerFilter(),
       isActive: true,
       AND: [
         { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },

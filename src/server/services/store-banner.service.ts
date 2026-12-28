@@ -8,6 +8,7 @@ import {
   type StoreBannerInput,
 } from '@/schemas/store-banner';
 import { requireStoreBrandingAccess } from '@/server/auth';
+import { legacyBannerFilter } from '@/server/banners/rollout';
 import { getDb } from '@/server/database/client';
 import { ConflictError, NotFoundError, ValidationError } from '@/server/errors';
 import * as bannerRepo from '@/server/repositories/store-banner.repository';
@@ -94,7 +95,7 @@ async function assertBannerReferences(
             select: { id: true },
           })
         : await tx.coupon.findFirst({
-            where: { id: value, tenantId, isActive: true },
+            where: { id: value, tenantId, storeId, isActive: true },
             select: { id: true },
           });
 
@@ -114,6 +115,7 @@ async function assertActiveBannerCapacity(
     where: {
       tenantId,
       storeId,
+      ...legacyBannerFilter(),
       id: input.id ? { not: input.id } : undefined,
       isActive: true,
       AND: [
@@ -150,13 +152,15 @@ export async function saveStoreBanner(
 
     const previous = input.id
       ? await tx.storeBanner.findFirst({
-          where: { id: input.id, tenantId, storeId },
+          where: { id: input.id, tenantId, storeId, ...legacyBannerFilter() },
           select: bannerRepo.bannerSelect,
         })
       : null;
     if (input.id && !previous) throw new NotFoundError('Banner', input.id);
     if (!input.id) {
-      const count = await tx.storeBanner.count({ where: { tenantId, storeId } });
+      const count = await tx.storeBanner.count({
+        where: { tenantId, storeId, ...legacyBannerFilter() },
+      });
       if (count >= entitlement.maxBanners) {
         throw new ConflictError(
           `Esta loja pode cadastrar no máximo ${entitlement.maxBanners} banners.`,
@@ -183,7 +187,7 @@ export async function saveStoreBanner(
     };
     const saved = previous
       ? await tx.storeBanner.update({
-          where: { id: previous.id },
+          where: { id: previous.id, tenantId, storeId, ...legacyBannerFilter() },
           data,
           select: bannerRepo.bannerSelect,
         })
@@ -234,7 +238,7 @@ export async function deleteStoreBanner(tenantId: string, storeId: string, banne
 
   await getDb().$transaction(async (tx) => {
     const banner = await tx.storeBanner.findFirst({
-      where: { id: parsed.data.bannerId, tenantId, storeId },
+      where: { id: parsed.data.bannerId, tenantId, storeId, ...legacyBannerFilter() },
       select: { id: true, title: true, assetId: true, isActive: true },
     });
     if (!banner) throw new NotFoundError('Banner', bannerId);
@@ -249,7 +253,9 @@ export async function deleteStoreBanner(tenantId: string, storeId: string, banne
         metadata: { title: banner.title, assetId: banner.assetId, wasActive: banner.isActive },
       },
     });
-    await tx.storeBanner.delete({ where: { id: banner.id } });
+    await tx.storeBanner.delete({
+      where: { id: banner.id, tenantId, storeId, ...legacyBannerFilter() },
+    });
   });
   return { storeSlug: context.store.slug };
 }

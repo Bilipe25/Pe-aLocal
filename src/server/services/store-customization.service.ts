@@ -240,7 +240,7 @@ export async function getAdminCustomizationData(tenantId: string, storeId: strin
       select: { id: true, name: true },
     }),
     getDb().coupon.findMany({
-      where: { tenantId, isActive: true },
+      where: { tenantId, storeId, isActive: true },
       orderBy: { code: 'asc' },
       select: { id: true, code: true },
     }),
