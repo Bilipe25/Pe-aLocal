@@ -1,16 +1,12 @@
 'use client';
 
-import { Banknote, CreditCard, QrCode, type LucideIcon } from 'lucide-react';
-import { createContext, useContext, useId, useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import {
-  RECEIPT_METHOD_LABEL,
-  receiptOptions,
-  type ReceiptMethodsByModality,
-} from '@/domain/orders/receipt-methods';
-import { cn } from '@/lib/utils';
+import { receiptOptions, type ReceiptMethodsByModality } from '@/domain/orders/receipt-methods';
 import type { OrderModality, PaymentMethod } from '@/types';
+
+import { ReceiptMethodPicker } from './receipt-method-picker';
 
 const NONE: ReceiptMethodsByModality = { PICKUP: [], DELIVERY: [], DINE_IN: [] };
 const ReceiptMethodsContext = createContext(NONE);
@@ -30,13 +26,6 @@ export function ReceiptMethodsProvider({
 export function useReceiptOptions(modality: OrderModality, agreed: PaymentMethod) {
   return receiptOptions(useContext(ReceiptMethodsContext)[modality], agreed);
 }
-
-const METHOD_ICON: Record<PaymentMethod, LucideIcon> = {
-  CASH: Banknote,
-  PIX: QrCode,
-  CARD_ON_DELIVERY: CreditCard,
-  CARD_IN_PERSON: CreditCard,
-};
 
 interface ReceiveCopy {
   title: string;
@@ -64,7 +53,6 @@ export function ReceiveDialog<Method extends PaymentMethod>({
   confirmClassName?: string;
   pendingLabel?: string;
 }) {
-  const id = useId();
   const [chosen, setChosen] = useState<Method | null>(null);
   const initial = agreed ?? (options.length === 1 ? options[0]! : null);
   const method = chosen && options.includes(chosen) ? chosen : initial;
@@ -82,36 +70,12 @@ export function ReceiveDialog<Method extends PaymentMethod>({
       onConfirm={() => (method ? onConfirm(method) : false)}
       trigger={trigger}
     >
-      <fieldset>
-        <legend className="text-text-primary text-sm font-semibold">Como o cliente pagou?</legend>
-        <div className="mt-2 grid grid-cols-3 gap-2">
-          {options.map((option) => {
-            const Icon: LucideIcon = METHOD_ICON[option];
-            return (
-              <label
-                key={option}
-                className={cn(
-                  'border-border text-text-primary has-[input:focus-visible]:ring-brand-600 flex min-h-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border px-1 text-sm font-semibold has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-offset-2',
-                  method === option
-                    ? 'border-garrafa-900! bg-garrafa-50 text-garrafa-900'
-                    : 'hover:bg-surface-secondary',
-                )}
-              >
-                <input
-                  type="radio"
-                  name={id}
-                  value={option}
-                  checked={method === option}
-                  onChange={() => setChosen(option)}
-                  className="sr-only"
-                />
-                <Icon className="size-5" aria-hidden="true" />
-                {RECEIPT_METHOD_LABEL[option]}
-              </label>
-            );
-          })}
-        </div>
-      </fieldset>
+      <ReceiptMethodPicker
+        legend="Como o cliente pagou?"
+        options={options}
+        value={method}
+        onChange={setChosen}
+      />
     </ConfirmDialog>
   );
 }
