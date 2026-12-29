@@ -1,4 +1,5 @@
 import 'server-only';
+import { bannerMetrics } from '@/server/repositories/banner-metrics';
 import { publicBannerCoupons } from '@/server/repositories/menu-banner.repository';
 import { couponRejectionMessage } from '@/server/services/checkout-quote.service';
 import { couponCard } from '@/domain/banners/menu-batch';
@@ -22,7 +23,7 @@ export async function panelData(): Promise<PanelData | null> {
   const { id: storeId, timeZone } = store;
   const { tenantId } = session;
   const scope = { tenantId, storeId };
-  const [entries, publicStore, catalog, offers, coupons, definitions] = await Promise.all([
+  const [entries, publicStore, catalog, offers, coupons, definitions, metrics] = await Promise.all([
     listMenuBanners(storeId),
     getPublicStoreBySlug(store.slug),
     getPublicCatalog(storeId, tenantId, [], timeZone),
@@ -44,6 +45,7 @@ export async function panelData(): Promise<PanelData | null> {
         productPrice: { select: { productId: true, fixedPrice: true } },
       },
     }),
+    bannerMetrics(scope),
   ]);
   const theme =
     publicStore?.id === storeId && publicStore.tenantId === tenantId
@@ -63,6 +65,7 @@ export async function panelData(): Promise<PanelData | null> {
     return [
       {
         id: e.id,
+        metrics: metrics ? (metrics.get(e.id) ?? { taps: 0, orders: 0 }) : null,
         version: e.version,
         active: e.isActive,
         visible: e.status.visible,

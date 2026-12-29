@@ -355,6 +355,43 @@ it('bloqueia a produção e consulta em lote na prévia do cardápio', async () 
   expect((await read())?.cards).toHaveLength(3);
   expect(queries).toBe(one);
   console.info('SELECTs adicionais para 1 e 3 avisos', one, queries);
+  vi.stubEnv('MENU_BANNER_METRICS_READY', 'true');
+  try {
+    queries = 0;
+    const tracked = await read();
+    expect(tracked?.cards).toHaveLength(3);
+    for (const card of tracked?.cards ?? []) {
+      expect(card.metricsTag).toMatch(/^[a-f0-9]{64}$/);
+      expect(card).not.toHaveProperty('version');
+    }
+    expect(queries).toBe(one);
+    console.info('SELECTs com contagem habilitada', queries);
+    // Alternar as medições para diluir o efeito de aquecimento do banco local.
+    const times = { on: [] as number[], off: [] as number[] };
+    for (let i = 0; i < 24; i++) {
+      const enabled = i % 2 === 0;
+      vi.stubEnv('MENU_BANNER_METRICS_READY', String(enabled));
+      queries = 0;
+      const start = performance.now();
+      const batch = await read();
+      const elapsed = performance.now() - start;
+      expect(queries).toBe(one);
+      expect(!!batch?.cards[0]?.metricsTag).toBe(enabled);
+      if (i >= 4) times[enabled ? 'on' : 'off'].push(elapsed);
+    }
+    for (const [mode, samples] of Object.entries(times)) {
+      samples.sort((a, b) => a - b);
+      console.info(
+        '3 avisos, contagem',
+        mode,
+        queries,
+        'SELECTs, mediana (ms)',
+        ((samples[4] + samples[5]) / 2).toFixed(2),
+      );
+    }
+  } finally {
+    vi.stubEnv('MENU_BANNER_METRICS_READY', undefined);
+  }
 });
 
 it('move para cima e para baixo, recusa vizinho de outra loja e edição antiga', async () => {

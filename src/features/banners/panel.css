@@ -164,6 +164,26 @@
 .bn-switch[aria-checked='true']:after {
   margin-left: auto;
 }
+.bn-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  align-items: baseline;
+  color: #5b544c;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.bn-metrics strong {
+  font-size: 18px;
+  color: #25211b;
+  font-variant-numeric: tabular-nums;
+}
+.bn-panel .bn-rule {
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 16px 0;
+  color: #5b544c;
+}
 .bn-tools {
   border-top: 1px solid var(--line);
   gap: 3px;

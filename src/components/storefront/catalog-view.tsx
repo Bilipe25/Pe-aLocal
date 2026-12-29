@@ -1,4 +1,5 @@
 'use client';
+import { recordBannerTap } from './banner-events';
 
 import { Clock, SearchX } from 'lucide-react';
 import {
@@ -975,6 +976,7 @@ export function CatalogView({
       return;
     }
     openProduct(product);
+    recordBannerTap(storeSlug, cartScopeId, fresh, !!cartHref?.startsWith('/q/'));
   }
   return (
     <>

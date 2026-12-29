@@ -1,4 +1,5 @@
 'use client';
+import { recordBannerTap } from './banner-events';
 import { CouponFace, LiveCoupon, type CouponContext } from './menu-coupon';
 import { Clock3 } from 'lucide-react';
 import { useRef, useState, type CSSProperties } from 'react';
@@ -52,7 +53,15 @@ export function BannerCard({
   }
   if (card.kind === 'NOTICE')
     return (
-      <article className="mb-card mb-notice" style={{ background: soft, color: accent }}>
+      <article
+        onClick={
+          coupon
+            ? () => recordBannerTap(coupon.storeSlug, coupon.scope, card, !!coupon.tableCart)
+            : undefined
+        }
+        className="mb-card mb-notice"
+        style={{ background: soft, color: accent }}
+      >
         <span className="mb-icon">
           <Clock3 size={22} aria-hidden />
         </span>

@@ -48,8 +48,8 @@ export function couponCard(id: string, c: CouponDisplay, label: string) {
     label,
   };
 }
-export type CouponCard = ReturnType<typeof couponCard>;
-export type MenuCard = { id: string; title: string } & (
+export type CouponCard = ReturnType<typeof couponCard> & { metricsTag?: string };
+export type MenuCard = { metricsTag?: string; id: string; title: string } & (
   | CouponCard
   | { kind: 'NOTICE'; subtitle: string }
   | {

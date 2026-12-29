@@ -1096,7 +1096,27 @@ enum MenuBannerKind {
   NOTICE
 }
 
+model MenuBannerTap {
+  id        String         @id @db.Uuid
+  tenantId  String
+  storeId   String
+  bannerId  String
+  kind      MenuBannerKind
+  targetId  String?
+  origin    OrderOrigin
+  createdAt DateTime       @default(now())
+  orderId   String?
+  banner    StoreBanner    @relation(fields: [bannerId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Cascade, onUpdate: NoAction)
+  order     Order?         @relation(fields: [orderId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([bannerId, orderId])
+  @@index([tenantId, storeId, bannerId])
+  @@index([orderId])
+  @@map("menu_banner_taps")
+}
+
 model StoreBanner {
+  taps MenuBannerTap[]
   // null identifica o formato anterior de Aparência.
   kind           MenuBannerKind?
   version        Int             @default(0)
@@ -2534,6 +2554,7 @@ model PosDraft {
 }
 
 model Order {
+  bannerTaps MenuBannerTap[]
   id                       String       @id @default(uuid())
   tenantId                 String
   storeId                  String

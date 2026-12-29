@@ -224,6 +224,24 @@ export function BannerPanel({ data }: { data: PanelData }) {
                       />
                     )}
                   </div>
+                  <div className="bn-metrics">
+                    {r.metrics ? (
+                      <>
+                        <span>
+                          <strong>{r.metrics.taps.toLocaleString('pt-BR')}</strong>{' '}
+                          {r.metrics.taps === 1 ? 'toque' : 'toques'}
+                        </span>
+                        {r.target.kind !== 'NOTICE' && (
+                          <span>
+                            <strong>{r.metrics.orders.toLocaleString('pt-BR')}</strong>{' '}
+                            {r.metrics.orders === 1 ? 'pedido' : 'pedidos'}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span>Contagem indisponível</span>
+                    )}
+                  </div>
                   {canEdit && (
                     <div className="bn-tools">
                       {([-1, 1] as const).map((step) => (
@@ -266,6 +284,12 @@ export function BannerPanel({ data }: { data: PanelData }) {
               );
             })}
           </div>
+          {rows.some((r) => r.metrics && r.target.kind !== 'NOTICE') && (
+            <p className="bn-rule">
+              Cada banner conta uma vez por pedido entregue e pago com o produto, a oferta ou o
+              cupom anunciado. O pedido deve ser feito na mesma visita, até 30 minutos após o toque.
+            </p>
+          )}
         </div>
         <aside>
           <h2>Seu cardápio agora</h2>

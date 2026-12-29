@@ -1,4 +1,5 @@
 'use client';
+import { recordBannerTap } from './banner-events';
 import { useRef, useState, type CSSProperties } from 'react';
 import { Check } from 'lucide-react';
 import { toast } from 'sonner';
@@ -164,6 +165,7 @@ export function LiveCoupon({ card, context, colors }: Appearance & { context: Co
         return;
       }
       cart.setCouponCode(fresh.code);
+      recordBannerTap(context.storeSlug, context.scope, fresh, !!context.tableCart);
     } catch {
       toast.error('Não foi possível verificar o cupom. Tente novamente.');
     } finally {

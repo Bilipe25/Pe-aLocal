@@ -1,4 +1,5 @@
 import 'server-only';
+import { metricsEnabled, tapTag } from '@/server/repositories/banner-metrics';
 import { buildMenuBatch } from '@/domain/banners/menu-batch';
 import type { PublicStorefrontCategoryDto, PublicStorefrontOfferDto } from '@/types/storefront';
 import { getPublicStoreAvailabilityInputForTenant } from '@/server/services/store-availability.service';
@@ -45,6 +46,7 @@ export async function eligibleMenuBannerTargets(
   scope: BannerScope,
   input: PublicStoreAvailabilityInput,
   modality?: StoreOfferModality,
+  versions?: Map<string, number>,
 ) {
   if (!menuBannerSchemaReady()) return [];
   const db = getDb();
@@ -56,6 +58,7 @@ export async function eligibleMenuBannerTargets(
   const now = new Date();
   const rows = await menuBanners(db, scope, now);
   if (!rows.length) return [];
+  if (versions) for (const row of rows) versions.set(row.id, row.version);
   const sources = await loadBannerSources(db, scope, rows, now, input.timeZone);
   const context = bannerStoreContext(input, now, modality);
   return resolveBannerPositions(rows, sources, context)
@@ -95,12 +98,20 @@ export async function menuBatch(
   try {
     const available =
       input ?? (await getPublicStoreAvailabilityInputForTenant(store.tenantId, store.id));
+    const versions = metricsEnabled() ? new Map<string, number>() : undefined;
     const targets = await eligibleMenuBannerTargets(
       { tenantId: store.tenantId, storeId: store.id },
       available,
       table ? 'DINE_IN' : undefined,
+      versions,
     );
-    return buildMenuBatch(targets, categories, offers, available.timeZone, new Date());
+    const batch = buildMenuBatch(targets, categories, offers, available.timeZone, new Date());
+    if (versions)
+      for (const card of batch.cards) {
+        const version = versions.get(card.id);
+        if (version != null) card.metricsTag = tapTag(card.id, version);
+      }
+    return batch;
   } catch {
     return { cards: [], validForMs: 60000 };
   }

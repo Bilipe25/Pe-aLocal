@@ -12,6 +12,7 @@ export type Choice = {
   endMinute?: number | null;
 };
 export type Row = {
+  metrics?: { taps: number; orders: number } | null;
   id: string;
   version: number;
   target: Target;

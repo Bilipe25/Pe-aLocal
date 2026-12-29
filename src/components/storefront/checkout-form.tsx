@@ -1,4 +1,5 @@
 'use client';
+import { reportBannerOrder } from './banner-events';
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ReceiptText } from 'lucide-react';
@@ -1237,6 +1238,7 @@ export function CheckoutForm({
           });
         }
         recognitionSessionActiveRef.current = false;
+        reportBannerOrder(storeSlug, storeId, result.data.publicToken);
         if (!result.data.onlinePayment) {
           reportCheckoutEvent(storeSlug, { event: 'checkout_completed', step: 'review' });
         } else if (result.data.onlinePaymentState === 'READY') {
