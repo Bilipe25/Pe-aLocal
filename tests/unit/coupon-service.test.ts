@@ -41,6 +41,7 @@ vi.mock('@/server/repositories/audit-log.repository', () => ({
 }));
 
 import {
+  authorizeCouponBanner,
   createCouponForActiveStore,
   deleteCouponForActiveStore,
   listCouponsForActiveStore,
@@ -109,6 +110,40 @@ describe('coupon service', () => {
     mocks.countScopedCoupons.mockResolvedValue(1);
   });
 
+  it('autoriza divulgação só com gestão, loja, versão e consentimento explícito', async () => {
+    vi.stubEnv('MENU_BANNERS_SCHEMA_READY', 'true');
+    try {
+      const updateMany = vi
+        .fn()
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValue({ count: 0 });
+      mocks.transaction.mockImplementation(async (callback) =>
+        callback({ coupon: { updateMany } }),
+      );
+      const version = coupon.updatedAt.toISOString();
+      await authorizeCouponBanner('store-a', coupon.id, true, version);
+      expect(mocks.requireActiveStoreContext).toHaveBeenCalledWith(
+        Permission.MANAGE_COUPONS,
+        'store-a',
+      );
+      expect(updateMany).toHaveBeenCalledWith({
+        where: {
+          tenantId: 'tenant-a',
+          storeId: 'store-a',
+          id: coupon.id,
+          updatedAt: coupon.updatedAt,
+          isPublic: false,
+        },
+        data: { isPublic: true },
+      });
+      await expect(authorizeCouponBanner('store-a', coupon.id, true, version)).rejects.toThrow(
+        'mudou',
+      );
+      expect(mocks.createAuditLog).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it('lista apenas cupons do tenant e da loja autorizados', async () => {
     const result = await listCouponsForActiveStore({ page: 1 });
 

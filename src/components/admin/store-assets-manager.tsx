@@ -54,13 +54,7 @@ const ASSET_OPTIONS: {
     label: 'Compartilhamento',
     hint: 'Mínimo 300×200 · até 3 MB',
   },
-  {
-    type: 'BANNER',
-    field: null,
-    label: 'Banner',
-    hint: 'Mínimo 600×180 · até 5 MB',
-    usageLabel: 'Disponível para banners',
-  },
+
   {
     type: 'CATEGORY_IMAGE',
     field: null,

@@ -1,4 +1,5 @@
 'use client';
+import { reportBannerOrder } from './banner-events';
 
 import {
   ArrowLeft,
@@ -230,6 +231,7 @@ export function DineInCheckout({
           paymentMethod,
         });
       }
+      reportBannerOrder(storeSlug, cartScopeId, result.data.publicToken);
       clearCart();
       if (result.data.onlinePayment) {
         // A cozinha só recebe depois do pagamento: dizer "recebido" aqui deixaria a

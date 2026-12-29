@@ -1,3 +1,4 @@
+import { legacyBannerFilter } from '@/server/banners/rollout';
 import { Prisma } from '@prisma/client';
 
 import { assertCustomizationEntitlement } from '@/features/customization/entitlements';
@@ -84,11 +85,12 @@ export async function updateStoreEntitlement(
           _count: { id: true },
           _sum: { sizeBytes: true },
         }),
-        tx.storeBanner.count({ where: { tenantId, storeId } }),
+        tx.storeBanner.count({ where: { tenantId, storeId, ...legacyBannerFilter() } }),
         tx.storeBanner.count({
           where: {
             tenantId,
             storeId,
+            ...legacyBannerFilter(),
             OR: [{ startsAt: { not: null } }, { endsAt: { not: null } }],
           },
         }),

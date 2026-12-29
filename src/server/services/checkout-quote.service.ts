@@ -1838,6 +1838,11 @@ export async function calculateCheckoutQuote(
       issues.push({
         code: 'COUPON_INVALID',
         message: rejection ?? COUPON_NOT_FOUND_MESSAGE,
+        ...(candidate?.minOrderValue &&
+        candidate.minOrderValue > couponEligibleBase &&
+        !couponRejectionMessage(candidate, Number.MAX_SAFE_INTEGER, now, store.timeZone)
+          ? { couponMissing: candidate.minOrderValue - couponEligibleBase }
+          : {}),
       });
     } else {
       const calculated =

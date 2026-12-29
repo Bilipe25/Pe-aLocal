@@ -1,3 +1,4 @@
+import { menuBannerSchemaReady } from '@/server/banners/rollout';
 import { Prisma } from '@prisma/client';
 
 import {
@@ -262,6 +263,44 @@ export async function deleteCouponForActiveStore(couponId: unknown) {
     );
   });
 
+  return { storeId: store.id, storeSlug: store.slug };
+}
+
+export async function authorizeCouponBanner(
+  storeId: string,
+  couponId: string,
+  isPublic: boolean,
+  updatedAt: string,
+) {
+  const { session, store } = await requireActiveStoreContext(Permission.MANAGE_COUPONS, storeId);
+  const id = parseCouponId(couponId);
+  if (
+    !menuBannerSchemaReady() ||
+    typeof isPublic !== 'boolean' ||
+    typeof updatedAt !== 'string' ||
+    !Number.isFinite(Date.parse(updatedAt))
+  )
+    throw new ValidationError('Confira a autorização de divulgação.');
+  const scope = { tenantId: session.tenantId, storeId: store.id };
+  await serializableTransaction(async (tx) => {
+    const result = await tx.coupon.updateMany({
+      where: { ...scope, id, updatedAt: new Date(updatedAt), isPublic: !isPublic },
+      data: { isPublic },
+    });
+    if (result.count !== 1)
+      throw new ConflictError('O cupom mudou. Atualize a lista e tente de novo.');
+    await createAuditLog(
+      {
+        ...scope,
+        userId: session.userId,
+        action: 'COUPON_UPDATED',
+        entity: 'Coupon',
+        entityId: id,
+        metadata: { isPublic },
+      },
+      tx,
+    );
+  });
   return { storeId: store.id, storeSlug: store.slug };
 }
 

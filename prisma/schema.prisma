@@ -1111,7 +1111,49 @@ model StoreAsset {
   @@map("store_assets")
 }
 
+enum MenuBannerKind {
+  OFFER
+  PRODUCT
+  COUPON
+  NOTICE
+}
+
+model MenuBannerTap {
+  id        String         @id @db.Uuid
+  tenantId  String
+  storeId   String
+  bannerId  String
+  kind      MenuBannerKind
+  targetId  String?
+  origin    OrderOrigin
+  createdAt DateTime       @default(now())
+  orderId   String?
+  banner    StoreBanner    @relation(fields: [bannerId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Cascade, onUpdate: NoAction)
+  order     Order?         @relation(fields: [orderId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([bannerId, orderId])
+  @@index([tenantId, storeId, bannerId])
+  @@index([orderId])
+  @@map("menu_banner_taps")
+}
+
 model StoreBanner {
+  taps MenuBannerTap[]
+  // null identifica o formato anterior de Aparência.
+  kind           MenuBannerKind?
+  version        Int             @default(0)
+  archivedAt     DateTime?
+  badgeText      String?         @db.VarChar(24)
+  // Escopo separado para que a exclusão do destino não apague a loja do banner.
+  targetTenantId String?
+  targetStoreId  String?
+  offerId        String?
+  productId      String?
+  couponId       String?
+  offer          StoreOffer?     @relation(fields: [offerId, targetTenantId, targetStoreId], references: [id, tenantId, storeId], onDelete: SetNull, onUpdate: NoAction)
+  product        Product?        @relation(fields: [productId, targetTenantId, targetStoreId], references: [id, tenantId, storeId], onDelete: SetNull, onUpdate: NoAction)
+  coupon         Coupon?         @relation(fields: [couponId, targetTenantId, targetStoreId], references: [id, tenantId, storeId], onDelete: SetNull, onUpdate: NoAction)
+
   id               String                @id @default(uuid())
   tenantId         String
   storeId          String
@@ -1135,6 +1177,9 @@ model StoreBanner {
   @@index([tenantId, storeId, isActive, priority])
   @@index([storeId, startsAt, endsAt])
   @@index([assetId])
+  @@index([offerId])
+  @@index([productId])
+  @@index([couponId])
   @@map("store_banners")
 }
 
@@ -1609,6 +1654,7 @@ model Category {
 }
 
 model Product {
+  menuBanners StoreBanner[]
   id            String       @id @default(uuid())
   tenantId      String
   storeId       String
@@ -1835,6 +1881,7 @@ model StoreProductPromotion {
 
 // Modelo canônico V2. As tabelas V1 permanecem durante a janela de rollback.
 model StoreOffer {
+  menuBanners StoreBanner[]
   id                      String               @id @default(uuid())
   tenantId                String
   storeId                 String
@@ -2531,6 +2578,7 @@ model PosDraft {
 }
 
 model Order {
+  bannerTaps MenuBannerTap[]
   id                       String       @id @default(uuid())
   tenantId                 String
   storeId                  String
@@ -3893,6 +3941,8 @@ model OrderOperationalSlaDelivery {
 // =============================================================================
 
 model Coupon {
+  menuBanners StoreBanner[]
+  isPublic Boolean @default(false)
   id                 String     @id @default(uuid())
   tenantId           String
   storeId            String?
@@ -3919,6 +3969,7 @@ model Coupon {
   @@index([tenantId])
   @@index([tenantId, storeId, isActive])
   @@index([code])
+  @@unique([id, tenantId, storeId])
   @@map("coupons")
 }
 

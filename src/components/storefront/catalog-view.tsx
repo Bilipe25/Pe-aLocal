@@ -1,4 +1,5 @@
 'use client';
+import { recordBannerTap } from './banner-events';
 
 import { Clock, SearchX } from 'lucide-react';
 import {
@@ -31,7 +32,9 @@ import { StoreBanners } from '@/components/storefront/store-banners';
 import { StorefrontFilters } from '@/components/storefront/storefront-filters';
 import { StorefrontBenefits } from '@/components/storefront/storefront-benefits';
 import { StorefrontOffers } from '@/components/storefront/storefront-offers';
-import { useLiveOffers } from '@/hooks/use-live-offers';
+import { MenuBanners } from './menu-banners';
+import type { BannerBatch, MenuCard } from '@/domain/banners/menu-batch';
+import { useLiveCatalog } from '@/hooks/use-live-offers';
 import { buildStorefrontBenefits } from '@/features/storefront/benefits';
 import { productPromotionPrices } from '@/features/storefront/offer-presentation';
 import { StorefrontSearch } from '@/components/storefront/storefront-search';
@@ -76,6 +79,10 @@ interface CatalogViewProps {
   storeOpen: boolean | null;
   customization: StoreCustomizationConfig;
   banners: PublicStorefrontBannerDto[];
+  initialMenu?: BannerBatch;
+  couponFulfillment?:
+    import('@/features/storefront/cart-fulfillment').CartFulfillmentOptions | null;
+  couponScheduledFor?: string | null;
   initialCouponCode?: string | null;
   showFeaturedProductsSection?: boolean;
   minOrderValue?: number | null;
@@ -164,13 +171,16 @@ const MIN_FEATURED_SECTION_PRODUCTS = 2;
 const NO_CART_ITEMS: CartItem[] = [];
 
 export function CatalogView({
-  categories,
+  categories: initialCategories,
   offers: initialOffers,
   storeId,
   storeSlug,
   storeOpen,
   customization,
   banners,
+  initialMenu,
+  couponFulfillment,
+  couponScheduledFor,
   initialCouponCode,
   showFeaturedProductsSection = true,
   minOrderValue,
@@ -180,6 +190,18 @@ export function CatalogView({
   cartHref,
   loyalty = null,
 }: CatalogViewProps) {
+  const {
+    offers,
+    menu,
+    recheck,
+    categories: updatedCategories,
+  } = useLiveCatalog(
+    storeSlug,
+    initialOffers,
+    cartHref?.startsWith('/q/') ? 'DINE_IN' : undefined,
+    initialMenu,
+  );
+  const categories = updatedCategories ?? initialCategories;
   const shellState = useOptionalStorefrontClientState();
   const shellManagesStore = shellState?.storeId === storeId && shellState.storeSlug === storeSlug;
   const shellManagesCart = shellManagesStore && cartScopeId === storeId;
@@ -288,11 +310,6 @@ export function CatalogView({
     };
   }, [getCatalogMemory, shellManagesStore, updateCatalogMemory]);
 
-  const offers = useLiveOffers(
-    storeSlug,
-    initialOffers,
-    cartHref?.startsWith('/q/') ? 'DINE_IN' : undefined,
-  );
   const promotionalPrices = useMemo(() => productPromotionPrices(offers), [offers]);
   const benefits = useMemo(() => buildStorefrontBenefits({ offers, loyalty }), [offers, loyalty]);
   const catalogIndex = useMemo(
@@ -540,7 +557,7 @@ export function CatalogView({
       promotionalPrice ?? promotionalPrices.get(product.id) ?? null,
     );
     productDetailPrefetchQueueRef.current?.prioritizeExplicitRequest(product.id);
-    void loadProductDetail(product);
+    void loadProductDetail(product, !!updatedCategories);
   }
 
   function productCartLines(productId: string) {
@@ -767,6 +784,7 @@ export function CatalogView({
     }
 
     if (section === 'BANNERS') {
+      if (initialMenu) return null;
       return <StoreBanners key={section} banners={banners} />;
     }
 
@@ -925,6 +943,58 @@ export function CatalogView({
     customization.layout.showSearch &&
     (deferredSearch.trim() || activeFilterCount > 0 || search !== deferredSearch);
 
+  const cards = (menu?.cards ?? []).filter((card) => {
+    if (card.kind === 'NOTICE' || card.kind === 'COUPON') return true;
+    const product = productsById.get(card.productId);
+    return (
+      product &&
+      !product.isSoldOut &&
+      product.name === card.title &&
+      (promotionalPrices.get(product.id) ??
+        (card.from ? product.startingPrice : product.basePrice)) === card.price
+    );
+  });
+  const hasBanners = cards.length > 0 && !showSearchSummary;
+  const offerSection = (
+    <StorefrontOffers
+      offers={offers}
+      storeOpen={storeOpen}
+      onProductClick={openProduct}
+      showImages={customization.layout.showProductImages}
+      search={deferredSearch}
+    />
+  );
+  const benefitsSection = (
+    <StorefrontBenefits
+      benefits={benefits}
+      loyaltyHref={`/${storeSlug}/loyalty`}
+      onOfferClick={scrollToOffers}
+    />
+  );
+  async function openBanner(card: Exclude<MenuCard, { kind: 'NOTICE' | 'COUPON' }>) {
+    const updated = await recheck.current();
+    const fresh = updated?.cards.find((c) => c.id === card.id);
+    const product = productsById.get(card.productId);
+    if (
+      !product ||
+      !fresh ||
+      fresh.kind !== card.kind ||
+      fresh.productId !== card.productId ||
+      fresh.price !== card.price ||
+      fresh.title !== card.title
+    ) {
+      toast.error(
+        !updated
+          ? 'Não foi possível confirmar o preço. Tente novamente.'
+          : card.kind === 'OFFER'
+            ? 'Esta oferta não está mais disponível.'
+            : 'Este produto mudou ou ficou indisponível. Atualize o cardápio.',
+      );
+      return;
+    }
+    openProduct(product);
+    recordBannerTap(storeSlug, cartScopeId, fresh, !!cartHref?.startsWith('/q/'));
+  }
   return (
     <>
       {customization.layout.showSearch && (
@@ -938,13 +1008,25 @@ export function CatalogView({
         />
       )}
 
-      {!showSearchSummary && (
-        <StorefrontBenefits
-          benefits={benefits}
-          loyaltyHref={`/${storeSlug}/loyalty`}
-          onOfferClick={scrollToOffers}
+      {hasBanners && (
+        <MenuBanners
+          key={cards.map((c) => c.id).join(',')}
+          cards={cards}
+          products={productsById}
+          showImages={customization.layout.showProductImages}
+          color={customization.palette.primary}
+          onOpen={openBanner}
+          coupon={{
+            storeSlug,
+            scope: cartScopeId,
+            tableCart: cartHref?.startsWith('/q/') ? cartHref : undefined,
+            fulfillment: couponFulfillment,
+            scheduledFor: couponScheduledFor,
+            verify: () => recheck.current(),
+          }}
         />
       )}
+      {!showSearchSummary && !hasBanners && benefitsSection}
 
       {showSearchSummary && (
         <div
@@ -984,7 +1066,26 @@ export function CatalogView({
       )}
 
       {/* Escondido, não desmontado, na busca: voltar não refaz o pedido ao servidor. */}
-      <div hidden={Boolean(showSearchSummary)}>{personalizationSlot}</div>
+      {hasBanners ? (
+        <div className="mb-shortcuts">
+          {offers.length > 0 && (
+            <button type="button" onClick={scrollToOffers}>
+              Ofertas
+            </button>
+          )}
+          {favoriteProductIdSet.size > 0 && !cartHref?.startsWith('/q/') && (
+            <a href={`/${storeSlug}/favorites`}>Seus favoritos</a>
+          )}
+          {personalizationSlot && (
+            <details>
+              <summary>Peça de novo</summary>
+              {personalizationSlot}
+            </details>
+          )}
+        </div>
+      ) : (
+        <div hidden={Boolean(showSearchSummary)}>{personalizationSlot}</div>
+      )}
 
       {missingForMinimum > 0 && (
         <div className="storefront-minimum-banner" role="status" aria-live="polite">
@@ -995,18 +1096,18 @@ export function CatalogView({
         </div>
       )}
 
-      <StorefrontOffers
-        offers={offers}
-        storeOpen={storeOpen}
-        onProductClick={openProduct}
-        showImages={customization.layout.showProductImages}
-        search={deferredSearch}
-      />
+      {!hasBanners && offerSection}
 
       {customization.layout.sectionOrder.map((section) => (
         <Fragment key={section}>{renderSection(section)}</Fragment>
       ))}
 
+      {hasBanners && (
+        <>
+          {offerSection}
+          {benefitsSection}
+        </>
+      )}
       <ProductWindow
         ref={productWindow}
         render={(

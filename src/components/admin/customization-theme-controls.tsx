@@ -208,10 +208,13 @@ export function SectionOrderEditor({
 
   function commit(nextVisible: OrderableSection[]) {
     const keepsHeader = layout.sectionOrder.includes('HEADER');
-    onChange({
-      ...layout,
-      sectionOrder: [...(keepsHeader ? (['HEADER'] as const) : []), ...nextVisible],
-    });
+    const sectionOrder: Layout['sectionOrder'] = [
+      ...(keepsHeader ? (['HEADER'] as const) : []),
+      ...nextVisible,
+    ];
+    const legacy = layout.sectionOrder.indexOf('BANNERS');
+    if (legacy >= 0) sectionOrder.splice(legacy, 0, 'BANNERS');
+    onChange({ ...layout, sectionOrder });
   }
 
   function move(section: OrderableSection, direction: -1 | 1) {

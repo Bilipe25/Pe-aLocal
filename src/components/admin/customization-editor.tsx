@@ -17,10 +17,7 @@ import {
   StoreCategoryImagesManager,
   type AdminStoreCategoryItem,
 } from '@/components/admin/store-category-images-manager';
-import {
-  StoreBannersManager,
-  type AdminStoreBannerItem,
-} from '@/components/admin/store-banners-manager';
+
 import {
   StoreDomainsManager,
   type AdminStoreDomainItem,
@@ -87,7 +84,6 @@ interface CustomizationEditorProps {
   publishedAt: string | null;
   revisions: RevisionItem[];
   initialAssets: AdminStoreAssetItem[];
-  initialBanners: AdminStoreBannerItem[];
   initialDomains: AdminStoreDomainItem[];
   initialEntitlement: AdminStoreEntitlementItem;
   mercadoPagoReadiness: MercadoPagoOperationalReadiness;
@@ -95,11 +91,8 @@ interface CustomizationEditorProps {
   entitlementAvailability?: EntitlementEnvironmentAvailability;
   destinations: {
     categories: AdminStoreCategoryItem[];
-    products: { id: string; name: string }[];
-    coupons: { id: string; code: string }[];
   };
   storeSlug: string;
-  storeTimeZone: string;
   storeName: string;
   storeStatus: 'OPEN' | 'CLOSED' | 'PAUSED';
   displaySettings?: {
@@ -184,14 +177,12 @@ export function CustomizationEditor({
   publishedAt,
   revisions,
   initialAssets,
-  initialBanners,
   initialDomains,
   initialEntitlement,
   mercadoPagoReadiness,
   entitlementAvailability,
   destinations,
   storeSlug,
-  storeTimeZone,
   storeName,
   storeStatus,
   displaySettings,
@@ -852,21 +843,6 @@ export function CustomizationEditor({
             }
             onAssociationsChange={(categoryImages) => change({ ...config, categoryImages })}
             onAssetUploaded={addAsset}
-          />
-        </CustomizationGroup>
-        <CustomizationGroup
-          title="Banners · publicação independente"
-          description="As alterações entram em vigor ao salvar o banner, conforme o período definido."
-        >
-          <StoreBannersManager
-            tenantId={tenantId}
-            storeId={storeId}
-            initialBanners={initialBanners}
-            assets={assets}
-            destinations={destinations}
-            maxBanners={initialEntitlement.maxBanners}
-            scheduledEnabled={initialEntitlement.scheduledBannersEnabled}
-            timeZone={storeTimeZone}
           />
         </CustomizationGroup>
 

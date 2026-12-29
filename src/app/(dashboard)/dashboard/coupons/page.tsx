@@ -1,3 +1,5 @@
+import { menuBannerSchemaReady } from '@/server/banners/rollout';
+import { getDb } from '@/server/database/client';
 import { redirect } from 'next/navigation';
 
 import { PageHeader } from '@/components/shared/page-header';
@@ -48,8 +50,25 @@ export default async function CouponsPage({
     redirect(`/dashboard/coupons?${params}`);
   }
   const canEdit = hasTenantPermission(data.session, Permission.MANAGE_COUPONS);
+  const allowBanners = menuBannerSchemaReady() && canEdit;
+  const publicIds = new Set(
+    allowBanners && data.coupons.length
+      ? (
+          await getDb().coupon.findMany({
+            where: {
+              tenantId: data.session.tenantId,
+              storeId: data.store.id,
+              id: { in: data.coupons.map((c) => c.id) },
+              isPublic: true,
+            },
+            select: { id: true },
+          })
+        ).map((c) => c.id)
+      : [],
+  );
   const coupons = data.coupons.map((coupon) => ({
     ...coupon,
+    isPublic: publicIds.has(coupon.id),
     startsAt: coupon.startsAt?.toISOString() ?? null,
     expiresAt: coupon.expiresAt?.toISOString() ?? null,
     createdAt: coupon.createdAt.toISOString(),
@@ -64,6 +83,8 @@ export default async function CouponsPage({
       />
       <CouponsManager
         coupons={coupons}
+        bannerStoreId={allowBanners ? data.store.id : undefined}
+        openNew={query.novo === '1'}
         canEdit={canEdit}
         page={data.page}
         totalPages={data.totalPages}

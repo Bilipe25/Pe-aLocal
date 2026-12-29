@@ -1,4 +1,5 @@
 import 'server-only';
+import { menuBannerSchemaReady, previewMenuEnabled } from '@/server/banners/rollout';
 
 import { isBlockedByStock, withoutOutOfStock } from '@/domain/catalog/option-stock';
 import { minimumRequiredOptionsCharge } from '@/domain/catalog/pizza-sizes';
@@ -270,7 +271,7 @@ async function getStoreFromDb(slug: string) {
       ...categoryImageAssociations.map((association) => association.assetId),
     ]),
   ];
-  const [assets, banners, primaryDomain] = await Promise.all([
+  const [assets, legacyBanners, primaryDomain] = await Promise.all([
     referencedAssetIds.length > 0
       ? getDb().storeAsset.findMany({
           where: {
@@ -289,9 +290,14 @@ async function getStoreFromDb(slug: string) {
           },
         })
       : Promise.resolve([]),
-    bannerRepo.listPublicStoreBanners(store.tenantId, store.id, new Date()),
+    previewMenuEnabled()
+      ? []
+      : bannerRepo.listPublicStoreBanners(store.tenantId, store.id, new Date()),
     domainRepo.findActivePrimaryStoreDomain(store.tenantId, store.id),
   ]);
+  const banners = menuBannerSchemaReady()
+    ? legacyBanners.filter((b) => b.destinationType !== 'COUPON')
+    : legacyBanners;
   const couponDestinations = [
     ...new Set(
       banners.flatMap((banner) =>
@@ -397,10 +403,18 @@ async function getStoreFromDb(slug: string) {
 }
 
 async function getPublicStoreSnapshotBySlugForRequest(slug: string) {
-  return unstable_cache(() => getStoreFromDb(slug), ['public-store', slug], {
-    revalidate: PUBLIC_CACHE_SECONDS,
-    tags: [CACHE_TAGS.storeSlug(slug)],
-  })();
+  return unstable_cache(
+    () => getStoreFromDb(slug),
+    [
+      'public-store',
+      slug,
+      previewMenuEnabled() ? 'menu' : menuBannerSchemaReady() ? 'transition' : 'legacy',
+    ],
+    {
+      revalidate: PUBLIC_CACHE_SECONDS,
+      tags: [CACHE_TAGS.storeSlug(slug)],
+    },
+  )();
 }
 
 /**

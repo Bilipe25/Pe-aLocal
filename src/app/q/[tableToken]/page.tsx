@@ -1,3 +1,4 @@
+import { menuBatch } from '@/server/queries/public-banners';
 import { Utensils } from 'lucide-react';
 import type { Metadata } from 'next';
 
@@ -47,6 +48,7 @@ export default async function DineInMenuPage({
     getPublicOffers(store.id, store.tenantId, store.timeZone),
     getStorefrontStamp(store),
   ]);
+  const initialMenu = await menuBatch(store, categories, offers, true);
   const config = store.customization.config;
 
   return (
@@ -93,7 +95,8 @@ export default async function DineInMenuPage({
         storeSlug={store.slug}
         storeOpen={store.availability.acceptingOrders}
         customization={config}
-        banners={store.customization.banners}
+        initialMenu={initialMenu}
+        banners={initialMenu ? [] : store.customization.banners}
         showFeaturedProductsSection={store.settings?.showFeaturedProductsSection ?? true}
         cartScopeId={cartScopeId}
         cartHref={`/q/${tableToken}/cart`}

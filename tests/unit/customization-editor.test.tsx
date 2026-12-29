@@ -15,14 +15,14 @@ vi.mock('@/features/customization/actions', () => ({
   restoreDefaultCustomizationAction: vi.fn(),
 }));
 
-function renderEditor(hasDraft = false) {
+function renderEditor(hasDraft = false, mode: 'merchant' | 'admin' = 'admin') {
   const config = createDefaultCustomization();
   return render(
     <CustomizationEditor
+      mode={mode}
       tenantId="tenant-1"
       storeId="store-1"
       initialAssets={[]}
-      initialBanners={[]}
       initialDomains={[]}
       initialEntitlement={{
         maxAssetCount: 25,
@@ -58,9 +58,8 @@ function renderEditor(hasDraft = false) {
         requiredBindings: 5,
         environment: 'sandbox',
       }}
-      destinations={{ categories: [], products: [], coupons: [] }}
+      destinations={{ categories: [] }}
       storeSlug="loja-1"
-      storeTimeZone="America/Sao_Paulo"
       storeName="Loja de teste"
       storeStatus="OPEN"
       initialConfig={config}
@@ -88,10 +87,17 @@ describe('CustomizationEditor', () => {
     expect(screen.getByRole('heading', { name: 'Prévia responsiva' })).toBeInTheDocument();
     fireEvent.click(screen.getByText('Prévia do aplicativo'));
     expect(screen.getByRole('heading', { name: 'Aplicativo instalável' })).toBeInTheDocument();
+    expect(screen.queryByText(/publicação independente/i)).toBeNull();
+    expect(screen.getByText('Máximo de banners')).toBeInTheDocument();
     expect(screen.getByLabelText('Tipo de domínio')).toBeInTheDocument();
     expect(screen.getByLabelText('Endereço do domínio')).toBeInTheDocument();
   });
 
+  it('mantém Logo e capa e remove todos os controles de banner', () => {
+    renderEditor(false, 'merchant');
+    expect(screen.getByText('Logo e capa')).toBeInTheDocument();
+    expect(screen.queryByText(/banner/i)).toBeNull();
+  });
   it('marca alterações locais e habilita o salvamento de draft', () => {
     renderEditor();
     const saveButton = screen.getByRole('button', { name: 'Salvar rascunho' });
