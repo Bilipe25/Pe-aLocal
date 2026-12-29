@@ -33,6 +33,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   const description = segment.description.replace('{teste}', trialLabel(await getSiteOffer()));
   const url = new URL(`/para/${segment.slug}`, getSiteUrl()).toString();
   return {
+    // Sem metadataBase, a imagem relativa abaixo sai com localhost no compartilhamento.
+    metadataBase: getSiteUrl(),
     title: segment.title,
     description,
     alternates: { canonical: url },
