@@ -57,7 +57,7 @@ const STORE_SECTION_TITLES: Record<string, string> = {
   hours: 'Horários e feriados',
   address: 'Endereço da loja',
   payments: 'Pagamentos',
-  appearance: 'Aparência e banners',
+  appearance: 'Aparência',
   display: 'Dados exibidos no cardápio',
   operations: 'Entrega e retirada',
   tables: 'Mesas e QR Codes',

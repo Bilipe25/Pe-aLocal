@@ -9,7 +9,7 @@ import { requireTenantStoreAccess } from '@/server/auth';
 import { Permission } from '@/server/permissions';
 import { getAdminCustomizationData } from '@/server/services/store-customization.service';
 
-export const metadata = { title: 'Aparência e banners' };
+export const metadata = { title: 'Aparência' };
 
 export default async function StoreAppearancePage({
   params,
@@ -29,8 +29,8 @@ export default async function StoreAppearancePage({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Aparência e banners"
-        description="Revise o rascunho antes de publicar. Banners têm publicação independente."
+        title="Aparência"
+        description="Revise o rascunho antes de publicar."
         backHref={`/dashboard/stores/${storeId}`}
         actions={
           <Link

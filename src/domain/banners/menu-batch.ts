@@ -83,7 +83,7 @@ export function buildMenuBatch(
   }
   return { cards, validForMs };
 }
-function offerLabel(now: Date, end: Date, timeZone: string, minute?: number | null) {
+export function offerLabel(now: Date, end: Date, timeZone: string, minute?: number | null) {
   const day = new Intl.DateTimeFormat('pt-BR', { timeZone });
   const time = new Intl.DateTimeFormat('pt-BR', {
     timeZone,

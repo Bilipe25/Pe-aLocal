@@ -16,15 +16,13 @@ export function toCustomizationEditorProps(
   storeId: string,
   data: CustomizationData,
 ): Omit<EditorProps, 'mode'> & { key: string } {
-  const { store, customization, revisions, assets, banners, domains, entitlement, destinations } =
-    data;
+  const { store, customization, revisions, assets, domains, entitlement, destinations } = data;
 
   return {
     key: `${customization.draftVersion}-${customization.publishedVersion}`,
     tenantId,
     storeId,
     storeSlug: store.slug,
-    storeTimeZone: data.storeTimeZone,
     storeName: store.name,
     storeStatus: store.status,
     displaySettings: {
@@ -52,13 +50,7 @@ export function toCustomizationEditorProps(
       createdAt: asset.createdAt.toISOString(),
       deletedAt: asset.deletedAt?.toISOString() ?? null,
     })),
-    initialBanners: banners.map((banner) => ({
-      ...banner,
-      startsAt: banner.startsAt?.toISOString() ?? null,
-      endsAt: banner.endsAt?.toISOString() ?? null,
-      createdAt: banner.createdAt.toISOString(),
-      updatedAt: banner.updatedAt.toISOString(),
-    })),
+
     initialDomains: domains.map((domain) => ({
       ...domain,
       verifiedAt: domain.verifiedAt?.toISOString() ?? null,

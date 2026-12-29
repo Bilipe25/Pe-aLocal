@@ -101,6 +101,38 @@ export async function changeMenuBanner(storeId: string, raw: unknown) {
         operation,
       );
     }
+    if (command.action === 'MOVE') {
+      const index = rows.findIndex((row) => row.id === command.current.id);
+      const other = index + (command.direction === 'UP' ? -1 : 1);
+      const neighbor = rows[other];
+      if (
+        !current ||
+        !neighbor ||
+        neighbor.id !== command.neighbor.id ||
+        neighbor.version !== command.neighbor.version
+      )
+        throw stale();
+      rows[index] = neighbor;
+      rows[other] = current;
+      // Prioridades antigas podem empatar. Normalizar sob a mesma trava da substituição.
+      for (const [position, row] of rows.entries()) {
+        const priority = rows.length - position;
+        if (priority === row.priority && position !== index && position !== other) continue;
+        const result = await tx.storeBanner.updateMany({
+          where: {
+            ...scope,
+            id: row.id,
+            version: row.version,
+            archivedAt: null,
+            kind: { not: null },
+          },
+          data: { priority, version: { increment: 1 } },
+        });
+        if (result.count !== 1) throw stale();
+      }
+      await audit(tx, scope, session.userId, current.id, 'BANNER_UPDATED', 'MOVE');
+      return current.id;
+    }
     if (command.action !== 'SAVE') {
       await disable(command.current, command.action === 'ARCHIVE', command.action);
       return command.current.id;

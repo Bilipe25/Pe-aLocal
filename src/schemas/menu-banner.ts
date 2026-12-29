@@ -28,6 +28,12 @@ export const menuBannerCommand = z.discriminatedUnion('action', [
     isActive: z.boolean(),
     replace: reference.optional(),
   }),
+  z.strictObject({
+    action: z.literal('MOVE'),
+    current: reference,
+    neighbor: reference,
+    direction: z.enum(['UP', 'DOWN']),
+  }),
   z.strictObject({ action: z.literal('DISABLE'), current: reference }),
   z.strictObject({ action: z.literal('ARCHIVE'), current: reference }),
 ]);

@@ -21,7 +21,6 @@ const mocks = vi.hoisted(() => ({
   auditCreate: vi.fn(),
   revisionCreate: vi.fn(),
   assetFindMany: vi.fn(),
-  listAdminStoreBanners: vi.fn(),
   listAdminStoreDomains: vi.fn(),
   findActiveStoreDomainByHostname: vi.fn(),
   ensureStoreEntitlement: vi.fn(),
@@ -43,9 +42,7 @@ vi.mock('@/server/repositories/store-customization.repository', () => ({
 vi.mock('@/server/repositories/store-asset.repository', () => ({
   listActiveStoreAssets: mocks.listActiveStoreAssets,
 }));
-vi.mock('@/server/repositories/store-banner.repository', () => ({
-  listAdminStoreBanners: mocks.listAdminStoreBanners,
-}));
+
 vi.mock('@/server/repositories/store-domain.repository', () => ({
   listAdminStoreDomains: mocks.listAdminStoreDomains,
   findActiveStoreDomainByHostname: mocks.findActiveStoreDomainByHostname,
@@ -103,7 +100,6 @@ describe('StoreCustomizationService', () => {
     mocks.auditCreate.mockResolvedValue({ id: 'audit-1' });
     mocks.revisionCreate.mockResolvedValue({ id: 'revision-1' });
     mocks.assetFindMany.mockResolvedValue([]);
-    mocks.listAdminStoreBanners.mockResolvedValue([]);
     mocks.listAdminStoreDomains.mockResolvedValue([]);
     mocks.findActiveStoreDomainByHostname.mockResolvedValue(null);
     mocks.ensureStoreEntitlement.mockResolvedValue({
@@ -204,6 +200,28 @@ describe('StoreCustomizationService', () => {
     expect(mocks.listRevisions).toHaveBeenCalledWith('tenant-1', 'store-1');
   });
 
+  it('preserva capa, logo, paleta e posição legada ao salvar as demais seções', async () => {
+    const config = createDefaultCustomization();
+    const cover = '4da03571-bffd-45ef-8c44-20686c487838',
+      logo = 'd665460d-b4be-48e6-8cb2-33ab2e5cc8a1';
+    mocks.assetFindMany.mockResolvedValue([
+      { id: cover, assetType: 'COVER' },
+      { id: logo, assetType: 'LOGO' },
+    ]);
+    config.identity.coverAssetId = cover;
+    config.identity.logoAssetId = logo;
+    config.identity.slogan = 'Minha loja';
+    config.palette.primary = '#12543A';
+    config.layout.showCategoryDescription = true;
+    config.typography.borderRadius = 'large';
+    config.seo.title = 'Minha loja de teste';
+    const expected = structuredClone(config);
+    config.layout.sectionOrder = config.layout.sectionOrder.filter((s) => s !== 'BANNERS');
+    await saveCustomizationDraft('tenant-1', 'store-1', { config, expectedDraftVersion: 2 });
+    expect(mocks.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ draftConfig: expected }) }),
+    );
+  });
   it('salva draft com concorrência otimista, escopo e auditoria', async () => {
     const draft = createDefaultCustomization();
     draft.identity.slogan = 'Novo slogan';

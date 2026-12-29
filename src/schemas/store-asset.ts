@@ -31,7 +31,9 @@ export const STORE_ASSET_MAX_BYTES: Record<(typeof STORE_ASSET_TYPES)[number], n
 
 export const storeAssetUploadMetadataSchema = z
   .object({
-    assetType: z.enum(STORE_ASSET_TYPES),
+    assetType: z
+      .enum(STORE_ASSET_TYPES)
+      .refine((type) => type !== 'BANNER', 'Envio de arte para banners indisponível.'),
     altText: z
       .string()
       .trim()

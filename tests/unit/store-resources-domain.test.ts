@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createDefaultCustomization } from '@/features/customization/domain';
 import { assertCustomizationEntitlement } from '@/features/customization/entitlements';
-import { storeBannerInputSchema } from '@/schemas/store-banner';
+
 import { hostnameSchema } from '@/schemas/store-domain';
 import { storeEntitlementInputSchema } from '@/schemas/store-entitlement';
 import { ValidationError } from '@/server/errors';
@@ -24,41 +24,6 @@ const entitlement = {
 };
 
 describe('recursos white-label', () => {
-  it('valida coerência, textos e período do banner', () => {
-    const base = {
-      assetId: null,
-      title: 'Promoção do dia',
-      subtitle: null,
-      buttonText: null,
-      destinationType: 'NONE' as const,
-      destinationValue: null,
-      startsAt: null,
-      endsAt: null,
-      isActive: false,
-      priority: 10,
-    };
-    expect(storeBannerInputSchema.safeParse(base).success).toBe(true);
-    expect(
-      storeBannerInputSchema.safeParse({
-        ...base,
-        buttonText: 'Ver oferta',
-      }).success,
-    ).toBe(false);
-    expect(
-      storeBannerInputSchema.safeParse({
-        ...base,
-        title: '<script>',
-      }).success,
-    ).toBe(false);
-    expect(
-      storeBannerInputSchema.safeParse({
-        ...base,
-        startsAt: '2026-08-02T12:00:00-03:00',
-        endsAt: '2026-08-01T12:00:00-03:00',
-      }).success,
-    ).toBe(false);
-  });
-
   it('normaliza hostname e rejeita protocolo, caminho, porta e wildcard', () => {
     expect(hostnameSchema.parse(' Cardapio.Exemplo.COM.BR ')).toBe('cardapio.exemplo.com.br');
     for (const invalid of [

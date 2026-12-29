@@ -1,7 +1,6 @@
 import type { CustomizationRevisionOrigin } from '@prisma/client';
 
 import type { LayoutTemplate, VisualPreset } from '@/schemas/customization';
-import type { BannerDestinationTypeValue } from '@/schemas/store-banner';
 
 /** Nomes em português dos códigos de personalização mostrados ao administrador. */
 export const LAYOUT_LABELS: Record<LayoutTemplate, string> = {
@@ -19,14 +18,6 @@ export const PRESET_LABELS: Record<VisualPreset, string> = {
   ACAI_DESSERT: 'Açaí e sobremesas',
   EXECUTIVE_RESTAURANT: 'Restaurante executivo',
   DARK_PREMIUM: 'Escuro premium',
-};
-
-export const BANNER_DESTINATION_LABELS: Record<BannerDestinationTypeValue, string> = {
-  NONE: 'Sem link',
-  CATEGORY: 'Categoria',
-  PRODUCT: 'Produto',
-  COUPON: 'Cupom',
-  INTERNAL_PATH: 'Página do cardápio',
 };
 
 export const REVISION_ORIGIN_LABELS: Record<CustomizationRevisionOrigin, string> = {
@@ -71,7 +62,6 @@ export const PRODUCT_PRESENTATION_LABELS = {
 
 /** Seções que o lojista pode reordenar ou ocultar (a capa fica sempre no topo). */
 export const ORDERABLE_SECTION_LABELS = {
-  BANNERS: 'Banners',
   FEATURED: 'Destaques',
   CATEGORIES: 'Menu de categorias',
   CATALOG: 'Catálogo',

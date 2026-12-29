@@ -19,7 +19,7 @@ import { ConflictError, NotFoundError, ValidationError } from '@/server/errors';
 import { storeAssetUrl } from '@/features/assets/urls';
 import * as customizationRepo from '@/server/repositories/store-customization.repository';
 import * as assetRepo from '@/server/repositories/store-asset.repository';
-import * as bannerRepo from '@/server/repositories/store-banner.repository';
+
 import * as domainRepo from '@/server/repositories/store-domain.repository';
 import { ensureStoreEntitlement } from '@/server/repositories/store-entitlement.repository';
 
@@ -213,20 +213,9 @@ export async function getAdminCustomizationData(tenantId: string, storeId: strin
   const { context, customization } = await ensureScopedCustomization(tenantId, storeId);
   const publishedConfig = parseConfig(customization.publishedConfig);
   const draftConfig = customization.draftConfig ? parseConfig(customization.draftConfig) : null;
-  const [
-    revisions,
-    assets,
-    banners,
-    domains,
-    entitlement,
-    categories,
-    products,
-    coupons,
-    storeTime,
-  ] = await Promise.all([
+  const [revisions, assets, domains, entitlement, categories] = await Promise.all([
     customizationRepo.listRevisions(tenantId, storeId),
     assetRepo.listActiveStoreAssets(tenantId, storeId),
-    bannerRepo.listAdminStoreBanners(tenantId, storeId),
     domainRepo.listAdminStoreDomains(tenantId, storeId),
     ensureStoreEntitlement(tenantId, storeId),
     getDb().category.findMany({
@@ -234,23 +223,11 @@ export async function getAdminCustomizationData(tenantId: string, storeId: strin
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       select: { id: true, name: true, description: true, sortOrder: true, isActive: true },
     }),
-    getDb().product.findMany({
-      where: { tenantId, storeId, isAvailable: true },
-      orderBy: { name: 'asc' },
-      select: { id: true, name: true },
-    }),
-    getDb().coupon.findMany({
-      where: { tenantId, storeId, isActive: true },
-      orderBy: { code: 'asc' },
-      select: { id: true, code: true },
-    }),
-    getDb().store.findFirst({ where: { id: storeId, tenantId }, select: { timeZone: true } }),
   ]);
   const effectiveConfig = draftConfig ?? publishedConfig;
 
   return {
     store: context.store,
-    storeTimeZone: storeTime?.timeZone ?? 'America/Sao_Paulo',
     customization: {
       id: customization.id,
       schemaVersion: customization.schemaVersion,
@@ -264,18 +241,17 @@ export async function getAdminCustomizationData(tenantId: string, storeId: strin
       contrastIssues: evaluateCustomizationContrast(effectiveConfig),
     },
     revisions,
-    assets: assets.map((asset) => ({
-      ...asset,
-      url: storeAssetUrl(asset.id),
-      previewUrl: storeAssetUrl(asset.id, 384),
-    })),
-    banners: banners.map((banner) => ({
-      ...banner,
-      imageUrl: banner.asset ? storeAssetUrl(banner.asset.id, 1280) : null,
-    })),
+    assets: assets
+      .filter((asset) => asset.assetType !== 'BANNER')
+      .map((asset) => ({
+        ...asset,
+        url: storeAssetUrl(asset.id),
+        previewUrl: storeAssetUrl(asset.id, 384),
+      })),
+
     domains,
     entitlement: parseEntitlementConfig(entitlement),
-    destinations: { categories, products, coupons },
+    destinations: { categories },
   };
 }
 
@@ -293,6 +269,12 @@ export async function saveCustomizationDraft(
 
   const previous = parseConfig(customization.draftConfig ?? customization.publishedConfig);
   const nextDraftVersion = customization.draftVersion + 1;
+  // A preferência histórica não é editável por Aparência, inclusive em clientes antigos.
+  const legacy = previous.layout.sectionOrder.indexOf('BANNERS');
+  config.layout.sectionOrder = config.layout.sectionOrder.filter(
+    (section) => section !== 'BANNERS',
+  );
+  if (legacy >= 0) config.layout.sectionOrder.splice(legacy, 0, 'BANNERS');
   const changed = changedSections(previous, config);
 
   await getDb().$transaction(async (tx) => {

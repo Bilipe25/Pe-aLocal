@@ -260,6 +260,27 @@ describe('queries públicas da loja', () => {
     expect(mocks.getEffectiveStoreAvailabilityForTenant).toHaveBeenCalledTimes(2);
   });
 
+  it('mantém capa, logo e cores publicados sem banners', async () => {
+    const logo = '4da03571-bffd-45ef-8c44-20686c487838';
+    const cover = 'd665460d-b4be-48e6-8cb2-33ab2e5cc8a1';
+    const store = publicStore();
+    const config = createDefaultCustomization();
+    config.identity.logoAssetId = logo;
+    config.identity.coverAssetId = cover;
+    config.palette.primary = '#12543A';
+    store.customization.publishedConfig = config;
+    mocks.storeFindUnique.mockResolvedValue(store);
+    mocks.storeAssetFindMany.mockResolvedValue([
+      { id: logo, assetType: 'LOGO', altText: 'Logo' },
+      { id: cover, assetType: 'COVER', altText: 'Capa' },
+    ]);
+    const result = await getPublicStoreBySlug('loja-1');
+    expect(result?.customization.assets.cover?.id).toBe(cover);
+    expect(result?.customization.assets.logo?.id).toBe(logo);
+    expect(result?.customization.config.palette).toEqual(config.palette);
+    expect(result?.customization.banners).toEqual([]);
+  });
+
   it('resolve apenas assets publicados, ativos e pertencentes à mesma loja', async () => {
     const assetId = '4da03571-bffd-45ef-8c44-20686c487838';
     const store = publicStore();

@@ -299,13 +299,7 @@ it('rejeita prazo vencido e edição com versão antiga, permite desligar e edit
   await save({ ...notice, current: { ...current, version: 1 } });
   expect((await list())[0]).toMatchObject({ version: 2, isActive: true });
 });
-it('mantém os novos registros fora das consultas administrativas de Aparência', async () => {
-  const { findScopedStoreBanner, listAdminStoreBanners } =
-    await import('@/server/repositories/store-banner.repository');
-  const id = await save();
-  expect(await findScopedStoreBanner(tenantId, storeId, id)).toBeNull();
-  expect(await listAdminStoreBanners(tenantId, storeId)).toEqual([]);
-});
+
 it('filtra no servidor a lista para o cardápio e não envia campos administrativos', async () => {
   const { eligibleMenuBannerTargets } = await import('@/server/queries/public-banners');
   const id = await save();
@@ -360,4 +354,37 @@ it('bloqueia a produção e consulta em lote na prévia do cardápio', async () 
   expect((await read())?.cards).toHaveLength(3);
   expect(queries).toBe(one);
   console.info('SELECTs adicionais para 1 e 3 avisos', one, queries);
+});
+
+it('move para cima e para baixo, recusa vizinho de outra loja e edição antiga', async () => {
+  const a = await save(),
+    b = await save(),
+    c = await save();
+  const before = await list();
+  const ref = (id: string) => ({ id, version: before.find((r) => r.id === id)!.version });
+  const move = { action: 'MOVE', current: ref(b), neighbor: ref(a), direction: 'UP' };
+  await expect(save({ ...move, neighbor: { ...ref(a), id: other } })).rejects.toThrow();
+  await save(move);
+  expect((await list()).map((r) => r.id)).toEqual([b, a, c]);
+  await expect(save(move)).rejects.toThrow('lista');
+  const after = await list();
+  await save({
+    ...move,
+    current: { id: b, version: after[0].version },
+    neighbor: { id: a, version: after[1].version },
+    direction: 'DOWN',
+  });
+  expect((await list()).map((r) => r.id)).toEqual([a, b, c]);
+});
+it('arquiva sem excluir a linha e sem aceitar alterações posteriores', async () => {
+  const id = await save();
+  await save({ action: 'ARCHIVE', current: { id, version: 0 } });
+  expect(await list()).toHaveLength(0);
+  expect(
+    await db.storeBanner.findFirst({
+      where: { tenantId, storeId, id },
+      select: { isActive: true, archivedAt: true },
+    }),
+  ).toMatchObject({ isActive: false, archivedAt: expect.any(Date) });
+  await expect(save({ ...notice, current: { id, version: 1 } })).rejects.toThrow();
 });

@@ -1,3 +1,7 @@
+import { OfferTabs } from '@/features/banners/tabs';
+import { BannerPanel } from '@/features/banners/panel';
+import { panelData } from '@/features/banners/data';
+import { menuBannerSchemaReady } from '@/server/banners/rollout';
 import { offerBenefit } from '@/domain/ai/promotion-facts';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -29,12 +33,30 @@ function dateOnly(value: Date | null) {
 export default async function OffersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; kind?: string; status?: string; period?: string }>;
+  searchParams: Promise<{
+    tab?: string;
+    page?: string;
+    kind?: string;
+    status?: string;
+    period?: string;
+  }>;
 }) {
   if (!(await isActiveStoreFeatureIncluded('combosPromotions'))) {
     return <FeatureNotIncluded feature="combosPromotions" />;
   }
   const query = await searchParams;
+  if (query.tab === 'banners') {
+    const data = await panelData();
+    return data ? (
+      <BannerPanel data={data} />
+    ) : (
+      <div>
+        <PageHeader title="Ofertas" />
+        <OfferTabs banners />
+        <p>Banners ainda não estão disponíveis nesta loja.</p>
+      </div>
+    );
+  }
   const [data, insights, conflicts] = await Promise.all([
     listOffersForActiveStore({ page: query.page, kind: query.kind, status: query.status }),
     getOfferPerformanceAndOpportunities(query.period),
@@ -97,6 +119,7 @@ export default async function OffersPage({
         title="Ofertas"
         description="Combos, preços promocionais, descontos no carrinho e entrega grátis, recalculados pelo servidor em cada pedido."
       />
+      {menuBannerSchemaReady() && <OfferTabs />}
       {conflicts.length > 0 && (
         <section
           role="alert"

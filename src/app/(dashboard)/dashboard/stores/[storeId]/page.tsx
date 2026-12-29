@@ -128,7 +128,7 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
       title: 'Cardápio online',
       links: [
         {
-          title: 'Aparência e banners',
+          title: 'Aparência',
           href: `${basePath}/appearance`,
           icon: Palette,
           detail: operations.hasDraft ? 'Rascunho pendente' : undefined,
