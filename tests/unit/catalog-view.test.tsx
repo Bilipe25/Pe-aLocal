@@ -181,6 +181,45 @@ function response(body: unknown, status = 200) {
 }
 
 describe('catálogo público', () => {
+  it('recupera o banner e o produto após Acabou hoje e atualiza o preço na aba aberta', async () => {
+    const product = categories[0].products[0];
+    const initial = [{ ...categories[0], products: [{ ...product, isSoldOut: true }] }];
+    const revised = { ...product, isSoldOut: false, basePrice: 2900 };
+    const item = {
+      id: 'b',
+      productId: product.id,
+      kind: 'PRODUCT',
+      title: product.name,
+      label: 'Novidade',
+      price: 2900,
+      previous: null,
+      from: false,
+    };
+    mocks.fetch.mockResolvedValueOnce(
+      response({
+        offers: [],
+        categories: [{ ...categories[0], products: [revised] }],
+        menu: { catalogRevision: 'v2', cards: [item], validForMs: 60000 },
+      }),
+    );
+    render(
+      <CatalogView
+        categories={initial}
+        initialMenu={{ catalogRevision: 'v1', cards: [], validForMs: 60000 }}
+        storeId="store-1"
+        storeSlug="loja-1"
+        storeOpen
+        customization={createDefaultCustomization()}
+        banners={[]}
+      />,
+    );
+    const label = await screen.findByText('Novidade');
+    expect(label.closest('button')).toHaveTextContent(/29,00/);
+    expect(mocks.fetch).toHaveBeenCalledWith(
+      '/api/storefront/loja-1/offers',
+      expect.objectContaining({ headers: { 'X-Catalog-Revision': 'v1' } }),
+    );
+  });
   it('mantém o preço promocional ao abrir o produto pela categoria', async () => {
     render(
       <CatalogView

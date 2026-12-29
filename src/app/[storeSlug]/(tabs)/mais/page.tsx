@@ -117,16 +117,20 @@ export default async function MorePage({ params }: MorePageProps) {
   const identityId = getVerifiedIdentityId(store.slug);
   const loyalty = identityId.then((id) => getLoyaltyProgress(store, id));
   const account = getAccountState(store.slug, identityId);
-  const coupons = getPublicStoreCoupons({
-    id: store.id,
-    tenantId: store.tenantId,
-    timeZone: store.timeZone,
-    banners: store.customization.banners,
-  });
+  const availability = getPublicStoreAvailabilityInput(store);
+  const coupons = availability.then(({ input }) =>
+    getPublicStoreCoupons({
+      schedule: input,
+      id: store.id,
+      tenantId: store.tenantId,
+      timeZone: store.timeZone,
+      banners: store.customization.banners,
+    }),
+  );
   // Leituras em cache, as mesmas do cardápio; aberta ou fechada é calculada agora.
   const [deliveryZones, { input: schedule }] = await Promise.all([
     store.settings?.deliveryEnabled ? getPublicDeliveryZones(store.id) : [],
-    getPublicStoreAvailabilityInput(store),
+    availability,
   ]);
   const { deliveryEnabled, minDeliveryFee } = storefrontDeliveryOffer(
     store.settings,

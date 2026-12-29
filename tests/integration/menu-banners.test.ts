@@ -43,7 +43,7 @@ const notice = {
   endsAt: end,
   isActive: true,
 };
-const save = (command: unknown = notice) => changeMenuBanner(storeId, command);
+const save = (command: unknown = notice) => changeMenuBanner(storeId, command).then((r) => r.id);
 const list = () => listMenuBanners(storeId);
 
 beforeAll(async () => {
@@ -340,10 +340,14 @@ it('bloqueia a produção e consulta em lote na prévia do cardápio', async () 
   const read = () => menuBatch({ id: storeId, tenantId }, [], [], false, input);
   await save();
   vi.stubEnv('MENU_BANNERS_PREVIEW', 'true');
+  vi.stubEnv('APP_ENV', 'production');
   vi.stubEnv('NODE_ENV', 'production');
   queries = 0;
   expect(await read()).toBeUndefined();
   expect(queries).toBe(0);
+  vi.stubEnv('APP_ENV', 'staging');
+  expect((await read())?.cards).toHaveLength(1);
+  vi.stubEnv('APP_ENV', 'test');
   vi.stubEnv('NODE_ENV', 'test');
   queries = 0;
   expect((await read())?.cards).toHaveLength(1);
@@ -451,7 +455,18 @@ it('publica em lote apenas cupons autorizados e retira por revogação, vencimen
     );
     await save({ ...notice, target: { kind: 'COUPON', couponId: id } });
   }
+  const { getPublicStoreCoupons } = await import('@/server/queries/public-coupons');
+  const shop = () =>
+    getPublicStoreCoupons({
+      tenantId,
+      id: storeId,
+      timeZone: input.timeZone,
+      schedule: input,
+      banners: [{ href: '/loja?coupon=ANTIGO' }],
+    });
+  expect(await shop()).toEqual([]);
   await add('PUBLICO');
+  expect(await shop()).toMatchObject([{ code: 'PUBLICO' }]);
   queries = 0;
   expect(await read()).toMatchObject([{ kind: 'COUPON', code: 'PUBLICO', minimum: 3000 }]);
   const one = queries;
@@ -465,5 +480,6 @@ it('publica em lote apenas cupons autorizados e retira por revogação, vencimen
     `UPDATE coupons SET "isPublic"=false WHERE code='PUBLICO'; UPDATE coupons SET "expiresAt"=now() WHERE code='SEGUNDO'; UPDATE coupons SET "usageCount"=1 WHERE code='TERCEIRO'`,
   );
   expect(await read()).toEqual([]);
+  expect(await shop()).toEqual([]);
   vi.stubEnv('MENU_BANNERS_PREVIEW', undefined);
 });

@@ -12,20 +12,30 @@ export async function GET(
     const store = await getPublicStoreBySlug((await params).storeSlug);
     if (!store) throw new NotFoundError('Loja');
     const offers = await getPublicOffers(store.id, store.tenantId, store.timeZone);
-    const menu = previewMenuEnabled()
+    const catalog = previewMenuEnabled()
+      ? await getPublicCatalog(
+          store.id,
+          store.tenantId,
+          store.customization.categoryImages,
+          store.timeZone,
+        )
+      : undefined;
+    const menu = catalog
       ? await menuBatch(
           store,
-          await getPublicCatalog(
-            store.id,
-            store.tenantId,
-            store.customization.categoryImages,
-            store.timeZone,
-          ),
+          catalog,
           offers,
           new URL(_request.url).searchParams.get('mode') === 'table',
         )
       : undefined;
-    return Response.json({ offers, menu }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
+    const known = _request.headers.get('X-Catalog-Revision');
+    // Somente um cardápio aberto com uma revisão diferente recebe a nova lista.
+    const categories =
+      known && menu?.catalogRevision && known !== menu.catalogRevision ? catalog : undefined;
+    return Response.json(
+      { offers, menu, categories },
+      { headers: { 'Cache-Control': 'no-store, max-age=0' } },
+    );
   } catch (error) {
     return errorToResponse(error);
   }

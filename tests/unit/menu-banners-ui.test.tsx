@@ -1,4 +1,12 @@
-import { act, cleanup, render, renderHook, screen, fireEvent } from '@testing-library/react';
+import {
+  waitFor,
+  act,
+  cleanup,
+  render,
+  renderHook,
+  screen,
+  fireEvent,
+} from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MenuBanners, bannerColors } from '@/components/storefront/menu-banners';
 import { contrastRatio } from '@/features/customization/domain/contrast';
@@ -100,6 +108,50 @@ it.each(['#ffffff', '#ffffaa', '#000000', '#b73f09', '#00ff00'])(
     expect(contrastRatio(c.soft, c.accent)).toBeGreaterThanOrEqual(4.5);
   },
 );
+it('sincroniza o catálogo só quando muda, inclusive volta de esgotado e pausa', async () => {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const initial = { ...batch, catalogRevision: 'r1' };
+  const response = (revision: string, available: boolean, changed = true) =>
+    Response.json({
+      offers: [offer],
+      menu: { ...batch, catalogRevision: revision, cards: available ? batch.cards : [] },
+      categories: changed
+        ? [{ ...cat, products: [{ ...product, isSoldOut: !available }] }]
+        : undefined,
+    });
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(response('r2', false))
+    .mockResolvedValueOnce(response('r3', true))
+    .mockResolvedValueOnce(response('r3', true, false))
+    .mockResolvedValueOnce(
+      Response.json({
+        offers: [],
+        menu: { ...batch, cards: [], catalogRevision: 'r4' },
+        categories: [],
+      }),
+    );
+  vi.stubGlobal('fetch', fetcher);
+  const { result } = renderHook(() => useLiveCatalog('loja', [offer], undefined, initial));
+  await waitFor(() => expect(result.current.categories?.[0].products[0].isSoldOut).toBe(true));
+  expect(result.current.menu?.cards).toEqual([]);
+  await act(async () => {
+    await result.current.recheck.current();
+  });
+  expect(result.current.categories?.[0].products[0].isSoldOut).toBe(false);
+  expect(result.current.menu?.cards).toHaveLength(1);
+  const updated = result.current.categories;
+  await act(async () => {
+    await result.current.recheck.current();
+  });
+  expect(result.current.categories).toBe(updated);
+  expect(fetcher.mock.calls[2][1].headers['X-Catalog-Revision']).toBe('r3');
+  await act(async () => {
+    await result.current.recheck.current();
+  });
+  expect(result.current.categories).toEqual([]);
+  expect(result.current.menu?.cards).toEqual([]);
+});
 it('na mesa atualiza ao vencer usando o intervalo do servidor', async () => {
   vi.useFakeTimers();
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');

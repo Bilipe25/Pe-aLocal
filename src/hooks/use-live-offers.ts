@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { isOfferScheduleActive } from '@/domain/offers/schedule';
-import type { PublicStorefrontOfferDto } from '@/types/storefront';
+import type { PublicStorefrontCategoryDto, PublicStorefrontOfferDto } from '@/types/storefront';
 const EMPTY: PublicStorefrontOfferDto[] = [];
 import type { BannerBatch } from '@/domain/banners/menu-batch';
 export function useLiveOffers(
@@ -17,15 +17,26 @@ export function useLiveCatalog(
   modality?: string,
   initialMenu?: BannerBatch,
 ) {
-  const [live, setLive] = useState<{ slug: string; offers: PublicStorefrontOfferDto[] } | null>(
-    null,
-  );
-  const [menu, setMenu] = useState(initialMenu);
+  const [state, setLive] = useState<{
+    slug: string;
+    mode?: string;
+    source?: BannerBatch;
+    offers: PublicStorefrontOfferDto[];
+    menu?: BannerBatch;
+    categories?: PublicStorefrontCategoryDto[];
+  } | null>(null);
+  const live =
+    state?.slug === storeSlug && state.mode === modality && state.source === initialMenu
+      ? state
+      : null;
+  const menu = live ? live.menu : initialMenu;
   const recheck = useRef<() => Promise<BannerBatch | undefined>>(async () => undefined);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const controller = new AbortController();
     let lastRequest = 0;
+    let revision = initialMenu?.catalogRevision;
+    let categories: PublicStorefrontCategoryDto[] | undefined;
     let sequence = 0;
     let expiry: number;
     const expire = (batch?: BannerBatch) => {
@@ -36,7 +47,18 @@ export function useLiveCatalog(
         () => {
           expiry = 0;
           void refresh(true).then((result) => {
-            if (!result && !controller.signal.aborted && !expiry) setMenu(undefined);
+            if (!result && !controller.signal.aborted && !expiry)
+              setLive((prev) =>
+                prev
+                  ? { ...prev, menu: undefined }
+                  : {
+                      slug: storeSlug,
+                      mode: modality,
+                      source: initialMenu,
+                      offers: [],
+                      menu: undefined,
+                    },
+              );
           });
         },
         Math.max(50, batch.validForMs + 10),
@@ -53,6 +75,7 @@ export function useLiveCatalog(
           `/api/storefront/${encodeURIComponent(storeSlug)}/offers${initialMenu && modality === 'DINE_IN' ? '?mode=table' : ''}`,
           {
             cache: 'no-store',
+            headers: initialMenu ? { 'X-Catalog-Revision': revision ?? 'initial' } : undefined,
             signal: controller.signal,
           },
         );
@@ -60,15 +83,27 @@ export function useLiveCatalog(
         const body = (await response.json()) as {
           offers?: PublicStorefrontOfferDto[];
           menu?: BannerBatch;
+          categories?: PublicStorefrontCategoryDto[];
         };
         if (
           !controller.signal.aborted &&
           requestSequence === sequence &&
           Array.isArray(body.offers)
         ) {
-          setLive({ slug: storeSlug, offers: body.offers });
+          if (initialMenu && body.menu?.catalogRevision && body.menu.catalogRevision !== revision) {
+            if (!Array.isArray(body.categories)) return;
+            categories = body.categories;
+            revision = body.menu.catalogRevision;
+          }
+          setLive({
+            slug: storeSlug,
+            mode: modality,
+            source: initialMenu,
+            offers: body.offers,
+            menu: initialMenu ? body.menu : undefined,
+            categories,
+          });
           if (initialMenu) {
-            setMenu(body.menu);
             expire(body.menu);
             return body.menu;
           }
@@ -119,5 +154,5 @@ export function useLiveCatalog(
       ),
     [live, storeSlug, initial, modality, now, initialMenu],
   );
-  return { offers, menu, recheck };
+  return { offers, menu, recheck, categories: live?.categories };
 }

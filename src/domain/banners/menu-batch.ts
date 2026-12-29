@@ -61,7 +61,7 @@ export type MenuCard = { metricsTag?: string; id: string; title: string } & (
       from: boolean;
     }
 );
-export type BannerBatch = { cards: MenuCard[]; validForMs: number };
+export type BannerBatch = { catalogRevision?: string; cards: MenuCard[]; validForMs: number };
 
 type Target = {
   id: string;

@@ -170,7 +170,7 @@ const MIN_FEATURED_SECTION_PRODUCTS = 2;
 const NO_CART_ITEMS: CartItem[] = [];
 
 export function CatalogView({
-  categories,
+  categories: initialCategories,
   offers: initialOffers,
   storeId,
   storeSlug,
@@ -189,6 +189,18 @@ export function CatalogView({
   cartHref,
   loyalty = null,
 }: CatalogViewProps) {
+  const {
+    offers,
+    menu,
+    recheck,
+    categories: updatedCategories,
+  } = useLiveCatalog(
+    storeSlug,
+    initialOffers,
+    cartHref?.startsWith('/q/') ? 'DINE_IN' : undefined,
+    initialMenu,
+  );
+  const categories = updatedCategories ?? initialCategories;
   const shellState = useOptionalStorefrontClientState();
   const shellManagesStore = shellState?.storeId === storeId && shellState.storeSlug === storeSlug;
   const shellManagesCart = shellManagesStore && cartScopeId === storeId;
@@ -297,12 +309,6 @@ export function CatalogView({
     };
   }, [getCatalogMemory, shellManagesStore, updateCatalogMemory]);
 
-  const { offers, menu, recheck } = useLiveCatalog(
-    storeSlug,
-    initialOffers,
-    cartHref?.startsWith('/q/') ? 'DINE_IN' : undefined,
-    initialMenu,
-  );
   const promotionalPrices = useMemo(() => productPromotionPrices(offers), [offers]);
   const benefits = useMemo(() => buildStorefrontBenefits({ offers, loyalty }), [offers, loyalty]);
   const catalogIndex = useMemo(
@@ -550,7 +556,7 @@ export function CatalogView({
       promotionalPrice ?? promotionalPrices.get(product.id) ?? null,
     );
     productDetailPrefetchQueueRef.current?.prioritizeExplicitRequest(product.id);
-    void loadProductDetail(product);
+    void loadProductDetail(product, !!updatedCategories);
   }
 
   function productCartLines(productId: string) {

@@ -1,3 +1,5 @@
+import { menuBannerSchemaReady, previewMenuEnabled } from '@/server/banners/rollout';
+import type { PublicStoreAvailabilityInput } from '@/features/stores/availability';
 import 'server-only';
 
 import { formatCurrency } from '@/lib/utils';
@@ -26,20 +28,34 @@ function shortDate(date: Date, timeZone: string) {
   );
 }
 
-/**
- * Cupons que podem aparecer na aba "Loja". Um cupom é um código privado até a
- * loja divulgá-lo num banner: os demais nunca saem daqui. Só entram os que o
- * checkout aceitaria agora; o mínimo do pedido vira texto.
- */
+/** A aba Loja segue a mesma autorização, agenda e posição do cardápio. */
 export async function getPublicStoreCoupons(
   store: {
     id: string;
     tenantId: string;
     timeZone: string;
+    schedule?: PublicStoreAvailabilityInput;
     banners: Pick<PublicStorefrontBannerDto, 'href'>[];
   },
   now = new Date(),
 ): Promise<PublicStoreCouponDto[]> {
+  if (menuBannerSchemaReady()) {
+    if (!previewMenuEnabled() || !store.schedule) return [];
+    const { eligibleMenuBannerTargets } = await import('@/server/queries/public-banners');
+    const targets = await eligibleMenuBannerTargets(
+      { tenantId: store.tenantId, storeId: store.id },
+      store.schedule,
+    );
+    const unique = new Map(
+      targets.flatMap((t) =>
+        t.kind === 'COUPON' && t.coupon && t.couponId
+          ? [[t.couponId, { ...t.coupon, expiresAt: t.couponExpiresAt }] as const]
+          : [],
+      ),
+    );
+    return [...unique.values()].map(describeCoupon);
+  }
+  // Compatibilidade exclusiva com a instalação anterior à transição.
   const codes = announcedCouponCodes(store.banners);
   // Sem cupom divulgado, nenhuma consulta a mais.
   if (codes.length === 0) return [];
@@ -69,27 +85,30 @@ export async function getPublicStoreCoupons(
       (coupon) =>
         couponRejectionMessage(coupon, Number.MAX_SAFE_INTEGER, now, store.timeZone) === null,
     )
-    .map((coupon) => {
-      // Vencer à 00:00 do dia 1º quer dizer que o último dia de uso é 31.
-      const lastDay = coupon.expiresAt
-        ? shortDate(new Date(coupon.expiresAt.getTime() - 1), store.timeZone)
-        : null;
-      const expiresSoon =
-        coupon.expiresAt !== null && coupon.expiresAt.getTime() - now.getTime() <= DAY_MS;
-      const validity = !lastDay
-        ? `Cupom ${coupon.code}`
-        : expiresSoon && lastDay === shortDate(now, store.timeZone)
-          ? 'Cupom válido só hoje'
-          : `Cupom válido até ${lastDay}`;
-      return {
-        code: coupon.code,
-        title:
-          coupon.type === 'PERCENTAGE'
-            ? `${coupon.value}% de desconto${coupon.maxDiscount ? `, até ${formatCurrency(coupon.maxDiscount)}` : ''}`
-            : `${formatCurrency(coupon.value)} de desconto`,
-        detail: coupon.minOrderValue
-          ? `${validity} · a partir de ${formatCurrency(coupon.minOrderValue)}`
-          : validity,
-      };
-    });
+    .map(describeCoupon);
+  function describeCoupon(
+    coupon: import('@/domain/banners/menu-batch').CouponDisplay & { expiresAt: Date | null },
+  ) {
+    // Vencer à 00:00 do dia 1º quer dizer que o último dia de uso é 31.
+    const lastDay = coupon.expiresAt
+      ? shortDate(new Date(coupon.expiresAt.getTime() - 1), store.timeZone)
+      : null;
+    const expiresSoon =
+      coupon.expiresAt !== null && coupon.expiresAt.getTime() - now.getTime() <= DAY_MS;
+    const validity = !lastDay
+      ? `Cupom ${coupon.code}`
+      : expiresSoon && lastDay === shortDate(now, store.timeZone)
+        ? 'Cupom válido só hoje'
+        : `Cupom válido até ${lastDay}`;
+    return {
+      code: coupon.code,
+      title:
+        coupon.type === 'PERCENTAGE'
+          ? `${coupon.value}% de desconto${coupon.maxDiscount ? `, até ${formatCurrency(coupon.maxDiscount)}` : ''}`
+          : `${formatCurrency(coupon.value)} de desconto`,
+      detail: coupon.minOrderValue
+        ? `${validity} · a partir de ${formatCurrency(coupon.minOrderValue)}`
+        : validity,
+    };
+  }
 }

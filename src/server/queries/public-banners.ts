@@ -1,4 +1,5 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 import { metricsEnabled, tapTag } from '@/server/repositories/banner-metrics';
 import { buildMenuBatch } from '@/domain/banners/menu-batch';
 import type { PublicStorefrontCategoryDto, PublicStorefrontOfferDto } from '@/types/storefront';
@@ -10,7 +11,7 @@ import {
   type PublicStoreAvailabilityInput,
 } from '@/features/stores/availability';
 import { canScheduleOrders, listScheduledOrderSlots } from '@/features/stores/scheduling';
-import { menuBannerSchemaReady } from '@/server/banners/rollout';
+import { menuBannerSchemaReady, previewMenuEnabled } from '@/server/banners/rollout';
 import { getDb } from '@/server/database/client';
 import {
   loadBannerSources,
@@ -73,6 +74,7 @@ export async function eligibleMenuBannerTargets(
       )?.basePrice,
       fixedPrice: sources.offers.get(offerId ?? '')?.productPrice?.fixedPrice,
       couponId,
+      couponExpiresAt: couponId ? (sources.coupons.get(couponId)?.expiresAt ?? null) : null,
       coupon: kind === 'COUPON' && couponId ? sources.coupons.get(couponId)?.display : undefined,
       badgeText,
       endsAt: status.endsAt,
@@ -80,13 +82,7 @@ export async function eligibleMenuBannerTargets(
     }));
 }
 
-export function previewMenuEnabled() {
-  return (
-    process.env.NODE_ENV !== 'production' &&
-    process.env.MENU_BANNERS_PREVIEW === 'true' &&
-    menuBannerSchemaReady()
-  );
-}
+export { previewMenuEnabled };
 export async function menuBatch(
   store: { id: string; tenantId: string },
   categories: PublicStorefrontCategoryDto[],
@@ -106,6 +102,8 @@ export async function menuBatch(
       versions,
     );
     const batch = buildMenuBatch(targets, categories, offers, available.timeZone, new Date());
+    // A revisão inclui apenas o catálogo público. Não exige uma segunda leitura do banco.
+    batch.catalogRevision = createHash('sha256').update(JSON.stringify(categories)).digest('hex');
     if (versions)
       for (const card of batch.cards) {
         const version = versions.get(card.id);

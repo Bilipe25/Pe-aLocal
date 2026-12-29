@@ -129,6 +129,18 @@ describe('StoreEntitlementService', () => {
     });
   });
 
+  it('não inclui banners de Ofertas e arquivados nos limites de Aparência', async () => {
+    vi.stubEnv('MENU_BANNERS_SCHEMA_READY', 'true');
+    try {
+      await updateStoreEntitlement('tenant-1', 'store-1', input);
+      expect(mocks.bannerCount).toHaveBeenCalledTimes(2);
+      for (const [arg] of mocks.bannerCount.mock.calls)
+        expect(arg.where).toMatchObject({ tenantId: 'tenant-1', storeId: 'store-1', kind: null });
+      expect(mocks.entitlementUpdate).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it('atualiza limites sob lock e gera auditoria com valores seguros', async () => {
     await updateStoreEntitlement('tenant-1', 'store-1', input);
 

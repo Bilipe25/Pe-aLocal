@@ -73,7 +73,7 @@ export async function changeMenuBanner(storeId: string, raw: unknown) {
   if (!parsed.success) throw new ValidationError('Confira o conteúdo e o prazo do banner.');
   const command = parsed.data;
   const scope = { tenantId: session.tenantId, storeId: store.id };
-  return getDb().$transaction(async (tx) => {
+  const id = await getDb().$transaction(async (tx) => {
     // A mesma trava por loja serializa criação, substituição e alterações de limite.
     const plan = await lockStoreEntitlement(tx, scope.tenantId, scope.storeId);
     if (!plan) throw stale();
@@ -204,4 +204,5 @@ export async function changeMenuBanner(storeId: string, raw: unknown) {
     );
     return saved.id;
   });
+  return { id, slug: store.slug };
 }
