@@ -11,7 +11,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { AiPromoText } from '@/features/ai/components/ai-promo-text';
-import { deleteCouponAction, setCouponActiveAction } from '@/features/coupons/actions';
+import {
+  authorizeCouponBannerAction,
+  deleteCouponAction,
+  setCouponActiveAction,
+} from '@/features/coupons/actions';
 import {
   CouponForm,
   type CouponData,
@@ -57,6 +61,7 @@ const STATUS_FILTERS = [
 ] as const;
 
 type CouponWithResults = CouponData & {
+  isPublic?: boolean;
   results?: { orderCount: number; discount: number; revenue: number };
 };
 
@@ -71,10 +76,14 @@ export function CouponsManager({
   draft,
   aiEnabled = false,
   storeSlug,
+  bannerStoreId,
+  openNew = false,
   status: statusFilter = 'ALL',
   search = '',
 }: {
   storeSlug: string;
+  bannerStoreId?: string;
+  openNew?: boolean;
   status?: string;
   search?: string;
   /** Mostra o "Divulgar com IA" nos cupons que estão valendo. */
@@ -91,7 +100,7 @@ export function CouponsManager({
 }) {
   const router = useRouter();
   const [creating, setCreating] = useState(
-    canEdit && ((total === 0 && statusFilter === 'ALL' && !search) || Boolean(draft)),
+    canEdit && ((total === 0 && statusFilter === 'ALL' && !search) || Boolean(draft) || openNew),
   );
   const [editingId, setEditingId] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -117,7 +126,9 @@ export function CouponsManager({
         toast.error(result.error.message);
         return;
       }
-      toast.success(next ? `Cupom “${coupon.code}” ativado.` : `Cupom “${coupon.code}” desativado.`);
+      toast.success(
+        next ? `Cupom “${coupon.code}” ativado.` : `Cupom “${coupon.code}” desativado.`,
+      );
       router.refresh();
     } catch {
       toast.error('Não foi possível atualizar. Tente novamente.');
@@ -193,7 +204,11 @@ export function CouponsManager({
           <CouponForm
             timeZone={timeZone}
             draft={draft}
-            onCancel={total > 0 || draft || statusFilter !== 'ALL' || search ? () => setCreating(false) : undefined}
+            onCancel={
+              total > 0 || draft || statusFilter !== 'ALL' || search
+                ? () => setCreating(false)
+                : undefined
+            }
             onSaved={() => setCreating(false)}
           />
         </section>
@@ -290,6 +305,46 @@ export function CouponsManager({
 
                     {canEdit && (
                       <div className="flex flex-wrap gap-2">
+                        {bannerStoreId && (
+                          <ConfirmDialog
+                            title={
+                              coupon.isPublic
+                                ? 'Retirar autorização?'
+                                : 'Autorizar divulgação pública?'
+                            }
+                            description={
+                              coupon.isPublic
+                                ? 'O cupom deixará de aparecer em banners. Quem já tem o código ainda pode usá-lo conforme as regras do cupom.'
+                                : 'O código ' +
+                                  coupon.code +
+                                  ' poderá aparecer para todos em Banners. Autorizar não cria um banner.'
+                            }
+                            confirmLabel={coupon.isPublic ? 'Retirar autorização' : 'Autorizar'}
+                            trigger={
+                              <Button type="button" variant="outline">
+                                {coupon.isPublic ? 'Retirar de Banners' : 'Autorizar em Banners'}
+                              </Button>
+                            }
+                            onConfirm={async () => {
+                              const result = await authorizeCouponBannerAction(
+                                bannerStoreId,
+                                coupon.id,
+                                !coupon.isPublic,
+                                coupon.updatedAt,
+                              );
+                              if (!result.success) {
+                                toast.error(result.error.message);
+                                return false;
+                              }
+                              toast.success(
+                                coupon.isPublic
+                                  ? 'Autorização retirada.'
+                                  : 'Cupom autorizado para Banners.',
+                              );
+                              router.refresh();
+                            }}
+                          />
+                        )}
                         {aiEnabled && (status.label === 'Ativo' || status.label === 'Agendado') ? (
                           <AiPromoText
                             facts={{ kind: 'COUPON', title: coupon.code, id: coupon.id }}
@@ -364,7 +419,6 @@ export function CouponsManager({
                           Até {coupon.maxUsesPerCustomer} por cliente
                         </dd>
                       ) : null}
-
                     </div>
                     <div>
                       <dt className="text-text-secondary">Desconto máximo</dt>

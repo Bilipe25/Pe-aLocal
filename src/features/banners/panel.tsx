@@ -1,5 +1,6 @@
 'use client';
-import { offerLabel } from '@/domain/banners/menu-batch';
+import Link from 'next/link';
+import { offerLabel, couponLabel } from '@/domain/banners/menu-batch';
 import { useState, useTransition } from 'react';
 import {
   ArrowLeft,
@@ -29,7 +30,7 @@ import './panel.css';
 
 const kinds = [
   ['OFFER', 'Oferta', 'Preço menor', BadgePercent],
-  ['COUPON', 'Cupom', 'Em breve', Ticket],
+  ['COUPON', 'Cupom', 'Desconto no pedido', Ticket],
   ['PRODUCT', 'Produto', 'Novidade ou favorito', Package],
   ['NOTICE', 'Aviso', 'Horário ou recado', Megaphone],
 ] as const;
@@ -38,11 +39,19 @@ function choice(data: PanelData, t: Target) {
   return data.choices.find(
     (c) =>
       c.card.kind === t.kind &&
-      c.id === (t.kind === 'OFFER' ? t.offerId : t.kind === 'PRODUCT' ? t.productId : ''),
+      c.id ===
+        (t.kind === 'OFFER'
+          ? t.offerId
+          : t.kind === 'PRODUCT'
+            ? t.productId
+            : t.kind === 'COUPON'
+              ? t.couponId
+              : ''),
   );
 }
 function initial(data: PanelData, kind: Target['kind']): Target {
   const id = data.choices.find((c) => c.available && c.card.kind === kind)?.id ?? '';
+  if (kind === 'COUPON') return { kind, couponId: id };
   if (kind === 'PRODUCT') return { kind, productId: id, badgeText: 'Novidade' };
   if (kind === 'OFFER') return { kind, offerId: id };
   return { kind, title: '', subtitle: '' };
@@ -76,9 +85,11 @@ function Preview({ data, target, end }: { data: PanelData; target: Target; end: 
         ? {
             ...opt.card,
             label:
-              target.kind === 'PRODUCT'
-                ? target.badgeText || 'Novidade'
-                : offerLabel(new Date(data.now), new Date(end), data.timeZone, opt.endMinute),
+              target.kind === 'COUPON'
+                ? couponLabel(new Date(end), data.timeZone, new Date(data.now))
+                : target.kind === 'PRODUCT'
+                  ? target.badgeText || 'Novidade'
+                  : offerLabel(new Date(data.now), new Date(end), data.timeZone, opt.endMinute),
           }
         : null;
   return (
@@ -86,7 +97,11 @@ function Preview({ data, target, end }: { data: PanelData; target: Target; end: 
       {card ? (
         <BannerCard card={card} product={opt?.product} color={data.color} />
       ) : (
-        <p>Selecione um item disponível.</p>
+        <p>
+          {target.kind === 'COUPON'
+            ? 'Selecione um cupom público disponível.'
+            : 'Selecione um item disponível.'}
+        </p>
       )}
     </div>
   );
@@ -343,10 +358,10 @@ function Editor({ data, row, change, pending, error, close }: EditorProps) {
             <button
               type="button"
               key={kind}
-              disabled={kind === 'COUPON'}
+
               aria-pressed={target.kind === kind}
               onClick={() => {
-                if (kind !== 'COUPON' && kind !== target.kind) setTarget(initial(data, kind));
+                if (kind !== target.kind) setTarget(initial(data, kind));
               }}
             >
               <Icon size={21} />
@@ -380,7 +395,11 @@ function Editor({ data, row, change, pending, error, close }: EditorProps) {
           <>
             {available.length ? (
               <label>
-                {target.kind === 'OFFER' ? 'Qual oferta?' : 'Qual produto?'}
+                {target.kind === 'OFFER'
+                  ? 'Qual oferta?'
+                  : target.kind === 'COUPON'
+                    ? 'Qual cupom público?'
+                    : 'Qual produto?'}
                 <select
                   required
                   value={opt?.available ? opt.id : ''}
@@ -388,7 +407,9 @@ function Editor({ data, row, change, pending, error, close }: EditorProps) {
                     setTarget(
                       target.kind === 'OFFER'
                         ? { ...target, offerId: e.target.value }
-                        : { ...target, productId: e.target.value },
+                        : target.kind === 'COUPON'
+                          ? { ...target, couponId: e.target.value }
+                          : { ...target, productId: e.target.value },
                     )
                   }
                 >
@@ -397,7 +418,9 @@ function Editor({ data, row, change, pending, error, close }: EditorProps) {
                   </option>
                   {available.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.card.title} por {formatCurrency(c.card.price)}
+                      {c.card.kind === 'COUPON'
+                        ? c.card.code + ' · ' + c.card.title
+                        : c.card.title + ' por ' + formatCurrency(c.card.price)}
                     </option>
                   ))}
                 </select>
@@ -406,16 +429,30 @@ function Editor({ data, row, change, pending, error, close }: EditorProps) {
               <p className="bn-empty">
                 {target.kind === 'OFFER'
                   ? 'Nenhuma oferta de preço promocional disponível. '
-                  : 'Nenhum produto disponível. '}
+                  : target.kind === 'COUPON'
+                    ? 'Nenhum cupom público disponível. Em Cupons, escolha “Autorizar em Banners”. '
+                    : 'Nenhum produto disponível. '}
                 <a
                   href={
                     target.kind === 'OFFER'
                       ? '/dashboard/offers/new/promotion'
-                      : '/dashboard/products'
+                      : target.kind === 'COUPON'
+                        ? '/dashboard/coupons'
+                        : '/dashboard/products'
                   }
                 >
-                  {target.kind === 'OFFER' ? 'Criar oferta' : 'Ver produtos'}
+                  {target.kind === 'OFFER'
+                    ? 'Criar oferta'
+                    : target.kind === 'COUPON'
+                      ? 'Ver cupons'
+                      : 'Ver produtos'}
                 </a>
+                {target.kind === 'COUPON' && (
+                  <>
+                    {' '}
+                    · <Link href="/dashboard/coupons?novo=1">Criar cupom</Link>
+                  </>
+                )}
               </p>
             )}
             {target.kind === 'PRODUCT' && (
@@ -436,18 +473,26 @@ function Editor({ data, row, change, pending, error, close }: EditorProps) {
           {[
             ['Hoje', midnight(1)],
             ['Domingo', midnight(1 + ((7 - new Date(today).getUTCDay()) % 7))],
-            ...(deadline ? [['Fim da oferta', deadline]] : []),
-          ].map(([text, value]) => (
-            <button
-              key={text}
-              type="button"
-              disabled={!!deadline && value > deadline}
-              aria-pressed={end === value}
-              onClick={() => setUntil(value)}
-            >
-              {text}
-            </button>
-          ))}
+            ...(deadline
+              ? [[target.kind === 'COUPON' ? 'Fim do cupom' : 'Fim da oferta', deadline]]
+              : []),
+          ]
+            .filter(
+              ([, value], index, options) =>
+                target.kind !== 'COUPON' ||
+                !options.slice(index + 1).some(([, other]) => other === value),
+            )
+            .map(([text, value]) => (
+              <button
+                key={text}
+                type="button"
+                disabled={!!deadline && value > deadline}
+                aria-pressed={end === value}
+                onClick={() => setUntil(value)}
+              >
+                {text}
+              </button>
+            ))}
         </div>
         <label>
           Horário da loja

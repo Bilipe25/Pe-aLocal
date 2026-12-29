@@ -375,7 +375,7 @@ describe('cotação autoritativa do checkout', () => {
     });
   });
 
-  it('aplica promoção antes do cupom e preserva os ajustes separados', async () => {
+  it.each([3000, 4010])('aplica promoção antes do mínimo de cupom %i', async (minimum) => {
     const client = createClient();
     client.store.findUnique.mockResolvedValueOnce({
       ...(await client.store.findUnique()),
@@ -399,7 +399,7 @@ describe('cotação autoritativa do checkout', () => {
       code: 'MENOS10',
       type: 'PERCENTAGE',
       value: 10,
-      minOrderValue: 3000,
+      minOrderValue: minimum,
       maxDiscount: null,
       maxUsages: null,
       usageCount: 0,
@@ -414,6 +414,13 @@ describe('cotação autoritativa do checkout', () => {
       now,
     });
 
+    if (minimum === 4010) {
+      expect(quote?.issues).toContainEqual(
+        expect.objectContaining({ code: 'COUPON_INVALID', couponMissing: 1010 }),
+      );
+      expect(quote?.couponDiscount).toBe(0);
+      return;
+    }
     expect(quote).toMatchObject({
       subtotal: 4000,
       automaticDiscount: 1000,

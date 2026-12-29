@@ -72,8 +72,9 @@ beforeAll(async () => {
     CREATE TABLE products(id text,"tenantId" text,"storeId" text,"categoryId" text,"isAvailable" bool,"isSoldOut" bool,"basePrice" int,"archivedAt" timestamp);
     CREATE TABLE categories(id text,"tenantId" text,"storeId" text,"isActive" bool,"archivedAt" timestamp,
       "availableWeekdays" text[],"availableStartMinute" int,"availableEndMinuteExclusive" int);
+    CREATE TYPE "CouponType" AS ENUM('PERCENTAGE','FIXED');
     CREATE TABLE coupons(id text,"tenantId" text,"storeId" text,"isActive" bool,"isPublic" bool,"startsAt" timestamp,
-      "expiresAt" timestamp,"maxUsages" int,"usageCount" int,"minOrderValue" int);
+      "expiresAt" timestamp,"maxUsages" int,"usageCount" int,"minOrderValue" int,code text default 'PUBLICO',type "CouponType" default 'PERCENTAGE',value int default 10,"maxDiscount" int);
     CREATE TABLE coupon_reservations(id text,"orderId" text,"couponId" text,status "CouponReservationStatus","expiresAt" timestamp);
     CREATE TYPE "StoreOfferUsageStatus" AS ENUM('RESERVED','CONSUMED','RELEASED');
     CREATE TABLE store_offers(id text,"tenantId" text,"storeId" text,kind text,"isActive" bool,
@@ -387,4 +388,45 @@ it('arquiva sem excluir a linha e sem aceitar alterações posteriores', async (
     }),
   ).toMatchObject({ isActive: false, archivedAt: expect.any(Date) });
   await expect(save({ ...notice, current: { id, version: 1 } })).rejects.toThrow();
+});
+it('publica em lote apenas cupons autorizados e retira por revogação, vencimento e esgotamento', async () => {
+  vi.stubEnv('MENU_BANNERS_PREVIEW', 'true');
+  const { menuBatch } = await import('@/server/queries/public-banners');
+  const input = {
+    tenantStatus: 'ACTIVE' as const,
+    storeStatus: 'OPEN' as const,
+    isActive: true,
+    isReady: true,
+    timeZone: 'America/Sao_Paulo',
+    scheduleExceptions: [],
+    openingHours: 'SUNDAY MONDAY TUESDAY WEDNESDAY THURSDAY FRIDAY SATURDAY'
+      .split(' ')
+      .map((dayOfWeek) => ({ dayOfWeek, openTime: '00:00', closeTime: '00:00' })),
+  };
+  async function read(table = false) {
+    return (await menuBatch({ id: storeId, tenantId }, [], [], table, input))?.cards;
+  }
+  async function add(code: string) {
+    const id = randomUUID();
+    await memory.query(
+      'INSERT INTO coupons (id,"tenantId","storeId","isActive","isPublic","maxUsages","usageCount","minOrderValue",code) VALUES ($1,$2,$3,true,true,1,0,3000,$4)',
+      [id, tenantId, storeId, code],
+    );
+    await save({ ...notice, target: { kind: 'COUPON', couponId: id } });
+  }
+  await add('PUBLICO');
+  queries = 0;
+  expect(await read()).toMatchObject([{ kind: 'COUPON', code: 'PUBLICO', minimum: 3000 }]);
+  const one = queries;
+  await add('SEGUNDO');
+  await add('TERCEIRO');
+  queries = 0;
+  expect(await read(true)).toHaveLength(3);
+  expect(queries).toBe(one);
+  console.info('Consultas adicionais para 1 e 3 cupons', one, queries);
+  await memory.exec(
+    `UPDATE coupons SET "isPublic"=false WHERE code='PUBLICO'; UPDATE coupons SET "expiresAt"=now() WHERE code='SEGUNDO'; UPDATE coupons SET "usageCount"=1 WHERE code='TERCEIRO'`,
+  );
+  expect(await read()).toEqual([]);
+  vi.stubEnv('MENU_BANNERS_PREVIEW', undefined);
 });

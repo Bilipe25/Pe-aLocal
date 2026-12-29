@@ -1,3 +1,66 @@
+.mb-card.mb-coupon {
+  align-items: center;
+  padding-right: 12px;
+  gap: 4px;
+}
+.mb-coupon .mb-copy {
+  padding: 12px 2px 12px 14px;
+  gap: 5px;
+}
+.mb-coupon .mb-copy strong {
+  display: block;
+  overflow: visible;
+  font-size: clamp(16px, 5.25cqw, 23px);
+}
+.mb-detail {
+  font-size: clamp(12px, 3.55cqw, 15px);
+  line-height: 1.25;
+}
+.mb-actions {
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+}
+.mb-actions button,
+.mb-use,
+.mb-saved {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  gap: 4px;
+  border-radius: 12px;
+  padding: 0 13px;
+}
+.mb-use {
+  min-width: 70px;
+  background: var(--coupon-fill);
+  color: var(--coupon-ink);
+}
+.mb-saved {
+  background: #dff2e8;
+  color: #154d34;
+  white-space: nowrap;
+  padding: 0 10px;
+}
+.mb-actions button + button {
+  font-size: 13px;
+  padding: 0 6px;
+  text-decoration: underline;
+}
+.mb-actions button:focus-visible {
+  outline: 3px solid #141414;
+  outline-offset: 2px;
+}
+@container (max-width:360px) {
+  .mb-coupon .mb-saved,
+  .mb-actions button {
+    font-size: 13px;
+    padding: 0 8px;
+  }
+}
 .mb-rail {
   max-width: var(--storefront-content-width, 42rem);
   margin: 12px auto 0;

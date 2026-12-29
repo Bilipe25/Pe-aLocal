@@ -47,14 +47,56 @@ it('rejeita arte pelo caminho antigo e aceita a capa', () => {
   expect(valid('COVER')).toBe(true);
   expect(valid('LOGO')).toBe(true);
 });
-it('sem ofertas indica a criação e mantém cupom indisponível', () => {
+it('oferece somente o cupom disponível e limita a data ao vencimento', async () => {
+  const deadline = '2026-12-28T20:00:00.000Z';
+  const choice = {
+    id: 'coupon',
+    available: true,
+    deadline,
+    card: {
+      kind: 'COUPON' as const,
+      id: 'coupon',
+      code: 'LOJA10',
+      minimum: 3000,
+      title: '10% de desconto',
+      label: 'Cupom',
+    },
+  };
+  render(
+    <BannerPanel
+      data={{
+        ...data,
+        choices: [
+          choice,
+          { ...choice, id: 'paused', available: false, card: { ...choice.card, code: 'PAUSADO' } },
+        ],
+      }}
+    />,
+  );
+  create();
+  fireEvent.click(screen.getByRole('button', { name: /Cupom/ }));
+  expect(screen.queryByText(/PAUSADO/)).toBeNull();
+  expect(screen.getByLabelText('Horário da loja')).toHaveAttribute('max', '2026-12-28T17:00');
+  fireEvent.click(screen.getByText('Colocar no ar'));
+  await waitFor(() =>
+    expect(updateMenuBanner).toHaveBeenCalledWith('loja', {
+      action: 'SAVE',
+      isActive: true,
+      endsAt: deadline,
+      target: { kind: 'COUPON', couponId: 'coupon' },
+    }),
+  );
+});
+it('sem ofertas e cupons oferece caminhos de criação', () => {
   render(<BannerPanel data={data} />);
   create();
   expect(screen.getByText('Criar oferta')).toHaveAttribute(
     'href',
     '/dashboard/offers/new/promotion',
   );
-  expect(screen.getByRole('button', { name: /Cupom/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: /Cupom/ }));
+  expect(screen.getByText('Criar cupom')).toHaveAttribute('href', '/dashboard/coupons?novo=1');
+  expect(screen.getByText('Ver cupons')).toHaveAttribute('href', '/dashboard/coupons');
 });
 it('prévia ao digitar e substituição explícita no fuso da loja', async () => {
   render(<BannerPanel data={{ ...data, rows: ['a', 'b', 'c'].map(row) }} />);

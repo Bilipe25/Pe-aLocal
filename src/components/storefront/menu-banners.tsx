@@ -1,4 +1,5 @@
 'use client';
+import { CouponFace, LiveCoupon, type CouponContext } from './menu-coupon';
 import { Clock3 } from 'lucide-react';
 import { useRef, useState, type CSSProperties } from 'react';
 import type { MenuCard } from '@/domain/banners/menu-batch';
@@ -32,13 +33,23 @@ export function BannerCard({
   product,
   color,
   onOpen,
+  coupon,
 }: {
+  coupon?: CouponContext;
   card: MenuCard;
   product?: Product;
   color: string;
   onOpen?: () => void;
 }) {
   const { strong, ink, soft, accent } = bannerColors(color);
+  if (card.kind === 'COUPON') {
+    const colors = { strong, ink, soft, accent };
+    return coupon ? (
+      <LiveCoupon card={card} colors={colors} context={coupon} />
+    ) : (
+      <CouponFace card={card} colors={colors} />
+    );
+  }
   if (card.kind === 'NOTICE')
     return (
       <article className="mb-card mb-notice" style={{ background: soft, color: accent }}>
@@ -105,12 +116,14 @@ export function MenuBanners({
   color,
   showImages,
   onOpen,
+  coupon,
 }: {
+  coupon?: CouponContext;
   cards: MenuCard[];
   products: ReadonlyMap<string, Product>;
   color: string;
   showImages: boolean;
-  onOpen: (card: Exclude<MenuCard, { kind: 'NOTICE' }>) => void;
+  onOpen: (card: Exclude<MenuCard, { kind: 'NOTICE' | 'COUPON' }>) => void;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
@@ -152,11 +165,16 @@ export function MenuBanners({
           <BannerCard
             key={card.id}
             card={card}
+            coupon={coupon}
             color={color}
             product={
-              showImages && card.kind !== 'NOTICE' ? products.get(card.productId) : undefined
+              showImages && card.kind !== 'NOTICE' && card.kind !== 'COUPON'
+                ? products.get(card.productId)
+                : undefined
             }
-            onOpen={card.kind === 'NOTICE' ? undefined : () => onOpen(card)}
+            onOpen={
+              card.kind === 'NOTICE' || card.kind === 'COUPON' ? undefined : () => onOpen(card)
+            }
           />
         ))}
       </div>

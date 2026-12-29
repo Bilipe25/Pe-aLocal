@@ -70,6 +70,7 @@ export async function eligibleMenuBannerTargets(
       )?.basePrice,
       fixedPrice: sources.offers.get(offerId ?? '')?.productPrice?.fixedPrice,
       couponId,
+      coupon: kind === 'COUPON' && couponId ? sources.coupons.get(couponId)?.display : undefined,
       badgeText,
       endsAt: status.endsAt,
       ...(kind === 'NOTICE' ? { title, subtitle } : {}),

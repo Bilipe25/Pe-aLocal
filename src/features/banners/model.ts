@@ -2,7 +2,7 @@ import type { MenuBannerCommand } from '@/schemas/menu-banner';
 import type { MenuCard } from '@/domain/banners/menu-batch';
 import type { PublicStorefrontProductSummaryDto } from '@/types/storefront';
 export type Save = Extract<MenuBannerCommand, { action: 'SAVE' }>;
-export type Target = Exclude<Save['target'], { kind: 'COUPON' }>;
+export type Target = Save['target'];
 export type Choice = {
   id: string;
   card: Exclude<MenuCard, { kind: 'NOTICE' }>;

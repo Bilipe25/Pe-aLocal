@@ -303,6 +303,7 @@ export type CheckoutQuoteIssueCode =
   | 'SCHEDULE_UNAVAILABLE';
 
 export interface CheckoutQuoteIssueDto {
+  couponMissing?: number;
   code: CheckoutQuoteIssueCode;
   message: string;
   lineId?: string;

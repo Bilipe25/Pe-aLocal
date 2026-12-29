@@ -1,4 +1,7 @@
 import 'server-only';
+import { publicBannerCoupons } from '@/server/repositories/menu-banner.repository';
+import { couponRejectionMessage } from '@/server/services/checkout-quote.service';
+import { couponCard } from '@/domain/banners/menu-batch';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
 import { Permission, hasTenantPermission } from '@/server/permissions';
 import {
@@ -19,11 +22,12 @@ export async function panelData(): Promise<PanelData | null> {
   const { id: storeId, timeZone } = store;
   const { tenantId } = session;
   const scope = { tenantId, storeId };
-  const [entries, publicStore, catalog, offers, definitions] = await Promise.all([
+  const [entries, publicStore, catalog, offers, coupons, definitions] = await Promise.all([
     listMenuBanners(storeId),
     getPublicStoreBySlug(store.slug),
     getPublicCatalog(storeId, tenantId, [], timeZone),
     getPublicOffers(storeId, tenantId, timeZone),
+    publicBannerCoupons(getDb(), scope, new Date()),
     getDb().storeOffer.findMany({
       where: { ...scope, kind: 'PRODUCT_FIXED_PRICE', archivedAt: null },
       select: {
@@ -47,13 +51,15 @@ export async function panelData(): Promise<PanelData | null> {
       : null;
   const now = new Date();
   const rows: Row[] = entries.flatMap((e) => {
-    if (!e.kind || e.kind === 'COUPON' || !e.endsAt) return [];
+    if (!e.kind || !e.endsAt) return [];
     const target: Target =
       e.kind === 'NOTICE'
         ? { kind: e.kind, title: e.title, subtitle: e.subtitle ?? '' }
-        : e.kind === 'PRODUCT'
-          ? { kind: e.kind, productId: e.productId ?? '', badgeText: e.badgeText ?? 'Novidade' }
-          : { kind: e.kind, offerId: e.offerId ?? '' };
+        : e.kind === 'COUPON'
+          ? { kind: e.kind, couponId: e.couponId ?? '' }
+          : e.kind === 'PRODUCT'
+            ? { kind: e.kind, productId: e.productId ?? '', badgeText: e.badgeText ?? 'Novidade' }
+            : { kind: e.kind, offerId: e.offerId ?? '' };
     return [
       {
         id: e.id,
@@ -67,7 +73,12 @@ export async function panelData(): Promise<PanelData | null> {
       },
     ];
   });
-  const choices: Choice[] = [];
+  const choices: Choice[] = coupons.map((c) => ({
+    id: c.id,
+    deadline: c.expiresAt?.toISOString() ?? null,
+    available: !couponRejectionMessage(c, Number.MAX_SAFE_INTEGER, now, timeZone),
+    card: couponCard(c.id, c, 'Cupom'),
+  }));
   const prices = productPromotionPrices(offers);
   const products = new Map(catalog.flatMap((c) => c.products.map((p) => [p.id, p] as const)));
   for (const p of products.values()) {
@@ -126,13 +137,15 @@ export async function panelData(): Promise<PanelData | null> {
   }
   for (const row of rows) {
     const t = row.target;
-    if (t.kind === 'NOTICE' || !row.visible) continue;
+    if (t.kind === 'NOTICE' || t.kind === 'COUPON' || !row.visible) continue;
     const choice = choices.find(
       (c) => c.card.kind === t.kind && c.id === (t.kind === 'PRODUCT' ? t.productId : t.offerId),
     );
     if (
       !choice?.available ||
-      (t.kind === 'OFFER' && prices.get(choice.card.productId) !== choice.card.price)
+      (t.kind === 'OFFER' &&
+        choice.card.kind === 'OFFER' &&
+        prices.get(choice.card.productId) !== choice.card.price)
     ) {
       row.visible = false;
       row.reason = 'Sem preço disponível no cardápio';

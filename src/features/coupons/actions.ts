@@ -6,6 +6,7 @@ import type { CouponAdminInput } from '@/schemas/coupon';
 import { CACHE_TAGS } from '@/server/cache';
 import { actionError, actionSuccess, type ActionResult } from '@/server/errors';
 import {
+  authorizeCouponBanner,
   createCouponForActiveStore,
   deleteCouponForActiveStore,
   setCouponActiveForActiveStore,
@@ -32,6 +33,22 @@ function invalidateCoupons(storeId: string, storeSlug: string) {
   updateTag(CACHE_TAGS.storeSlug(storeSlug));
   revalidatePath('/dashboard/coupons');
   revalidatePath(`/${storeSlug}`);
+}
+
+export async function authorizeCouponBannerAction(
+  storeId: string,
+  id: string,
+  visible: boolean,
+  updatedAt: string,
+): Promise<ActionResult> {
+  try {
+    const result = await authorizeCouponBanner(storeId, id, visible, updatedAt);
+    invalidateCoupons(result.storeId, result.storeSlug);
+    revalidatePath('/dashboard/offers');
+    return actionSuccess(undefined);
+  } catch (error) {
+    return actionError(error);
+  }
 }
 
 export async function createCouponAction(

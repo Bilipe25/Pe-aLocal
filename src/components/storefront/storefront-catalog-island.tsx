@@ -97,6 +97,8 @@ export function StorefrontCatalogIsland({
       <StorefrontSchedulingProvider canSchedule={canSchedule}>
         <CatalogView
           {...catalog}
+          couponFulfillment={cartFulfillment}
+          couponScheduledFor={scheduling?.slots[0]?.startsAt}
           storeOpen={availability ? availability.acceptingOrders : null}
           closedNotice={getClosedNotice(availability, canSchedule)}
           personalizationSlot={

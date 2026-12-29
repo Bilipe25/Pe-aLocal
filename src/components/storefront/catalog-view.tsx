@@ -78,6 +78,9 @@ interface CatalogViewProps {
   customization: StoreCustomizationConfig;
   banners: PublicStorefrontBannerDto[];
   initialMenu?: BannerBatch;
+  couponFulfillment?:
+    import('@/features/storefront/cart-fulfillment').CartFulfillmentOptions | null;
+  couponScheduledFor?: string | null;
   initialCouponCode?: string | null;
   showFeaturedProductsSection?: boolean;
   minOrderValue?: number | null;
@@ -174,6 +177,8 @@ export function CatalogView({
   customization,
   banners,
   initialMenu,
+  couponFulfillment,
+  couponScheduledFor,
   initialCouponCode,
   showFeaturedProductsSection = true,
   minOrderValue,
@@ -921,7 +926,7 @@ export function CatalogView({
     (deferredSearch.trim() || activeFilterCount > 0 || search !== deferredSearch);
 
   const cards = (menu?.cards ?? []).filter((card) => {
-    if (card.kind === 'NOTICE') return true;
+    if (card.kind === 'NOTICE' || card.kind === 'COUPON') return true;
     const product = productsById.get(card.productId);
     return (
       product &&
@@ -948,7 +953,7 @@ export function CatalogView({
       onOfferClick={scrollToOffers}
     />
   );
-  async function openBanner(card: Exclude<MenuCard, { kind: 'NOTICE' }>) {
+  async function openBanner(card: Exclude<MenuCard, { kind: 'NOTICE' | 'COUPON' }>) {
     const updated = await recheck.current();
     const fresh = updated?.cards.find((c) => c.id === card.id);
     const product = productsById.get(card.productId);
@@ -992,6 +997,14 @@ export function CatalogView({
           showImages={customization.layout.showProductImages}
           color={customization.palette.primary}
           onOpen={openBanner}
+          coupon={{
+            storeSlug,
+            scope: cartScopeId,
+            tableCart: cartHref?.startsWith('/q/') ? cartHref : undefined,
+            fulfillment: couponFulfillment,
+            scheduledFor: couponScheduledFor,
+            verify: () => recheck.current(),
+          }}
         />
       )}
       {!showSearchSummary && !hasBanners && benefitsSection}

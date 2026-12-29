@@ -45,7 +45,14 @@ export interface OfferState extends OfferSchedule {
 export interface Sources {
   products: ReadonlyMap<string, ProductState>;
   offers: ReadonlyMap<string, OfferState>;
-  coupons: ReadonlyMap<string, { expiresAt: Date | null; rejection: string | null }>;
+  coupons: ReadonlyMap<
+    string,
+    {
+      expiresAt: Date | null;
+      rejection: string | null;
+      display?: import('./menu-batch').CouponDisplay;
+    }
+  >;
 }
 
 // O último dia da oferta pode terminar na madrugada do dia seguinte.

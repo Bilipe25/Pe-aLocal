@@ -38,7 +38,36 @@ export function menuBanners(db: Reader, scope: BannerScope, visibleAt?: Date) {
   });
 }
 
-// Uma consulta por conjunto de origens. Nunca consulta nome, telefone ou código privado.
+// Somente cupons com autorização de divulgação entram no lote.
+export async function publicBannerCoupons(
+  db: Reader,
+  scope: BannerScope,
+  now: Date,
+  ids?: string[],
+) {
+  return db.coupon.findMany({
+    where: { ...scope, isPublic: true, ...(ids ? { id: { in: ids } } : {}) },
+    select: {
+      id: true,
+      code: true,
+      type: true,
+      value: true,
+      maxDiscount: true,
+      minOrderValue: true,
+      isActive: true,
+      startsAt: true,
+      expiresAt: true,
+      maxUsages: true,
+      usageCount: true,
+      _count: {
+        select: {
+          reservations: { where: { status: 'ACTIVE', expiresAt: { gt: now }, order: scope } },
+        },
+      },
+    },
+    orderBy: { code: 'asc' },
+  });
+}
 export async function loadBannerSources(
   db: Reader,
   scope: BannerScope,
@@ -72,25 +101,7 @@ export async function loadBannerSources(
           },
         })
       : [],
-    couponIds.length
-      ? db.coupon.findMany({
-          where: { ...scope, id: { in: couponIds }, isPublic: true },
-          select: {
-            id: true,
-            isActive: true,
-            startsAt: true,
-            expiresAt: true,
-            maxUsages: true,
-            usageCount: true,
-            minOrderValue: true,
-            _count: {
-              select: {
-                reservations: { where: { status: 'ACTIVE', expiresAt: { gt: now }, order: scope } },
-              },
-            },
-          },
-        })
-      : [],
+    couponIds.length ? publicBannerCoupons(db, scope, now, couponIds) : [],
   ]);
   const productIds = [
     ...new Set([
@@ -136,6 +147,13 @@ export async function loadBannerSources(
         c.id,
         {
           expiresAt: c.expiresAt,
+          display: {
+            code: c.code,
+            type: c.type,
+            value: c.value,
+            minOrderValue: c.minOrderValue,
+            maxDiscount: c.maxDiscount,
+          },
           rejection: couponRejectionMessage(c, Number.MAX_SAFE_INTEGER, now, timeZone),
         },
       ]),
