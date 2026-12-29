@@ -1,3 +1,4 @@
+import { panelTransition } from '@/features/stores/panel-hours';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -182,5 +183,19 @@ describe('rótulo de abertura e fechamento', () => {
     expect(formatTransition(new Date('2026-08-04T21:00:00.000Z'), timeZone, mondayMorning)).toBe(
       '04/08 às 18:00',
     );
+  });
+});
+
+describe('horário no painel', () => {
+  const timeZone = 'America/Fortaleza';
+  const now = new Date('2026-07-27T23:00:00.000Z'); // 20h na loja
+
+  it.each([
+    ['2026-07-28T01:00:00.000Z', 'às 22:00'],
+    ['2026-07-28T03:00:00.000Z', 'à meia-noite'],
+    ['2026-07-28T05:00:00.000Z', 'amanhã às 02:00'],
+    ['2026-07-30T21:00:00.000Z', 'quinta-feira às 18:00'],
+  ])('%s vira "%s"', (instant, text) => {
+    expect(panelTransition(new Date(instant), timeZone, now)).toBe(text);
   });
 });

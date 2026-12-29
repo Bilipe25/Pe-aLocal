@@ -302,6 +302,13 @@ enum LoyaltyRewardStatus {
   EXPIRED
 }
 
+/// O que o reembolso de um pedido tirou da Fidelidade do cliente.
+enum LoyaltyReversalOutcome {
+  POINT_REMOVED
+  REWARD_SUSPENDED
+  KEPT
+}
+
 enum LoyaltyRewardType {
   FIXED_DISCOUNT
   PERCENT_DISCOUNT
@@ -596,40 +603,45 @@ model User {
   sessions                  Session[]
   tenantMembers             TenantMember[]
   auditLogs                 AuditLog[]
-  customizationsPublished   StoreCustomization[]          @relation("CustomizationPublishedBy")
-  customizationsUpdated     StoreCustomization[]          @relation("CustomizationUpdatedBy")
-  customizationRevisions    StoreCustomizationRevision[]  @relation("CustomizationRevisionActor")
-  storeAssetsCreated        StoreAsset[]                  @relation("StoreAssetCreatedBy")
-  scheduleExceptionsCreated StoreScheduleException[]      @relation("StoreScheduleExceptionCreatedBy")
-  slugRedirectsCreated      StoreSlugRedirect[]           @relation("StoreSlugRedirectCreatedBy")
-  ordersCancelled           Order[]                       @relation("OrderCancelledBy")
-  deliveredOrders           Order[]                       @relation("OrderCourier")
-  ordersCreated             Order[]                       @relation("OrderCreatedBy")
-  orderStatusChanges        OrderStatusHistory[]          @relation("OrderStatusChangedBy")
-  orderInternalNotes        OrderInternalNote[]           @relation("OrderInternalNoteAuthor")
-  paymentStatusChanges      PaymentStatusHistory[]        @relation("PaymentStatusChangedBy")
-  paymentOAuthAttempts      PaymentProviderOAuthAttempt[] @relation("PaymentProviderOAuthAttemptInitiatedBy")
-  diningSessionsClosed      DiningTableSession[]          @relation("DiningTableSessionClosedBy")
-  diningRequestsResolved    DiningTableServiceRequest[]   @relation("DiningTableServiceRequestResolvedBy")
-  diningRequestsMade        DiningTableServiceRequest[]   @relation("DiningTableServiceRequestRequestedBy")
-  diningSessionsOpened      DiningTableSession[]          @relation("DiningTableSessionOpenedBy")
-  diningSessionsWaited      DiningTableSession[]          @relation("DiningTableSessionWaiter")
-  diningFeesWaived          DiningTableSession[]          @relation("DiningTableSessionFeeWaivedBy")
-  diningPaymentsCreated     DiningSessionPayment[]        @relation("DiningSessionPaymentCreatedBy")
-  diningPaymentsConfirmed   DiningSessionPayment[]        @relation("DiningSessionPaymentConfirmedBy")
-  diningPaymentsCancelled   DiningSessionPayment[]        @relation("DiningSessionPaymentCancelledBy")
-  orderItemsServed          OrderItem[]                   @relation("OrderItemServedBy")
-  orderItemsCancelled       OrderItemCancellation[]       @relation("OrderItemCancelledBy")
-  posDraftsCreated          PosDraft[]                    @relation("PosDraftCreatedBy")
-  posDiscountsApplied       PosManualDiscountLedger[]     @relation("PosManualDiscountAppliedBy")
-  posDiscountsAuthorized    PosManualDiscountLedger[]     @relation("PosManualDiscountAuthorizedBy")
-  loyaltyProgramsCreated    LoyaltyProgram[]              @relation("LoyaltyProgramCreatedBy")
-  returnCampaignsCreated    CustomerReturnCampaign[]      @relation("CustomerReturnCampaignCreatedBy")
-  teamInvitesCreated        TeamInvite[]                  @relation("TeamInviteCreatedBy")
-  billingSettingsUpdated    PlatformBillingSettings[]     @relation("PlatformBillingSettingsUpdatedBy")
-  storeInvoicesReported     StoreInvoice[]                @relation("StoreInvoiceReportedBy")
-  storeInvoicesConfirmed    StoreInvoice[]                @relation("StoreInvoiceConfirmedBy")
-  storeBillingEvents        StoreBillingEvent[]           @relation("StoreBillingEventActor")
+  customizationsPublished   StoreCustomization[]            @relation("CustomizationPublishedBy")
+  customizationsUpdated     StoreCustomization[]            @relation("CustomizationUpdatedBy")
+  customizationRevisions    StoreCustomizationRevision[]    @relation("CustomizationRevisionActor")
+  storeAssetsCreated        StoreAsset[]                    @relation("StoreAssetCreatedBy")
+  scheduleExceptionsCreated StoreScheduleException[]        @relation("StoreScheduleExceptionCreatedBy")
+  slugRedirectsCreated      StoreSlugRedirect[]             @relation("StoreSlugRedirectCreatedBy")
+  ordersCancelled           Order[]                         @relation("OrderCancelledBy")
+  deliveredOrders           Order[]                         @relation("OrderCourier")
+  ordersCreated             Order[]                         @relation("OrderCreatedBy")
+  orderStatusChanges        OrderStatusHistory[]            @relation("OrderStatusChangedBy")
+  orderInternalNotes        OrderInternalNote[]             @relation("OrderInternalNoteAuthor")
+  paymentStatusChanges      PaymentStatusHistory[]          @relation("PaymentStatusChangedBy")
+  paymentOAuthAttempts      PaymentProviderOAuthAttempt[]   @relation("PaymentProviderOAuthAttemptInitiatedBy")
+  diningSessionsClosed      DiningTableSession[]            @relation("DiningTableSessionClosedBy")
+  diningRequestsResolved    DiningTableServiceRequest[]     @relation("DiningTableServiceRequestResolvedBy")
+  diningRequestsMade        DiningTableServiceRequest[]     @relation("DiningTableServiceRequestRequestedBy")
+  diningSessionsOpened      DiningTableSession[]            @relation("DiningTableSessionOpenedBy")
+  diningSessionsWaited      DiningTableSession[]            @relation("DiningTableSessionWaiter")
+  diningFeesWaived          DiningTableSession[]            @relation("DiningTableSessionFeeWaivedBy")
+  diningPaymentsCreated     DiningSessionPayment[]          @relation("DiningSessionPaymentCreatedBy")
+  diningPaymentsConfirmed   DiningSessionPayment[]          @relation("DiningSessionPaymentConfirmedBy")
+  diningPaymentsCancelled   DiningSessionPayment[]          @relation("DiningSessionPaymentCancelledBy")
+  orderItemsServed          OrderItem[]                     @relation("OrderItemServedBy")
+  orderItemsCancelled       OrderItemCancellation[]         @relation("OrderItemCancelledBy")
+  posDraftsCreated          PosDraft[]                      @relation("PosDraftCreatedBy")
+  posDiscountsApplied       PosManualDiscountLedger[]       @relation("PosManualDiscountAppliedBy")
+  posDiscountsAuthorized    PosManualDiscountLedger[]       @relation("PosManualDiscountAuthorizedBy")
+  loyaltyProgramsCreated    LoyaltyProgram[]                @relation("LoyaltyProgramCreatedBy")
+  returnCampaignsCreated    CustomerReturnCampaign[]        @relation("CustomerReturnCampaignCreatedBy")
+  teamInvitesCreated        TeamInvite[]                    @relation("TeamInviteCreatedBy")
+  billingSettingsUpdated    PlatformBillingSettings[]       @relation("PlatformBillingSettingsUpdatedBy")
+  storeInvoicesReported     StoreInvoice[]                  @relation("StoreInvoiceReportedBy")
+  storeInvoicesConfirmed    StoreInvoice[]                  @relation("StoreInvoiceConfirmedBy")
+  storeBillingEvents        StoreBillingEvent[]             @relation("StoreBillingEventActor")
+  notificationReads         StoreNotificationRead[]
+  announcementsCreated      PlatformAnnouncement[]
+  announcementDismissals    PlatformAnnouncementDismissal[]
+  whatsappInviteDismissals  StoreWhatsappInviteDismissal[]
+  orderOpenings             OrderOpening[]
 
   @@index([email])
   @@map("users")
@@ -750,6 +762,7 @@ model TenantMember {
   storeStaffPushSubscriptions StoreStaffPushSubscription[]
   pinDevice                   TeamPinDevice?
   invites                     TeamInvite[]
+  notificationPreference      NotificationPreference?
 
   @@unique([tenantId, userId])
   @@index([tenantId])
@@ -895,6 +908,12 @@ model Store {
   customerReturnRecipients       CustomerReturnCampaignRecipient[]
   customerReturnOrders           CustomerReturnCampaignOrder[]
   communicationPreferences       ConsumerCommunicationPreference[]
+  closingSettings                StoreClosingSettings?
+  days                           StoreDay[]
+  notifications                  StoreNotification[]
+  announcementDeliveries         PlatformAnnouncementStore[]
+  whatsappMessages               StoreWhatsappMessage[]
+  whatsappInviteDismissals       StoreWhatsappInviteDismissal[]
 
   @@unique([id, tenantId])
   @@index([tenantId])
@@ -919,12 +938,15 @@ model StoreSettings {
   fontFamily     String @default("Inter")
 
   // Configurações de pedido
-  minOrderValue           Int     @default(0) // Em centavos
-  estimatedTime           String  @default("30-50 min")
-  estimatedTimeMinMinutes Int     @default(30)
-  estimatedTimeMaxMinutes Int     @default(50)
-  deliveryEnabled         Boolean @default(true)
-  pickupEnabled           Boolean @default(true)
+  minOrderValue           Int       @default(0) // Em centavos
+  estimatedTime           String    @default("30-50 min")
+  estimatedTimeMinMinutes Int       @default(30)
+  estimatedTimeMaxMinutes Int       @default(50)
+  /// "Mais tempo": minutos somados ao prazo até `extraPrepUntil`. Vazios no normal.
+  extraPrepMinutes        Int?
+  extraPrepUntil          DateTime?
+  deliveryEnabled         Boolean   @default(true)
+  pickupEnabled           Boolean   @default(true)
 
   // Taxa de entrega: ZONES usa as regiões por CEP; FIXED cobra deliveryFixedFee;
   // DISTANCE cobra deliveryBaseFee + deliveryFeePerKm por km em linha reta.
@@ -1727,22 +1749,24 @@ model ProductOptionGroup {
 }
 
 model ProductOption {
-  id           String    @id @default(uuid())
-  groupId      String
-  name         String
-  price        Int       @default(0) // Preço adicional em centavos
+  id               String    @id @default(uuid())
+  groupId          String
+  name             String
+  price            Int       @default(0) // Preço adicional em centavos
   /// Ingredientes do sabor ou detalhes do tamanho ("8 fatias, 35 cm").
-  description  String?
-  imageAssetId String?
+  description      String?
+  imageAssetId     String?
   /// Só em opções de tamanho: até quantos sabores a pizza aceita.
-  maxFlavors   Int?
-  isAvailable  Boolean   @default(true)
-  sortOrder    Int       @default(0)
-  version      Int       @default(0)
-  archivedAt   DateTime?
-  archivedById String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  maxFlavors       Int?
+  isAvailable      Boolean   @default(true)
+  /// "Acabou hoje": fora de venda até este instante; vazio quando há em estoque.
+  unavailableUntil DateTime?
+  sortOrder        Int       @default(0)
+  version          Int       @default(0)
+  archivedAt       DateTime?
+  archivedById     String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   group        ProductOptionGroup       @relation(fields: [groupId], references: [id], onDelete: Cascade)
   imageAsset   StoreAsset?              @relation("OptionImageAsset", fields: [imageAssetId], references: [id], onDelete: SetNull)
@@ -2596,6 +2620,9 @@ model Order {
   deliveryReference        String?       @db.VarChar(200)
   promisedFulfillmentMinAt DateTime?
   promisedFulfillmentMaxAt DateTime?
+  /// Prazo mostrado ao cliente no envio; nulos em agendados e pedidos antigos.
+  promisedMinMinutes       Int?
+  promisedMaxMinutes       Int?
   operationalStartedAt     DateTime?
   // Início do horário agendado pelo cliente; null para pedidos imediatos.
   scheduledFor             DateTime?
@@ -2680,6 +2707,7 @@ model Order {
   loyaltyReward                  LoyaltyReward?                      @relation("LoyaltyRewardOrder")
   customerRelationshipProcessing CustomerRelationshipProcessedOrder?
   customerReturnCampaignOrders   CustomerReturnCampaignOrder[]       @relation("CustomerReturnCampaignOrder")
+  opening                        OrderOpening?
 
   @@unique([storeId, idempotencyKey])
   @@unique([storeId, orderNumber])
@@ -2713,24 +2741,30 @@ model Order {
 }
 
 model LoyaltyProgram {
-  id                      String            @id @default(uuid())
-  tenantId                String
-  storeId                 String
-  version                 Int
-  requiredOrders          Int
-  rewardType              LoyaltyRewardType @default(FIXED_DISCOUNT)
-  rewardValue             Int?
-  percentageBasisPoints   Int?
-  maximumDiscountValue    Int?
-  freeProductId           String?
-  freeProductNameSnapshot String?           @db.VarChar(160)
-  freeProductBaseValue    Int?
-  validityDays            Int?
-  minimumOrderValue       Int               @default(0)
-  isActive                Boolean           @default(false)
-  createdById             String?
-  createdAt               DateTime          @default(now())
-  updatedAt               DateTime          @updatedAt
+  id                       String            @id @default(uuid())
+  tenantId                 String
+  storeId                  String
+  version                  Int
+  requiredOrders           Int
+  rewardType               LoyaltyRewardType @default(FIXED_DISCOUNT)
+  rewardValue              Int?
+  percentageBasisPoints    Int?
+  maximumDiscountValue     Int?
+  freeProductId            String?
+  freeProductNameSnapshot  String?           @db.VarChar(160)
+  freeProductBaseValue     Int?
+  validityDays             Int?
+  minimumOrderValue        Int               @default(0)
+  /// Valor dos itens, em centavos, a partir do qual o pedido vale ponto. Zero = todo pedido.
+  minimumEarningValue      Int               @default(0)
+  /// O PDV pode usar o prêmio do cliente. Vale a versão mais recente, para todos os prêmios.
+  counterRedemptionEnabled Boolean           @default(false)
+  /// Pedidos do QR da mesa contam para quem está na conta. Cada visita vale um pedido.
+  dineInEarningEnabled     Boolean           @default(false)
+  isActive                 Boolean           @default(false)
+  createdById              String?
+  createdAt                DateTime          @default(now())
+  updatedAt                DateTime          @updatedAt
 
   tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   store     Store          @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
@@ -2761,6 +2795,7 @@ model LoyaltyCycle {
   freeProductBaseValue    Int?
   validityDays            Int?
   minimumOrderValue       Int
+  minimumEarningValue     Int                @default(0)
   progress                Int                @default(0)
   status                  LoyaltyCycleStatus @default(ACTIVE)
   startedAt               DateTime           @default(now())
@@ -2768,12 +2803,13 @@ model LoyaltyCycle {
   createdAt               DateTime           @default(now())
   updatedAt               DateTime           @updatedAt
 
-  tenant           Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  store            Store                 @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
-  consumerIdentity ConsumerIdentity      @relation(fields: [consumerIdentityId], references: [id], onDelete: Restrict)
-  program          LoyaltyProgram        @relation(fields: [programId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
+  tenant           Tenant                        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store            Store                         @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  consumerIdentity ConsumerIdentity              @relation(fields: [consumerIdentityId], references: [id], onDelete: Restrict)
+  program          LoyaltyProgram                @relation(fields: [programId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
   contributions    LoyaltyContribution[]
   reward           LoyaltyReward?
+  reversals        LoyaltyContributionReversal[]
 
   @@unique([id, tenantId, storeId])
   @@index([tenantId, storeId, consumerIdentityId, status, startedAt])
@@ -2789,16 +2825,41 @@ model LoyaltyContribution {
   orderId            String
   createdAt          DateTime @default(now())
 
-  tenant           Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  store            Store            @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
-  consumerIdentity ConsumerIdentity @relation(fields: [consumerIdentityId], references: [id], onDelete: Restrict)
-  cycle            LoyaltyCycle     @relation(fields: [cycleId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
-  order            Order            @relation(fields: [orderId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
+  tenant           Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store            Store                        @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  consumerIdentity ConsumerIdentity             @relation(fields: [consumerIdentityId], references: [id], onDelete: Restrict)
+  cycle            LoyaltyCycle                 @relation(fields: [cycleId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
+  order            Order                        @relation(fields: [orderId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
+  reversal         LoyaltyContributionReversal?
 
   @@unique([id, tenantId, storeId])
   @@unique([orderId, tenantId, storeId])
   @@index([tenantId, storeId, consumerIdentityId, createdAt])
   @@map("loyalty_contributions")
+}
+
+/// Estorno de ponto por reembolso. Só recebe lançamentos novos: o banco recusa
+/// alterar ou apagar, e a contribuição original continua guardada.
+model LoyaltyContributionReversal {
+  id                String                 @id @default(uuid())
+  tenantId          String
+  storeId           String
+  contributionId    String
+  outcome           LoyaltyReversalOutcome
+  /// Cartela que perdeu o ponto ou recebeu o saldo do prêmio suspenso.
+  cycleId           String?
+  suspendedRewardId String?
+  createdAt         DateTime               @default(now())
+
+  contribution    LoyaltyContribution @relation(fields: [contributionId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
+  cycle           LoyaltyCycle?       @relation(fields: [cycleId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
+  suspendedReward LoyaltyReward?      @relation(fields: [suspendedRewardId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
+
+  @@unique([contributionId, tenantId, storeId], map: "loyalty_reversals_contribution_key")
+  @@unique([suspendedRewardId, tenantId, storeId], map: "loyalty_reversals_suspended_reward_key")
+  @@index([tenantId, storeId, createdAt], map: "loyalty_reversals_store_created_idx")
+  @@index([cycleId], map: "loyalty_reversals_cycle_idx")
+  @@map("loyalty_contribution_reversals")
 }
 
 model LoyaltyReward {
@@ -2831,6 +2892,7 @@ model LoyaltyReward {
   cycle                   LoyaltyCycle                     @relation(fields: [cycleId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
   order                   Order?                           @relation("LoyaltyRewardOrder", fields: [orderId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Restrict)
   returnCampaignRecipient CustomerReturnCampaignRecipient? @relation("CustomerReturnCampaignReward")
+  reversal                LoyaltyContributionReversal?
 
   @@unique([id, tenantId, storeId])
   @@unique([cycleId, tenantId, storeId])
@@ -3293,27 +3355,31 @@ model OrderStatusHistory {
 // =============================================================================
 
 model Payment {
-  id                String            @id @default(uuid())
-  orderId           String            @unique
+  id                String             @id @default(uuid())
+  orderId           String             @unique
   method            PaymentMethodType
   provider          PaymentProvider?
-  status            PaymentStatus     @default(PENDING)
+  status            PaymentStatus      @default(PENDING)
   amount            Int // Em centavos
   paidAt            DateTime?
   confirmedBy       String? // legado: userId que confirmou
   reportedAt        DateTime?
   failedAt          DateTime?
-  failureReasonCode String?           @db.VarChar(64)
-  failureNote       String?           @db.VarChar(500)
+  failureReasonCode String?            @db.VarChar(64)
+  failureNote       String?            @db.VarChar(500)
   cancelledAt       DateTime?
   refundedAt        DateTime?
   refundedBy        String?
-  refundReasonCode  String?           @db.VarChar(64)
-  refundNote        String?           @db.VarChar(500)
+  refundReasonCode  String?            @db.VarChar(64)
+  refundNote        String?            @db.VarChar(500)
   refundAmount      Int?
+  /// Como o dinheiro voltou ao cliente; nulo = pela mesma forma do pagamento.
+  refundMethod      PaymentMethodType?
+  /// Quitado pela conta dividida da mesa: o valor recebido está em `dining_session_payments`.
+  splitSettled      Boolean            @default(false)
   notes             String?
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
 
   order              Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
   statusHistory      PaymentStatusHistory[]
@@ -3321,6 +3387,8 @@ model Payment {
 
   @@unique([id, orderId])
   @@index([status])
+  @@index([paidAt])
+  @@index([refundedAt])
   @@map("payments")
 }
 
@@ -3733,6 +3801,7 @@ model StoreStaffPushSubscription {
   subscription             WebPushSubscription           @relation(fields: [webPushSubscriptionId], references: [id], onDelete: Cascade)
   deliveries               StoreWebPushDelivery[]
   operationalSlaDeliveries OrderOperationalSlaDelivery[]
+  notificationDeliveries   StoreNotificationDelivery[]
 
   @@unique([storeId, userId, webPushSubscriptionId])
   @@unique([id, tenantId, storeId])
@@ -4100,96 +4169,428 @@ model AiFeedback {
 
 // Operação de rua. Ausência de configuração mantém o fluxo anterior.
 model CourierProgram {
-  storeId String @id
+  storeId  String        @id
   tenantId String
-  enabled Boolean @default(false)
-  fee Int?
-  links CourierLink[]
+  enabled  Boolean       @default(false)
+  fee      Int?
+  links    CourierLink[]
+
   @@index([tenantId])
 }
 
 model CourierLink {
   storeId String
-  userId String
+  userId  String
   program CourierProgram @relation(fields: [storeId], references: [storeId])
-  @@id([storeId,userId])
+
+  @@id([storeId, userId])
   @@index([userId])
 }
 
 model CourierShift {
-  id String @id @default(uuid())
-  tenantId String
-  storeId String
-  userId String
-  initial Int
-  openedBy String
-  startedAt DateTime @default(now())
+  id          String              @id @default(uuid())
+  tenantId    String
+  storeId     String
+  userId      String
+  initial     Int
+  openedBy    String
+  startedAt   DateTime            @default(now())
   requestedAt DateTime?
-  closedAt DateTime?
-  stops CourierStop[]
-  receipts CourierReceipt[]
-  entries CourierSettlement[]
-  @@index([tenantId,storeId,closedAt])
-  @@index([userId,closedAt])
+  closedAt    DateTime?
+  stops       CourierStop[]
+  receipts    CourierReceipt[]
+  entries     CourierSettlement[]
+
+  @@index([tenantId, storeId, closedAt])
+  @@index([userId, closedAt])
 }
 
 // Uma linha por pedido, inclusive na troca de responsável. Tentativas ficam no histórico.
 model CourierStop {
-  orderId String @id
-  shiftId String
-  shift CourierShift @relation(fields: [shiftId], references:[id])
-  assignedAt DateTime @default(now())
-  position Int @default(0)
-  arrivedAt DateTime?
-  issue String?
-  note String?
-  pendingId String? @unique
-  dueAt DateTime?
+  orderId         String             @id
+  shiftId         String
+  shift           CourierShift       @relation(fields: [shiftId], references: [id])
+  assignedAt      DateTime           @default(now())
+  position        Int                @default(0)
+  arrivedAt       DateTime?
+  issue           String?
+  note            String?
+  pendingId       String?            @unique
+  dueAt           DateTime?
   expectedVersion Int?
-  method PaymentMethodType?
-  tendered Int?
-  fee Int?
+  method          PaymentMethodType?
+  tendered        Int?
+  fee             Int?
+
   @@index([shiftId])
   @@index([dueAt])
 }
 
 model CourierReceipt {
-  orderId String @id
-  shiftId String
-  shift CourierShift @relation(fields:[shiftId], references:[id])
-  actor String
-  original PaymentMethodType
-  method PaymentMethodType?
-  total Int
-  tendered Int?
-  returned Int?
-  cash Int
-  fee Int?
-  createdAt DateTime @default(now())
-  @@index([shiftId,createdAt])
+  orderId   String             @id
+  shiftId   String
+  shift     CourierShift       @relation(fields: [shiftId], references: [id])
+  actor     String
+  original  PaymentMethodType
+  method    PaymentMethodType?
+  total     Int
+  tendered  Int?
+  returned  Int?
+  cash      Int
+  fee       Int?
+  createdAt DateTime           @default(now())
+
+  @@index([shiftId, createdAt])
 }
 
 model CourierSettlement {
-  id String @id @default(uuid())
-  shiftId String
-  shift CourierShift @relation(fields:[shiftId], references:[id])
-  actor String
-  expected Int?
-  amount Int
-  note String?
-  createdAt DateTime @default(now())
-  @@index([shiftId,createdAt])
+  id        String       @id @default(uuid())
+  shiftId   String
+  shift     CourierShift @relation(fields: [shiftId], references: [id])
+  actor     String
+  expected  Int?
+  amount    Int
+  note      String?
+  createdAt DateTime     @default(now())
+
+  @@index([shiftId, createdAt])
 }
 
 model CourierEvent {
-  id String @id @default(uuid())
-  tenantId String
-  storeId String
-  actor String
-  kind String
-  orderId String?
-  payload Json
+  id        String   @id @default(uuid())
+  tenantId  String
+  storeId   String
+  actor     String
+  kind      String
+  orderId   String?
+  payload   Json
   createdAt DateTime @default(now())
-  @@index([storeId,createdAt])
+
+  @@index([storeId, createdAt])
   @@index([orderId])
+}
+
+/// Fechamento do dia: chave por loja, desligada por padrão.
+model StoreClosingSettings {
+  storeId   String    @id
+  tenantId  String
+  enabled   Boolean   @default(false)
+  enabledAt DateTime?
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+  @@map("store_closing_settings")
+}
+
+/// Um dia da loja. Depois de fechado não muda: correção é ajuste.
+model StoreDay {
+  id            String    @id @default(uuid())
+  tenantId      String
+  storeId       String
+  /// Dia de funcionamento (AAAA-MM-DD): a venda da 1h é do dia que abriu antes.
+  date          String    @db.VarChar(10)
+  startsAt      DateTime
+  openingCents  Int?
+  openingById   String?
+  openingAt     DateTime?
+  endsAt        DateTime?
+  closedAt      DateTime?
+  closedById    String?
+  totalCents    Int?
+  expectedCents Int?
+  countedCents  Int?
+  note          String?   @db.VarChar(500)
+  /// Resumo como estava na hora de fechar.
+  snapshot      Json?
+  createdAt     DateTime  @default(now())
+
+  store       Store                @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  lines       StoreDayLine[]
+  movements   StoreCashMovement[]
+  adjustments StoreDayAdjustment[]
+
+  @@unique([storeId, date])
+  @@index([tenantId])
+  @@map("store_days")
+}
+
+/// O que entrou na conta do dia fechado. A mesma origem nunca entra em dois dias.
+model StoreDayLine {
+  id           String  @id @default(uuid())
+  dayId        String
+  storeId      String
+  source       String  @db.VarChar(24)
+  sourceId     String
+  form         String? @db.VarChar(8)
+  amountCents  Int
+  courierCents Int     @default(0)
+  refunded     Boolean @default(false)
+
+  day StoreDay @relation(fields: [dayId], references: [id], onDelete: Restrict)
+
+  @@unique([storeId, source, sourceId])
+  @@index([dayId, source])
+  @@map("store_day_lines")
+}
+
+/// Retirada ou entrada no caixa. Definitiva: desfazer lança o inverso.
+model StoreCashMovement {
+  /// Criado na tela: o toque repetido não lança duas vezes.
+  id          String   @id
+  dayId       String
+  storeId     String
+  direction   String   @db.VarChar(3)
+  amountCents Int
+  reason      String   @db.VarChar(200)
+  /// Turno do entregador pago por esta retirada.
+  shiftId     String?
+  reversesId  String?  @unique
+  createdById String
+  createdAt   DateTime @default(now())
+
+  day StoreDay @relation(fields: [dayId], references: [id], onDelete: Restrict)
+
+  @@index([dayId, createdAt])
+  @@index([shiftId])
+  @@map("store_cash_movements")
+}
+
+/// Correção manual de um dia fechado, com motivo.
+model StoreDayAdjustment {
+  id          String   @id
+  dayId       String
+  target      String   @db.VarChar(8)
+  amountCents Int
+  reason      String   @db.VarChar(200)
+  createdById String
+  createdAt   DateTime @default(now())
+
+  day StoreDay @relation(fields: [dayId], references: [id], onDelete: Restrict)
+
+  @@index([dayId, createdAt])
+  @@map("store_day_adjustments")
+}
+
+/// Aviso do sininho. Um por assunto: `dedupeKey` impede repetir o mesmo evento.
+model StoreNotification {
+  id             String    @id @default(uuid())
+  tenantId       String
+  storeId        String
+  /// Tipos em `domain/notifications/kinds.ts`, que também diz quem pode ver.
+  kind           String    @db.VarChar(40)
+  dedupeKey      String    @db.VarChar(160)
+  title          String    @db.VarChar(120)
+  body           String?   @db.VarChar(300)
+  /// O pedido, a fatura ou o dia a que o aviso se refere.
+  refId          String?   @db.VarChar(80)
+  /// O que o cartão de pedido novo mostra (número, primeiro nome, valor).
+  data           Json?
+  occurredAt     DateTime  @default(now())
+  /// Resolvido para a loja inteira; ler é de cada pessoa.
+  resolvedAt     DateTime?
+  resolvedReason String?   @db.VarChar(40)
+  /// Próximo envio para os celulares; vazio = não há mais nada a mandar.
+  pushDueAt      DateTime?
+  /// Quantas vezes já foi para a fila dos celulares.
+  pushRound      Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  store      Store                       @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  reads      StoreNotificationRead[]
+  deliveries StoreNotificationDelivery[]
+
+  @@unique([storeId, dedupeKey])
+  @@index([storeId, resolvedAt, occurredAt, id])
+  @@index([storeId, occurredAt, id])
+  /// A varredura procura o que segue pendente em todas as lojas.
+  @@index([kind, resolvedAt])
+  @@index([occurredAt])
+  @@index([pushDueAt])
+  @@map("store_notifications")
+}
+
+/// Um envio de um aviso para um celular. Só quem falhou é tentado de novo.
+model StoreNotificationDelivery {
+  id             String                @id @default(uuid())
+  notificationId String
+  /// O celular desta pessoa nesta loja.
+  associationId  String
+  round          Int
+  status         WebPushDeliveryStatus @default(PENDING)
+  attempts       Int                   @default(0)
+  availableAt    DateTime              @default(now())
+  /// Depois disso o aviso já não serve e não é mais enviado.
+  expiresAt      DateTime
+  lockedAt       DateTime?
+  lockToken      String?               @db.Uuid
+  finishedAt     DateTime?
+  lastStatusCode Int?
+  lastError      String?               @db.VarChar(120)
+  createdAt      DateTime              @default(now())
+
+  notification StoreNotification          @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  association  StoreStaffPushSubscription @relation(fields: [associationId], references: [id], onDelete: Cascade)
+
+  @@unique([notificationId, associationId, round])
+  @@index([status, availableAt])
+  @@index([associationId])
+  @@map("store_notification_deliveries")
+}
+
+/// O que toca no celular de cada pessoa. Sem linha, valem os padrões do código.
+model NotificationPreference {
+  tenantId       String
+  userId         String
+  delivery       Boolean
+  payment        Boolean
+  billing        Boolean
+  reviews        Boolean
+  news           Boolean
+  muteWhenClosed Boolean
+  updatedAt      DateTime @updatedAt
+
+  membership TenantMember @relation(fields: [tenantId, userId], references: [tenantId, userId], onDelete: Cascade)
+
+  @@id([tenantId, userId])
+  @@map("notification_preferences")
+}
+
+model StoreNotificationRead {
+  notificationId String
+  userId         String
+  readAt         DateTime @default(now())
+
+  notification StoreNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([notificationId, userId])
+  @@index([userId])
+  @@map("store_notification_reads")
+}
+
+/// Primeira vez que alguém da loja abriu o pedido: para o destaque em todos os aparelhos.
+/// Aviso do Super Admin para as lojas. Em cada loja vira uma `StoreNotification`.
+model PlatformAnnouncement {
+  id           String    @id @default(uuid())
+  /// Listas em `domain/notifications/announcements.ts`.
+  type         String    @db.VarChar(20)
+  title        String    @db.VarChar(60)
+  message      String    @db.VarChar(240)
+  audience     String    @db.VarChar(20)
+  /// Tela do painel que abre ao tocar; nunca um endereço livre.
+  target       String?   @db.VarChar(40)
+  /// Fim da faixa no topo do painel; vazio = sem faixa.
+  bannerUntil  DateTime?
+  /// Também toca no celular de quem recebe.
+  pushEnabled  Boolean   @default(false)
+  status       String    @db.VarChar(20)
+  scheduledFor DateTime?
+  sentAt       DateTime?
+  /// Quando foi cancelado ou retirado.
+  endedAt      DateTime?
+  /// O mesmo toque repetido não cria outro aviso.
+  requestKey   String    @unique
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  createdBy  User?                           @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  stores     PlatformAnnouncementStore[]
+  dismissals PlatformAnnouncementDismissal[]
+
+  @@index([status, scheduledFor])
+  @@index([createdAt, id])
+  @@index([bannerUntil])
+  @@index([createdById])
+  @@map("platform_announcements")
+}
+
+model PlatformAnnouncementStore {
+  announcementId String
+  storeId        String
+  tenantId       String
+  deliveredAt    DateTime?
+  attempts       Int       @default(0)
+  /// Primeira pessoa autorizada da loja que leu.
+  firstReadAt    DateTime?
+
+  announcement PlatformAnnouncement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  store        Store                @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@id([announcementId, storeId])
+  @@index([storeId, firstReadAt])
+  @@map("platform_announcement_stores")
+}
+
+/// Quem fechou a faixa. Ler no sininho não fecha.
+model PlatformAnnouncementDismissal {
+  announcementId String
+  userId         String
+  dismissedAt    DateTime @default(now())
+
+  announcement PlatformAnnouncement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([announcementId, userId])
+  @@index([userId])
+  @@map("platform_announcement_dismissals")
+}
+
+/// Textos que o lojista cola no WhatsApp Business. Nada é enviado daqui.
+model StoreWhatsappMessage {
+  storeId            String
+  tenantId           String
+  /// WELCOME, CLOSED ou SHORTCUT.
+  kind               String    @db.VarChar(20)
+  /// Texto antes e depois do link. Nulos = texto original.
+  customBefore       String?   @db.VarChar(500)
+  customAfter        String?   @db.VarChar(500)
+  /// "Já ativei" é declarado pelo lojista: o sistema não tem como conferir.
+  activatedAt        DateTime?
+  /// Mensagem completa na hora de ativar, para avisar quando ela mudar.
+  activatedText      String?
+  activatedStoreName String?
+  /// Fica mesmo depois de desmarcar: o convite da Visão geral não volta.
+  firstActivatedAt   DateTime?
+  updatedById        String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  store Store @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@id([storeId, kind])
+  @@index([tenantId, storeId])
+  @@map("store_whatsapp_messages")
+}
+
+model StoreWhatsappInviteDismissal {
+  storeId     String
+  tenantId    String
+  userId      String
+  dismissedAt DateTime @default(now())
+
+  store Store @relation(fields: [storeId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([storeId, userId])
+  @@index([tenantId, storeId])
+  @@index([userId])
+  @@map("store_whatsapp_invite_dismissals")
+}
+
+model OrderOpening {
+  orderId    String   @id
+  tenantId   String
+  storeId    String
+  openedById String?
+  openedAt   DateTime @default(now())
+
+  order    Order @relation(fields: [orderId, tenantId, storeId], references: [id, tenantId, storeId], onDelete: Cascade)
+  openedBy User? @relation(fields: [openedById], references: [id], onDelete: SetNull)
+
+  @@unique([orderId, tenantId, storeId])
+  @@index([openedById])
+  @@map("order_openings")
 }

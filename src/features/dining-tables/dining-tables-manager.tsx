@@ -17,6 +17,7 @@ import {
 import { useMemo, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { Button } from '@/components/ui/button';
 import { DINING_TABLE_BATCH_LIMIT } from '@/domain/dining-tables';
 import {
@@ -229,7 +230,7 @@ export function DiningTablesManager({
         <h2 className="text-text-primary text-lg font-bold">Salão não está no plano da loja</h2>
         <p className="text-text-secondary mt-2 text-sm">
           Mesas, pedidos pelo QR Code e pedidos de mesa no PDV não fazem parte do plano atual. Para
-          liberar, fale com o suporte PedidoLocal.{' '}
+          liberar, fale com o suporte {MERCHANT_BRAND_NAME}.{' '}
           <Link href="/dashboard/plan" className="text-brand-700 font-medium underline">
             Ver o plano da loja
           </Link>

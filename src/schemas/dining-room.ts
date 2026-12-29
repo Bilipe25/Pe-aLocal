@@ -26,6 +26,10 @@ export const closeDiningSessionSchema = diningSessionMutationSchema.extend({
 
 export const receiveDiningBillSchema = z.object({
   sessionId: z.string().uuid(),
+  /** A forma do pedido da mesa é provisória: quem recebe diz a verdadeira. */
+  method: z.enum(['PIX', 'CASH', 'CARD_IN_PERSON'], {
+    message: 'Escolha como a mesa pagou.',
+  }),
   orders: z
     .array(
       z.object({

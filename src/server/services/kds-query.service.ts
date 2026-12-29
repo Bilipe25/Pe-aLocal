@@ -243,11 +243,15 @@ export async function getKdsSnapshot(context: KdsQueryContext): Promise<KdsSnaps
           : (row.readyAt ?? row.statusChangedAt);
     // Agendado só conta tempo a partir da liberação, como no quadro do painel.
     const stageStartedAt = operationalClockStart(row, stageEnteredAt);
-    const threshold = getOrderStageAlertThresholdMinutes({
-      status: row.status,
-      modality: row.modality,
-      estimatedTimeMaxMinutes: context.estimatedTimeMaxMinutes,
-    });
+    const threshold = getOrderStageAlertThresholdMinutes(
+      {
+        status: row.status,
+        modality: row.modality,
+        estimatedTimeMaxMinutes: context.estimatedTimeMaxMinutes,
+        promisedFulfillmentMaxAt: row.promisedFulfillmentMaxAt,
+      },
+      stageStartedAt,
+    );
     const order: KdsOrderDTO = {
       id: row.id,
       orderNumber: row.orderNumber,
@@ -262,6 +266,7 @@ export async function getKdsSnapshot(context: KdsQueryContext): Promise<KdsSnaps
       scheduledUntil: row.scheduledFor
         ? (row.promisedFulfillmentMaxAt?.toISOString() ?? null)
         : null,
+      promisedUntil: row.promisedFulfillmentMaxAt?.toISOString() ?? null,
       notes: row.notes,
       items: toItems(row),
     };

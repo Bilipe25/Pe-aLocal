@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { selectedOptionIdsCharge } from '@/domain/catalog/option-pricing';
+import { applySelectedPizzaSize } from '@/domain/catalog/pizza-sizes';
 import { tableTitle } from '@/domain/waiter-table';
 import { ProductDialog } from '@/features/pos/components/product-dialog';
 import { describeCartLine, type PosCartLine } from '@/features/pos/pos-cart';
@@ -45,9 +47,37 @@ function lineAvailable(line: DraftLine, products: readonly WaiterProduct[]) {
   const product = products.find((item) => item.id === line.productId);
   if (!product || isSoldOut(product)) return false;
   const options = new Set(
-    product.optionGroups.flatMap((group) => group.options.map((option) => option.id)),
+    product.optionGroups.flatMap((group) =>
+      group.options.filter((option) => !option.outToday).map((option) => option.id),
+    ),
   );
   return line.optionIds.every((id) => options.has(id));
+}
+
+/** Adicionais da linha que acabaram e a linha sem eles; nulo se só dá para refazer ou tirar. */
+function withoutOutToday(line: DraftLine, products: readonly WaiterProduct[]) {
+  const product = products.find((item) => item.id === line.productId);
+  if (!product || isSoldOut(product)) return null;
+  const all = product.optionGroups.flatMap((group) => group.options);
+  const out = all.filter((option) => option.outToday && line.optionIds.includes(option.id));
+  const optionIds = line.optionIds.filter((id) => !out.some((option) => option.id === id));
+  const groups = applySelectedPizzaSize(product.optionGroups, optionIds);
+  const fits = groups.every(
+    (group) =>
+      group.options.filter((option) => optionIds.includes(option.id)).length >= group.minSelections,
+  );
+  if (!out.length || !fits || !optionIds.every((id) => all.some((option) => option.id === id))) {
+    return null;
+  }
+  const next = {
+    ...line,
+    optionIds,
+    displayPrice: product.basePrice + selectedOptionIdsCharge(groups, optionIds),
+  };
+  return {
+    names: out.map((option) => option.name),
+    line: { ...next, details: describeCartLine(toCartLine(next), products, []).details },
+  };
 }
 
 const toCartLine = (line: DraftLine): PosCartLine => ({
@@ -144,6 +174,16 @@ export function AddItemsScreen({
   }
 
   const unavailable = menu.data ? draft.lines.filter((line) => !lineAvailable(line, products)) : [];
+
+  // Só o adicional acabou: o item pode seguir sem ele, se o garçom confirmar com a mesa.
+  const fixes = new Map(
+    unavailable.flatMap((line) => {
+      const fix = withoutOutToday(line, products);
+      return fix ? [[line.lineId, fix] as const] : [];
+    }),
+  );
+  const outNames = [...new Set([...fixes.values()].flatMap((fix) => fix.names))];
+  const blocked = unavailable.filter((line) => !fixes.has(line.lineId));
 
   async function send() {
     const id = queueDraft(device, { sessionId, tableLabel });
@@ -248,7 +288,44 @@ export function AddItemsScreen({
       </div>
 
       <BottomBar>
-        {unavailable.length ? (
+        {fixes.size ? (
+          <div className="mb-2">
+            <Notice
+              tone="error"
+              action={
+                <span className="flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    className="h-12"
+                    onClick={() =>
+                      setLines((lines) => lines.map((line) => fixes.get(line.lineId)?.line ?? line))
+                    }
+                  >
+                    Seguir sem {outNames.length === 1 ? outNames[0] : 'eles'}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="h-12"
+                    onClick={() =>
+                      setLines((lines) => lines.filter((line) => !fixes.has(line.lineId)))
+                    }
+                  >
+                    Tirar do pedido
+                  </Button>
+                </span>
+              }
+            >
+              <strong>Acabou hoje:</strong> {outNames.join(', ')} (
+              {[
+                ...new Set(
+                  unavailable.filter((line) => fixes.has(line.lineId)).map((line) => line.label),
+                ),
+              ].join(', ')}
+              )
+            </Notice>
+          </div>
+        ) : null}
+        {blocked.length ? (
           <div className="mb-2">
             <Notice
               tone="error"
@@ -258,9 +335,7 @@ export function AddItemsScreen({
                   className="h-12"
                   onClick={() =>
                     setLines((lines) =>
-                      lines.filter(
-                        (line) => !unavailable.some((item) => item.lineId === line.lineId),
-                      ),
+                      lines.filter((line) => !blocked.some((item) => item.lineId === line.lineId)),
                     )
                   }
                 >
@@ -268,8 +343,7 @@ export function AddItemsScreen({
                 </Button>
               }
             >
-              <strong>Acabou:</strong>{' '}
-              {[...new Set(unavailable.map((line) => line.label))].join(', ')}
+              <strong>Acabou:</strong> {[...new Set(blocked.map((line) => line.label))].join(', ')}
             </Notice>
           </div>
         ) : null}
@@ -294,7 +368,8 @@ export function AddItemsScreen({
       {dialog ? (
         <ProductDialog
           key={dialog.line?.lineId ?? dialog.product.id}
-          product={dialog.product}
+          // O cardápio pode mudar com a janela aberta.
+          product={products.find((item) => item.id === dialog.product.id) ?? dialog.product}
           initialLine={dialog.line ? toCartLine(dialog.line) : null}
           open
           onOpenChange={(open) => {
@@ -444,7 +519,7 @@ function ProductRow({
         </span>
         {soldOut ? (
           <span className="bg-surface-tertiary text-text-secondary shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold">
-            Acabou hoje
+            Esgotado
           </span>
         ) : simple ? (
           <Stepper

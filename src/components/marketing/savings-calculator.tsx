@@ -1,4 +1,5 @@
 'use client';
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { useInteractive } from '@/components/shared/use-interactive';
 
 import { MessageCircle } from 'lucide-react';
@@ -77,7 +78,7 @@ export function SavingsCalculator() {
   const kind = result.monthlySavings < 0 ? 'Custo adicional estimado' : 'Economia estimada';
   const period = (amount: number) => formatBRL(Math.abs(amount));
   const share = [
-    'Simulação do PedidoLocal · ' + plan.name,
+    'Simulação do ' + MERCHANT_BRAND_NAME + ' · ' + plan.name,
     orders + ' pedidos/mês × ' + formatBRL(ticket),
     'Taxas evitadas (' +
       rate.toLocaleString('pt-BR') +

@@ -11,8 +11,9 @@ import type {
   OrderBoardSummaryDTO,
   OrderQueueItemDTO,
 } from '@/types/order-query';
-import type { OrderStatus, PaymentStatus } from '@/types';
+import type { OrderStatus, PaymentMethod, PaymentStatus } from '@/types';
 
+import { isOrderLate } from './order-lateness';
 import { getOrderStageLabel } from './order-operations';
 import { getNextOperationalAction, getOrderWorkflowLabel } from './order-workflow';
 
@@ -22,12 +23,6 @@ export const ORDER_BOARD_LANE_STATUSES: Record<OrderBoardLaneKey, readonly Order
   READY_AND_DELIVERY: ['READY', 'OUT_FOR_DELIVERY'],
   FINISHED: ['DELIVERED', 'CANCELLED'],
 };
-
-/**
- * Pedido ativo parado há mais que isto sai das colunas e vai para "Pedidos
- * antigos sem conclusão": quase sempre foi entregue e ninguém concluiu.
- */
-export const STALE_ACTIVE_ORDER_HOURS = 24;
 
 const LANE_KEYS = Object.keys(ORDER_BOARD_LANE_STATUSES) as OrderBoardLaneKey[];
 
@@ -39,6 +34,8 @@ export interface ConfirmedOrderTransition {
   orderId: string;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
+  /** Só quando o cliente pagou de outra forma. */
+  paymentMethod?: PaymentMethod;
   version: number;
   /** Ausente quando só o pagamento mudou. */
   statusChangedAt?: string;
@@ -77,6 +74,7 @@ export function applyTransitionToItem<T extends OrderQueueItemDTO>(
     ...item,
     status: transition.status,
     paymentStatus: transition.paymentStatus,
+    ...(transition.paymentMethod ? { paymentMethod: transition.paymentMethod } : {}),
     version: transition.version,
     nextActionLabel: nextActionLabelFor(item, transition),
     stageAlerts,
@@ -178,7 +176,8 @@ export function applyConfirmedBoardTransition(
     if (fromField) summary[fromField] = Math.max(0, summary[fromField] - 1);
     if (toField) summary[toField] += 1;
   }
-  if (previous.hasOperationalAlert && !updated.hasOperationalAlert) {
+  // O atraso vem da previsão prometida: mudar de etapa não o encerra, concluir sim.
+  if (targetLane === 'FINISHED' && sourceLane !== 'FINISHED' && isOrderLate(previous, Date.now())) {
     summary.delayedCount = Math.max(0, summary.delayedCount - 1);
   }
 
@@ -186,8 +185,8 @@ export function applyConfirmedBoardTransition(
 }
 
 /**
- * Pedido antigo que recebeu uma ação deixa de estar parado: sai da seção de
- * antigos e entra na coluna da etapa nova (antes não contava nos contadores).
+ * Pedido antigo continua antigo ao mudar de etapa: só sai da seção quando é
+ * concluído ou cancelado. Nunca volta para as colunas de hoje.
  */
 function moveStaleOrder(
   snapshot: OrderBoardSnapshotDTO,
@@ -199,8 +198,7 @@ function moveStaleOrder(
   const updated = applyTransitionToItem(previous, transition);
   if (updated === previous) return snapshot;
 
-  const statusChanged = updated.status !== previous.status;
-  if (!statusChanged) {
+  if (getOrderBoardLaneForStatus(updated.status) !== 'FINISHED') {
     return {
       ...snapshot,
       scheduled,
@@ -211,21 +209,8 @@ function moveStaleOrder(
     };
   }
 
-  const lanes = { ...snapshot.lanes };
-  const summary = { ...snapshot.summary };
-  const targetLane = getOrderBoardLaneForStatus(updated.status);
-  if (targetLane && targetLane !== 'FINISHED' && lanes[targetLane]) {
-    const items = [...lanes[targetLane].items];
-    items.splice(insertionIndex(items, updated, targetLane), 0, updated);
-    lanes[targetLane] = { ...lanes[targetLane], items, total: lanes[targetLane].total + 1 };
-    const toField = SUMMARY_FIELD[updated.status];
-    if (toField) summary[toField] += 1;
-  }
-
   return {
     ...snapshot,
-    summary,
-    lanes,
     scheduled,
     stale: {
       ...stale,

@@ -60,7 +60,7 @@ describe('máquina de estados de pagamento', () => {
     );
   });
 
-  it.each(['CASH', 'CARD_ON_DELIVERY'] as const)(
+  it.each(['CASH', 'CARD_ON_DELIVERY', 'CARD_IN_PERSON'] as const)(
     'confirma %s na conclusão somente na etapa de entrega ou retirada',
     (method) => {
       expect(

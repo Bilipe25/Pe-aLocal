@@ -16,18 +16,18 @@ export async function POST(request: Request) {
       throw new NotFoundError('Recurso');
     }
     if (request.headers.get('sec-fetch-site') === 'cross-site') {
-      throw new ValidationError('RequisiÃ§Ã£o invÃ¡lida.');
+      throw new ValidationError('Requisição inválida.');
     }
     const origin = request.headers.get('origin');
     if ((isDeployedRuntime() && !origin) || (origin && origin !== new URL(request.url).origin)) {
-      throw new ValidationError('Origem invÃ¡lida.');
+      throw new ValidationError('Origem inválida.');
     }
     if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
-      throw new ValidationError('ConteÃºdo invÃ¡lido.');
+      throw new ValidationError('Conteúdo inválido.');
     }
     const rawBody = await request.text();
     if (new TextEncoder().encode(rawBody).byteLength > 8_192) {
-      throw new ValidationError('ConteÃºdo muito grande.');
+      throw new ValidationError('Conteúdo muito grande.');
     }
     const body = webPushDisableInputSchema.safeParse(
       (() => {
@@ -38,7 +38,7 @@ export async function POST(request: Request) {
         }
       })(),
     );
-    if (!body.success) throw new ValidationError('InscriÃ§Ã£o Push invÃ¡lida.');
+    if (!body.success) throw new ValidationError('Inscrição Push inválida.');
     const active = await requireActiveStoreContext(Permission.VIEW_ORDERS);
     const limit = await getRateLimiter().check({
       identifier: `merchant-push-test:${active.session.userId}`,
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
       storeId: active.store.id,
     };
     const association = await getStoreStaffPushAssociationForTest(context, body.data.endpointHash);
-    if (!association) throw new NotFoundError('InscriÃ§Ã£o');
+    if (!association) throw new NotFoundError('Inscrição');
     const { env } = await getCloudflareContext({ async: true });
     const worker = (env as CloudflareEnv & { ORDER_EVENTS_WORKER: Fetcher }).ORDER_EVENTS_WORKER;
     const response = await worker.fetch(

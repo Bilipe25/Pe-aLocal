@@ -110,6 +110,7 @@ type Props = Partial<React.ComponentProps<typeof CatalogClientView>>;
 function renderCatalog(props: Props = {}) {
   return render(
     <CatalogClientView
+      storeId="store-1"
       categories={categories}
       products={products}
       readinessIssues={[]}

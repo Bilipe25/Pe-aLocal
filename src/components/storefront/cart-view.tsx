@@ -11,6 +11,10 @@ import { fetchQuote } from '@/lib/checkout/fetch-quote';
 import { rememberConfirmedPostalCode } from '@/lib/checkout/quote-handoff';
 import { formatPostalCode } from '@/lib/checkout/postal-code';
 import { postalCodeDigits } from '@/lib/checkout/saved-customer';
+import {
+  missingOptionsChoice,
+  type MissingOptionsChoice,
+} from '@/features/storefront/missing-options';
 import { estimateCart } from '@/features/storefront/cart-estimate';
 import { presentCartCombo } from '@/features/storefront/cart-offer-presentation';
 import { RepeatOrderNotice } from '@/components/storefront/repeat-order-notice';
@@ -72,7 +76,11 @@ import {
   useCartStore,
 } from '@/stores/cart-store';
 import type { CartItem } from '@/stores/cart-store';
-import type { PublicStoreSchedulingDto, PublicStorefrontOfferDto } from '@/types/storefront';
+import type {
+  CheckoutQuoteIssueDto,
+  PublicStoreSchedulingDto,
+  PublicStorefrontOfferDto,
+} from '@/types/storefront';
 
 type PublicComboOffer = Extract<PublicStorefrontOfferDto, { kind: 'COMBO' | 'FLEXIBLE_COMBO' }>;
 
@@ -209,6 +217,7 @@ export function CartView({
   const activeStoreId = useCartStore((state) => state.storeId);
   const setStore = useCartStore((state) => state.setStore);
   const updateQuantity = useCartStore((state) => state.updateQuantity);
+  const updateItem = useCartStore((state) => state.updateItem);
   const removeItem = useCartStore((state) => state.removeItem);
   const clearCart = useCartStore((state) => state.clearCart);
   const getSnapshot = useCartStore((state) => state.getSnapshot);
@@ -350,10 +359,10 @@ export function CartView({
     [quote],
   );
   const lineIssues = useMemo(() => {
-    const grouped = new Map<string, string[]>();
+    const grouped = new Map<string, CheckoutQuoteIssueDto[]>();
     for (const issue of quote?.issues ?? []) {
       if (!issue.lineId) continue;
-      grouped.set(issue.lineId, [...(grouped.get(issue.lineId) ?? []), issue.message]);
+      grouped.set(issue.lineId, [...(grouped.get(issue.lineId) ?? []), issue]);
     }
     return grouped;
   }, [quote]);
@@ -510,6 +519,20 @@ export function CartView({
     clearCart();
     toast.success('Sacola esvaziada');
     return true;
+  }
+
+  function handleContinueWithout(itemId: string, missing: MissingOptionsChoice | null) {
+    if (activeStoreId !== storeId || !missing?.itemWithout) return;
+    const result = updateItem(itemId, missing.itemWithout);
+    if (result.status === 'quantity-limit') {
+      toast.error(`A sacola aceita até ${MAX_CART_ITEM_QUANTITY} unidades do mesmo item.`);
+      return;
+    }
+    if (result.status === 'updated') {
+      setCartAnnouncement(
+        `${missing.itemWithout.productName} continua na sacola sem ${missing.names.join(', ')}.`,
+      );
+    }
   }
 
   function handleRemoveItem(itemId: string, productName: string) {
@@ -807,7 +830,9 @@ export function CartView({
                     ['PRODUCT_PROMOTION', 'QUANTITY_PROMOTION', 'BOGO'].includes(adjustment.type) &&
                     adjustment.lineId === item.id,
                 );
-                const issues = lineIssues.get(item.id) ?? [];
+                const itemIssues = lineIssues.get(item.id) ?? [];
+                const issues = [...new Set(itemIssues.map((issue) => issue.message))];
+                const missing = missingOptionsChoice(item, itemIssues);
                 const displayName =
                   comboPresentation?.name ?? quotedLine?.productName ?? item.productName;
                 const displayOptions =
@@ -847,7 +872,8 @@ export function CartView({
                     loading={index < 2 ? 'eager' : 'lazy'}
                     priceChanged={priceChanged}
                     issues={issues}
-
+                    missing={missing}
+                    onContinueWithout={() => handleContinueWithout(item.id, missing)}
                     showEdit={
                       item.kind === 'COMBO' ||
                       item.selectedOptions.length > 0 ||
@@ -1174,7 +1200,8 @@ function CartLineItem({
   loading,
   priceChanged,
   issues,
-
+  missing,
+  onContinueWithout,
   showEdit,
   onRemove,
   onEdit,
@@ -1194,7 +1221,9 @@ function CartLineItem({
   loading: 'eager' | 'lazy';
   priceChanged: boolean;
   issues: string[];
-
+  /** Adicionais que acabaram: o cliente segue sem eles ou troca o item. */
+  missing: MissingOptionsChoice | null;
+  onContinueWithout: () => void;
   /** Mostra "Editar"; sem ele, tocar na linha continua abrindo o item. */
   showEdit: boolean;
   onRemove: () => void;
@@ -1326,6 +1355,25 @@ function CartLineItem({
           {issue}
         </p>
       ))}
+      {missing && (
+        <div className="storefront-cart-line-missing">
+          {missing.itemWithout && (
+            <button type="button" className="is-continue" onClick={onContinueWithout}>
+              Seguir sem {new Intl.ListFormat('pt-BR').format(missing.names)} ·{' '}
+              {formatCurrency(missing.itemWithout.unitPrice * quantity)}
+            </button>
+          )}
+          {missing.canSwap && onEdit ? (
+            <button type="button" onClick={(event) => onEdit(event.currentTarget)}>
+              Trocar item
+            </button>
+          ) : (
+            <button type="button" onClick={onRemove}>
+              Tirar da sacola
+            </button>
+          )}
+        </div>
+      )}
     </article>
   );
 }

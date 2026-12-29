@@ -134,7 +134,7 @@ describe('cart-validator', () => {
           productId: 'prod-1',
           optionIds: ['opt-1', 'opt-5'],
         }),
-      ).toThrow('Adicional "opt-5" não está disponível.');
+      ).toThrow('Um adicional deste item saiu do cardápio.');
     });
   });
 

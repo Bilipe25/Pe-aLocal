@@ -13,6 +13,7 @@ import {
   getOrderNotificationSignalsAction,
   getOrderQueueAction,
   getOwnDeliveriesAction,
+  getStaleOrdersAction,
 } from '@/features/orders/query-actions';
 import {
   claimNextPrintAction,
@@ -50,6 +51,7 @@ const QUERIES = {
   orderNotificationSignals: getOrderNotificationSignalsAction,
   orderQueue: getOrderQueueAction,
   ownDeliveries: () => getOwnDeliveriesAction(),
+  staleOrders: getStaleOrdersAction,
   // Fila de impressão: grava, mas roda em segundo plano e não pode segurar as ações da tela.
   printAlerts: () => getPrintAlertsAction(),
   printClaim: claimNextPrintAction,

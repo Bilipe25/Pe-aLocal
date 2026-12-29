@@ -12,6 +12,7 @@ import {
   processLoyaltyForOrder,
   restoreLoyaltyRewardForCancelledOrder,
 } from '@/server/services/loyalty.service';
+import { syncOrdersAfterCommit } from '@/server/services/store-notification-sync.service';
 
 export const OUTBOX_MAX_ATTEMPTS = 5;
 const CLAIM_TIMEOUT_MS = 2 * 60 * 1_000;
@@ -140,6 +141,8 @@ export async function processOrderOutboxMessage(
         }),
       );
     }
+    // Antes do sinal: quando a tela reler o sininho, o aviso já precisa estar lá.
+    await syncOrdersAfterCommit([current.orderId], db);
     await publisher.publish({
       id: current.id,
       storeId: current.storeId,

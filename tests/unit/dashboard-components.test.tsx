@@ -65,8 +65,6 @@ describe('componentes do painel do tenant', () => {
       <DashboardShell
         userName="Dono da loja"
         tenantRole="OWNER"
-        activeStoreTimeZone="America/Fortaleza"
-        initialNowIso="2026-07-31T14:30:00.000Z"
         stores={[
           {
             id: '00000000-0000-0000-0000-000000000001',
@@ -106,8 +104,6 @@ describe('componentes do painel do tenant', () => {
       <DashboardShell
         userName="Dono da loja"
         tenantRole="OWNER"
-        activeStoreTimeZone="America/Fortaleza"
-        initialNowIso="2026-07-31T14:30:00.000Z"
         stores={[store]}
         activeStore={store}
       >
@@ -144,7 +140,15 @@ describe('componentes do painel do tenant', () => {
           reason: 'Aberta agora. Fecha às 23:00.',
           nextTransitionAt: null,
         }}
-        orderCounts={{ total: 8, pending: 4, preparing: 3, ready: 1, stale: 5, scheduled: 2 }}
+        orderCounts={{
+          total: 8,
+          pending: 4,
+          preparing: 3,
+          ready: 1,
+          late: 0,
+          stale: 5,
+          scheduled: 2,
+        }}
         dailyMetrics={{
           financialMetricsVisible: true,
           orderCount: 14,

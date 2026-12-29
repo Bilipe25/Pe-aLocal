@@ -1,5 +1,6 @@
 'use client';
 
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import {
   LAYOUT_LABELS,
   LAYOUT_DESCRIPTIONS,
@@ -918,7 +919,7 @@ export function CustomizationEditor({
               <p className="text-text-muted text-xs">
                 {mode === 'admin'
                   ? 'A remoção só é aceita pelo servidor quando o entitlement estiver habilitado.'
-                  : 'Remover a marca PedidoLocal depende do seu plano.'}
+                  : 'Remover essa marca depende do seu plano.'}
               </p>
             </div>
           </section>
@@ -933,8 +934,8 @@ export function CustomizationEditor({
             />
           ) : (
             <p className="border-border bg-surface text-text-secondary rounded-xl border p-5 text-sm shadow-sm">
-              Quer usar um domínio próprio (ex.: pedidos.sualoja.com.br)? Fale com o suporte do
-              PedidoLocal para configurar.
+              Quer usar um domínio próprio (ex.: pedidos.sualoja.com.br)? Fale com o suporte do{' '}
+              {MERCHANT_BRAND_NAME} para configurar.
             </p>
           )}
         </CustomizationGroup>
@@ -1051,7 +1052,7 @@ export function CustomizationEditor({
 
       <div
         data-store-actions={dirty ? '' : undefined}
-        className="border-border bg-surface fixed inset-x-0 bottom-[var(--dashboard-bottom-nav-offset,0px)] z-30 border-t px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_8px_rgba(0,0,0,0.08)] xl:hidden"
+        className="border-border bg-surface fixed right-0 bottom-[var(--dashboard-bottom-nav-offset,0px)] left-[var(--dashboard-rail-width,0px)] z-30 border-t px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_8px_rgba(0,0,0,0.08)] xl:hidden"
       >
         <p className="text-text-secondary mb-2 text-center text-xs" role="status">
           {isPending

@@ -804,6 +804,31 @@ describe('finalizar pedido', () => {
     expect(mocks.createOrderAction.mock.calls[1]![1].expectedQuoteFingerprint).toBe('b'.repeat(64));
   });
 
+  it('só o prazo mudou: mostra o novo prazo e não fala em novo valor', async () => {
+    handOff('PICKUP');
+    renderCheckout();
+    fillCustomer();
+    await readyToSend(/20,00/);
+    const next = {
+      ...quote,
+      deliveryFee: 0,
+      subtotal: 2_000,
+      total: 2_000,
+      estimatedMinMinutes: 60,
+      estimatedMaxMinutes: 70,
+      quoteFingerprint: 'c'.repeat(64),
+    };
+    mocks.createOrderAction.mockResolvedValueOnce({
+      success: false,
+      error: { code: 'QUOTE_CHANGED', message: 'x', details: [{ quote: next }] },
+    });
+    fireEvent.click(sendButton());
+    expect(await screen.findByText('Prazo estimado atualizado para 60–70 min.')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Confira o novo prazo' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Aceitar novo prazo' }));
+    await readyToSend(/20,00/);
+  });
+
   it('cupom inválido não some: oferece continuar sem ele', async () => {
     cartState.couponCode = 'NAOEXISTE';
     changeQuote = (next, body) =>

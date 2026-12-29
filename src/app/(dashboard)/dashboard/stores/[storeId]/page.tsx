@@ -9,6 +9,7 @@ import {
   HandPlatter,
   ListChecks,
   MapPin,
+  MessageCircle,
   Palette,
   Printer,
   QrCode,
@@ -20,6 +21,7 @@ import {
 
 import { PageHeader } from '@/components/shared/page-header';
 import { ReadOnlyNotice } from '@/components/shared/read-only-notice';
+import { panelAvailabilityReason } from '@/features/stores/panel-hours';
 import { MobileStoreStatus } from '@/components/dashboard/mobile-store-status';
 import { StoreReadinessChecklist } from '@/features/stores/components/store-readiness-checklist';
 import { StoreShareCard } from '@/features/stores/components/store-share-card';
@@ -38,6 +40,7 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
     await loadStorePageData(() => getStoreOverview(storeId));
   const storeUrl = getStorefrontUrl(store.slug);
   const effectiveStatus = storePresentation(availability.state, schedulingEnabled);
+  const statusReason = panelAvailabilityReason(availability, store.timeZone);
   const basePath = `/dashboard/stores/${store.id}`;
 
   const setup = buildSetupSteps({
@@ -140,6 +143,13 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
           icon: Eye,
           visible: capabilities.viewDisplay,
         },
+        {
+          title: 'WhatsApp da loja',
+          href: `${basePath}/whatsapp`,
+          icon: MessageCircle,
+          detail: 'Respostas prontas com o seu cardápio',
+          visible: capabilities.manageWhatsapp,
+        },
       ],
     },
     {
@@ -191,8 +201,8 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
             </h2>
             <p className="text-text-secondary mt-1 text-sm">
               {availability.nextTransitionAt
-                ? availability.reason.replace(/^[^.]+\.\s*/, '')
-                : availability.reason}
+                ? statusReason.replace(/^[^.]+\.\s*/, '')
+                : statusReason}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 max-[370px]:w-full max-[370px]:[&>*]:w-full max-[370px]:[&>*]:justify-center">
@@ -203,8 +213,9 @@ export default async function StorePage({ params }: { params: Promise<{ storeId:
                   status: store.status,
                   configurationVersion: store.configurationVersion,
                   state: availability.state,
-                  reason: availability.reason,
+                  reason: statusReason,
                   canChange: true,
+                  canEditHours: capabilities.editHours,
                 }}
                 share={{ storeName: store.name, storeUrl }}
                 trigger={

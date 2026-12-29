@@ -1,4 +1,5 @@
-import { priceSelectedOptions } from '@/domain/catalog/option-pricing';
+import { priceSelectedOptions, type OptionGroupPricingMode } from '@/domain/catalog/option-pricing';
+import { isBlockedByStock, isOptionOnSale, isOptionOutToday } from '@/domain/catalog/option-stock';
 import { applySelectedPizzaSize } from '@/domain/catalog/pizza-sizes';
 import {
   distanceDeliveryFee,
@@ -13,6 +14,7 @@ import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 
 import { storeAssetUrl } from '@/features/assets/urls';
+import { currentPrepRange, toPrepTime } from '@/domain/orders/prep-time';
 import { isOfferScheduleActive } from '@/domain/offers/schedule';
 import {
   describeCategorySchedule,
@@ -66,6 +68,8 @@ export interface AuthorizedLoyaltyReward {
   expiresAt: Date | null;
   createdAt: Date;
   freeProductState?: 'AVAILABLE' | 'SOLD_OUT' | 'ARCHIVED';
+  /** Produto que saiu do cardápio e deu lugar a um desconto do mesmo valor. */
+  replacedProductName?: string | null;
 }
 
 interface LegacyAuthorizedLoyaltyReward {
@@ -302,7 +306,7 @@ type EvaluatedLoyaltyReward = {
   title: string;
 };
 
-function loyaltyRewardTitle(reward: AuthorizedLoyaltyReward) {
+export function loyaltyRewardTitle(reward: AuthorizedLoyaltyReward) {
   if (reward.rewardType === 'FIXED_DISCOUNT') {
     return `R$ ${((reward.value ?? 0) / 100).toFixed(2).replace('.', ',')} de desconto`;
   }
@@ -405,6 +409,7 @@ export function evaluateAuthorizedLoyaltyRewards(
     savings: item.amount,
     eligible: item.eligible,
     reason: item.reason,
+    replacedProductName: item.reward.replacedProductName ?? null,
     expiresAt: item.reward.expiresAt?.toISOString() ?? null,
     freeProductId: item.reward.freeProductId,
     recommended: item.reward.id === recommended?.reward.id,
@@ -507,40 +512,6 @@ export function attachAuthorizedLoyaltyBenefits(
   };
 }
 
-const DEFAULT_ESTIMATED_MIN_MINUTES = 30;
-const DEFAULT_ESTIMATED_MAX_MINUTES = 50;
-const MAX_ESTIMATED_TIME_MINUTES = 1440;
-const legacyEstimatedTimePattern =
-  /^\s*([1-9]\d{0,3})(?:\s*[-\u2013]\s*([1-9]\d{0,3}))?\s*(?:min(?:uto)?s?)?\s*$/i;
-
-function isSafeEstimatedMinute(value: number) {
-  return Number.isSafeInteger(value) && value >= 1 && value <= MAX_ESTIMATED_TIME_MINUTES;
-}
-
-function safeEstimatedFallback(fallbackMin: number, fallbackMax: number) {
-  const min = isSafeEstimatedMinute(fallbackMin) ? fallbackMin : DEFAULT_ESTIMATED_MIN_MINUTES;
-  const max =
-    isSafeEstimatedMinute(fallbackMax) && fallbackMax >= min
-      ? fallbackMax
-      : Math.max(min, DEFAULT_ESTIMATED_MAX_MINUTES);
-  return { min, max };
-}
-
-function parseEstimatedRange(value: string | null, fallbackMin: number, fallbackMax: number) {
-  const fallback = safeEstimatedFallback(fallbackMin, fallbackMax);
-  if (!value) return fallback;
-
-  const match = legacyEstimatedTimePattern.exec(value);
-  if (!match) return fallback;
-
-  const min = Number(match[1]);
-  const max = Number(match[2] ?? match[1]);
-  if (!isSafeEstimatedMinute(min) || !isSafeEstimatedMinute(max) || max < min) {
-    return fallback;
-  }
-  return { min, max };
-}
-
 function addMinutes(value: Date, minutes: number) {
   return new Date(value.getTime() + Math.max(0, minutes) * 60_000);
 }
@@ -617,6 +588,73 @@ function issueFromError(error: unknown, lineId: string): CheckoutQuoteIssueDto {
   };
 }
 
+type ValidatedProduct = Parameters<typeof validateCartItem>[0];
+interface QuotedProduct extends Omit<ValidatedProduct, 'optionGroups'> {
+  name: string;
+  optionGroups: (Omit<ValidatedProduct['optionGroups'][number], 'options'> & {
+    pricingMode: OptionGroupPricingMode;
+    options: {
+      id: string;
+      name: string;
+      price: number;
+      isAvailable: boolean;
+      unavailableUntil: Date | null;
+      archivedAt: Date | null;
+    }[];
+  })[];
+}
+
+/**
+ * Um adicional escolhido saiu de venda. Diz qual foi e quanto o item custa sem
+ * ele: quem decide retirar ou trocar é o cliente.
+ */
+function missingOptionsIssue(
+  product: QuotedProduct,
+  item: { lineId: string; productId: string; notes: string; optionIds: string[] },
+  now: Date,
+  unitsPerLine: number,
+): CheckoutQuoteIssueDto | null {
+  const chosen = product.optionGroups
+    .filter((group) => group.isActive && !group.archivedAt)
+    .flatMap((group) =>
+      group.options
+        .filter((option) => item.optionIds.includes(option.id))
+        .map((option) => ({ ...option, groupId: group.id })),
+    );
+  const missing = chosen.filter((option) => !isOptionOnSale(option, now));
+  if (missing.length === 0) return null;
+
+  const missingIds = new Set(missing.map((option) => option.id));
+  const optionIds = item.optionIds.filter((id) => !missingIds.has(id));
+  const pricingMode = new Map(product.optionGroups.map((group) => [group.id, group.pricingMode]));
+  const charge = (options: typeof chosen) =>
+    priceSelectedOptions(options, (groupId) => pricingMode.get(groupId) ?? 'SUM').total;
+  let savingWithout: number | null = null;
+  try {
+    validateCartItem(product, { ...item, optionIds });
+    savingWithout = safeMultiply(
+      charge(chosen) - charge(chosen.filter((option) => !missingIds.has(option.id))),
+      unitsPerLine,
+    );
+  } catch {
+    // Sem o adicional, um grupo obrigatório fica incompleto: só trocando.
+  }
+  const names = new Intl.ListFormat('pt-BR').format(missing.map((option) => option.name));
+  const plural = missing.length > 1;
+  const reason = missing.every((option) => isOptionOutToday(option, now))
+    ? `${plural ? 'acabaram' : 'acabou'} hoje`
+    : `não ${plural ? 'estão disponíveis' : 'está disponível'}`;
+  return {
+    code: 'OPTION_UNAVAILABLE',
+    message: `${product.name}: ${names} ${reason}.`,
+    missing: {
+      options: missing.map(({ id, name }) => ({ id, name })),
+      savingWithout,
+      canSwap: !isBlockedByStock(product.optionGroups, now),
+    },
+  };
+}
+
 const COUPON_NOT_FOUND_MESSAGE = 'Cupom não encontrado. Confira o código digitado.';
 
 function formatQuoteMoney(cents: number) {
@@ -674,6 +712,7 @@ export async function calculateCheckoutQuote(
     now?: Date;
     savedAddress?: ResolvedSavedCheckoutAddress | null;
     diningTable?: ResolvedDiningTableQuoteContext | null;
+    /** Origem definida pelo servidor após autenticar; nunca vem do pedido enviado pela tela. */
     channel?: 'STOREFRONT' | 'POS';
     /** Server-resolved, never read from the submitted cart. */
     verifiedOfferIdentityId?: string | null;
@@ -707,6 +746,8 @@ export async function calculateCheckoutQuote(
           minOrderValue: true,
           estimatedTimeMinMinutes: true,
           estimatedTimeMaxMinutes: true,
+          extraPrepMinutes: true,
+          extraPrepUntil: true,
           deliveryEnabled: true,
           pickupEnabled: true,
           deliveryFeeMode: true,
@@ -971,6 +1012,7 @@ export async function calculateCheckoutQuote(
               price: true,
               sortOrder: true,
               isAvailable: true,
+              unavailableUntil: true,
               archivedAt: true,
               maxFlavors: true,
               sizePrices: { select: { sizeOptionId: true, price: true } },
@@ -1173,6 +1215,7 @@ export async function calculateCheckoutQuote(
       'sourceLineId' | 'offerGroupLineId' | 'offerComponentPosition'
     > = {},
     reportedLineId = item.lineId,
+    unitsPerLine = 1,
   ): CheckoutQuoteLineDto | null {
     // O tamanho da pizza ajusta o preço e o limite dos sabores antes de validar.
     const product = storedProduct && {
@@ -1212,6 +1255,11 @@ export async function calculateCheckoutQuote(
       return null;
     }
 
+    const missing = missingOptionsIssue(product, item, now, unitsPerLine);
+    if (missing) {
+      issues.push({ ...missing, lineId: reportedLineId });
+      return null;
+    }
     try {
       validateCartItem(product, item);
     } catch (error) {
@@ -1224,7 +1272,7 @@ export async function calculateCheckoutQuote(
         .filter((group) => group.isActive && !group.archivedAt)
         .flatMap((group) =>
           group.options
-            .filter((option) => option.isAvailable && !option.archivedAt)
+            .filter((option) => isOptionOnSale(option, now))
             .map(
               (option) =>
                 [
@@ -1414,6 +1462,7 @@ export async function calculateCheckoutQuote(
           offerComponentPosition: component.position,
         },
         item.lineId,
+        component.quantity,
       );
       if (!line || !product) continue;
       groupLines.push(line);
@@ -1492,8 +1541,13 @@ export async function calculateCheckoutQuote(
   let deliveryDistanceMeters: number | null = null;
   const deliveryFeeMode = store.settings?.deliveryFeeMode ?? 'ZONES';
   let zoneMinOrderValue = 0;
-  let estimatedMinMinutes = store.settings?.estimatedTimeMinMinutes ?? 30;
-  let estimatedMaxMinutes = store.settings?.estimatedTimeMaxMinutes ?? 50;
+  // Agendado já tem horário escolhido: o tempo extra é só de quem pede para agora.
+  const prep = toPrepTime(
+    requestedScheduledFor && store.settings
+      ? { ...store.settings, extraPrepMinutes: null }
+      : store.settings,
+  );
+  let { min: estimatedMinMinutes, max: estimatedMaxMinutes } = currentPrepRange(prep, now);
   const savedAddress = options.savedAddress ?? null;
   const savedAddressPostalCodeDigits = savedAddress?.zipCode?.replace(/\D/g, '') || null;
   const savedAddressPostalCode =
@@ -1683,13 +1737,11 @@ export async function calculateCheckoutQuote(
         deliveryZoneName = zone.name;
         deliveryFee = zone.fee;
         zoneMinOrderValue = zone.minOrderValue ?? 0;
-        const estimated = parseEstimatedRange(
+        ({ min: estimatedMinMinutes, max: estimatedMaxMinutes } = currentPrepRange(
+          prep,
+          now,
           zone.estimatedTime,
-          estimatedMinMinutes,
-          estimatedMaxMinutes,
-        );
-        estimatedMinMinutes = estimated.min;
-        estimatedMaxMinutes = estimated.max;
+        ));
       }
     }
   }
@@ -1736,9 +1788,11 @@ export async function calculateCheckoutQuote(
     });
   }
 
-  // Pedido mínimo cobre o custo da entrega: quem está na mesa pode pedir só uma água.
+  // Pedido mínimo cobre o custo da entrega: quem está na mesa ou no balcão pode
+  // pedir só uma água. A retirada pelo cardápio e toda entrega continuam com mínimo.
+  const counterPickup = options.channel === 'POS' && input.modality === 'PICKUP';
   const minOrderValue =
-    input.modality === 'DINE_IN'
+    input.modality === 'DINE_IN' || counterPickup
       ? 0
       : Math.max(store.settings?.minOrderValue ?? 0, zoneMinOrderValue);
   const missingForMinimum = Math.max(0, minOrderValue - subtotal);

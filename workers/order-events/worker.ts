@@ -1,5 +1,6 @@
 import { finalizeDue } from '../../src/server/services/courier-completion';
 import type { PrismaClient } from '@prisma/client';
+import { z } from 'zod';
 
 import {
   outboxQueueMessageSchema,
@@ -11,6 +12,8 @@ import {
   createOperationalEventPublisher,
   createOrderEventPublisher,
 } from '../../src/lib/pusher/order-event-publisher';
+import { createNotificationsSignal } from '../../src/lib/pusher/notifications-signal';
+import { buildMerchantTestNotification } from '../../src/lib/web-push/merchant-notification';
 import { createDatabaseClient } from '../../src/server/database/factory';
 import { withDatabaseClient } from '../../src/server/database/client';
 import {
@@ -41,7 +44,11 @@ import {
   processPendingWebPushDeliveries,
   processWebPushDeliveriesForEvent,
 } from '../../src/server/services/web-push-delivery.service';
-import { readWebPushSenderConfig } from '../../src/server/services/web-push-sender';
+import {
+  readWebPushSenderConfig,
+  sendWebPushNotification,
+  webPushFailure,
+} from '../../src/server/services/web-push-sender';
 import { revokeExpiredWebPushSubscriptions } from '../../src/server/services/web-push-revocation.service';
 import { notifyStaffAboutDiningRequest } from '../../src/server/services/dining-request-push.service';
 import { notifyStoresAboutPaymentAlerts } from '../../src/server/services/payment-alert-push.service';
@@ -60,7 +67,10 @@ import {
   processOperationalOutboxMessage,
   relayPendingOperationalOutboxEvents,
 } from '../../src/server/services/operational-outbox.service';
+import { webPushSubscriptionInputSchema } from '../../src/schemas/web-push';
 import { runStoreBillingCycle } from '../../src/server/services/store-billing-cycle.service';
+import { runNotificationPushes } from '../../src/server/services/store-notification-push.service';
+import { runStoreNotificationSweep } from '../../src/server/services/store-notification-sweep.service';
 import { queueExpiringLoyaltyNotifications } from '../../src/server/services/loyalty.service';
 
 const CONSUMER_GROUP_CONCURRENCY = 3;
@@ -82,6 +92,7 @@ interface OrderEventsEnv {
   ORDER_OUTBOX_RELAY_ENABLED?: string;
   ORDER_OUTBOX_RETENTION_ENABLED?: string;
   ORDER_OUTBOX_RETENTION_DAYS?: string;
+  STORE_NOTIFICATIONS_ENABLED?: string;
   WEB_PUSH_ENABLED?: string;
   MERCHANT_WEB_PUSH_ENABLED?: string;
   MERCADO_PAGO_RECONCILIATION_ENABLED?: string;
@@ -110,6 +121,13 @@ function configureMercadoPagoRuntime(env: OrderEventsEnv) {
     MERCADO_PAGO_CREDENTIAL_ENCRYPTION_KEY: env.MERCADO_PAGO_CREDENTIAL_ENCRYPTION_KEY,
     MERCADO_PAGO_TEST_APPLICATION_ID: env.MERCADO_PAGO_TEST_APPLICATION_ID,
     MERCADO_PAGO_TEST_ACCESS_TOKEN: env.MERCADO_PAGO_TEST_ACCESS_TOKEN,
+  });
+}
+
+/** Os serviços compartilhados com o site leem a chave do ambiente. */
+function configureStoreNotifications(env: OrderEventsEnv) {
+  Object.assign(process.env, {
+    STORE_NOTIFICATIONS_ENABLED: env.STORE_NOTIFICATIONS_ENABLED ?? 'false',
   });
 }
 
@@ -324,8 +342,39 @@ async function processFastStoreWebPush(
   }
 }
 
+const announcementTestSchema = z.object({
+  origin: z.url({ protocol: /^https$/ }),
+  subscription: webPushSubscriptionInputSchema,
+  title: z.string().min(1).max(120),
+  body: z.string().min(1).max(300),
+});
+
+/** Prévia do Super Admin: vai só ao aparelho que pediu, e nada dele fica guardado. */
+async function announcementTest(request: Request, env: OrderEventsEnv) {
+  const config = readWebPushSenderConfig(env, env.MERCHANT_WEB_PUSH_ENABLED === 'true');
+  if (!config) return Response.json({ sent: false }, { status: 503 });
+  const input = announcementTestSchema.safeParse(await request.json().catch(() => null));
+  if (!input.success) return Response.json({ sent: false }, { status: 400 });
+  const { origin, subscription, title, body } = input.data;
+  const { payload, topic } = buildMerchantTestNotification(origin, { title, body });
+  try {
+    await sendWebPushNotification(config, {
+      endpoint: subscription.endpoint,
+      ...subscription.keys,
+      payload,
+      topic,
+      ttlSeconds: 60,
+    });
+    return Response.json({ sent: true });
+  } catch (error) {
+    console.warn('[ANNOUNCEMENT_TEST_PUSH_FAILED]', { reason: webPushFailure(error).message });
+    return Response.json({ sent: false }, { status: 422 });
+  }
+}
+
 export default {
   async queue(batch: MessageBatch<OutboxQueueMessage>, env: OrderEventsEnv) {
+    configureStoreNotifications(env);
     const db = database(env);
     const startedAt = Date.now();
     try {
@@ -405,6 +454,10 @@ export default {
           }
         }
       });
+      // Pix para conferir e problema na entrega tocam agora, sem esperar o próximo minuto.
+      if (env.STORE_NOTIFICATIONS_ENABLED === 'true' && merchantWebPushConfig) {
+        await withDatabaseClient(db, () => runNotificationPushes(db, merchantWebPushConfig));
+      }
       console.info('[ORDER_OUTBOX_BATCH_COMPLETED]', {
         messages: batch.messages.length,
         aggregates: groups.length,
@@ -422,12 +475,16 @@ export default {
   },
 
   async scheduled(controller: ScheduledController, env: OrderEventsEnv) {
+    configureStoreNotifications(env);
     const relayEnabled = env.ORDER_OUTBOX_RELAY_ENABLED === 'true';
     const retentionEnabled =
       env.ORDER_OUTBOX_RETENTION_ENABLED === 'true' &&
       shouldRunOrderOutboxRetention(controller.scheduledTime);
     const webPushEnabled = env.WEB_PUSH_ENABLED === 'true';
     const merchantWebPushEnabled = env.MERCHANT_WEB_PUSH_ENABLED === 'true';
+    // Ligada, a central já manda ao celular o que os envios antigos mandariam: dois
+    // avisos do mesmo assunto e um que ignora as preferências da pessoa.
+    const notificationCenter = env.STORE_NOTIFICATIONS_ENABLED === 'true';
     // Com o Pix automático ligado a varredura é obrigatória: sem ela um Pix
     // vencido ou um aviso perdido deixaria o pedido parado para sempre.
     const mercadoPagoEnabled =
@@ -564,30 +621,36 @@ export default {
               ...projection,
               ...delivery,
             });
-            const paymentAlerts = await notifyStoresAboutPaymentAlerts(db, config);
-            if (paymentAlerts.notified > 0) {
-              console.info('[PAYMENT_ALERT_PUSH_COMPLETED]', paymentAlerts);
+            if (!notificationCenter) {
+              const paymentAlerts = await notifyStoresAboutPaymentAlerts(db, config);
+              if (paymentAlerts.notified > 0) {
+                console.info('[PAYMENT_ALERT_PUSH_COMPLETED]', paymentAlerts);
+              }
             }
           } catch (error) {
             console.error('[MERCHANT_WEB_PUSH_CYCLE_FAILED]', {
               error: error instanceof Error ? error.message.slice(0, 500) : 'unknown',
             });
           }
-          try {
-            const printing = await notifyStoresAboutStoppedPrinting(db, config);
-            if (printing.notified > 0) console.info('[PRINTING_STOPPED_PUSH_COMPLETED]', printing);
-          } catch (error) {
-            console.error('[PRINTING_STOPPED_PUSH_FAILED]', {
-              error: error instanceof Error ? error.message.slice(0, 500) : 'unknown',
-            });
-          }
-          try {
-            const slaDelivery = await processPendingOrderOperationalSlaDeliveries(db, config);
-            console.info('[OPERATIONAL_SLA_PUSH_CYCLE_COMPLETED]', slaDelivery);
-          } catch (error) {
-            console.error('[OPERATIONAL_SLA_PUSH_CYCLE_FAILED]', {
-              error: error instanceof Error ? error.message.slice(0, 500) : 'unknown',
-            });
+          if (!notificationCenter) {
+            try {
+              const printing = await notifyStoresAboutStoppedPrinting(db, config);
+              if (printing.notified > 0) {
+                console.info('[PRINTING_STOPPED_PUSH_COMPLETED]', printing);
+              }
+            } catch (error) {
+              console.error('[PRINTING_STOPPED_PUSH_FAILED]', {
+                error: error instanceof Error ? error.message.slice(0, 500) : 'unknown',
+              });
+            }
+            try {
+              const slaDelivery = await processPendingOrderOperationalSlaDeliveries(db, config);
+              console.info('[OPERATIONAL_SLA_PUSH_CYCLE_COMPLETED]', slaDelivery);
+            } catch (error) {
+              console.error('[OPERATIONAL_SLA_PUSH_CYCLE_FAILED]', {
+                error: error instanceof Error ? error.message.slice(0, 500) : 'unknown',
+              });
+            }
           }
         }
       }
@@ -604,6 +667,29 @@ export default {
             error: error instanceof Error ? error.message.slice(0, 500) : 'unknown',
           });
         }
+      }
+      // Por último: já enxerga o que os passos acima mudaram.
+      if (notificationCenter) {
+        try {
+          const signal = createNotificationsSignal({
+            appId: env.PUSHER_APP_ID,
+            key: env.PUSHER_KEY,
+            secret: env.PUSHER_SECRET,
+            cluster: env.PUSHER_CLUSTER,
+          });
+          const result = await withDatabaseClient(db, () =>
+            runStoreNotificationSweep(db, signal, new Date(controller.scheduledTime)),
+          );
+          if (result.changedStores > 0) console.info('[STORE_NOTIFICATION_SWEEP]', result);
+        } catch (error) {
+          console.error('[STORE_NOTIFICATION_SWEEP_FAILED]', {
+            error: error instanceof Error ? error.message.slice(0, 500) : 'unknown',
+          });
+        }
+      }
+      if (notificationCenter && merchantWebPushEnabled) {
+        const config = readWebPushSenderConfig(env, true);
+        if (config) await withDatabaseClient(db, () => runNotificationPushes(db, config));
       }
       // Fora do caminho do chat. Preserva as contagens sem guardar conversas antigas.
       if (new Date(controller.scheduledTime).getUTCMinutes() === 47) {
@@ -661,6 +747,7 @@ export default {
       );
       return Response.json({ accepted: true }, { status: 202 });
     }
+    if (pathname === '/internal/announcement-push/test') return announcementTest(request, env);
     if (pathname !== '/internal/merchant-push/test') {
       return new Response('Not found', { status: 404 });
     }

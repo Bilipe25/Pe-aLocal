@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { ASSISTANT_ACTION_RULES } from '@/domain/ai/assistant-actions';
 import type { WeekdayForecast } from '@/domain/ai/forecast';
 import type { AdvancedReportsDTO, ReportMetricComparison } from '@/types/reports';
@@ -43,7 +44,7 @@ export interface StoreFactsInput {
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const decimal = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 
-function brl(cents: number) {
+export function brl(cents: number) {
   return money.format(cents / 100).replace(/ /g, ' ');
 }
 
@@ -71,9 +72,10 @@ function summaryLine(label: string, report: StoreFactsReport) {
   const comparisons = summary.comparisons;
   return (
     `${label} (comparado a ${report.period.comparisonLabel.toLowerCase()}): ` +
-    `${summary.operationalOrders} pedidos${change(comparisons.operationalOrders)}; ` +
-    `vendas concluídas ${brl(summary.completedValueCents)}${change(comparisons.completedValue)}; ` +
-    `ticket médio ${brl(summary.averageTicketCents)}${change(comparisons.averageTicket)}; ` +
+    `${summary.orderCount} pedidos${change(comparisons.orderCount)}; ` +
+    `vendas ${brl(summary.salesCents)}${change(comparisons.sales)}; ` +
+    `falta receber ${brl(summary.pendingCents)}; ` +
+    `média por pedido ${brl(summary.averageTicketCents)}${change(comparisons.averageTicket)}; ` +
     `cancelados ${summary.cancelledOrders} (${decimal.format(summary.cancelledRatePercent)}%)`
   );
 }
@@ -89,7 +91,7 @@ function topProducts(report: StoreFactsReport, limit: number) {
 export function formatStoreFacts(input: StoreFactsInput): string {
   const lines: string[] = [
     `Loja: ${input.storeName}. Hoje é ${weekdayLabel(input.localDate)}.`,
-    'Vendas concluídas = pedidos concluídos e pagos. Valores em reais.',
+    'Vendas = pedidos feitos no período, pagos ou não, sem cancelados nem devolvidos. O dia da loja inclui a madrugada seguinte. Valores em reais.',
     summaryLine('HOJE até agora', input.today),
     summaryLine('ÚLTIMOS 7 DIAS', input.last7),
     summaryLine('ÚLTIMOS 30 DIAS', input.last30),
@@ -97,7 +99,7 @@ export function formatStoreFacts(input: StoreFactsInput): string {
 
   const forecastLine = (label: string, forecast: WeekdayForecast | null | undefined) =>
     forecast
-      ? `${label} (${forecast.weekdayLabel}, média das últimas ${forecast.samples} semanas): cerca de ${decimal.format(forecast.averageOrders)} pedidos e ${brl(forecast.averageValueCents)} em vendas concluídas`
+      ? `${label} (${forecast.weekdayLabel}, média das últimas ${forecast.samples} semanas): cerca de ${decimal.format(forecast.averageOrders)} pedidos e ${brl(forecast.averageValueCents)} em vendas`
       : null;
   const forecasts = [
     forecastLine('Previsão para hoje', input.forecast?.today),
@@ -106,7 +108,7 @@ export function formatStoreFacts(input: StoreFactsInput): string {
   if (forecasts.length) lines.push(forecasts.join('. '));
 
   const days = input.last7.series
-    .map((day) => `${day.fullLabel}: ${day.orderCount} pedidos, ${brl(day.completedValueCents)}`)
+    .map((day) => `${day.fullLabel}: ${day.orderCount} pedidos, ${brl(day.salesCents)}`)
     .join('; ');
   if (days) lines.push(`Dia a dia (7 dias): ${days}`);
 
@@ -175,12 +177,13 @@ export function formatStoreFacts(input: StoreFactsInput): string {
 
 /** Sem pedidos em 7 dias não há o que resumir: responde sem chamar a IA. */
 export function hasActivityToSummarize(input: Pick<StoreFactsInput, 'last7'>) {
-  return input.last7.summary.operationalOrders > 0;
+  return input.last7.summary.orderCount > 0;
 }
 
 const SHARED_RULES = [
   'Responda em português do Brasil, em tom simples e direto, como um gerente experiente.',
   'Use SOMENTE os dados da ficha (e das ferramentas, quando houver). Não invente números e não faça contas além de comparar o que já está nos dados.',
+  'Não explique o motivo de altas e quedas: os dados mostram o que mudou, não a causa. Se perguntarem o porquê, diga que os números não mostram o motivo.',
   'Previsão: use só as linhas "Previsão" e diga que é uma estimativa pela média das semanas anteriores. Sem essa linha, diga que ainda não há histórico suficiente.',
   'Se a ficha não tiver a informação, diga isso em uma frase e indique a tela do painel onde olhar, assim: "na tela Relatórios" (telas: Pedidos, Relatórios, Catálogo, Clientes, Ofertas).',
   'Use **negrito** só nos números e nomes que mais importam (no máximo 3 por resposta). Para listas, use linhas começando com "- ". Não use títulos nem tabelas.',
@@ -194,25 +197,22 @@ export interface StoreInsightPrompt {
   temperature: number;
 }
 
-/** Rótulos fixos das três linhas do resumo do dia. */
-export const DAILY_SUMMARY_LABELS = ['Movimento', 'Destaque', 'Para hoje'] as const;
-
+/** A linha "Movimento", com os números, é escrita pelo sistema (`daily-summary.ts`). */
 export function buildDailySummaryPrompt(facts: string): StoreInsightPrompt {
   return {
-    system: `Você é o assistente do painel do PedidoLocal e ajuda o dono de um delivery.\n${SHARED_RULES}`,
+    system: `Você é o assistente do painel do ${MERCHANT_BRAND_NAME} e ajuda o dono de um delivery.\n${SHARED_RULES}`,
     messages: [
       {
         role: 'user',
         content:
           `FICHA DA LOJA\n${facts}\n\n` +
-          'Escreva o resumo do dia em exatamente 3 linhas, sem cumprimentos, neste formato:\n' +
-          '- **Movimento:** como está hoje comparado ao período anterior.\n' +
+          'Escreva o resumo do dia em exatamente 2 linhas, sem cumprimentos, neste formato:\n' +
           '- **Destaque:** o produto ou horário que se destacou (ou um ponto de atenção).\n' +
           '- **Para hoje:** uma sugestão prática e curta.\n' +
-          'Cada linha com uma frase de até 20 palavras.',
+          'Cada linha com uma frase de até 20 palavras. Não escreva quantidades, valores nem porcentagens: o painel já mostra os números ao lado.',
       },
     ],
-    maxTokens: 220,
+    maxTokens: 160,
     temperature: 0.3,
   };
 }
@@ -252,7 +252,7 @@ export function buildAskPrompt(
   }));
   return {
     system:
-      `Você é o assistente do painel do PedidoLocal e responde perguntas do dono sobre a loja dele.\n` +
+      `Você é o assistente do painel do ${MERCHANT_BRAND_NAME} e responde perguntas do dono sobre a loja dele.\n` +
       `${SHARED_RULES}\nResponda em no máximo 6 linhas. Quando fizer sentido, termine com uma sugestão prática.\n` +
       (options.actions ? `${ASSISTANT_ACTION_RULES}\n` : '') +
       (options.toolRules ? `${options.toolRules}\n` : '') +

@@ -1,6 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
+import { MoreMenu } from '@/components/dashboard/more-menu';
 import { OverviewSkeleton } from '@/components/dashboard/overview-skeleton';
 import { cn } from '@/lib/utils';
 
@@ -21,7 +22,7 @@ interface RouteSkeleton {
 }
 
 const EXACT_ROUTES: Record<string, RouteSkeleton> = {
-  '/dashboard/orders': { title: 'Central de Pedidos', variant: 'board' },
+  '/dashboard/orders': { title: 'Pedidos', variant: 'board' },
   '/dashboard/pos': { title: null, variant: 'pos' },
   '/dashboard/kds': { title: null, variant: 'kds' },
   '/dashboard/dining-room': { title: 'Salão', variant: 'cards' },
@@ -217,11 +218,10 @@ function BoardSkeleton() {
   return (
     <div>
       <h1 className="font-display text-text-primary text-[1.875rem] leading-9 font-semibold tracking-[-0.01em] xl:text-4xl xl:leading-11">
-        <span className="xl:hidden">Pedidos</span>
-        <span className="hidden xl:inline">Central de Pedidos</span>
+        Pedidos
       </h1>
       <Bone className="mt-2 h-4 w-44" />
-      <div className="mt-4 flex gap-2 xl:hidden">
+      <div className="mt-4 flex gap-2 md:hidden">
         <Bone className="h-12 flex-1 rounded-xl" />
       </div>
       <div className="mt-4 hidden gap-2 xl:flex">
@@ -235,7 +235,7 @@ function BoardSkeleton() {
             key={index}
             className={cn(
               'bg-surface-tertiary/60 min-w-0 flex-1 rounded-[0.875rem] p-2.5',
-              index > 0 && 'hidden xl:block',
+              index > 0 && (index > 2 ? 'hidden xl:block' : 'hidden md:block'),
             )}
           >
             <Bone className="bg-surface h-10" />
@@ -296,16 +296,19 @@ export function CatalogProductsSkeleton() {
 
 function PosSkeleton() {
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
-      <div className="space-y-4">
-        <Bone className="h-11 w-full rounded-xl" />
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-4">
+    <div className="bg-papel min-h-[calc(100dvh-3.5rem)] md:grid md:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_25rem]">
+      <div className="space-y-3 p-4 xl:px-6">
+        <Bone className="h-12 w-full rounded-xl" />
+        <Bone className="h-11 w-3/4 rounded-full" />
+        <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3 2xl:grid-cols-4">
           {Array.from({ length: 9 }, (_, index) => (
-            <Bone key={index} className="h-28 rounded-[0.875rem]" />
+            <Bone key={index} className="h-24 rounded-xl" />
           ))}
         </div>
       </div>
-      <Bone className="hidden h-[32rem] rounded-[0.875rem] xl:block" />
+      <div className="bg-surface border-border hidden border-l p-4 md:block">
+        <Bone className="h-12 w-full rounded-xl" />
+      </div>
     </div>
   );
 }
@@ -348,6 +351,8 @@ const BODIES: Partial<Record<SkeletonVariant, () => React.ReactNode>> = {
 export function DashboardRouteSkeleton() {
   const pathname = usePathname() ?? '/dashboard';
   const route = resolveRouteSkeleton(pathname);
+  // O painel já sabe os itens: a página aparece pronta, sem esperar.
+  if (pathname === '/dashboard/more') return <MoreMenu />;
   if (route === 'overview') return <OverviewSkeleton />;
 
   const label = route.title ? `Carregando ${route.title}` : 'Carregando a página';

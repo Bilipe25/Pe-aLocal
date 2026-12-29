@@ -396,6 +396,7 @@ describe('vitrine: Loja, conta e fidelidade', () => {
   it('mostra a promessa da fidelidade com "Em breve" quando não dá para entrar', async () => {
     mocks.verificationReady.mockReturnValue(false);
     await openLoyalty({ cycle: null }, false);
+    expect(screen.queryByText(/Só ganham ponto pedidos a partir de/)).toBeNull();
     expect(screen.getByText('Em breve')).toBeVisible();
     expect(screen.getByText(/A cada 8 pedidos/)).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Entrar' })).toBeNull();
@@ -411,7 +412,67 @@ describe('vitrine: Loja, conta e fidelidade', () => {
 
   it('continua oferecendo a entrada quando ela funciona', async () => {
     await openLoyalty({ cycle: null }, false);
+    expect(screen.queryByText(/Só ganham ponto pedidos a partir de/)).toBeNull();
     expect(screen.getByRole('link', { name: 'Entrar' })).toBeVisible();
+  });
+
+  it('avisa quais pedidos valem ponto, pela regra da cartela do cliente', async () => {
+    // A loja já mudou para R$ 50,00; quem tem cartela aberta segue com R$ 20,00.
+    await openLoyalty({
+      program: { ...program, minimumEarningValue: 5_000 },
+      cycle: { ...program, progress: 5, minimumEarningValue: 2_000 },
+    });
+    expect(
+      screen.getByText(/Só ganham ponto pedidos a partir de R\$\s20,00 em itens\./),
+    ).toBeVisible();
+  });
+
+  it('avisa o valor mínimo também para quem ainda não entrou', async () => {
+    await openLoyalty({ program: { ...program, minimumEarningValue: 5_000 }, cycle: null }, false);
+    expect(
+      screen.getByText(/Só ganham ponto pedidos a partir de R\$\s50,00 em itens\./),
+    ).toBeVisible();
+  });
+
+  it('explica o prêmio em espera depois de um reembolso, e só nesse caso', async () => {
+    const { unmount } = await openLoyalty({});
+    expect(screen.queryByText(/ficou em espera/)).toBeNull();
+    unmount();
+    await openLoyalty({ cycle: { ...program, progress: 7 }, rewardOnHold: true });
+    expect(screen.getByText(/ficou em espera/)).toHaveTextContent(
+      'Um pedido foi reembolsado, então seu prêmio ficou em espera. Faça mais 1 pedido para ganhar de novo.',
+    );
+  });
+
+  it('pausada, mostra a cartela guardada e não promete ponto', async () => {
+    const { container } = await openLoyalty({
+      programActive: false,
+      paused: true,
+      cycle: { ...program, progress: 2 },
+    });
+    expect(screen.getByText('A loja pausou a fidelidade')).toBeVisible();
+    expect(screen.getByText(/Seus 2 pedidos estão guardados\./)).toBeVisible();
+    expect(screen.getByText(/Quando a loja voltar, faltam 6 pedidos/)).toBeVisible();
+    expect(container.querySelectorAll('[data-earned]')).toHaveLength(2);
+    expect(screen.queryByText('Como funciona')).toBeNull();
+  });
+
+  it('explica o prêmio cujo produto saiu do cardápio', async () => {
+    await openLoyalty({ rewards: [{ ...reward, replacedProductName: 'Batata Frita' }] });
+    expect(screen.getByText(/15,00 de desconto/)).toBeVisible();
+    expect(screen.getByText('No lugar de Batata Frita, que saiu do cardápio.')).toBeVisible();
+  });
+
+  it('avisa que pedido na mesa não conta só em loja com QR na mesa', async () => {
+    const { unmount } = await openLoyalty({});
+    expect(screen.queryByText(/Pedidos na mesa/)).toBeNull();
+    unmount();
+    const { unmount: close } = await openLoyalty({ tableOrdersEnabled: true });
+    expect(screen.getByText(/Pedidos na mesa ainda não contam\./)).toBeVisible();
+    close();
+    await openLoyalty({ tableOrdersEnabled: true, tableOrdersCount: true });
+    expect(screen.queryByText(/ainda não contam/)).toBeNull();
+    expect(screen.getByText(/Na mesa, cada visita vale um pedido\./)).toBeVisible();
   });
 
   it('marca só os pedidos já feitos no cartão de fidelidade', async () => {

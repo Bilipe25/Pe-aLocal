@@ -24,7 +24,7 @@ const data = {
   readiness: { issues: [], blockers: [], isReady: true },
   availability: { state: 'CLOSED_BY_SCHEDULE' as const, reason: 'Fora do expediente.' },
   schedulingEnabled: false,
-  capabilities: { changeStatus: true, viewDiningTables: true },
+  capabilities: { changeStatus: true, editHours: true, viewDiningTables: true },
   summary: { deliveryZoneCount: 2 },
   operations: { activeTables: 3 },
 };
@@ -101,12 +101,16 @@ it.each([
       expect(el.querySelector('span[aria-hidden]')).toHaveClass('bg-text-secondary');
     expect(screen.getByText('3 mesas ativas')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Gerenciar funcionamento' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Pausar' }));
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(screen.getByRole('radio', { name: /Seguir o horário da loja/ })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Nada para mudar' })).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'Mudar horários' })).toBeVisible();
+    fireEvent.click(screen.getByRole('radio', { name: /Pausar pedidos/ }));
     expect(screen.getByRole('dialog')).toHaveTextContent('A pausa não termina sozinha');
-    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Manter loja fechada' }));
-    expect(screen.getByRole('dialog')).toHaveTextContent('não abrirá no próximo horário');
+    expect(screen.getByRole('button', { name: 'Pausar pedidos' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('radio', { name: /Manter fechada/ }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('não abre no próximo horário');
+    expect(screen.getByRole('button', { name: 'Manter a loja fechada' })).toBeEnabled();
   },
 );
 

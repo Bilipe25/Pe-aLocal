@@ -1,4 +1,5 @@
 'use client';
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { useSelection } from './plan-selection';
 import { MessageCircle } from 'lucide-react';
 import Link from 'next/link';
@@ -128,7 +129,7 @@ export function SiteFooter() {
       </Container>
       <div className="border-t border-white/10">
         <Container className="text-papel/60 py-6 text-sm">
-          © {new Date().getFullYear()} PedidoLocal. O balcão digital do bairro.
+          © {new Date().getFullYear()} {MERCHANT_BRAND_NAME}. O balcão digital do bairro.
         </Container>
       </div>
     </footer>
@@ -147,7 +148,9 @@ export function WhatsAppFloatingButton({ hideOnMobile = false }: { hideOnMobile?
       style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
     >
       <MessageCircle className="h-7 w-7" aria-hidden="true" />
-      <span className="sr-only">Falar com o PedidoLocal no WhatsApp (abre em nova aba)</span>
+      <span className="sr-only">
+        Falar com o {MERCHANT_BRAND_NAME} no WhatsApp (abre em nova aba)
+      </span>
     </a>
   );
 }

@@ -3,6 +3,7 @@
 import { MessageCircle } from 'lucide-react';
 import { useId, useState } from 'react';
 
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -51,7 +52,7 @@ export function buildLeadMessage(
 ) {
   const plan = findMarketingPlan(values.plan, offer.prices);
   const lines = [
-    `Olá! Quero minha loja no PedidoLocal e começar com ${trialLabel(offer)}.`,
+    `Olá! Quero minha loja no ${MERCHANT_BRAND_NAME} e começar com ${trialLabel(offer)}.`,
     '',
     `Nome: ${values.name.trim()}`,
     `Estabelecimento: ${values.storeName.trim()}`,

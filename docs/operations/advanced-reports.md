@@ -14,30 +14,40 @@ Na versão atual, somente `OWNER` recebe `VIEW_REPORTS`. A página e cada Server
 
 ## Definições comerciais
 
-As métricas avançadas não reutilizam silenciosamente as regras mais amplas dos cards simples do dashboard.
+A conta de vendas é uma só para Visão geral, Histórico, Relatórios e IA: `src/server/repositories/store-sales.repository.ts`, explicada em `src/domain/reports/store-sales.ts`.
 
-- **Pedidos:** pedidos cujo `operationalStartedAt` pertence ao período. Pedidos que nunca entraram em operação, inclusive `AWAITING_PAYMENT`, não entram.
-- **Valor em pedidos concluídos:** soma inteira de `Order.total`, em centavos, somente quando o estado atual é `DELIVERED` e `paymentStatus` é `PAID`.
-- **Ticket médio:** valor concluído dividido pela quantidade de pedidos `DELIVERED` e `PAID`.
-- **Cancelamentos:** pedidos operacionais do período cujo estado atual é `CANCELLED`.
-- **Produtos:** soma de `OrderItem.quantity` somente em pedidos `DELIVERED` e `PAID`, agrupada por `productId`. O nome é o snapshot mais recente, priorizando o período atual. Valor por produto não é exibido porque descontos e entrega não têm rateio comercial definido.
-- **Tempo para aceitar:** média de `acceptedAt - operationalStartedAt`; registros sem ambos os timestamps ou com duração negativa não entram.
-- **Tempo de preparo:** média de `readyAt - preparingAt`; registros sem ambos os timestamps ou com duração negativa não entram.
-- **Pedidos em Atenção:** quantidade distinta de pedidos com registro real em `OrderOperationalSlaAlert`. **Crítico** também conta pedidos distintos. Se SLA estiver desligado, o bloco não é retornado.
+- **Vendas:** soma de `Order.total`, em centavos, dos pedidos feitos (`createdAt`) no período, pagos ou não. Cancelados, devolvidos e Pix online não pago ficam fora. Inclui a taxa de entrega, já com descontos, sem a taxa de serviço da mesa.
+- **Falta receber:** parte das vendas ainda não paga.
+- **Média:** vendas divididas pelos pedidos.
+- **Cancelados:** pedidos do período cujo estado atual é `CANCELLED`.
+- **Mais vendidos:** soma de `OrderItem.quantity` nos mesmos pedidos das vendas, agrupada por `productId`. O nome é o mais recente, priorizando o período atual. A tela mostra 5 e abre 10; a IA e os avisos seguem com 5. O valor é a soma de `OrderItem.itemTotal`: já tem os adicionais e ainda não tem descontos.
+- **Pararam de vender:** 5 unidades ou mais no período anterior, nenhuma no atual e produto ainda no Catálogo. Só em períodos de 7 dias ou mais. Mostra se está à venda, esgotado ou pausado.
+- **Adicionais pagos:** opções com preço, somadas pelo nome, vezes a quantidade do item. Tamanho e grupos de sabor (média ou maior preço) ficam fora.
+- **De onde vem a venda:** Entrega, Retirada, Balcão (`PICKUP` com origem `POS`) e Mesa (`DINE_IN`, com o que o garçom lança). Cada pedido entra em um canal só e a soma é o total de Vendas; a porcentagem é sobre o valor. A IA recebe Retirada e balcão juntos.
+- **Combos:** itens e adicionais do combo menos o desconto dele. Os itens também contam em Mais vendidos.
+- **Tempo para aceitar:** média entre o início da operação e `acceptedAt`, sem agendados e sem pedidos do PDV.
+- **Tempo de preparo:** média de `readyAt - preparingAt`.
+- **Pedidos atrasados:** quantidade distinta de pedidos com registro em `OrderOperationalSlaAlert`. Some se o SLA estiver desligado.
 
 ## Períodos e comparação
 
-Os limites são calculados na timezone da loja e convertidos para instantes UTC antes da consulta.
+O dia é o de funcionamento da loja, como no Fechamento: a madrugada conta para a noite anterior. A regra está em `src/domain/reports/report-period.ts`.
 
-- **Hoje:** da meia-noite local até agora; compara o mesmo tempo decorrido de ontem.
-- **7 dias e 30 dias:** começam na meia-noite local do primeiro dia e terminam agora; comparam um intervalo imediatamente anterior de duração idêntica.
-- **Personalizado:** inclui dias locais completos, aceita no máximo 365 dias e compara os mesmos números de dias imediatamente anteriores.
+- **Hoje:** do começo do dia da loja até agora.
+- **Ontem:** o dia anterior inteiro.
+- **7 dias (padrão):** hoje e os seis dias anteriores.
+- **Este mês:** do dia 1 até agora.
+- **Escolher datas:** dias completos, no máximo 365.
 
-A série usa hora para um dia, dia até 14 dias e semana acima de 14 dias. Comparações contra zero são descritas como **Sem base anterior**, nunca como crescimento infinito.
+O período anterior volta semanas inteiras, para comparar cada dia com o mesmo dia da semana, e para na mesma hora quando inclui hoje. A tela mostra os dois valores. Se a loja ainda não vendia no período anterior, não há comparação.
+
+O período escolhido fica no endereço (`?periodo=hoje|ontem|7-dias|mes` ou `?de=…&ate=…`). Um endereço inválido abre em 7 dias.
+
+A série mostra vendas por hora para um dia, por dia até 14 dias e por semana acima disso.
 
 ## Motor determinístico
 
-O motor está em `src/domain/reports/advanced-report-insights.ts`. Não usa modelo de linguagem, causalidade, previsão ou dados pessoais. Cada insight carrega categoria, prioridade, tom, métrica de evidência, valores comparados e tamanho da amostra. No máximo três são exibidos.
+O motor está em `src/domain/reports/advanced-report-insights.ts`. Não usa modelo de linguagem, causalidade, previsão ou dados pessoais. Cada insight carrega categoria, prioridade, tom, métrica de evidência, valores comparados e tamanho da amostra. No máximo três são gerados. A tela mostra em **O que fazer** só os que têm uma ação, e apenas quando os dois períodos têm a amostra mínima.
 
 Limites centralizados atuais:
 
@@ -58,7 +68,7 @@ Limites centralizados atuais:
 
 A ordem é estável: gargalo operacional, mudança comercial, movimento de produto, composição por modalidade e pico horário. Empates usam identificadores estáveis.
 
-Movimentos percentuais de produto exigem base anterior válida. Um produto sem base anterior só aparece como **Novo no período** ao alcançar a quantidade mínima. O ranking e as tendências não incluem receita por item.
+Movimentos percentuais de produto exigem base anterior válida. Um produto sem base anterior só aparece ao alcançar a quantidade mínima. As tendências comparam só quantidade.
 
 ## Privacidade e dados adiados
 
@@ -92,6 +102,6 @@ O orçamento padrão é p95 de 750 ms por agregação em uma janela de até 365 
 
 ## Estados e observabilidade
 
-A interface oferece carregamento, vazio, amostra insuficiente, erro inicial e falha de atualização sem apagar os dados anteriores. O período e a metodologia permanecem visíveis. Tendências são sempre identificadas como histórico, não previsão.
+A interface oferece carregamento, vazio, amostra insuficiente, erro inicial e falha de atualização sem apagar os dados anteriores. O período e a explicação **Como calculamos** permanecem visíveis.
 
 Falhas preservam os códigos sanitizados da Server Action. Logs do servidor devem manter somente IDs internos de tenant/loja e contexto técnico; não registrar o DTO completo nem dados de pedido.

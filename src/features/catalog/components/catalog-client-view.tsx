@@ -86,6 +86,7 @@ interface Product {
 }
 
 interface CatalogClientViewProps {
+  storeId: string;
   categories: Category[];
   products: Product[];
   readinessIssues: ReadinessIssue[];
@@ -212,6 +213,7 @@ function writeSavedListView(view: Omit<SavedListView, 'savedAt'>) {
 }
 
 export function CatalogClientView({
+  storeId,
   categories,
   products,
   readinessIssues,
@@ -280,6 +282,7 @@ export function CatalogClientView({
   }
 
   const tools = useCatalogTools({
+    storeId,
     categories,
     products,
     canManageCatalog,
@@ -786,7 +789,7 @@ export function CatalogClientView({
       {/* Barra de baixo (celular): busca e "+ Produto" onde o polegar alcança. */}
       <div
         data-catalog-bottom-bar
-        className="border-border bg-surface-secondary/95 fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 flex gap-2.5 border-t px-4 py-2.5 backdrop-blur-md xl:hidden"
+        className="border-border bg-surface-secondary/95 fixed right-0 bottom-[var(--dashboard-bottom-nav-offset)] left-[var(--dashboard-rail-width,0px)] z-20 flex gap-2.5 border-t px-4 py-2.5 backdrop-blur-md xl:hidden"
       >
         <label className="border-border bg-surface text-text-muted focus-within:border-brand-500! flex h-12 min-w-0 flex-1 items-center gap-2.5 rounded-full border pr-2 pl-4">
           <Search className="size-[1.125rem] shrink-0" aria-hidden="true" />

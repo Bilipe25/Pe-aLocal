@@ -6,11 +6,18 @@ import { Permission } from '@/server/permissions';
 
 const mocks = vi.hoisted(() => ({
   requireActiveStoreContext: vi.fn(),
+  getStoreSchedule: vi.fn(),
 }));
 
 vi.mock('@/server/services/store-context.service', () => ({
   requireActiveStoreContext: mocks.requireActiveStoreContext,
 }));
+
+vi.mock('@/server/services/store-sales.service', () => ({
+  getStoreSchedule: mocks.getStoreSchedule,
+}));
+
+const schedule = { timeZone: 'America/Fortaleza', openingHours: [], scheduleExceptions: [] };
 
 function activeContext(advancedReportsEnabled: boolean) {
   return {
@@ -31,11 +38,17 @@ describe('gate server-side dos relatórios avançados', () => {
 
   it('exige a permissão canônica e reutiliza o entitlement existente', async () => {
     mocks.requireActiveStoreContext.mockResolvedValue(activeContext(true));
+    mocks.getStoreSchedule.mockResolvedValue(schedule);
 
     const result = await requireAdvancedReportsContext();
 
     expect(mocks.requireActiveStoreContext).toHaveBeenCalledWith(Permission.VIEW_REPORTS);
+    expect(mocks.getStoreSchedule).toHaveBeenCalledWith({
+      tenantId: 'tenant-a',
+      storeId: 'store-a',
+    });
     expect(result.reportsContext).toEqual({
+      schedule,
       tenantId: 'tenant-a',
       storeId: 'store-a',
       timeZone: 'America/Fortaleza',

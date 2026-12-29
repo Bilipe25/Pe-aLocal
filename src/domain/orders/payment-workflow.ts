@@ -62,7 +62,7 @@ function operationMatchesMethod(
       );
     case 'CONFIRM_ON_COMPLETION':
       return (
-        (context.method === 'CASH' || context.method === 'CARD_ON_DELIVERY') &&
+        context.method !== 'PIX' &&
         (context.orderStatus === 'READY' || context.orderStatus === 'OUT_FOR_DELIVERY')
       );
     case 'CANCEL':

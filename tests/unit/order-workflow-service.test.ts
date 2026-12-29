@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => {
     orderOutboxEvent: {
       create: vi.fn(),
     },
+    storeSettings: { findUnique: vi.fn() },
   };
 
   return {
@@ -257,6 +258,81 @@ describe('OrderWorkflowService', () => {
     expect(mocks.tx.storeOfferUsage.updateMany).toHaveBeenCalledWith({
       where: { orderId: 'order-a', status: 'RESERVED' },
       data: { status: 'CONSUMED', consumedAt: expect.any(Date), expiresAt: null },
+    });
+  });
+
+  describe('concluir com outra forma de pagamento', () => {
+    beforeEach(() => {
+      mocks.tx.storeSettings.findUnique.mockResolvedValue({
+        acceptsPix: true,
+        acceptsCash: true,
+        acceptsCardInPerson: true,
+        acceptsCardOnDelivery: true,
+        pixKeyType: 'EMAIL',
+        pixKey: 'loja@exemplo.com',
+      });
+    });
+    const cash = { status: 'READY', paymentMethod: 'CASH', version: 3 } as const;
+
+    it('combinado em dinheiro e pago no cartão: grava cartão nos dois lugares', async () => {
+      mocks.tx.order.findFirst.mockResolvedValue(orderSnapshot(cash));
+      const result = await completeOrder(context, {
+        orderId: 'order-a',
+        expectedVersion: 3,
+        method: 'CARD_IN_PERSON',
+      });
+      expect(result).toMatchObject({ status: 'DELIVERED', paymentStatus: 'PAID', version: 4 });
+      expect(mocks.tx.order.updateMany.mock.calls[0]![0].data).toMatchObject({
+        paymentMethod: 'CARD_IN_PERSON',
+        changeFor: null,
+        paymentStatus: 'PAID',
+      });
+      expect(mocks.tx.payment.updateMany.mock.calls[0]![0]).toMatchObject({
+        where: { method: 'CASH' },
+        data: { method: 'CARD_IN_PERSON', confirmedBy: 'user-a' },
+      });
+      expect(mocks.tx.paymentStatusHistory.create.mock.calls[0]![0].data.note).toBe(
+        'Combinado: Dinheiro. Recebido: Cartão.',
+      );
+    });
+
+    it('pago no Pix: confirma o Pix e conclui na mesma transação', async () => {
+      mocks.tx.order.findFirst
+        .mockResolvedValueOnce(orderSnapshot(cash))
+        .mockResolvedValueOnce(orderSnapshot(cash))
+        .mockResolvedValueOnce(
+          orderSnapshot({
+            status: 'READY',
+            paymentMethod: 'PIX',
+            paymentStatus: 'PAID',
+            version: 4,
+          }),
+        );
+      const result = await completeOrder(context, {
+        orderId: 'order-a',
+        expectedVersion: 3,
+        method: 'PIX',
+      });
+      expect(mocks.transaction).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({
+        status: 'DELIVERED',
+        paymentStatus: 'PAID',
+        version: 5,
+        paymentUpdated: true,
+      });
+      expect(mocks.tx.payment.updateMany).toHaveBeenCalledOnce();
+      expect(result.outboxEventIds).toHaveLength(2);
+    });
+
+    it('sem permissão de receber, não troca nem conclui', async () => {
+      mocks.tx.order.findFirst.mockResolvedValue(orderSnapshot(cash));
+      await expect(
+        completeOrder(
+          { ...context, canConfirmPayment: false },
+          { orderId: 'order-a', expectedVersion: 3, method: 'CARD_IN_PERSON' },
+        ),
+      ).rejects.toThrow('permissão');
+      expect(mocks.tx.order.updateMany).not.toHaveBeenCalled();
     });
   });
 

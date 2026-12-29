@@ -28,6 +28,7 @@ export interface PosPrintableOrder {
   }>;
   subtotal: number;
   promotionsDiscount: number;
+  loyaltyDiscount: number;
   manualDiscount: number;
   deliveryFee: number;
   total: number;
@@ -117,6 +118,12 @@ function Receipt({ order }: { order: PosPrintableOrder }) {
         <PrintRow
           label="Promoções e cupom"
           value={`-${formatCurrency(order.promotionsDiscount)}`}
+        />
+      ) : null}
+      {order.loyaltyDiscount > 0 ? (
+        <PrintRow
+          label="Prêmio da fidelidade"
+          value={`-${formatCurrency(order.loyaltyDiscount)}`}
         />
       ) : null}
       {order.manualDiscount > 0 ? (

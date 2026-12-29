@@ -341,7 +341,7 @@ export function StoreEntitlementsForm({
           [
             ['advancedTypographyEnabled', 'Tipografia avançada'],
             ['customDomainEnabled', 'Domínio personalizado'],
-            ['platformBrandingRemovalEnabled', 'Remoção da marca PedidoLocal'],
+            ['platformBrandingRemovalEnabled', 'Remoção da nossa marca'],
             ['scheduledBannersEnabled', 'Banners agendados'],
           ] as const
         ).map(([key, label]) => (

@@ -105,6 +105,9 @@ describe('filtros serializáveis do board', () => {
         pageSize: 11,
       }).success,
     ).toBe(false);
+    const history = { localDate: '2026-07-31', lane: 'FINISHED' };
+    expect(orderBoardLaneInputSchema.safeParse({ ...history, pageSize: 30 }).success).toBe(true);
+    expect(orderBoardLaneInputSchema.safeParse({ ...history, pageSize: 31 }).success).toBe(false);
   });
 });
 

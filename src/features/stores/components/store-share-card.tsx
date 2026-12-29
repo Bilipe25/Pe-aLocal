@@ -56,7 +56,7 @@ export function StoreShareCard({
         <Button
           type="button"
           variant="outline"
-          className={variant === 'overview' ? 'overview-button flex-1 px-2' : undefined}
+          className={variant === 'overview' ? 'overview-button' : undefined}
         >
           {variant === 'settings' ? (
             <>
@@ -183,39 +183,37 @@ export function StoreShareCard({
   if (variant === 'overview') {
     return (
       <section className={cn('overview-card p-4', className)} aria-labelledby="store-share-title">
-        <h2 id="store-share-title" className="overview-section-title">
-          Divulgue seu cardápio
-        </h2>
-        <p className="text-text-secondary mt-0.5 mb-3 text-[13px] leading-[18px]">
-          Mande no WhatsApp, coloque no Instagram ou imprima o QR Code.
-        </p>
-        <div className="border-border bg-surface-tertiary flex min-h-12 items-center gap-2 rounded-lg border py-px pr-1 pl-3.5">
-          <input
-            aria-label="Link do cardápio"
-            readOnly
-            value={displayUrl}
-            title={storeUrl}
-            className="min-h-11 min-w-0 flex-1 truncate bg-transparent text-[15px]"
-            onFocus={(event) => event.currentTarget.select()}
-          />
+        <div className="min-w-0">
+          <h2 id="store-share-title" className="overview-section-title">
+            Divulgue seu cardápio
+          </h2>
+          <p className="text-text-secondary mt-0.5 text-[13px] leading-[18px] break-all select-all">
+            {displayUrl}
+          </p>
+        </div>
+        <div className="overview-share-actions">
           <Button
             type="button"
             variant="outline"
-            className="overview-button overview-copy-button"
+            className="overview-button"
             onClick={() => void handleCopy()}
           >
             {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-            {copied ? 'Copiado' : 'Copiar'}
+            {copied ? (
+              'Copiado'
+            ) : (
+              <span>
+                Copiar<span className="hidden md:inline"> link</span>
+              </span>
+            )}
           </Button>
-        </div>
-        <div className="overview-share-actions mt-2.5 flex flex-wrap gap-2">
-          <Button asChild variant="outline" className="overview-button flex-[1.4] px-2">
+          <Button asChild variant="outline" className="overview-button">
             <a
               href={`https://wa.me/?text=${encodeURIComponent(storeUrl)}`}
               target="_blank"
               rel="noreferrer"
             >
-              <MessageCircle aria-hidden="true" /> Enviar no WhatsApp
+              <MessageCircle aria-hidden="true" /> WhatsApp
             </a>
           </Button>
           {qrAction}

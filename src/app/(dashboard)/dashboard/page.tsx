@@ -12,9 +12,11 @@ import {
   getActiveOrderCountsAction,
   getDailyOrderMetricsAction,
 } from '@/features/orders/query-actions';
+import { ClosingNotice } from '@/features/store-day/components/closing-notice';
 import { buildSetupSteps, setupAssistantHref } from '@/features/stores/setup-steps';
+import { panelAvailabilityReason } from '@/features/stores/panel-hours';
 import { getStorefrontUrl } from '@/lib/storefront/urls';
-import { getStoreLocalDate } from '@/lib/time/store-time';
+import { getStoreSchedule } from '@/server/services/store-sales.service';
 import { requireTenantMember } from '@/server/auth';
 import {
   hasTenantPermission,
@@ -24,9 +26,12 @@ import {
 } from '@/server/permissions';
 import { isAiAvailable } from '@/server/services/ai-assistant.service';
 import { readSavedDailySummary } from '@/server/services/ai-insights.service';
+import { getExtraPrepSummary } from '@/server/services/extra-prep.service';
+import { getOptionStockSummary } from '@/server/services/option-stock.service';
 import { getActiveStoreContext } from '@/server/services/store-context.service';
 import { getOwnerBillingNotice } from '@/server/services/owner-billing.service';
 import { getStoreOverview } from '@/server/services/store-settings.service';
+import { shouldInviteToStoreWhatsapp } from '@/server/services/store-whatsapp.service';
 import { getDashboardReviewSummary } from '@/server/services/order-review.service';
 import { countOpenStorePaymentAlerts } from '@/server/services/payment-provider-alert-query.service';
 import { listSoldOutProducts } from '@/server/repositories/product.repository';
@@ -81,7 +86,7 @@ async function DashboardContent({
 }) {
   const { store, session } = activeStore;
   const now = new Date();
-  const localDate = getStoreLocalDate(now, store.timeZone);
+  const scheduleQuery = getStoreSchedule({ tenantId: session.tenantId, storeId: store.id });
   const can = (permission: Permission) => hasTenantPermission(session, permission);
   const canReply = can(Permission.VIEW_BASIC_REPORTS);
   const aiEnabled = canReply && isAiAvailable();
@@ -90,19 +95,45 @@ async function DashboardContent({
   );
 
   // Cada consulta falha de forma independente para manter os demais cartões acessíveis.
-  const [ordersResult, metricsResult, products, reviews, savedSummary, paymentAlertCount] =
-    await Promise.all([
-      getActiveOrderCountsAction().catch(() => null),
-      getDailyOrderMetricsAction({ localDate }).catch(() => null),
-      listSoldOutProducts(session.tenantId, store.id).catch(() => null),
-      getDashboardReviewSummary(session.tenantId, store.id).catch(() => null),
-      aiEnabled
-        ? readSavedDailySummary(store.id, store.timeZone, advanced).catch(() => null)
-        : Promise.resolve(null),
-      can(Permission.VIEW_PAYMENT_SETTINGS)
-        ? countOpenStorePaymentAlerts(session.tenantId, store.id).catch(() => 0)
-        : Promise.resolve(0),
-    ]);
+  const [
+    ordersResult,
+    metricsResult,
+    products,
+    reviews,
+    savedSummary,
+    paymentAlertCount,
+    stock,
+    extraPrep,
+    schedule,
+    inviteToWhatsapp,
+  ] = await Promise.all([
+    getActiveOrderCountsAction().catch(() => null),
+    getDailyOrderMetricsAction({}).catch(() => null),
+    listSoldOutProducts(session.tenantId, store.id).catch(() => null),
+    getDashboardReviewSummary(session.tenantId, store.id).catch(() => null),
+    aiEnabled
+      ? scheduleQuery
+          .then((schedule) => readSavedDailySummary(store.id, schedule, advanced))
+          .catch(() => null)
+      : Promise.resolve(null),
+    can(Permission.VIEW_PAYMENT_SETTINGS)
+      ? countOpenStorePaymentAlerts(session.tenantId, store.id).catch(() => 0)
+      : Promise.resolve(0),
+    can(Permission.MARK_OPTIONS_OUT_TODAY)
+      ? getOptionStockSummary({ tenantId: session.tenantId, storeId: store.id }).catch(() => null)
+      : Promise.resolve(null),
+    can(Permission.ADD_PREP_TIME)
+      ? getExtraPrepSummary({ tenantId: session.tenantId, storeId: store.id }).catch(() => null)
+      : Promise.resolve(null),
+    scheduleQuery,
+    can(Permission.MANAGE_STORE_WHATSAPP)
+      ? shouldInviteToStoreWhatsapp({
+          tenantId: session.tenantId,
+          storeId: store.id,
+          userId: session.userId,
+        }).catch(() => false)
+      : Promise.resolve(false),
+  ]);
   const orderCounts = ordersResult?.success ? ordersResult.data : null;
   const dailyMetrics = metricsResult?.success ? metricsResult.data : null;
   const setup = overview
@@ -187,6 +218,11 @@ async function DashboardContent({
   return (
     <>
       {paymentAlertBanner}
+      {can(Permission.CLOSE_STORE_DAY) ? (
+        <Suspense fallback={null}>
+          <ClosingNotice tenantId={session.tenantId} storeId={store.id} />
+        </Suspense>
+      ) : null}
       <MerchantOverview
         key={store.id}
         store={{
@@ -195,6 +231,7 @@ async function DashboardContent({
           url: getStorefrontUrl(store.slug),
           timeZone: store.timeZone,
         }}
+        schedule={schedule}
         initialNow={now.toISOString()}
         authorizationScope={tenantAccessScope(session.userId, session)}
         availability={overview?.availability ?? null}
@@ -205,24 +242,26 @@ async function DashboardContent({
                 status: overview.store.status,
                 configurationVersion: overview.store.configurationVersion,
                 state: overview.availability.state,
-                reason: overview.availability.reason,
+                reason: panelAvailabilityReason(overview.availability, store.timeZone, now),
                 canChange: overview.capabilities.changeStatus,
+                canEditHours: can(Permission.EDIT_STORE_HOURS),
               }
             : null
         }
         orderCounts={orderCounts}
         dailyMetrics={dailyMetrics}
         soldOut={products}
+        canMarkOutToday={can(Permission.MARK_OPTIONS_OUT_TODAY)}
+        outToday={stock}
+        canAddPrepTime={can(Permission.ADD_PREP_TIME)}
+        extraPrep={extraPrep}
         reviews={reviews}
         canManageAvailability={can(Permission.MANAGE_PRODUCT_AVAILABILITY)}
         canOperatePos={Boolean(
           (store.entitlement?.posEnabled || session.tenantRole === 'OWNER') &&
           can(Permission.OPERATE_POS),
         )}
-        canViewKds={Boolean(
-          (store.entitlement?.kdsEnabled || session.tenantRole === 'OWNER') &&
-          can(Permission.OPERATE_KITCHEN),
-        )}
+        canViewOrders={can(Permission.VIEW_ORDERS)}
         canViewReports={
           advanced || (session.tenantRole === 'OWNER' && can(Permission.VIEW_REPORTS))
         }
@@ -230,6 +269,7 @@ async function DashboardContent({
         aiEnabled={aiEnabled}
         savedSummary={savedSummary}
         setup={setupCard}
+        inviteToWhatsapp={inviteToWhatsapp && !setupCard}
       />
     </>
   );

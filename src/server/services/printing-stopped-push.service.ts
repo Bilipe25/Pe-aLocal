@@ -25,17 +25,24 @@ interface StoppedStore {
   tenantId: string;
   storeId: string;
   stationName: string | null;
+  stationSeenAt: Date | null;
   stationAlertedAt: Date | null;
 }
 
 /** Lojas com pedido na hora de imprimir e o computador que imprime sem dar sinal. */
-function findStoppedStores(db: PrismaClient, now: Date, limit: number) {
+export function findStoppedStores(
+  db: PrismaClient,
+  now: Date,
+  limit: number,
+  { includeAlerted = false }: { includeAlerted?: boolean } = {},
+) {
   return db.$queryRaw<StoppedStore[]>(Prisma.sql`
     SELECT
       settings."id",
       settings."tenantId",
       settings."storeId",
       settings."stationName",
+      settings."stationSeenAt",
       settings."stationAlertedAt"
     FROM "store_print_settings" settings
     INNER JOIN "stores"
@@ -54,7 +61,8 @@ function findStoppedStores(db: PrismaClient, now: Date, limit: number) {
       )
       -- Uma vez por parada: voltar a funcionar libera o próximo aviso.
       AND (
-        settings."stationAlertedAt" IS NULL
+        ${includeAlerted}::boolean
+        OR settings."stationAlertedAt" IS NULL
         OR settings."stationAlertedAt" < settings."stationSeenAt"
         OR settings."stationAlertedAt" < ${minutesBefore(now, REPEAT_MINUTES)}
       )

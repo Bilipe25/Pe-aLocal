@@ -8,7 +8,7 @@ import {
   type AssistantActionProposal,
   type AssistantStoreStatus,
 } from '@/domain/ai/assistant-actions';
-import { getStoreLocalDate } from '@/lib/time/store-time';
+import { businessDate, type StoreSchedule } from '@/features/stores/next-business-day';
 import { normalizeMemoryText } from '@/domain/ai/store-memory';
 import { formatCurrency } from '@/lib/utils';
 import { getDb } from '@/server/database/client';
@@ -16,6 +16,7 @@ import { hasTenantPermission, Permission, type TenantAccess } from '@/server/per
 import { readCachedAnswer } from '@/server/services/ai-answer-cache.service';
 import type { AiTaskContext } from '@/server/services/ai-assistant.service';
 import { getCachedStoreFacts } from '@/server/services/ai-store-facts.service';
+import { getStoreSchedule } from '@/server/services/store-sales.service';
 import { requireActiveStoreContext } from '@/server/services/store-context.service';
 
 // Contexto do assistente da loja (ficha, permissões) e as propostas de ação
@@ -39,6 +40,7 @@ export async function loadInsightContext(
     tenantId: session.tenantId,
     storeId: store.id,
     timeZone: store.timeZone,
+    schedule: await getStoreSchedule({ tenantId: session.tenantId, storeId: store.id }),
     storeName: store.name,
     operationalSlaEnabled: Boolean(store.entitlement?.operationalSlaEnabled),
     advanced: Boolean(
@@ -423,21 +425,21 @@ async function resolveProduct(
   }
 }
 
-/** O resumo do dia fica guardado com a data local da loja na chave. */
+/** O resumo do dia fica guardado com o dia da loja na chave. */
 export function dailySummaryKey(localDate: string, advanced: boolean) {
-  return `insights.daily-summary:${advanced ? 'advanced' : 'basic'}:${localDate}`;
+  return `insights.daily-summary-v2:${advanced ? 'advanced' : 'basic'}:${localDate}`;
 }
 
 /** Resumo já feito hoje (aparece sozinho no painel, sem gastar IA). */
 export async function readSavedDailySummary(
   storeId: string,
-  timeZone: string,
+  schedule: StoreSchedule,
   advanced: boolean,
   now = new Date(),
 ) {
   const saved = await readCachedAnswer(
     storeId,
-    dailySummaryKey(getStoreLocalDate(now, timeZone), advanced),
+    dailySummaryKey(businessDate(schedule, now), advanced),
     now,
   );
   return saved ? { text: saved.text, generatedAt: saved.createdAt.toISOString() } : null;

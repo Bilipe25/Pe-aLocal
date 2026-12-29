@@ -7,6 +7,7 @@ import {
   StorefrontClientStateProvider,
   useOptionalStorefrontClientState,
 } from '@/components/storefront/storefront-client-state-provider';
+import { STOCK_CHANGED_EVENT } from '@/hooks/use-stock-refresh';
 import { useCartStore } from '@/stores/cart-store';
 import { useFavoritesStore } from '@/stores/favorites-store';
 import { usePublicOrderHistoryStore } from '@/stores/public-order-history-store';
@@ -178,6 +179,24 @@ describe('estado persistente da moldura do storefront', () => {
     const loader = vi.fn().mockResolvedValue(productDetail(detail.id));
     await requireContext(currentContext).requestProductDetail(detail.id, loader);
     expect(loader).toHaveBeenCalledOnce();
+  });
+
+  it('esquece as opções guardadas quando um adicional acaba ou volta', async () => {
+    let currentContext: ClientStateContext = null;
+    render(
+      <StorefrontClientStateProvider storeId="store-a" storeSlug="loja-a">
+        <StateProbe
+          onChange={(context) => {
+            currentContext = context;
+          }}
+        />
+      </StorefrontClientStateProvider>,
+    );
+    await screen.findByText('pronto:store-a');
+    act(() => requireContext(currentContext).cacheProductDetail('p1', productDetail('p1')));
+    expect(requireContext(currentContext).getCachedProductDetail('p1')).not.toBeNull();
+    window.dispatchEvent(new Event(STOCK_CHANGED_EVENT));
+    expect(requireContext(currentContext).getCachedProductDetail('p1')).toBeNull();
   });
 
   it('deduplica requests em andamento e remove uma Promise rejeitada para permitir retry', async () => {

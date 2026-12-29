@@ -12,6 +12,8 @@ export interface OrderMutationContext {
   pendingId?: string;
   originalMethod?: import('@prisma/client').PaymentMethodType;
   cashHolder?: 'courier' | 'store';
+  /** Forma com que o cliente pagou de fato, já conferida com as formas ativas da loja. */
+  receiptMethod?: import('@prisma/client').PaymentMethodType;
   /** Pedido do garçom: só vale se entrar neste atendimento da mesa. */
   expectedDiningSessionId?: string;
 }

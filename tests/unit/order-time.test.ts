@@ -5,7 +5,6 @@ import {
   formatOperationalDuration,
   formatPromisedFulfillment,
   formatSlaAlertLabel,
-  formatWaitClock,
 } from '@/domain/orders/order-time';
 
 describe('formatação de tempo operacional', () => {
@@ -45,21 +44,5 @@ describe('formatação de tempo operacional', () => {
         new Date('2026-07-31T12:17:00.000Z').getTime(),
       ),
     ).toEqual({ label: 'Previsão 12:30–12:45', isOverdue: false });
-  });
-});
-
-describe('cronômetro de espera do aceite', () => {
-  it('usa unidades em vez de minutos:segundos, que parecia hora do dia', () => {
-    expect(formatWaitClock(0)).toBe('0 s');
-    expect(formatWaitClock(45)).toBe('45 s');
-    expect(formatWaitClock(89)).toBe('1 min 29 s');
-    expect(formatWaitClock(120)).toBe('2 min');
-    expect(formatWaitClock(462)).toBe('7 min 42 s');
-    expect(formatWaitClock(3_599)).toBe('59 min');
-  });
-
-  it('acima de uma hora usa o mesmo formato do resto do card', () => {
-    expect(formatWaitClock(25_884)).toBe('7 h 11 min');
-    expect(formatWaitClock(90_000)).toBe('1 dia e 1 h');
   });
 });

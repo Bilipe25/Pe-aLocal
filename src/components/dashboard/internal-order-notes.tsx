@@ -1,14 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { ChevronDown, LockKeyhole, MessageSquarePlus } from 'lucide-react';
+import { MessageSquarePlus, Minus, NotebookPen, Plus } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { addInternalOrderNoteAction } from '@/features/orders/admin-actions';
 import { orderQueryKeys, useOrderInternalNotes } from '@/hooks/use-orders';
-import { cn } from '@/lib/utils';
 import type { OrderDetailsDTO } from '@/types/order-query';
 
 function formatNoteDate(value: string, timeZone: string) {
@@ -94,30 +93,28 @@ export function InternalOrderNotes({
     <section aria-labelledby={`internal-notes-heading-${order.id}`}>
       <button
         type="button"
-        className="focus-visible:ring-brand-500 flex min-h-11 w-full items-center justify-between gap-3 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+        className="focus-visible:ring-brand-500 text-text-primary flex min-h-14 w-full items-center gap-3 rounded-2xl px-4 text-left focus-visible:ring-2 focus-visible:outline-none"
         aria-expanded={expanded}
         aria-controls={`internal-notes-content-${order.id}`}
         onClick={() => setExpanded((current) => !current)}
       >
-        <span>
-          <span
-            id={`internal-notes-heading-${order.id}`}
-            className="text-text-primary flex items-center gap-2 text-sm font-semibold"
-          >
-            <LockKeyhole aria-hidden="true" /> Observações internas
-          </span>
-          <span className="text-text-secondary mt-0.5 block text-xs">
-            Visíveis somente para a equipe autorizada.
-          </span>
+        <NotebookPen className="text-text-secondary size-5 shrink-0" aria-hidden="true" />
+        <span
+          id={`internal-notes-heading-${order.id}`}
+          className="min-w-0 flex-1 text-[0.9375rem] font-semibold"
+        >
+          Observação interna
         </span>
-        <ChevronDown
-          className={cn('shrink-0 transition-transform duration-200', expanded && 'rotate-180')}
-          aria-hidden="true"
-        />
+        {expanded ? (
+          <Minus className="text-text-secondary size-5 shrink-0" aria-hidden="true" />
+        ) : (
+          <Plus className="text-text-secondary size-5 shrink-0" aria-hidden="true" />
+        )}
       </button>
 
       {expanded && (
-        <div id={`internal-notes-content-${order.id}`} className="mt-3 space-y-4">
+        <div id={`internal-notes-content-${order.id}`} className="space-y-4 px-4 pb-4">
+          <p className="text-text-secondary text-xs">Só a equipe vê o que for escrito aqui.</p>
           {order.allowedActions.addInternalNote && (
             <form onSubmit={submitNote} className="bg-surface-secondary space-y-2 rounded-lg p-3">
               <label

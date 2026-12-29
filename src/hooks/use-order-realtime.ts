@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useEffectEvent, useState } from 'react';
-import type { Channel } from 'pusher-js';
 
-import { privateStoreChannel } from '@/lib/pusher/channels';
+import { CATALOG_STOCK_UPDATED_EVENT } from '@/lib/pusher/channels';
 import { getPusherClient, isPusherConfigured } from '@/lib/pusher/client';
+import { subscribeStoreChannel } from '@/lib/pusher/store-channel';
 
 export type OrderRealtimeState = 'unavailable' | 'connecting' | 'connected' | 'degraded';
 
@@ -12,7 +12,7 @@ export interface RealtimeEventEnvelope {
   eventId?: string;
   schemaVersion?: number;
   storeId?: string;
-  entity?: 'ORDER' | 'PAYMENT' | 'DINING_ROOM';
+  entity?: 'ORDER' | 'PAYMENT' | 'DINING_ROOM' | 'CATALOG';
   reason?: string;
   version?: number;
   timestamp?: number;
@@ -25,6 +25,7 @@ interface OrderRealtimeHandlers {
   onDiningRoomUpdated?: (
     event: RealtimeEventEnvelope & { tableId: string; sessionId: string },
   ) => void;
+  onCatalogStockUpdated?: () => void;
   onReconcileRequired?: () => void;
 }
 
@@ -46,7 +47,10 @@ function envelopeFor(value: unknown): RealtimeEventEnvelope {
     schemaVersion: typeof event.schemaVersion === 'number' ? event.schemaVersion : undefined,
     storeId: typeof event.storeId === 'string' ? event.storeId : undefined,
     entity:
-      event.entity === 'ORDER' || event.entity === 'PAYMENT' || event.entity === 'DINING_ROOM'
+      event.entity === 'ORDER' ||
+      event.entity === 'PAYMENT' ||
+      event.entity === 'DINING_ROOM' ||
+      event.entity === 'CATALOG'
         ? event.entity
         : undefined,
     reason: typeof event.reason === 'string' ? event.reason : undefined,
@@ -66,6 +70,9 @@ export function useOrderRealtime(
   const onDiningRoomUpdatedEvent = useEffectEvent(
     handlers.onDiningRoomUpdated ?? (() => undefined),
   );
+  const onCatalogStockUpdatedEvent = useEffectEvent(
+    handlers.onCatalogStockUpdated ?? (() => undefined),
+  );
   const onReconcileRequiredEvent = useEffectEvent(
     handlers.onReconcileRequired ?? (() => undefined),
   );
@@ -78,8 +85,7 @@ export function useOrderRealtime(
     if (!configured || !storeId) return;
 
     const client = getPusherClient();
-    const channelName = privateStoreChannel(storeId);
-    const channel: Channel = client.subscribe(channelName);
+    const { channel, release } = subscribeStoreChannel(storeId);
     let active = true;
     let subscribed = channel.subscribed;
     let everSubscribed = channel.subscribed;
@@ -166,12 +172,17 @@ export function useOrderRealtime(
       }
     };
 
+    const onCatalogStockUpdated = (event: unknown) => {
+      if (shouldProcess(CATALOG_STOCK_UPDATED_EVENT, event)) onCatalogStockUpdatedEvent();
+    };
+
     channel.bind('pusher:subscription_succeeded', onSubscriptionSucceeded);
     channel.bind('pusher:subscription_error', onSubscriptionError);
     channel.bind('new-order', onNewOrder);
     channel.bind('order-updated', onOrderUpdated);
     channel.bind('payment-updated', onPaymentUpdated);
     channel.bind('dining-room-updated', onDiningRoomUpdated);
+    channel.bind(CATALOG_STOCK_UPDATED_EVENT, onCatalogStockUpdated);
     client.connection.bind('state_change', onConnectionChange);
 
     if (subscribed) {
@@ -188,8 +199,9 @@ export function useOrderRealtime(
       channel.unbind('order-updated', onOrderUpdated);
       channel.unbind('payment-updated', onPaymentUpdated);
       channel.unbind('dining-room-updated', onDiningRoomUpdated);
+      channel.unbind(CATALOG_STOCK_UPDATED_EVENT, onCatalogStockUpdated);
       client.connection.unbind('state_change', onConnectionChange);
-      client.unsubscribe(channelName);
+      release();
     };
   }, [configured, storeId]);
 

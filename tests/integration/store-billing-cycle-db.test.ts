@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STORE_PLANS } from '@/domain/entitlements/plans';
 import { SIGNUP_METADATA_KEY } from '@/schemas/self-signup';
 
+import { DEFAULT_PUSH_PREFERENCES } from '@/domain/notifications/push';
+
 import { resolveTestDatabaseUrl } from '../support/local-database';
 
 // Faturas automáticas, avisos e pausa contra um Postgres de verdade, com datas
@@ -367,6 +369,31 @@ describe.skipIf(!databaseUrl)('ciclo da cobrança', { timeout: 20_000 }, async (
       });
     expect((await midnight('2027-01-15T02:59:00Z')).state).not.toBe('ON_HOLD');
     expect((await midnight('2027-01-15T03:00:00Z')).state).toBe('ON_HOLD');
+  });
+
+  it('com a central ligada, só a véspera da pausa sai por aqui, sem valor e se a pessoa quiser', async () => {
+    vi.stubEnv('STORE_NOTIFICATIONS_ENABLED', 'true');
+    try {
+      await charge('2027-01-07', '2027-01-01');
+      for (const day of ['01', '07', '10', '14']) await cycle(`2027-01-${day}`);
+      expect(notices()).toEqual(['Sua loja será pausada amanhã']);
+      expect(JSON.stringify(mocks.send.mock.calls)).not.toMatch(/R\$/);
+      await db.notificationPreference.create({
+        data: {
+          tenantId: scope.tenantId,
+          userId: ownerId,
+          ...DEFAULT_PUSH_PREFERENCES,
+          billing: false,
+        },
+      });
+      await db.storeBillingEvent.deleteMany({
+        where: { storeId: scope.storeId, type: 'NOTICE_PAUSE_TOMORROW' },
+      });
+      await cycle('2027-01-14');
+      expect(notices()).toHaveLength(1);
+    } finally {
+      vi.stubEnv('STORE_NOTIFICATIONS_ENABLED', 'false');
+    }
   });
 
   it('de madrugada só avisa pagamento não encontrado', async () => {

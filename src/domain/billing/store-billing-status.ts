@@ -1,3 +1,4 @@
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { isInvoiceOverdue, type BillingDay, type InvoiceForPause } from './invoice-dates';
 
 // Como a cobrança de uma loja aparece no Super Admin. A lista mostra uma linha
@@ -153,7 +154,7 @@ export function billingWhatsappMessage(input: {
   today: BillingDay;
 }) {
   const { storeName, status, amount, today } = input;
-  const greeting = `Olá! Aqui é do PedidoLocal, sobre a loja ${storeName}.`;
+  const greeting = `Olá! Aqui é do ${MERCHANT_BRAND_NAME}, sobre a loja ${storeName}.`;
   const day = status.day ? formatBillingDay(status.day, today) : '';
   const invoice = `A fatura${amount ? ` de ${amount}` : ''}`;
   switch (status.kind) {

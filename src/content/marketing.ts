@@ -1,3 +1,4 @@
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { formatTrialDays, type SiteOffer, type SitePlanPrices } from '@/domain/billing/site-offer';
 import { STORE_PLANS, type StorePlanKey } from '@/domain/entitlements/plans';
 
@@ -18,8 +19,7 @@ export function whatsappLink(message: string) {
   return `https://wa.me/${MARKETING_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
 }
 
-export const WHATSAPP_DEFAULT_MESSAGE =
-  'Olá! Vim pelo site do PedidoLocal e quero saber mais sobre o cardápio digital.';
+export const WHATSAPP_DEFAULT_MESSAGE = `Olá! Vim pelo site do ${MERCHANT_BRAND_NAME} e quero saber mais sobre o cardápio digital.`;
 
 export interface MarketingPlan {
   key: StorePlanKey;
@@ -76,7 +76,7 @@ const PLAN_CONTENT: readonly Omit<MarketingPlan, 'monthlyPriceCents'>[] = [
     includesLabel: 'Tudo do Profissional, mais:',
     features: [
       'Seu próprio domínio (www.sualoja.com.br)',
-      'Loja sem a marca PedidoLocal',
+      'Loja sem a nossa marca',
       'Conta do cliente e histórico de pedidos',
       'Programa de fidelidade',
       'Clientes sumidos e ações de recompra',
@@ -122,7 +122,7 @@ export const faqItems = (trialDays: number): readonly { question: string; answer
   },
   {
     question: 'Como funciona o teste grátis?',
-    answer: `Você usa o PedidoLocal por ${formatTrialDays(trialDays)} sem pagar nada e sem cadastrar cartão. Se gostar, paga a primeira mensalidade e continua. Se não pagar, a loja só para de receber pedidos novos: o cardápio e os dados ficam guardados para quando você voltar.`,
+    answer: `Você usa o ${MERCHANT_BRAND_NAME} por ${formatTrialDays(trialDays)} sem pagar nada e sem cadastrar cartão. Se gostar, paga a primeira mensalidade e continua. Se não pagar, a loja só para de receber pedidos novos: o cardápio e os dados ficam guardados para quando você voltar.`,
   },
   {
     question: 'Meu cliente precisa baixar algum aplicativo?',
@@ -136,8 +136,7 @@ export const faqItems = (trialDays: number): readonly { question: string; answer
   },
   {
     question: 'Posso continuar no iFood e em outros aplicativos?',
-    answer:
-      'Pode, e recomendamos. Use o aplicativo para ser encontrado por clientes novos e o PedidoLocal para quem já conhece você pedir de novo, direto e sem comissão.',
+    answer: `Pode, e recomendamos. Use o aplicativo para ser encontrado por clientes novos e o ${MERCHANT_BRAND_NAME} para quem já conhece você pedir de novo, direto e sem comissão.`,
   },
   {
     question: 'Quem faz a entrega?',
@@ -155,7 +154,7 @@ export const faqItems = (trialDays: number): readonly { question: string; answer
       'Sim. No plano Profissional, cada mesa ganha um QR Code: o cliente pede pelo celular e o pedido vai direto para o painel e para a tela da cozinha.',
   },
   {
-    question: 'Posso usar meu próprio domínio e tirar a marca PedidoLocal?',
+    question: 'Posso usar meu próprio domínio e tirar a marca de vocês?',
     answer:
       'Sim, no plano Completo. Sua loja pode ficar em um endereço como www.sualoja.com.br e sem a nossa marca.',
   },

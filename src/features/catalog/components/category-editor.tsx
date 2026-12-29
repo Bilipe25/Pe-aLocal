@@ -265,7 +265,7 @@ export function CategoryEditor({
       {dirty ? (
         <div
           data-catalog-bottom-bar
-          className="border-border bg-surface fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 flex items-center gap-2 border-t px-4 py-2.5 xl:hidden"
+          className="border-border bg-surface fixed right-0 bottom-[var(--dashboard-bottom-nav-offset)] left-[var(--dashboard-rail-width,0px)] z-20 flex items-center gap-2 border-t px-4 py-2.5 xl:hidden"
         >
           <span className="text-text-secondary min-w-0 flex-1 text-[0.8125rem]">
             Alterações não salvas
@@ -278,7 +278,7 @@ export function CategoryEditor({
       ) : tab === 'produtos' && canManageCatalog ? (
         <div
           data-catalog-bottom-bar
-          className="bg-surface-secondary fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 border-t border-[rgb(28_25_21/0.07)]! px-4 py-2.5 xl:hidden dark:border-white/[0.07]!"
+          className="bg-surface-secondary fixed right-0 bottom-[var(--dashboard-bottom-nav-offset)] left-[var(--dashboard-rail-width,0px)] z-20 border-t border-[rgb(28_25_21/0.07)]! px-4 py-2.5 xl:hidden dark:border-white/[0.07]!"
         >
           <Link
             href={newProductHref(category.id)}

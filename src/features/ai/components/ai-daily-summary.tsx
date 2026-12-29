@@ -108,26 +108,26 @@ export function AiDailySummary({
             id="ai-daily-summary-title"
             className={
               overview
-                ? 'text-[13px] leading-[18px] font-semibold'
+                ? 'text-[15px] leading-5 font-semibold'
                 : 'text-heading flex items-center gap-2 font-semibold'
             }
           >
             {!overview && <AiMark className="text-garrafa-700 size-5" aria-hidden="true" />}
             {overview ? 'Resumo do dia com IA' : 'Resumo do dia'}
           </h2>
-          <p
-            className={
-              overview
-                ? 'text-text-secondary text-[13px] leading-[18px]'
-                : 'text-text-secondary mt-1 text-sm'
-            }
-          >
-            {summary
-              ? `Feito às ${timeLabel(summary.generatedAt)} com os números do painel.`
-              : overview
-                ? 'Lê seus números de hoje e da semana e mostra o que importa em 3 pontos.'
+          {summary || !overview ? (
+            <p
+              className={
+                overview
+                  ? 'text-text-secondary text-[13px] leading-[18px]'
+                  : 'text-text-secondary mt-1 text-sm'
+              }
+            >
+              {summary
+                ? `Feito às ${timeLabel(summary.generatedAt)} com os números do painel.`
                 : 'A IA lê seus números de hoje e da semana e mostra o que importa em 3 pontos.'}
-          </p>
+            </p>
+          ) : null}
         </div>
         {!summary ? (
           <Button

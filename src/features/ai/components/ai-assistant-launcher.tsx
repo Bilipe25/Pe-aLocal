@@ -140,7 +140,7 @@ export function AiAssistantLauncher({
                 ? 'overview-button overview-assistant-trigger border-border bg-surface text-text-primary inline-flex items-center gap-2 rounded-lg border'
                 : [
                     'ai-launcher bg-garrafa-900 hover:bg-garrafa-800 focus-visible:ring-brand-600 shadow-raised fixed right-4 z-30 inline-flex items-center gap-2 rounded-full text-white transition-[background-color,transform] duration-150 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.97]',
-                    'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] size-12 justify-center',
+                    'bottom-[calc(var(--dashboard-bottom-nav-offset)+1rem)] size-12 justify-center',
                     'xl:right-6 xl:bottom-6 xl:size-auto xl:py-3 xl:pr-4 xl:pl-3.5',
                   ],
             )}
@@ -150,7 +150,9 @@ export function AiAssistantLauncher({
             <AiMark className="size-5" aria-hidden="true" />
             <span
               className={
-                inHeader ? 'text-sm font-semibold' : 'hidden text-sm font-semibold xl:inline'
+                inHeader
+                  ? 'text-sm font-semibold max-[22rem]:hidden'
+                  : 'hidden text-sm font-semibold xl:inline'
               }
             >
               Perguntar à IA
@@ -158,7 +160,7 @@ export function AiAssistantLauncher({
             <kbd
               className={
                 inHeader
-                  ? 'bg-surface-tertiary text-text-secondary rounded-md px-1.5 py-0.5 font-sans text-xs font-semibold'
+                  ? 'bg-surface-tertiary text-text-secondary hidden rounded-md px-1.5 py-0.5 font-sans text-xs font-semibold xl:inline'
                   : 'hidden rounded bg-white/15 px-1.5 py-0.5 font-sans text-[0.6875rem] font-medium text-white/80 xl:inline'
               }
             >

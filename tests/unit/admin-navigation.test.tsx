@@ -43,4 +43,14 @@ describe('AdminNavigation', () => {
     rerender(<AdminNavigation toReview={0} />);
     expect(screen.getByRole('link', { name: 'Cobranças' })).toBeInTheDocument();
   });
+
+  it('só mostra Avisos com a central de notificações ligada', () => {
+    const { rerender } = render(<AdminNavigation />);
+    expect(screen.queryByRole('link', { name: 'Avisos' })).toBeNull();
+    rerender(<AdminNavigation announcements />);
+    expect(screen.getByRole('link', { name: 'Avisos' })).toHaveAttribute(
+      'href',
+      '/admin/announcements',
+    );
+  });
 });

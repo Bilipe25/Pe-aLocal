@@ -5,14 +5,15 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+import { ReceiveDialog } from '@/components/dashboard/receive-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   DINING_SERVICE_FEE_PERCENT,
   diningServiceFeeCents,
   splitDiningBill,
 } from '@/domain/dining-room';
+import { receiptOptions } from '@/domain/orders/receipt-methods';
 import { DiningBillPrint } from '@/features/dining-room/dining-bill-print';
 import {
   cancelTablePaymentAction,
@@ -20,13 +21,14 @@ import {
   registerTablePaymentAction,
   updateTableBillAction,
 } from '@/features/table-bill/actions';
+import { TABLE_PAYMENT_LABEL } from '@/features/table-bill/presentation';
 import { TableBillPanel } from '@/features/table-bill/table-bill-panel';
 import { readPaperWidth } from '@/features/printing/paper';
 import { printThermal } from '@/features/printing/thermal-print';
 import { formatCurrency } from '@/lib/utils';
 import type { ActionResult } from '@/server/errors';
 import type { DiningSessionDetailDto } from '@/types/dining-room';
-import type { TableBillDto } from '@/types/table-bill';
+import type { TableBillDto, TablePaymentMethod } from '@/types/table-bill';
 
 type BillOrder = DiningSessionDetailDto['orders'][number];
 
@@ -73,7 +75,7 @@ export function DiningSessionBill({
   storeId: string;
   detail: DiningSessionDetailDto;
   busyId: string | null;
-  onReceive: (orders: BillOrder[]) => Promise<boolean>;
+  onReceive: (orders: BillOrder[], method: TablePaymentMethod) => Promise<boolean>;
   onOrderAction: (order: BillOrder) => void;
   /** Com a conta nova quando a alteração deu certo, para aparecer sem esperar outra leitura. */
   onBillChange: (bill: TableBillDto | null) => void;
@@ -96,6 +98,7 @@ export function DiningSessionBill({
   const selectedCents = selected.reduce((sum, order) => sum + order.total, 0);
   const feeCents = withServiceFee ? diningServiceFeeCents(selectedCents) : 0;
   const summary = detail.financialSummary;
+  const methods = receiptOptions(bill?.methods ?? [], null) as TablePaymentMethod[];
 
   async function changeBill(action: Promise<ActionResult<TableBillDto>>) {
     let changed: TableBillDto | null = null;
@@ -392,22 +395,32 @@ export function DiningSessionBill({
                     O serviço é só um cálculo: ele não entra no valor recebido nem nos relatórios.
                   </p>
                 ) : null}
-                <ConfirmDialog
+                <ReceiveDialog
+                  options={methods}
+                  agreed={null}
                   trigger={
                     <Button
                       type="button"
                       className="w-full"
-                      disabled={!selected.length || busyId !== null}
+                      disabled={!selected.length || !methods.length || busyId !== null}
                     >
                       <ReceiptText aria-hidden="true" /> Receber {formatCurrency(selectedCents)}
                     </Button>
                   }
-                  title={`Confirmar ${formatCurrency(selectedCents)} recebidos?`}
-                  description={`${selected.length === 1 ? `O pedido #${selected[0]?.orderNumber} da ${detail.table.label} será marcado como pago` : `${selected.length} pedidos da ${detail.table.label} serão marcados como pagos`}. Confirme só depois de ver o valor no caixa ou na maquininha.`}
-                  confirmLabel="Confirmar recebimento"
-                  pendingLabel="Recebendo…"
-                  onConfirm={() => onReceive(selected)}
+                  copy={(method) => ({
+                    title: method
+                      ? `Recebeu ${formatCurrency(selectedCents)} em ${TABLE_PAYMENT_LABEL[method]}?`
+                      : `Recebeu ${formatCurrency(selectedCents)}?`,
+                    description: `${selected.length === 1 ? `O pedido #${selected[0]?.orderNumber} da ${detail.table.label} será marcado como pago` : `${selected.length} pedidos da ${detail.table.label} serão marcados como pagos`}. Confirme só depois de ver o valor no caixa ou na maquininha.`,
+                    confirmLabel: 'Confirmar recebimento',
+                  })}
+                  onConfirm={(method) => onReceive(selected, method)}
                 />
+                {methods.length ? null : (
+                  <p className="text-text-secondary text-sm">
+                    A loja não tem forma de pagamento para mesas. Veja em Minha loja, Pagamentos.
+                  </p>
+                )}
               </div>
             ) : summary.pendingCents > 0 ? (
               <p className="text-text-secondary mt-4 text-sm">

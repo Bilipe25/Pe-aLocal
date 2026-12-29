@@ -104,7 +104,7 @@ export async function getActiveStorePlanOverview() {
       ? [
           { label: 'Domínio próprio', included: entitlement.customDomainEnabled },
           {
-            label: 'Sem a marca PedidoLocal',
+            label: 'Sem a nossa marca',
             included: entitlement.platformBrandingRemovalEnabled,
           },
           {

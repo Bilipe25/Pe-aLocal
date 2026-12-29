@@ -19,9 +19,11 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
-import { unstable_isUnrecognizedActionError as isUnrecognizedActionError } from 'next/navigation';
+import {
+  unstable_isUnrecognizedActionError as isUnrecognizedActionError,
+  useRouter,
+} from 'next/navigation';
 import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
@@ -31,6 +33,8 @@ import {
   Expand,
   LogOut,
   Moon,
+  ClockPlus,
+  PackageX,
   RefreshCw,
   Rows3,
   Store,
@@ -41,6 +45,8 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { PratocaLogo } from '@/components/brand/pratoca-logo';
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { SignOutButton } from '@/components/dashboard/sign-out-button';
 import { KdsCancelledCard } from '@/components/kds/kds-cancelled-card';
 import { KdsClockProvider, useCreateKdsClock } from '@/components/kds/kds-clock';
@@ -54,6 +60,10 @@ import {
   startOrderPreparationAction,
   undoLastOrderTransitionAction,
 } from '@/features/orders/admin-actions';
+import { OptionStockSheet } from '@/features/catalog/components/option-stock-sheet';
+import { ExtraPrepSheet } from '@/features/stores/components/extra-prep-sheet';
+import { useMinuteClock } from '@/hooks/use-minute-clock';
+import type { ExtraPrepSummaryDto } from '@/types/extra-prep';
 import { useAcknowledgedIds } from '@/hooks/use-acknowledged-ids';
 import { useKdsAlerts } from '@/hooks/use-kds-alerts';
 import { useKdsOrders, kdsQueryKeys } from '@/hooks/use-kds-orders';
@@ -61,6 +71,7 @@ import { useDeviceFlag } from '@/hooks/use-device-flag';
 import { useDeviceTheme } from '@/hooks/use-device-theme';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { useOrderNotificationSound } from '@/hooks/use-order-notification-sound';
+import { NotificationBell } from '@/features/notifications/components/notification-bell';
 import { useOrderRealtime, type OrderRealtimeState } from '@/hooks/use-order-realtime';
 import { useScreenWakeLock } from '@/hooks/use-screen-wake-lock';
 import { invalidateOperationalOrderData } from '@/lib/query/invalidation';
@@ -103,9 +114,9 @@ const TABS_QUERY = '(max-width: 47.9375rem)';
 function KdsBrand() {
   return (
     <>
-      <Image src="/pwa/cozinha-icon-v1-192.png" alt="" width={40} height={40} priority />
+      <PratocaLogo variant="symbol" tone="dark" alt="" />
       <span>
-        <strong>PedidoLocal</strong>
+        <strong>{MERCHANT_BRAND_NAME}</strong>
         <span>Tela da cozinha</span>
       </span>
     </>
@@ -118,6 +129,8 @@ export function KdsBoard({
   timeZone,
   authorizationScope,
   initialSnapshot,
+  outToday = 0,
+  extraPrep = null,
   kitchenOnly,
 }: {
   storeId: string;
@@ -125,10 +138,18 @@ export function KdsBoard({
   timeZone: string;
   authorizationScope: string;
   initialSnapshot: KdsSnapshotDTO;
+  /** Quantos adicionais estão em falta agora. */
+  outToday?: number;
+  extraPrep?: ExtraPrepSummaryDto | null;
   /** Quem só tem esta tela: sem volta ao painel, com troca de loja e saída na barra. */
   kitchenOnly?: { canSwitchStore: boolean };
 }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
+  const [stockOpen, setStockOpen] = useState(false);
+  const [prepOpen, setPrepOpen] = useState(false);
+  const minute = useMinuteClock();
+  const extra = extraPrep && Date.parse(extraPrep.until) > minute ? extraPrep : null;
   // A cozinha fica aberta o turno inteiro: a tela não pode apagar sozinha.
   useScreenWakeLock();
   const [activeLane, setActiveLane] = useState<KdsLaneKey>('TODO');
@@ -154,6 +175,7 @@ export function KdsBoard({
     onOrderUpdated: invalidateOperationalData,
     onPaymentUpdated: invalidateOperationalData,
     onDiningRoomUpdated: invalidateOperationalData,
+    onCatalogStockUpdated: () => router.refresh(),
     onReconcileRequired: invalidateOperationalData,
   });
   const orders = useKdsOrders(storeId, authorizationScope, initialSnapshot, realtimeState);
@@ -427,7 +449,7 @@ export function KdsBoard({
             <Link
               href="/dashboard"
               className="kds-brand"
-              aria-label="PedidoLocal — voltar ao painel"
+              aria-label={`${MERCHANT_BRAND_NAME} — voltar ao painel`}
             >
               <KdsBrand />
             </Link>
@@ -438,12 +460,37 @@ export function KdsBoard({
           </p>
 
           <div className="kds-global-actions">
+            <NotificationBell tone="kitchen" />
             <InstallAppButton
               appName="Cozinha"
               appearance="dark"
               compact
               className="kds-install-action"
             />
+            <button
+              type="button"
+              className="kds-icon-action"
+              data-active={extra ? true : undefined}
+              onClick={() => setPrepOpen(true)}
+              aria-label={
+                extra ? `Mais tempo: +${extra.minutes} min ligado` : 'Mais tempo: aumentar o prazo'
+              }
+            >
+              <ClockPlus aria-hidden="true" />
+              <span>{extra ? `+${extra.minutes} min` : 'Mais tempo'}</span>
+            </button>
+            <button
+              type="button"
+              className="kds-icon-action"
+              data-active={outToday > 0 || undefined}
+              onClick={() => setStockOpen(true)}
+              aria-label={
+                outToday > 0 ? `Acabou hoje: ${outToday} em falta` : 'Acabou hoje: tirar adicional'
+              }
+            >
+              <PackageX aria-hidden="true" />
+              <span>{outToday > 0 ? `${outToday} em falta` : 'Acabou hoje'}</span>
+            </button>
             <div className="kds-connection" role="status" aria-label={realtime.label}>
               <span data-tone={realtime.tone} aria-hidden="true" />
               <strong>{realtime.label}</strong>
@@ -654,6 +701,18 @@ export function KdsBoard({
             );
           })}
         </main>
+        <ExtraPrepSheet
+          storeId={storeId}
+          open={prepOpen}
+          onOpenChange={setPrepOpen}
+          onChanged={() => router.refresh()}
+        />
+        <OptionStockSheet
+          storeId={storeId}
+          open={stockOpen}
+          onOpenChange={setStockOpen}
+          onChanged={() => router.refresh()}
+        />
       </div>
     </KdsClockProvider>
   );

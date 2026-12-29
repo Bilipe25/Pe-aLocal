@@ -27,8 +27,10 @@ import { hasTenantPermission, Permission, type TenantAccess } from '@/server/per
 import * as auditRepo from '@/server/repositories/audit-log.repository';
 import * as storeRepo from '@/server/repositories/store.repository';
 import * as memberRepo from '@/server/repositories/tenant-member.repository';
+import { keepExtraPrepWithinOpening } from '@/server/services/extra-prep.service';
 import { getStoreAvailabilityStateForTenant } from '@/server/services/store-availability.service';
 import { getStoreReadinessStateForTenant } from '@/server/services/store-readiness.service';
+import { isStoreWhatsappEnabled } from '@/server/services/store-whatsapp.service';
 
 const CONFIGURATION_CONFLICT_MESSAGE =
   'As configurações foram alteradas em outra sessão. Recarregue a página antes de continuar.';
@@ -40,6 +42,8 @@ export interface StoreConfigurationMutationResult {
   configurationVersion: number;
   storeSlug: string;
   previousStoreSlug?: string;
+  /** O "Mais tempo" acabou ou encurtou junto: os outros painéis precisam saber. */
+  extraPrepChanged?: boolean;
 }
 
 export interface StorePageCapabilities {
@@ -61,6 +65,7 @@ export interface StorePageCapabilities {
   viewDiningTables: boolean;
   manageTeam: boolean;
   managePrinting: boolean;
+  manageWhatsapp: boolean;
   changeStatus: boolean;
 }
 
@@ -83,6 +88,8 @@ export function getStorePageCapabilities(access: TenantAccess): StorePageCapabil
     viewDiningTables: hasTenantPermission(access, Permission.VIEW_DINING_TABLES),
     manageTeam: hasTenantPermission(access, Permission.MANAGE_TEAM),
     managePrinting: hasTenantPermission(access, Permission.MANAGE_ORDER_PRINTING),
+    manageWhatsapp:
+      isStoreWhatsappEnabled() && hasTenantPermission(access, Permission.MANAGE_STORE_WHATSAPP),
     changeStatus: hasTenantPermission(access, Permission.CHANGE_STORE_STATUS),
   };
 }
@@ -941,6 +948,7 @@ export async function updateStoreHoursSettings(
     );
   }
 
+  let extraPrepChanged = false;
   await getDb().$transaction(async (tx) => {
     const previous = await tx.openingHour.findMany({
       where: { storeId: store.id },
@@ -961,6 +969,11 @@ export async function updateStoreHoursSettings(
         create: { storeId: store.id, ...hour },
       });
     }
+    extraPrepChanged = await keepExtraPrepWithinOpening(tx, {
+      tenantId: session.tenantId,
+      storeId: store.id,
+      userId: session.userId,
+    });
     await writeStoreAudit(tx, {
       tenantId: session.tenantId,
       storeId: store.id,
@@ -986,6 +999,7 @@ export async function updateStoreHoursSettings(
     storeId: store.id,
     configurationVersion: configurationVersion + 1,
     storeSlug: store.slug,
+    ...(extraPrepChanged ? { extraPrepChanged } : {}),
   };
 }
 
@@ -1003,6 +1017,7 @@ export async function saveStoreScheduleException(
   );
   const date = new Date(`${parsed.date}T00:00:00.000Z`);
 
+  let extraPrepChanged = false;
   await getDb().$transaction(async (tx) => {
     const previous = await tx.storeScheduleException.findUnique({
       where: { storeId_date: { storeId: store.id, date } },
@@ -1028,6 +1043,11 @@ export async function saveStoreScheduleException(
         createdById: session.userId,
       },
       select: { id: true },
+    });
+    extraPrepChanged = await keepExtraPrepWithinOpening(tx, {
+      tenantId: session.tenantId,
+      storeId: store.id,
+      userId: session.userId,
     });
     await auditRepo.createAuditLog(
       {
@@ -1059,6 +1079,7 @@ export async function saveStoreScheduleException(
     storeId: store.id,
     configurationVersion: configurationVersion + 1,
     storeSlug: store.slug,
+    ...(extraPrepChanged ? { extraPrepChanged } : {}),
   };
 }
 
@@ -1071,6 +1092,7 @@ export async function removeStoreScheduleException(
   const configurationVersion = parseExpectedConfigurationVersion(expectedVersion);
   const id = parseInput(z.string().uuid(), exceptionId, 'A exceção de calendário é inválida.');
 
+  let extraPrepChanged = false;
   await getDb().$transaction(async (tx) => {
     const exception = await tx.storeScheduleException.findFirst({
       where: { id, tenantId: session.tenantId, storeId: store.id },
@@ -1080,6 +1102,11 @@ export async function removeStoreScheduleException(
 
     await advanceConfigurationVersion(tx, store.id, session.tenantId, configurationVersion);
     await tx.storeScheduleException.delete({ where: { id: exception.id } });
+    extraPrepChanged = await keepExtraPrepWithinOpening(tx, {
+      tenantId: session.tenantId,
+      storeId: store.id,
+      userId: session.userId,
+    });
     await auditRepo.createAuditLog(
       {
         tenantId: session.tenantId,
@@ -1103,6 +1130,7 @@ export async function removeStoreScheduleException(
     storeId: store.id,
     configurationVersion: configurationVersion + 1,
     storeSlug: store.slug,
+    ...(extraPrepChanged ? { extraPrepChanged } : {}),
   };
 }
 
@@ -1188,6 +1216,7 @@ export async function updateStoreStatus(
     'O status da loja é inválido.',
   ) as StoreStatus;
 
+  let extraPrepChanged = false;
   const result = await getDb().$transaction(async (tx) => {
     let previousStatus: StoreStatus;
 
@@ -1235,6 +1264,14 @@ export async function updateStoreStatus(
     await advanceConfigurationVersion(tx, store.id, session.tenantId, configurationVersion, {
       status: nextStatus,
     });
+    // Fechar encerra o tempo extra; pausar mantém.
+    if (nextStatus === 'CLOSED') {
+      extraPrepChanged = await keepExtraPrepWithinOpening(tx, {
+        tenantId: session.tenantId,
+        storeId: store.id,
+        userId: session.userId,
+      });
+    }
     await writeStoreAudit(tx, {
       tenantId: session.tenantId,
       storeId: store.id,
@@ -1262,5 +1299,6 @@ export async function updateStoreStatus(
     storeId: store.id,
     configurationVersion: configurationVersion + 1,
     storeSlug: store.slug,
+    ...(extraPrepChanged ? { extraPrepChanged } : {}),
   };
 }

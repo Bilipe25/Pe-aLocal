@@ -1,25 +1,24 @@
 'use client';
 
-import { useMemo, useState, useTransition } from 'react';
+import { useEffect, useEffectEvent, useState, useTransition, type ReactNode } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
   ArrowDownRight,
-  ArrowRight,
   ArrowUpRight,
   CalendarRange,
-  CircleMinus,
+  ChevronDown,
+  Lightbulb,
   PackageOpen,
   Plus,
   RefreshCw,
-  Sparkles,
-  Star,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { getAdvancedReportsAction } from '@/features/reports/actions';
+import { parseReportsPeriod, reportsPeriodQuery } from '@/features/reports/period-url';
 import { cn, formatCurrency } from '@/lib/utils';
 import type {
   AdvancedReportInsight,
@@ -32,9 +31,26 @@ import type {
 
 const PERIOD_OPTIONS: Array<{ preset: Exclude<ReportPeriodPreset, 'CUSTOM'>; label: string }> = [
   { preset: 'TODAY', label: 'Hoje' },
+  { preset: 'YESTERDAY', label: 'Ontem' },
   { preset: 'LAST_7_DAYS', label: '7 dias' },
-  { preset: 'LAST_30_DAYS', label: '30 dias' },
+  { preset: 'THIS_MONTH', label: 'Este mês' },
 ];
+
+const FOCUS =
+  'focus-visible:ring-brand-500 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none';
+
+type CardProps = { data: AdvancedReportsDTO; className?: string };
+const COLUMN = 'contents md:flex md:min-w-0 md:flex-1 md:flex-col md:gap-3';
+
+/** O que o lojista pode fazer sobre cada destaque. Os demais só repetem números da tela. */
+const ADVICE: Partial<Record<AdvancedReportInsight['id'], string>> = {
+  PREPARATION_BOTTLENECK:
+    'Veja se falta gente na cozinha nesse horário ou avise um prazo maior ao cliente.',
+  ACCEPTANCE_CHANGE: 'Confira se o som de pedido novo está ligado e quem fica de olho na tela.',
+  PRODUCT_GROWTH: 'Confira se há ingredientes para não faltar.',
+  PRODUCT_DECLINE: 'Veja se ele ficou esgotado, mudou de preço ou saiu da vista no cardápio.',
+  PEAK_HOUR: 'Deixe a equipe completa e os ingredientes prontos antes desse horário.',
+};
 
 function formatInteger(value: number) {
   return value.toLocaleString('pt-BR');
@@ -57,140 +73,130 @@ function formatDuration(seconds: number | null) {
   return remaining > 0 ? `${minutes}min ${String(remaining).padStart(2, '0')}s` : `${minutes}min`;
 }
 
-function Comparison({ comparison }: { comparison: ReportMetricComparison }) {
-  const Icon =
-    comparison.direction === 'UP'
-      ? ArrowUpRight
-      : comparison.direction === 'DOWN'
-        ? ArrowDownRight
-        : CircleMinus;
-  return (
-    <p className="text-text-secondary mt-2 flex min-h-8 items-start gap-1.5 text-xs leading-5">
-      <Icon
-        className={cn(
-          'mt-0.5 h-3.5 w-3.5 shrink-0',
-          comparison.direction === 'UP' && 'text-success',
-          comparison.direction === 'DOWN' && 'text-info',
-        )}
-        aria-hidden="true"
-      />
-      <span>{comparison.label}</span>
-    </p>
-  );
-}
-
 function ReportsHeader({
   data,
+  selected,
   isPending,
   onSelectPeriod,
+  assistant,
 }: {
   data: AdvancedReportsDTO;
+  selected: ReportPeriodPreset;
   isPending: boolean;
   onSelectPeriod: (input: ReportsPeriodInput) => void;
+  assistant: ReactNode;
 }) {
-  const [customOpen, setCustomOpen] = useState(data.period.preset === 'CUSTOM');
+  const [customOpen, setCustomOpen] = useState(false);
   const [startLocalDate, setStartLocalDate] = useState(data.period.startLocalDate);
   const [endLocalDate, setEndLocalDate] = useState(data.period.endLocalDate);
+  const { todayLocalDate } = data.period;
 
   return (
-    <header className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-end">
-      <div className="max-w-2xl">
-        <h1 className="font-display text-text-primary text-3xl font-bold tracking-[-0.035em] text-balance sm:text-4xl">
-          O que mudou na sua loja
+    <header>
+      <div className="flex min-h-11 items-center justify-between gap-2">
+        <h1 className="font-display text-text-primary text-[1.875rem] leading-9 font-semibold tracking-[-0.01em] xl:text-4xl xl:leading-11">
+          Relatórios
         </h1>
-        <p className="text-text-secondary mt-2 max-w-xl text-sm leading-6 sm:text-base">
-          Entenda o resultado, os produtos e a operação — e saiba o que merece atenção.
-        </p>
+        {assistant}
       </div>
-
-      <div className="flex min-w-0 flex-col gap-2 xl:items-end">
-        <p className="text-text-secondary text-xs font-medium" aria-live="polite">
-          {isPending
-            ? 'Atualizando relatório…'
-            : `${data.period.label} · comparado a ${data.period.comparisonLabel.toLowerCase()}`}
-        </p>
-        <div
-          role="group"
-          aria-label="Período do relatório"
-          className="border-border bg-surface flex max-w-full gap-1 overflow-x-auto rounded-xl border p-1"
-        >
-          {PERIOD_OPTIONS.map((option) => (
-            <button
-              key={option.preset}
-              type="button"
-              disabled={isPending}
-              aria-pressed={data.period.preset === option.preset}
-              onClick={() => {
-                setCustomOpen(false);
-                onSelectPeriod({ preset: option.preset });
-              }}
-              className={cn(
-                'focus-visible:ring-brand-500 min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-wait disabled:opacity-60',
-                data.period.preset === option.preset
-                  ? 'bg-brand-600 text-white'
-                  : 'text-text-secondary hover:bg-surface-secondary hover:text-text-primary',
-              )}
-            >
-              {option.label}
-            </button>
-          ))}
+      <div
+        role="group"
+        aria-label="Período do relatório"
+        className="border-border bg-surface mt-3 grid grid-cols-4 gap-1 rounded-xl border p-1 sm:max-w-md"
+      >
+        {PERIOD_OPTIONS.map((option) => (
           <button
+            key={option.preset}
             type="button"
             disabled={isPending}
-            aria-expanded={customOpen}
-            aria-controls="reports-custom-period"
-            aria-pressed={data.period.preset === 'CUSTOM'}
-            onClick={() => setCustomOpen((open) => !open)}
+            aria-pressed={selected === option.preset}
+            onClick={() => {
+              setCustomOpen(false);
+              onSelectPeriod({ preset: option.preset });
+            }}
             className={cn(
-              'focus-visible:ring-brand-500 flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-wait disabled:opacity-60',
-              data.period.preset === 'CUSTOM'
+              'min-h-11 rounded-lg px-1 text-sm font-semibold whitespace-nowrap disabled:cursor-wait',
+              FOCUS,
+              selected === option.preset
                 ? 'bg-brand-600 text-white'
                 : 'text-text-secondary hover:bg-surface-secondary hover:text-text-primary',
             )}
           >
-            <CalendarRange className="h-4 w-4" aria-hidden="true" />
-            Personalizado
+            {option.label}
           </button>
-        </div>
+        ))}
+      </div>
+      <div className="mt-1 flex items-center justify-between gap-3 sm:max-w-md">
+        <p className="text-text-secondary min-w-0 text-[13px] leading-[18px]" aria-live="polite">
+          {isPending ? 'Atualizando…' : data.period.label}
+        </p>
+        <button
+          type="button"
+          disabled={isPending}
+          aria-expanded={customOpen}
+          aria-controls="reports-custom-period"
+          onClick={() => {
+            setStartLocalDate(data.period.startLocalDate);
+            setEndLocalDate(data.period.endLocalDate);
+            setCustomOpen((open) => !open);
+          }}
+          className={cn(
+            'text-brand-700 inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-1 text-sm font-semibold hover:underline disabled:cursor-wait',
+            FOCUS,
+          )}
+        >
+          <CalendarRange className="h-4 w-4" aria-hidden="true" />
+          Escolher datas
+        </button>
       </div>
 
       {customOpen ? (
         <form
           id="reports-custom-period"
-          className="bg-kraft/70 grid gap-3 rounded-xl p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end xl:col-span-2"
+          className="overview-card mt-1 grid grid-cols-2 gap-3 p-4 sm:max-w-xl sm:grid-cols-[1fr_1fr_auto] sm:items-end"
           onSubmit={(event) => {
             event.preventDefault();
             setCustomOpen(false);
             onSelectPeriod({ preset: 'CUSTOM', startLocalDate, endLocalDate });
           }}
         >
-          <label className="text-tinta text-sm font-medium">
-            Data inicial
-            <input
-              type="date"
-              required
-              value={startLocalDate}
-              max={endLocalDate}
-              onChange={(event) => setStartLocalDate(event.target.value)}
-              className="border-border bg-surface text-text-primary focus-visible:ring-brand-500 mt-1 block h-11 w-full rounded-lg border px-3 text-base focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
-            />
-          </label>
-          <label className="text-tinta text-sm font-medium">
-            Data final
-            <input
-              type="date"
-              required
-              value={endLocalDate}
-              min={startLocalDate}
-              onChange={(event) => setEndLocalDate(event.target.value)}
-              className="border-border bg-surface text-text-primary focus-visible:ring-brand-500 mt-1 block h-11 w-full rounded-lg border px-3 text-base focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
-            />
-          </label>
-          <Button type="submit" disabled={isPending} className="min-h-11">
-            Aplicar período
+          {[
+            {
+              label: 'De',
+              value: startLocalDate,
+              min: undefined,
+              max: endLocalDate || todayLocalDate,
+              onChange: setStartLocalDate,
+            },
+            {
+              label: 'Até',
+              value: endLocalDate,
+              min: startLocalDate,
+              max: todayLocalDate,
+              onChange: setEndLocalDate,
+            },
+          ].map((field) => (
+            <label key={field.label} className="text-text-primary min-w-0 text-sm font-medium">
+              {field.label}
+              <input
+                type="date"
+                required
+                value={field.value}
+                min={field.min}
+                max={field.max}
+                onChange={(event) => field.onChange(event.target.value)}
+                className={cn(
+                  'border-border bg-surface text-text-primary mt-1 block h-11 w-full min-w-0 rounded-lg border px-2 text-base',
+                  FOCUS,
+                )}
+              />
+            </label>
+          ))}
+          <Button type="submit" className="col-span-2 min-h-11 sm:col-span-1">
+            Ver período
           </Button>
-          <p className="text-tinta/75 text-xs sm:col-span-3">
-            Consulte no máximo 365 dias por vez.
+          <p className="text-text-secondary col-span-2 text-[13px] sm:col-span-3">
+            Até 365 dias por vez.
           </p>
         </form>
       ) : null}
@@ -198,612 +204,561 @@ function ReportsHeader({
   );
 }
 
-function KpiBand({ data }: { data: AdvancedReportsDTO }) {
-  const metrics = [
-    {
-      label: 'Valor em pedidos concluídos',
-      value: formatCurrency(data.summary.completedValueCents),
-      detail: `${formatInteger(data.summary.completedPaidOrders)} concluídos e pagos`,
-      comparison: data.summary.comparisons.completedValue,
-    },
+/** A cor diz se a mudança é boa para a loja; a seta, para que lado foi. */
+function Change({
+  comparison,
+  goodWhen = 'UP',
+  before,
+  showPercent = false,
+}: {
+  comparison: ReportMetricComparison;
+  goodWhen?: 'UP' | 'DOWN';
+  before: string;
+  showPercent?: boolean;
+}) {
+  const moved = comparison.direction === 'UP' || comparison.direction === 'DOWN';
+  const Icon = comparison.direction === 'UP' ? ArrowUpRight : ArrowDownRight;
+  const tone = comparison.direction === goodWhen ? 'text-success' : 'text-error';
+  return (
+    <dd className="text-text-secondary flex flex-wrap items-center gap-x-1.5 text-[13px] leading-[18px]">
+      {moved ? (
+        <span className={cn('inline-flex items-center gap-1 font-semibold', tone)}>
+          <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          {showPercent && comparison.changePercent !== null ? (
+            `${formatPercent(Math.abs(comparison.changePercent))} a ${comparison.direction === 'UP' ? 'mais' : 'menos'}`
+          ) : (
+            <span className="sr-only">{comparison.direction === 'UP' ? 'Subiu' : 'Caiu'}</span>
+          )}
+        </span>
+      ) : null}
+      <span>antes {before}</span>
+    </dd>
+  );
+}
+
+function SalesCard({ data, className }: CardProps) {
+  const { summary, period } = data;
+  const { previous, comparisons } = summary;
+  const stats = [
     {
       label: 'Pedidos',
-      value: formatInteger(data.summary.operationalOrders),
-      detail: 'que entraram em operação',
-      comparison: data.summary.comparisons.operationalOrders,
+      value: formatInteger(summary.orderCount),
+      comparison: comparisons.orderCount,
+      before: previous && formatInteger(previous.orderCount),
     },
     {
-      label: 'Ticket médio',
-      value: formatCurrency(data.summary.averageTicketCents),
-      detail: 'por pedido concluído e pago',
-      comparison: data.summary.comparisons.averageTicket,
+      label: 'Média',
+      value: formatCurrency(summary.averageTicketCents),
+      comparison: comparisons.averageTicket,
+      before: previous && formatCurrency(previous.averageTicketCents),
     },
     {
-      label: 'Cancelamentos',
-      value: formatInteger(data.summary.cancelledOrders),
-      detail: `${formatPercent(data.summary.cancelledRatePercent)} dos pedidos`,
-      comparison: data.summary.comparisons.cancelledOrders,
+      label: 'Cancelados',
+      value: formatInteger(summary.cancelledOrders),
+      comparison: comparisons.cancelledOrders,
+      before: previous && formatInteger(previous.cancelledOrders),
+      goodWhen: 'DOWN' as const,
     },
   ];
 
   return (
-    <section aria-labelledby="reports-summary-title" className="mt-8">
-      <h2 id="reports-summary-title" className="sr-only">
-        Resumo do período
+    <section className={cn('overview-card', className)} aria-labelledby="reports-sales-title">
+      <h2 id="reports-sales-title" className="sr-only">
+        Quanto vendi
       </h2>
-      <div className="border-border bg-surface grid overflow-hidden rounded-2xl border sm:grid-cols-2 xl:grid-cols-[1.35fr_repeat(3,1fr)]">
-        {metrics.map((metric, index) => (
-          <div
-            key={metric.label}
-            className={cn(
-              'min-w-0 p-4 sm:p-5',
-              index > 0 && 'border-border border-t',
-              index === 1 && 'sm:border-t-0 sm:border-l',
-              index === 2 && 'xl:border-t-0 xl:border-l',
-              index === 3 && 'sm:border-l xl:border-t-0',
-            )}
-          >
-            <h3 className="text-text-secondary min-h-10 text-sm font-medium">{metric.label}</h3>
-            <p className="text-text-primary mt-1 font-mono text-2xl font-bold tracking-[-0.03em] sm:text-3xl">
-              {metric.value}
-            </p>
-            <p className="text-text-secondary mt-1 text-xs leading-5">{metric.detail}</p>
-            <Comparison comparison={metric.comparison} />
-          </div>
-        ))}
-      </div>
+      <dl>
+        <div className="px-4 pt-3 pb-3">
+          <dt className="text-text-secondary text-[13px]">Vendas</dt>
+          <dd className="text-text-primary text-[32px] leading-[38px] font-bold">
+            {formatCurrency(summary.salesCents)}
+          </dd>
+          {previous ? (
+            <Change
+              comparison={comparisons.sales}
+              before={formatCurrency(previous.salesCents)}
+              showPercent
+            />
+          ) : null}
+          {summary.pendingCents > 0 ? (
+            <dd className="text-text-secondary text-[13px] leading-[18px]">
+              Falta receber {formatCurrency(summary.pendingCents)}
+            </dd>
+          ) : null}
+        </div>
+        <div className="divide-border border-border grid grid-cols-[1fr_1.25fr_1fr] divide-x border-y">
+          {stats.map((stat) => (
+            <div key={stat.label} className="min-w-0 py-2.5 pr-1 pl-3 first:pl-4">
+              <dt className="text-text-secondary text-[13px]">{stat.label}</dt>
+              <dd className="text-text-primary text-[17px] leading-6 font-bold">{stat.value}</dd>
+              {stat.before ? (
+                <Change
+                  comparison={stat.comparison}
+                  before={stat.before}
+                  goodWhen={stat.goodWhen}
+                />
+              ) : null}
+            </div>
+          ))}
+        </div>
+      </dl>
+      <p className="text-text-secondary px-4 py-2.5 text-[13px] leading-[18px]">
+        {previous
+          ? `“Antes” é ${period.comparisonLabel.toLowerCase()}.`
+          : 'A comparação aparece quando a loja tiver um período anterior completo.'}
+        {summary.refundedOrders > 0
+          ? ` ${formatInteger(summary.refundedOrders)} ${summary.refundedOrders === 1 ? 'pedido devolvido' : 'pedidos devolvidos'} (${formatCurrency(summary.refundedCents)}) fora das vendas.`
+          : null}
+      </p>
     </section>
   );
 }
 
-function InsightIcon({ insight }: { insight: AdvancedReportInsight }) {
-  if (insight.tone === 'ATTENTION') return <AlertTriangle aria-hidden="true" />;
-  if (insight.category === 'PRODUCT') return <Star aria-hidden="true" />;
-  return <TrendingUp aria-hidden="true" />;
-}
-
-function Highlights({ data }: { data: AdvancedReportsDTO }) {
+function TopProducts({ data, className }: CardProps) {
+  const [showAll, setShowAll] = useState(false);
+  const { top } = data.products;
+  const products = showAll ? top : top.slice(0, 5);
+  const most = products[0]?.quantity ?? 1;
   return (
-    <section
-      aria-labelledby="reports-highlights-title"
-      className="bg-kraft mt-8 rounded-2xl p-5 sm:p-6"
-    >
-      <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-        <h2 id="reports-highlights-title" className="font-display text-tinta text-xl font-bold">
-          Destaques do período
+    <section className={cn('overview-card', className)} aria-labelledby="reports-top-title">
+      <header className="overview-card-heading">
+        <h2 id="reports-top-title" className="overview-section-title">
+          Mais vendidos
         </h2>
-        <p className="text-tinta/75 text-sm">O que mais merece sua atenção</p>
-      </div>
-      {data.intelligenceState === 'READY' && data.insights.length > 0 ? (
-        <ul className="mt-4 grid lg:grid-cols-3">
-          {data.insights.map((insight, index) => (
-            <li
-              key={insight.id}
-              className={cn(
-                'grid min-w-0 grid-cols-[2.25rem_minmax(0,1fr)] gap-3 py-4 lg:px-5 lg:py-0',
-                index > 0 && 'border-tinta/15 border-t lg:border-t-0 lg:border-l',
-                index === 0 && 'pt-0 lg:pl-0',
-                index === data.insights.length - 1 && 'pb-0 lg:pr-0',
-              )}
-            >
-              <span className="bg-papel/75 text-tinta flex h-9 w-9 items-center justify-center rounded-lg [&>svg]:h-4.5 [&>svg]:w-4.5">
-                <InsightIcon insight={insight} />
-              </span>
-              <div className="min-w-0">
-                <h3 className="font-display text-tinta text-base font-bold">{insight.title}</h3>
-                <p className="text-tinta/80 mt-1 text-sm leading-6">{insight.description}</p>
-                {index === 0 && data.operation.bottleneck ? (
-                  <a
-                    href="#reports-operation"
-                    className="text-brand-800 focus-visible:ring-brand-500 mt-2 inline-flex min-h-11 items-center gap-1 text-sm font-semibold underline decoration-1 underline-offset-4 focus-visible:rounded focus-visible:ring-2 focus-visible:outline-none"
-                  >
-                    Ver onde o tempo mudou <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </a>
-                ) : null}
+      </header>
+      {products.length > 0 ? (
+        <ol id="reports-top-list" className="space-y-3 px-4 pb-4">
+          {products.map((product) => (
+            <li key={product.productId}>
+              <div className="flex items-start justify-between gap-3 text-sm leading-5">
+                <span className="text-text-primary min-w-0 font-semibold break-words">
+                  {product.name}
+                </span>
+                <span className="text-text-primary shrink-0 font-bold">
+                  {formatInteger(product.quantity)}
+                  <span className="text-text-secondary font-normal">
+                    {product.quantity === 1 ? ' vendido' : ' vendidos'}
+                  </span>
+                </span>
+              </div>
+              <div className="mt-0.5 flex items-center gap-3">
+                <span
+                  className="bg-surface-tertiary block h-1.5 min-w-0 flex-1 overflow-hidden rounded-full"
+                  aria-hidden="true"
+                >
+                  <span
+                    className="bg-brand-700 block h-full rounded-full"
+                    style={{ width: `${(product.quantity / most) * 100}%` }}
+                  />
+                </span>
+                <span className="text-text-secondary min-w-20 shrink-0 text-right text-[13px] leading-[18px]">
+                  {formatCurrency(product.salesCents)}
+                </span>
               </div>
             </li>
           ))}
+        </ol>
+      ) : (
+        <p className="text-text-secondary px-4 pb-4 text-sm">Nenhum produto vendido no período.</p>
+      )}
+      {top.length > 5 ? (
+        <button
+          type="button"
+          aria-expanded={showAll}
+          aria-controls="reports-top-list"
+          onClick={() => setShowAll((current) => !current)}
+          className={cn(
+            'border-border text-brand-700 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-b-xl border-t text-sm font-semibold',
+            FOCUS,
+          )}
+        >
+          {showAll ? 'Mostrar só 5' : `Ver os ${top.length} mais vendidos`}
+          <ChevronDown
+            className={cn('h-4 w-4 transition-transform', showAll && 'rotate-180')}
+            aria-hidden="true"
+          />
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+function WhatToDo({ data, className }: CardProps) {
+  // Com poucos pedidos num dos períodos, qualquer dica seria palpite.
+  const tips =
+    data.intelligenceState === 'READY' ? data.insights.filter((insight) => ADVICE[insight.id]) : [];
+  return (
+    <section className={cn('overview-card', className)} aria-labelledby="reports-todo-title">
+      <header className="overview-card-heading">
+        <h2 id="reports-todo-title" className="overview-section-title">
+          O que fazer
+        </h2>
+      </header>
+      {tips.length > 0 ? (
+        <ul>
+          {tips.map((insight) => {
+            const attention = insight.tone === 'ATTENTION';
+            const Icon = attention ? AlertTriangle : Lightbulb;
+            return (
+              <li key={insight.id} className="border-border flex gap-3 border-t px-4 py-3">
+                <span
+                  className={cn(
+                    'overview-todo-icon',
+                    attention ? 'bg-warning-light text-warning' : 'bg-info-light text-info',
+                  )}
+                >
+                  <Icon size={20} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-text-primary text-[15px] leading-5 font-semibold">
+                    {insight.title}
+                  </h3>
+                  <p className="text-text-secondary mt-0.5 text-[13px] leading-[18px]">
+                    {insight.description}
+                  </p>
+                  <p className="text-text-primary mt-1 text-sm leading-5">{ADVICE[insight.id]}</p>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       ) : (
-        <div className="mt-5 flex gap-3">
-          <Sparkles className="text-tinta/70 mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <div>
-            <h3 className="font-display text-tinta text-base font-bold">
-              Ainda não há dados suficientes para comparar
-            </h3>
-            <p className="text-tinta/75 mt-1 max-w-2xl text-sm leading-6">
-              Os números atuais continuam disponíveis. Tendências e destaques aparecerão quando
-              houver uma base segura nos dois intervalos.
-            </p>
-          </div>
-        </div>
+        <p className="text-text-secondary px-4 pb-4 text-sm leading-5">
+          {data.intelligenceState === 'READY'
+            ? 'Nada fora do normal neste período.'
+            : 'As dicas aparecem quando houver pedidos suficientes para comparar.'}
+        </p>
       )}
     </section>
   );
 }
 
-function MovementChart({ data }: { data: AdvancedReportsDTO }) {
-  const maxOrders = Math.max(1, ...data.series.map((item) => item.orderCount));
-  const width = 720;
-  const plotTop = 22;
-  const plotBottom = 185;
-  const plotHeight = plotBottom - plotTop;
-  const spacing = data.series.length > 1 ? width / (data.series.length - 1) : width / 2;
-  const points = data.series
-    .map((item, index) => {
-      const x = data.series.length > 1 ? index * spacing : width / 2;
-      const y = plotBottom - (item.orderCount / maxOrders) * plotHeight;
-      return `${x},${y}`;
-    })
-    .join(' ');
-  const labelEvery = Math.max(1, Math.ceil(data.series.length / 6));
-  const TrendIcon =
-    data.trend.direction === 'GROWING'
-      ? TrendingUp
-      : data.trend.direction === 'DECLINING'
-        ? TrendingDown
-        : CircleMinus;
+const SERIES_TITLE = {
+  HOUR: 'Vendas por hora',
+  DAY: 'Vendas por dia',
+  WEEK: 'Vendas por semana',
+} as const;
 
+function SalesChart({ data, className }: CardProps) {
+  const maxSales = Math.max(1, ...data.series.map((item) => item.salesCents));
   return (
-    <div className="border-border bg-surface min-w-0 rounded-2xl border p-4 sm:p-5">
-      <div
-        className={cn(
-          'flex items-center gap-2 text-sm font-semibold',
-          data.trend.direction === 'GROWING' && 'text-success',
-          data.trend.direction === 'DECLINING' && 'text-error',
-          ['STABLE', 'INSUFFICIENT'].includes(data.trend.direction) && 'text-text-secondary',
-        )}
-      >
-        <TrendIcon className="h-4 w-4" aria-hidden="true" /> {data.trend.label}
-      </div>
-      <p className="text-text-secondary mt-2 text-sm leading-6">{data.trend.description}</p>
-
-      <div className="mt-4 hidden sm:block" aria-hidden="true">
-        <svg viewBox={`0 0 ${width} 225`} className="h-auto w-full overflow-visible">
-          {[0, 0.5, 1].map((ratio) => {
-            const y = plotBottom - ratio * plotHeight;
-            return (
-              <line
-                key={ratio}
-                x1="0"
-                x2={width}
-                y1={y}
-                y2={y}
-                className="stroke-border"
-                strokeDasharray={ratio === 0 ? undefined : '4 6'}
-              />
-            );
-          })}
-          <polyline
-            points={points}
-            fill="none"
-            className="stroke-brand-700"
-            strokeWidth="4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          {data.series.map((item, index) => {
-            const x = data.series.length > 1 ? index * spacing : width / 2;
-            const y = plotBottom - (item.orderCount / maxOrders) * plotHeight;
-            return (
-              <g key={item.key}>
-                <circle
-                  cx={x}
-                  cy={y}
-                  r="5"
-                  className="fill-surface stroke-brand-700"
-                  strokeWidth="3"
-                />
-                {(index % labelEvery === 0 || index === data.series.length - 1) && (
-                  <text
-                    x={x}
-                    y="216"
-                    textAnchor={
-                      index === 0 ? 'start' : index === data.series.length - 1 ? 'end' : 'middle'
-                    }
-                    className="fill-text-secondary text-xs"
-                  >
-                    {item.label}
-                  </text>
-                )}
-              </g>
-            );
-          })}
-        </svg>
-      </div>
-
-      <div className="mt-5 space-y-3 sm:hidden" aria-hidden="true">
-        {data.series.map((item) => (
-          <div
-            key={item.key}
-            className="grid grid-cols-[4.75rem_minmax(0,1fr)_2rem] items-center gap-2"
-          >
-            <span className="text-text-secondary text-xs leading-4">{item.label}</span>
-            <span className="bg-surface-tertiary h-2.5 overflow-hidden rounded-full">
-              <span
-                className="bg-brand-700 block h-full min-w-1 rounded-full"
-                style={{ width: `${Math.max(3, (item.orderCount / maxOrders) * 100)}%` }}
-              />
-            </span>
-            <span className="text-text-primary text-right font-mono text-xs font-bold">
-              {item.orderCount}
-            </span>
-          </div>
-        ))}
-      </div>
-
-      <details className="border-border mt-5 border-t pt-1">
-        <summary className="text-brand-800 focus-visible:ring-brand-500 inline-flex min-h-11 cursor-pointer items-center rounded-lg text-sm font-semibold focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none">
-          Ver dados do gráfico
-        </summary>
-        <table className="mt-2 w-full text-left text-sm">
-          <caption className="sr-only">Pedidos por intervalo</caption>
-          <thead className="text-text-secondary">
-            <tr>
-              <th scope="col" className="border-border border-b px-2 py-2 font-semibold">
-                Intervalo
-              </th>
-              <th scope="col" className="border-border border-b px-2 py-2 text-right font-semibold">
-                Pedidos
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.series.map((item) => (
-              <tr key={item.key}>
-                <th scope="row" className="border-border border-b px-2 py-2 font-medium">
-                  {item.fullLabel}
-                </th>
-                <td className="border-border border-b px-2 py-2 text-right font-mono">
-                  {formatInteger(item.orderCount)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </details>
-    </div>
-  );
-}
-
-function ProductsPanel({ data }: { data: AdvancedReportsDTO }) {
-  return (
-    <div className="border-border min-w-0 border-t xl:border-t-0">
-      <div>
-        <h3 className="font-display text-text-primary py-3 text-base font-bold">Mais vendidos</h3>
-        {data.products.top.length > 0 ? (
-          <ol>
-            {data.products.top.slice(0, 3).map((product, index) => (
-              <li
-                key={product.productId}
-                className="border-border grid min-h-12 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-2 border-t"
-              >
-                <span className="text-text-secondary font-mono text-xs">
-                  {String(index + 1).padStart(2, '0')}
-                </span>
-                <span className="text-text-primary min-w-0 truncate text-sm font-semibold">
-                  {product.name}
-                </span>
-                <span className="text-text-primary font-mono text-xs font-bold">
-                  {formatInteger(product.quantity)} un.
-                </span>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p className="text-text-secondary border-border border-t py-4 text-sm">
-            Nenhum produto concluído no período.
-          </p>
-        )}
-      </div>
-
-      <div className="mt-3">
-        <h3 className="font-display text-text-primary py-3 text-base font-bold">Em movimento</h3>
-        {data.products.movements.length > 0 ? (
-          <ul>
-            {data.products.movements.map((product) => {
-              const Icon =
-                product.direction === 'UP'
-                  ? TrendingUp
-                  : product.direction === 'DOWN'
-                    ? TrendingDown
-                    : Plus;
-              return (
-                <li
-                  key={product.productId}
-                  className="border-border grid min-h-12 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-2 border-t"
-                >
-                  <Icon
-                    className={cn(
-                      'h-4 w-4',
-                      product.direction === 'UP' && 'text-success',
-                      product.direction === 'DOWN' && 'text-error',
-                      product.direction === 'NEW' && 'text-info',
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span className="text-text-primary min-w-0 truncate text-sm font-semibold">
-                    {product.name}
-                  </span>
-                  <span
-                    className={cn(
-                      'font-mono text-xs font-bold',
-                      product.direction === 'UP' && 'text-success',
-                      product.direction === 'DOWN' && 'text-error',
-                      product.direction === 'NEW' && 'text-info',
-                    )}
-                  >
-                    {product.label}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="text-text-secondary border-border border-t py-4 text-sm">
-            Nenhuma mudança de produto passou pela amostra mínima.
-          </p>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function TrendAndProducts({ data }: { data: AdvancedReportsDTO }) {
-  return (
-    <section aria-labelledby="reports-trend-title" className="mt-8">
-      <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-        <h2 id="reports-trend-title" className="font-display text-text-primary text-2xl font-bold">
-          Tendência e produtos
+    <section className={cn('overview-card', className)} aria-labelledby="reports-chart-title">
+      <header className="overview-card-heading">
+        <h2 id="reports-chart-title" className="overview-section-title">
+          {SERIES_TITLE[data.period.granularity]}
         </h2>
-        <p className="text-text-secondary text-sm">Histórico, não previsão</p>
-      </div>
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(17rem,.55fr)]">
-        <MovementChart data={data} />
-        <ProductsPanel data={data} />
-      </div>
+      </header>
+      <ul className="space-y-2.5 px-4 pb-4">
+        {data.series.map((item) => (
+          <li
+            key={item.key}
+            className="grid grid-cols-[5.25rem_minmax(0,1fr)_5.5rem] items-center gap-2 text-[13px] xl:grid-cols-[5.25rem_minmax(0,1fr)_5.5rem_5.5rem]"
+          >
+            <span className="text-text-secondary">{item.label}</span>
+            <span
+              className="bg-surface-tertiary h-2.5 overflow-hidden rounded-full"
+              aria-hidden="true"
+            >
+              <span
+                className="bg-brand-700 block h-full rounded-full"
+                style={{ width: `${(item.salesCents / maxSales) * 100}%` }}
+              />
+            </span>
+            <span className="text-text-secondary hidden text-right xl:block">
+              {formatInteger(item.orderCount)} {item.orderCount === 1 ? 'pedido' : 'pedidos'}
+            </span>
+            <span className="text-text-primary text-right font-semibold">
+              {formatCurrency(item.salesCents)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const MOVEMENT_STYLE = {
+  UP: { icon: TrendingUp, tone: 'text-success' },
+  DOWN: { icon: TrendingDown, tone: 'text-error' },
+  NEW: { icon: Plus, tone: 'text-info' },
+} as const;
+
+const STOPPED_STATUS = {
+  ON_SALE: 'Está à venda no Catálogo',
+  SOLD_OUT: 'Está esgotado no Catálogo',
+  PAUSED: 'Está pausado no Catálogo',
+} as const;
+
+function StoppedProducts({ data, className }: CardProps) {
+  const { stopped } = data.products;
+  if (stopped.length === 0) return null;
+  return (
+    <section className={cn('overview-card', className)} aria-labelledby="reports-stopped-title">
+      <header className="overview-card-heading">
+        <h2 id="reports-stopped-title" className="overview-section-title">
+          Pararam de vender
+        </h2>
+      </header>
+      <ul>
+        {stopped.map((product) => (
+          <li
+            key={product.productId}
+            className="border-border flex items-center justify-between gap-3 border-t px-4 py-2.5"
+          >
+            <div className="min-w-0">
+              <p className="text-text-primary text-sm leading-5 font-semibold break-words">
+                {product.name}
+              </p>
+              <p className="text-text-secondary text-[13px] leading-[18px]">
+                {STOPPED_STATUS[product.status]}
+              </p>
+            </div>
+            <p className="text-text-secondary shrink-0 text-right text-[13px] leading-[18px]">
+              <span className="text-error block text-sm font-bold">0 vendidos</span>
+              antes {formatInteger(product.previousQuantity)}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function ExtrasList({
+  title,
+  items,
+}: {
+  title: string;
+  items: AdvancedReportsDTO['products']['addOns'];
+}) {
+  if (items.length === 0) return null;
+  return (
+    <div className="border-border border-t px-4 py-2.5">
+      <h3 className="text-text-secondary text-[13px] leading-[18px]">{title}</h3>
+      <ul className="mt-1 space-y-2">
+        {items.map((item) => (
+          <li key={item.name} className="flex items-start justify-between gap-3 text-sm leading-5">
+            <span className="text-text-primary min-w-0 font-semibold break-words">{item.name}</span>
+            <span className="text-text-primary shrink-0 text-right font-bold">
+              {formatInteger(item.quantity)}
+              <span className="text-text-secondary font-normal">
+                {item.quantity === 1 ? ' vendido' : ' vendidos'}
+              </span>
+              <span className="text-text-secondary block text-[13px] leading-[18px] font-normal">
+                {formatCurrency(item.salesCents)}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ExtrasSection({ data, className }: CardProps) {
+  const { addOns, combos } = data.products;
+  if (addOns.length + combos.length === 0) return null;
+  return (
+    <section className={cn('overview-card', className)} aria-labelledby="reports-extras-title">
+      <header className="overview-card-heading">
+        <h2 id="reports-extras-title" className="overview-section-title">
+          Adicionais e combos
+        </h2>
+      </header>
+      <ExtrasList title="Adicionais pagos" items={addOns} />
+      <ExtrasList title="Combos" items={combos} />
+    </section>
+  );
+}
+
+function ProductMovements({ data, className }: CardProps) {
+  // Quem parou de vender já tem o próprio cartão.
+  const stopped = new Set(data.products.stopped.map((product) => product.productId));
+  const movements = data.products.movements.filter((product) => !stopped.has(product.productId));
+  if (movements.length === 0) return null;
+  return (
+    <section className={cn('overview-card', className)} aria-labelledby="reports-movements-title">
+      <header className="overview-card-heading">
+        <h2 id="reports-movements-title" className="overview-section-title">
+          Produtos que mudaram
+        </h2>
+      </header>
+      <ul>
+        {movements.map((product) => {
+          const { icon: Icon, tone } = MOVEMENT_STYLE[product.direction];
+          return (
+            <li
+              key={product.productId}
+              className="border-border flex items-center gap-3 border-t px-4 py-2.5"
+            >
+              <Icon className={cn('h-5 w-5 shrink-0', tone)} aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="text-text-primary text-sm leading-5 font-semibold break-words">
+                  {product.name}
+                </p>
+                <p className="text-text-secondary text-[13px] leading-[18px]">
+                  {formatInteger(product.currentQuantity)}{' '}
+                  {product.currentQuantity === 1 ? 'vendido' : 'vendidos'} · antes{' '}
+                  {formatInteger(product.previousQuantity)}
+                </p>
+              </div>
+              {product.direction === 'NEW' ? null : (
+                <span className={cn('shrink-0 text-sm font-bold', tone)}>{product.label}</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
 
 function DurationDelta({ comparison }: { comparison: ReportDurationComparison }) {
-  const Icon = comparison.direction === 'FASTER' ? ArrowDownRight : ArrowUpRight;
-  if (comparison.direction === 'NO_BASE' || comparison.direction === 'STABLE') {
-    return <span className="text-text-secondary text-xs">{comparison.label}</span>;
-  }
+  if (comparison.direction === 'NO_BASE') return null;
   return (
-    <span className="text-text-secondary flex items-center gap-1 text-xs">
-      <Icon
-        className={cn(
-          'h-3.5 w-3.5',
-          comparison.direction === 'FASTER' ? 'text-success' : 'text-warning',
-        )}
-        aria-hidden="true"
-      />
-      {comparison.label}
-    </span>
-  );
-}
-
-function OperationSection({ data }: { data: AdvancedReportsDTO }) {
-  const timing = [
-    data.hours.peak
-      ? {
-          label: 'Pico de pedidos',
-          value: data.hours.peak.label,
-          detail: `${formatPercent(data.hours.peak.sharePercent)} dos pedidos do período`,
-        }
-      : null,
-    data.hours.quiet
-      ? {
-          label: 'Horário mais tranquilo',
-          value: data.hours.quiet.label,
-          detail: `${formatPercent(data.hours.quiet.sharePercent)} dos pedidos do período`,
-        }
-      : null,
-    data.hours.strongestWeekday
-      ? {
-          label: 'Momento mais forte',
-          value: data.hours.strongestWeekday.label,
-          detail: 'Período com pelo menos quatro semanas',
-        }
-      : null,
-  ].filter(Boolean);
-
-  return (
-    <section id="reports-operation" aria-labelledby="reports-operation-title" className="mt-9">
-      <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-        <h2
-          id="reports-operation-title"
-          className="font-display text-text-primary text-2xl font-bold"
-        >
-          Operação
-        </h2>
-        <p className="text-text-secondary text-sm">Onde o tempo mudou</p>
-      </div>
-      <div className="grid gap-5 lg:grid-cols-[1.1fr_.9fr]">
-        <div className="border-border border-t pt-3">
-          <dl>
-            <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 py-3">
-              <dt className="text-text-primary text-sm font-semibold">Tempo para aceitar</dt>
-              <dd className="text-text-primary font-mono text-sm font-bold">
-                {formatDuration(data.operation.averageAcceptanceSeconds)}
-              </dd>
-              <dd className="col-span-2">
-                <DurationDelta comparison={data.operation.acceptanceComparison} />
-              </dd>
-            </div>
-            <div className="border-border grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 border-t py-3">
-              <dt className="text-text-primary text-sm font-semibold">Tempo de preparo</dt>
-              <dd className="text-text-primary font-mono text-sm font-bold">
-                {formatDuration(data.operation.averagePreparationSeconds)}
-              </dd>
-              <dd className="col-span-2">
-                <DurationDelta comparison={data.operation.preparationComparison} />
-              </dd>
-            </div>
-          </dl>
-
-          {data.operation.bottleneck ? (
-            <div className="bg-warning-light text-warning mt-2 flex gap-3 rounded-xl p-4 text-sm leading-6">
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-              <p>
-                <strong>{data.operation.bottleneck.title}</strong>
-                <br />
-                {data.operation.bottleneck.description}
-              </p>
-            </div>
-          ) : null}
-
-          {data.operation.sla ? (
-            <div className="mt-3">
-              <dl>
-                <div className="flex min-h-11 items-center justify-between gap-4 text-sm">
-                  <dt className="text-text-secondary">Pedidos em Atenção no período</dt>
-                  <dd className="text-text-primary font-mono font-bold">
-                    {formatInteger(data.operation.sla.attentionOrders)}
-                  </dd>
-                </div>
-                <div className="flex min-h-11 items-center justify-between gap-4 text-sm">
-                  <dt className="text-text-secondary">Chegaram a Crítico no período</dt>
-                  <dd className="text-text-primary font-mono font-bold">
-                    {formatInteger(data.operation.sla.criticalOrders)}
-                  </dd>
-                </div>
-              </dl>
-              <p className="text-text-secondary text-xs">{data.operation.sla.comparison.label}</p>
-            </div>
-          ) : null}
-        </div>
-
-        <div className="border-border border-t pt-3">
-          {timing.length > 0 ? (
-            <dl>
-              {timing.map((item) =>
-                item ? (
-                  <div
-                    key={item.label}
-                    className="border-border grid min-h-16 grid-cols-[1fr_auto] content-center gap-x-3 border-b py-2"
-                  >
-                    <dt className="text-text-secondary text-sm">{item.label}</dt>
-                    <dd className="text-text-primary text-right text-sm font-bold">{item.value}</dd>
-                    <dd className="text-text-secondary col-span-2 text-xs">{item.detail}</dd>
-                  </div>
-                ) : null,
-              )}
-            </dl>
-          ) : (
-            <p className="text-text-secondary py-4 text-sm">
-              Ainda não há amostra horária suficiente para apontar um padrão.
-            </p>
-          )}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function ModalitiesSection({ data }: { data: AdvancedReportsDTO }) {
-  const [delivery, pickup] = data.modalities;
-  const ticketDifference = Math.abs(
-    (delivery?.averageTicketCents ?? 0) - (pickup?.averageTicketCents ?? 0),
-  );
-  const dominant = [...data.modalities].sort(
-    (left, right) => right.sharePercent - left.sharePercent,
-  )[0];
-
-  return (
-    <section
-      aria-labelledby="reports-modalities-title"
-      className="border-border mt-9 border-t pt-7"
+    <dd
+      className={cn(
+        'col-span-2 text-[13px] leading-[18px]',
+        comparison.direction === 'STABLE' && 'text-text-secondary',
+        comparison.direction === 'FASTER' && 'text-success',
+        comparison.direction === 'SLOWER' && 'text-error',
+      )}
     >
-      <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-        <h2
-          id="reports-modalities-title"
-          className="font-display text-text-primary text-2xl font-bold"
-        >
-          Entrega ou retirada
-        </h2>
-        <p className="text-text-secondary text-sm">Uma comparação direta</p>
-      </div>
-      {dominant ? (
-        <p className="text-text-secondary mt-3 text-sm leading-6">
-          {dominant.label} representou {formatPercent(dominant.sharePercent)} dos pedidos
-          {delivery && pickup && ticketDifference > 0
-            ? `; a diferença de ticket médio foi ${formatCurrency(ticketDifference)}.`
-            : '.'}
-        </p>
-      ) : null}
+      {comparison.direction === 'STABLE' ? 'Quase igual ao período anterior' : comparison.label}
+    </dd>
+  );
+}
 
-      <div
-        role="table"
-        aria-label="Comparação por modalidade"
-        className="border-border bg-surface mt-4 overflow-hidden rounded-2xl border"
-      >
-        <div
-          role="row"
-          className="bg-surface-secondary text-text-secondary hidden min-h-11 grid-cols-[1.3fr_repeat(3,1fr)] items-center text-xs font-semibold sm:grid"
-        >
-          <span role="columnheader" className="px-4 py-3">
-            Modalidade
-          </span>
-          <span role="columnheader" className="border-border border-l px-4 py-3">
-            Pedidos
-          </span>
-          <span role="columnheader" className="border-border border-l px-4 py-3">
-            Participação
-          </span>
-          <span role="columnheader" className="border-border border-l px-4 py-3">
-            Ticket médio
-          </span>
-        </div>
-        {data.modalities.map((modality) => (
+function TimesSection({ data, className }: CardProps) {
+  const { operation, hours } = data;
+  const enoughData = data.intelligenceState === 'READY';
+  const rows = [
+    {
+      label: 'Tempo para aceitar',
+      value: formatDuration(operation.averageAcceptanceSeconds),
+      comparison: operation.acceptanceComparison,
+    },
+    {
+      label: 'Tempo de preparo',
+      value: formatDuration(operation.averagePreparationSeconds),
+      comparison: operation.preparationComparison,
+    },
+    operation.sla
+      ? { label: 'Pedidos atrasados', value: formatInteger(operation.sla.attentionOrders) }
+      : null,
+    hours.peak
+      ? {
+          label: 'Horário com mais pedidos',
+          value: hours.peak.label,
+          detail: `${formatPercent(hours.peak.sharePercent)} dos pedidos`,
+        }
+      : null,
+    enoughData && hours.quiet && hours.quiet.startHour !== hours.peak?.startHour
+      ? {
+          label: 'Horário com menos pedidos',
+          value: hours.quiet.label,
+          detail: `${formatPercent(hours.quiet.sharePercent)} dos pedidos`,
+        }
+      : null,
+    hours.strongestWeekday
+      ? { label: 'Dia com mais pedidos', value: hours.strongestWeekday.label }
+      : null,
+  ].filter((row) => row !== null);
+
+  return (
+    <section className={cn('overview-card', className)} aria-labelledby="reports-times-title">
+      <header className="overview-card-heading">
+        <h2 id="reports-times-title" className="overview-section-title">
+          Tempo e horários
+        </h2>
+      </header>
+      <dl>
+        {rows.map((row) => (
           <div
-            key={modality.modality}
-            role="row"
-            className="border-border grid grid-cols-3 border-t first:border-t-0 sm:min-h-14 sm:grid-cols-[1.3fr_repeat(3,1fr)] sm:items-center"
+            key={row.label}
+            className="border-border grid grid-cols-[1fr_auto] gap-x-4 border-t px-4 py-2.5"
           >
-            <strong
-              role="cell"
-              className="bg-surface-secondary text-text-primary col-span-3 px-3 py-2 text-sm sm:col-span-1 sm:bg-transparent sm:px-4 sm:py-3"
-            >
-              {modality.label}
-            </strong>
-            <span role="cell" className="px-3 py-3 text-xs sm:border-l sm:px-4">
-              <span className="text-text-secondary block text-xs sm:hidden">Pedidos</span>
-              <span className="text-text-primary font-mono font-bold">
-                {formatInteger(modality.orderCount)}
-              </span>
-            </span>
-            <span role="cell" className="border-border border-l px-3 py-3 text-xs sm:px-4">
-              <span className="text-text-secondary block text-xs sm:hidden">Participação</span>
-              <span className="text-text-primary font-mono font-bold">
-                {formatPercent(modality.sharePercent)}
-              </span>
-            </span>
-            <span role="cell" className="border-border border-l px-3 py-3 text-xs sm:px-4">
-              <span className="text-text-secondary block text-xs sm:hidden">Ticket médio</span>
-              <span className="text-text-primary font-mono font-bold">
-                {formatCurrency(modality.averageTicketCents)}
-              </span>
-            </span>
+            <dt className="text-text-primary text-sm">{row.label}</dt>
+            <dd className="text-text-primary text-right text-sm font-bold">{row.value}</dd>
+            {'comparison' in row && row.comparison ? (
+              <DurationDelta comparison={row.comparison} />
+            ) : null}
+            {'detail' in row && row.detail ? (
+              <dd className="text-text-secondary col-span-2 text-[13px] leading-[18px]">
+                {row.detail}
+              </dd>
+            ) : null}
           </div>
         ))}
-      </div>
+      </dl>
     </section>
   );
 }
 
-function ReportsEmptyState({ periodLabel }: { periodLabel: string }) {
+function ChannelsSection({ data, className }: CardProps) {
+  const { channels, summary } = data;
   return (
-    <section className="border-border bg-surface mt-8 rounded-2xl border px-5 py-12 text-center sm:px-8">
-      <PackageOpen className="text-text-muted mx-auto h-10 w-10" aria-hidden="true" />
-      <h2 className="font-display text-text-primary mt-4 text-xl font-bold">
-        Ainda estamos conhecendo sua operação
+    <section className={cn('overview-card', className)} aria-labelledby="reports-channels-title">
+      <header className="overview-card-heading">
+        <h2 id="reports-channels-title" className="overview-section-title">
+          De onde vem a venda
+        </h2>
+      </header>
+      <ul>
+        {channels.map((channel) => (
+          <li
+            key={channel.channel}
+            className="border-border flex items-start justify-between gap-3 border-t px-4 py-2.5"
+          >
+            <div className="min-w-0">
+              <p className="text-text-primary text-sm leading-5 font-semibold">{channel.label}</p>
+              <p className="text-text-secondary text-[13px] leading-[18px]">
+                {formatInteger(channel.orderCount)}{' '}
+                {channel.orderCount === 1 ? 'pedido' : 'pedidos'} · média{' '}
+                {formatCurrency(channel.averageTicketCents)}
+              </p>
+            </div>
+            <p className="text-text-secondary shrink-0 text-right text-[13px] leading-[18px]">
+              <span className="text-text-primary block text-sm leading-5 font-bold">
+                {formatCurrency(channel.salesCents)}
+              </span>
+              {formatPercent(channel.sharePercent)}
+            </p>
+          </li>
+        ))}
+      </ul>
+      <p className="border-border text-text-primary flex items-start justify-between gap-3 border-t px-4 py-2.5 text-sm leading-5 font-bold">
+        <span>
+          Total{' '}
+          <span className="text-text-secondary text-[13px] font-normal">
+            {formatInteger(summary.orderCount)} {summary.orderCount === 1 ? 'pedido' : 'pedidos'}
+          </span>
+        </span>
+        <span>{formatCurrency(summary.salesCents)}</span>
+      </p>
+    </section>
+  );
+}
+
+function ReportsEmptyState({ data }: { data: AdvancedReportsDTO }) {
+  const { cancelledOrders } = data.summary;
+  const { preset, endLocalDate, todayLocalDate } = data.period;
+  return (
+    <section className="overview-card mt-3 px-5 py-10 text-center">
+      <PackageOpen className="text-text-secondary mx-auto h-10 w-10" aria-hidden="true" />
+      <h2 className="overview-section-title text-text-primary mt-3">
+        {preset === 'TODAY'
+          ? 'Ainda sem vendas hoje'
+          : preset === 'YESTERDAY'
+            ? 'Sem vendas ontem'
+            : 'Sem vendas neste período'}
       </h2>
-      <p className="text-text-secondary mx-auto mt-2 max-w-md text-sm leading-6">
-        Não encontramos pedidos operacionais em {periodLabel.toLowerCase()}. Quando houver mais
-        pedidos, tendências e destaques aparecerão aqui automaticamente.
+      <p className="text-text-secondary mx-auto mt-1 max-w-sm text-sm leading-5">
+        {endLocalDate === todayLocalDate
+          ? 'Os números aparecem com o primeiro pedido.'
+          : 'Escolha outro período para ver os números.'}
+        {cancelledOrders > 0
+          ? ` ${formatInteger(cancelledOrders)} ${cancelledOrders === 1 ? 'pedido foi cancelado' : 'pedidos foram cancelados'}.`
+          : null}
       </p>
     </section>
   );
@@ -816,18 +771,13 @@ export function ReportsLoadingState() {
       aria-label="Carregando relatórios"
       role="status"
     >
-      <div className="bg-surface-tertiary h-10 w-full max-w-lg rounded-lg" />
-      <div className="bg-surface-tertiary mt-3 h-5 w-full max-w-2xl rounded" />
-      <div className="border-border mt-8 grid overflow-hidden rounded-2xl border sm:grid-cols-2 xl:grid-cols-4">
-        {[0, 1, 2, 3].map((item) => (
-          <div key={item} className="border-border h-36 border-b p-5 last:border-b-0 sm:border-r">
-            <div className="bg-surface-tertiary h-4 w-2/3 rounded" />
-            <div className="bg-surface-tertiary mt-4 h-8 w-1/2 rounded" />
-          </div>
-        ))}
+      <div className="bg-surface-tertiary h-9 w-44 rounded-lg" />
+      <div className="bg-surface-tertiary mt-3 h-[54px] rounded-xl sm:max-w-md" />
+      <div className="mt-12 grid gap-3 md:grid-cols-2">
+        <div className="bg-surface-tertiary h-56 rounded-2xl" />
+        <div className="bg-surface-tertiary h-56 rounded-2xl" />
       </div>
-      <div className="bg-kraft/70 mt-8 h-36 rounded-2xl" />
-      <div className="bg-surface-tertiary mt-8 h-72 rounded-2xl" />
+      <div className="bg-surface-tertiary mt-3 h-72 rounded-2xl" />
       <span className="sr-only">Carregando relatórios…</span>
     </div>
   );
@@ -880,74 +830,128 @@ function InlineError({ message, onRetry }: { message: string; onRetry: () => voi
   );
 }
 
-export function ReportsDashboard({ initialData }: { initialData: AdvancedReportsDTO }) {
+function shownPeriod({ period }: AdvancedReportsDTO): ReportsPeriodInput {
+  return period.preset === 'CUSTOM'
+    ? {
+        preset: 'CUSTOM',
+        startLocalDate: period.startLocalDate,
+        endLocalDate: period.endLocalDate,
+      }
+    : { preset: period.preset };
+}
+
+export function ReportsDashboard({
+  initialData,
+  assistant = null,
+}: {
+  initialData: AdvancedReportsDTO;
+  /** Botão da IA. Fica ao lado do título: flutuando, ele cobria os números. */
+  assistant?: ReactNode;
+}) {
   const [data, setData] = useState(initialData);
-  const [lastInput, setLastInput] = useState<ReportsPeriodInput>(
-    initialData.period.preset === 'CUSTOM'
-      ? {
-          preset: 'CUSTOM',
-          startLocalDate: initialData.period.startLocalDate,
-          endLocalDate: initialData.period.endLocalDate,
-        }
-      : { preset: initialData.period.preset },
-  );
+  const [lastInput, setLastInput] = useState(() => shownPeriod(initialData));
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
-  const contentKey = useMemo(
-    () => `${data.period.preset}-${data.period.startLocalDate}-${data.period.endLocalDate}`,
-    [data.period],
-  );
 
   function load(input: ReportsPeriodInput) {
     setLastInput(input);
     setError(null);
     startTransition(async () => {
-      const result = await getAdvancedReportsAction(input);
+      // Sem internet a chamada falha antes de chegar ao servidor: a tela fica como está.
+      const result = await getAdvancedReportsAction(input).catch(() => null);
+      if (!result) {
+        setError('Sem resposta do servidor. Confira a internet e tente de novo.');
+        return;
+      }
       if (!result.success) {
         setError(result.error.message);
         return;
       }
       setData(result.data);
+      window.history.replaceState(null, '', reportsPeriodQuery(input));
     });
   }
 
+  // Ao voltar de outra tela, o Next devolve a primeira versão da página com o último endereço.
+  const matchAddress = useEffectEvent(() => {
+    const wanted = parseReportsPeriod(
+      Object.fromEntries(new URLSearchParams(window.location.search)),
+    );
+    if (reportsPeriodQuery(wanted) !== reportsPeriodQuery(shownPeriod(data))) load(wanted);
+  });
+  useEffect(() => {
+    const timer = window.setTimeout(() => matchAddress());
+    return () => window.clearTimeout(timer);
+  }, []);
+
   return (
-    <div className="relative mx-auto w-full max-w-7xl" aria-busy={isPending}>
-      <ReportsHeader data={data} isPending={isPending} onSelectPeriod={load} />
+    <div className="mx-auto w-full max-w-7xl" aria-busy={isPending}>
+      <ReportsHeader
+        data={data}
+        selected={isPending ? lastInput.preset : data.period.preset}
+        isPending={isPending}
+        onSelectPeriod={load}
+        assistant={assistant}
+      />
       {error ? <InlineError message={error} onRetry={() => load(lastInput)} /> : null}
-      <div
-        key={contentKey}
-        className={cn('transition-opacity', isPending && 'pointer-events-none opacity-50')}
-      >
-        {data.summary.operationalOrders === 0 ? (
-          <ReportsEmptyState periodLabel={data.period.label} />
+      <div className={cn('transition-opacity', isPending && 'pointer-events-none opacity-50')}>
+        {data.summary.orderCount === 0 ? (
+          <ReportsEmptyState data={data} />
         ) : (
           <>
-            <KpiBand data={data} />
-            <Highlights data={data} />
-            <TrendAndProducts data={data} />
-            <OperationSection data={data} />
-            <ModalitiesSection data={data} />
-            <details className="border-border mt-8 border-t pt-2">
-              <summary className="text-text-primary focus-visible:ring-brand-500 flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-lg text-sm font-semibold focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none">
-                Sobre os cálculos e dados disponíveis
-                <Plus className="h-4 w-4" aria-hidden="true" />
-              </summary>
-              <p className="text-text-secondary mt-2 max-w-3xl text-sm leading-6">
-                As comparações usam intervalos equivalentes. Tendências só aparecem com amostra e
-                mudança relevantes. Produtos consideram pedidos concluídos e pagos. Recorrência de
-                clientes e combinações de itens permanecem ocultas até terem cobertura e performance
-                comprovadas.
-              </p>
-            </details>
+            {/*
+              No tablet e no computador são duas colunas independentes: um cartão curto não deixa
+              vão embaixo dele. No celular elas se desfazem e a ordem vem do `order` de cada cartão.
+            */}
+            <div className="mt-3 flex flex-col gap-3 md:flex-row md:items-start">
+              <div className={COLUMN}>
+                <SalesCard data={data} className="order-1" />
+                <WhatToDo data={data} className="order-3" />
+                <StoppedProducts data={data} className="order-5" />
+                <ProductMovements data={data} className="order-6" />
+                <ChannelsSection data={data} className="order-9" />
+              </div>
+              <div className={COLUMN}>
+                <TopProducts data={data} className="order-2" />
+                <SalesChart data={data} className="order-4" />
+                <ExtrasSection data={data} className="order-7" />
+                <TimesSection data={data} className="order-8" />
+              </div>
+            </div>
           </>
         )}
+        <details className="group mt-3">
+          <summary
+            className={cn(
+              'text-text-primary flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 rounded-lg px-1 text-sm font-semibold [&::-webkit-details-marker]:hidden',
+              FOCUS,
+            )}
+          >
+            Como calculamos
+            <ChevronDown
+              className="h-4 w-4 transition-transform group-open:rotate-180"
+              aria-hidden="true"
+            />
+          </summary>
+          <ul className="text-text-secondary max-w-3xl list-disc space-y-1 pr-1 pb-2 pl-5 text-sm leading-5">
+            <li>Vendas somam os pedidos feitos no período, pagos ou não.</li>
+            <li>A taxa de entrega entra na conta e os descontos já saíram.</li>
+            <li>Cancelados, devolvidos e Pix online não pago ficam fora.</li>
+            <li>Balcão é o pedido para levar lançado no PDV. Mesa inclui o que o garçom lança.</li>
+            <li>
+              O valor de cada produto já tem os adicionais e ainda não tem descontos. O do combo é o
+              preço cobrado.
+            </li>
+            <li>Os itens de um combo também contam em Mais vendidos.</li>
+            <li>A madrugada conta para a noite anterior.</li>
+            <li>A comparação usa os mesmos dias da semana e para na mesma hora.</li>
+            <li>
+              O Fechamento mostra o dinheiro recebido no dia, com a taxa de serviço das mesas. Por
+              isso pode ser diferente.
+            </li>
+          </ul>
+        </details>
       </div>
-      {isPending ? (
-        <span className="sr-only" role="status" aria-live="polite">
-          Atualizando relatório
-        </span>
-      ) : null}
     </div>
   );
 }

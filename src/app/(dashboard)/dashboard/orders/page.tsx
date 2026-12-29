@@ -3,10 +3,13 @@ import { redirect } from 'next/navigation';
 import { dehydrate, HydrationBoundary, QueryClient } from '@tanstack/react-query';
 
 import { OrdersPanel } from '@/components/dashboard/orders-panel';
+import { ReceiptMethodsProvider } from '@/components/dashboard/receive-dialog';
+import { receiptMethodsByModality } from '@/domain/orders/receipt-methods';
 import { ORDER_ACTIVE_STATUSES } from '@/features/orders/query-constants';
-import { getStoreLocalDate } from '@/lib/time/store-time';
+import { businessDate } from '@/features/stores/next-business-day';
 import { orderQueryKeys } from '@/lib/query/keys/orders';
 import { Permission, tenantAccessScope } from '@/server/permissions';
+import { getStoreSchedule } from '@/server/services/store-sales.service';
 import { getOrderBoardBootstrap } from '@/server/services/order-query.service';
 import { getActiveStoreContext } from '@/server/services/store-context.service';
 
@@ -14,10 +17,20 @@ export const metadata = {
   title: 'Pedidos - Painel',
 };
 
-export default async function OrdersPage() {
+export default async function OrdersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ stale?: string }>;
+}) {
+  // Endereço antigo da lista, ainda em avisos já enviados aos aparelhos.
+  if ((await searchParams).stale === '1') redirect('/dashboard/orders/antigos');
   const context = await getActiveStoreContext(Permission.VIEW_ORDERS);
   if (!context) redirect('/dashboard/stores');
-  const initialLocalDate = getStoreLocalDate(new Date(), context.store.timeZone);
+  const schedule = await getStoreSchedule({
+    tenantId: context.session.tenantId,
+    storeId: context.store.id,
+  });
+  const initialLocalDate = businessDate(schedule, new Date());
   const queryContext = {
     tenantId: context.session.tenantId,
     storeId: context.store.id,
@@ -47,16 +60,17 @@ export default async function OrdersPage() {
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
       <IncidentAlerts storeId={context.store.id} />
-      <OrdersPanel
-        storeId={context.store.id}
-        storeName={context.store.name}
-        storeSlug={context.store.slug}
-        timeZone={context.store.timeZone}
-        initialLocalDate={initialLocalDate}
-        authorizationScope={authorizationScope}
-        notificationBaseline={notificationBaseline}
-        initialBoard={initialBoard}
-      />
+      <ReceiptMethodsProvider value={receiptMethodsByModality(context.store.settings)}>
+        <OrdersPanel
+          storeId={context.store.id}
+          storeName={context.store.name}
+          schedule={schedule}
+          initialLocalDate={initialLocalDate}
+          authorizationScope={authorizationScope}
+          notificationBaseline={notificationBaseline}
+          initialBoard={initialBoard}
+        />
+      </ReceiptMethodsProvider>
     </HydrationBoundary>
   );
 }

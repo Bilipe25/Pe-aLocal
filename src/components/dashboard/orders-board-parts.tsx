@@ -1,9 +1,21 @@
 'use client';
 
-import { BellOff, Clock, History, PackageCheck, Volume2 } from 'lucide-react';
+import Link from 'next/link';
+import {
+  Archive,
+  BellOff,
+  Clock,
+  History,
+  LayoutGrid,
+  PackageCheck,
+  Search,
+  Volume2,
+  WifiOff,
+} from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import type {
+  OrderBoardFilterCountsDTO,
   OrderBoardFilters,
   OrderBoardLaneKey,
   OrderBoardSummaryDTO,
@@ -16,7 +28,7 @@ export function orderCountLabel(count: number) {
   return `${count} ${count === 1 ? 'pedido' : 'pedidos'}`;
 }
 
-/** "● Ao vivo · 6 em andamento", ou "N atrasado" quando há pedido passando do tempo. */
+/** "1 atrasado · 5 em andamento". O tempo real só aparece quando falha. */
 export function OrdersLiveLine({
   activeCount,
   delayedCount,
@@ -31,29 +43,21 @@ export function OrdersLiveLine({
     return <p className="text-text-secondary mt-1 text-sm">{historyLabel}</p>;
   }
   return (
-    <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+    <p className="text-text-secondary mt-1 text-sm">
       {delayedCount > 0 ? (
-        <span className="text-error inline-flex items-center gap-1.5 font-semibold">
-          <span className="bg-error size-2 rounded-full" aria-hidden="true" />
-          {delayedCount} {delayedCount === 1 ? 'atrasado' : 'atrasados'}
-        </span>
-      ) : (
-        <span className="text-success inline-flex items-center gap-1.5 font-semibold">
-          <span className="orders-live-dot bg-success size-2 rounded-full" aria-hidden="true" />
-          Ao vivo
-        </span>
-      )}
-      <span className="text-text-secondary">
-        · {activeCount} em andamento
-        {delayedCount === 0 ? (
-          <span className="text-success hidden font-semibold xl:inline"> · nenhum atrasado</span>
-        ) : null}
-      </span>
+        <>
+          <span className="text-error font-semibold">
+            {delayedCount} {delayedCount === 1 ? 'atrasado' : 'atrasados'}
+          </span>{' '}
+          ·{' '}
+        </>
+      ) : null}
+      {activeCount} em andamento
     </p>
   );
 }
 
-/** Computador: controle "Em andamento | Histórico". */
+/** Tablet e computador: controle "Em andamento | Histórico". */
 export function OrdersViewSwitch({
   historyMode,
   onChange,
@@ -62,7 +66,7 @@ export function OrdersViewSwitch({
   onChange: (historyMode: boolean) => void;
 }) {
   const tabs = [
-    { history: false, label: 'Em andamento', icon: null },
+    { history: false, label: 'Em andamento', icon: LayoutGrid },
     { history: true, label: 'Histórico', icon: History },
   ];
   return (
@@ -87,7 +91,7 @@ export function OrdersViewSwitch({
                 : 'text-text-secondary hover:text-text-primary font-semibold',
             )}
           >
-            {Icon ? <Icon className="size-4" aria-hidden="true" /> : null}
+            <Icon className="size-4" aria-hidden="true" />
             {label}
           </button>
         );
@@ -108,9 +112,9 @@ export function OrdersHistoryButton({
     <button
       type="button"
       onClick={() => onChange(!historyMode)}
-      className="border-border bg-surface text-text-primary hover:bg-surface-secondary focus-visible:ring-brand-500 inline-flex h-11 shrink-0 items-center gap-2 rounded-xl border px-3.5 text-[0.9375rem] font-semibold focus-visible:ring-2 focus-visible:outline-none xl:hidden"
+      className="border-border bg-surface text-text-primary hover:bg-surface-secondary focus-visible:ring-brand-500 inline-flex h-11 shrink-0 items-center gap-2 rounded-xl border px-3.5 text-[0.9375rem] font-semibold focus-visible:ring-2 focus-visible:outline-none max-[359px]:px-2.5 max-[359px]:text-sm md:hidden"
     >
-      <History className="size-[1.125rem]" aria-hidden="true" />
+      <History className="size-[1.125rem] max-[359px]:hidden" aria-hidden="true" />
       {historyMode ? 'Em andamento' : 'Histórico'}
     </button>
   );
@@ -144,7 +148,7 @@ export function OrdersStageTabs({
     <div
       role="tablist"
       aria-label="Etapa visível do quadro"
-      className="bg-surface-tertiary grid grid-cols-3 gap-1 rounded-2xl p-1 xl:hidden"
+      className="bg-surface-tertiary grid grid-cols-3 gap-1 rounded-2xl p-1 md:hidden"
     >
       {STAGE_TABS.map((stage) => {
         const selected = value === stage.key;
@@ -169,8 +173,9 @@ export function OrdersStageTabs({
               aria-label={orderCountLabel(count)}
               className={cn(
                 'inline-flex min-w-6 items-center justify-center rounded-full px-1.5 text-[0.8125rem] leading-6 font-bold tabular-nums',
-                stage.key === 'NEW' && count > 0 ? 'bg-brand-600 text-white' : '',
-                !(stage.key === 'NEW' && count > 0) && 'text-text-secondary',
+                stage.key === 'NEW' && count > 0
+                  ? 'bg-brand-600 text-white'
+                  : 'text-text-primary bg-[rgb(28_25_21/0.1)]',
               )}
             >
               {count}
@@ -182,7 +187,46 @@ export function OrdersStageTabs({
   );
 }
 
-/** Celular: avisa que o som está desligado e liga com um toque. */
+/** Faixa amarela com um botão: só aparece quando algo pede atenção. */
+function OrdersNotice({
+  icon: Icon,
+  action,
+  disabled,
+  onAction,
+  children,
+  className,
+}: {
+  icon: typeof BellOff;
+  action: string;
+  disabled: boolean;
+  onAction: () => void;
+  children: string;
+  className?: string;
+}) {
+  return (
+    <div
+      role="status"
+      className={cn(
+        'bg-mostarda-light flex min-h-[3.25rem] items-center gap-3 rounded-xl py-1 pr-1.5 pl-3.5 text-[#6b4a07]',
+        className,
+      )}
+    >
+      <Icon className="size-5 shrink-0" aria-hidden="true" />
+      <p className="min-w-0 flex-1 text-[0.9375rem] leading-snug font-medium">{children}</p>
+      <Button
+        type="button"
+        variant="ghost"
+        onClick={onAction}
+        disabled={disabled}
+        className="h-11 shrink-0 rounded-[0.625rem] px-3.5 font-bold text-[#6b4a07] hover:bg-[rgb(107_74_7/0.1)] hover:text-[#6b4a07]"
+      >
+        {action}
+      </Button>
+    </div>
+  );
+}
+
+/** Celular e tablet: o som está desligado. Com o som ligado não há faixa. */
 export function OrdersSoundNotice({
   activating,
   onEnable,
@@ -191,24 +235,128 @@ export function OrdersSoundNotice({
   onEnable: () => void;
 }) {
   return (
-    <div
-      role="status"
-      className="bg-info-light text-info flex min-h-[3.25rem] items-center gap-3 rounded-xl px-3.5 py-2 xl:hidden"
+    <OrdersNotice
+      icon={BellOff}
+      action={activating ? 'Ativando…' : 'Ativar'}
+      disabled={activating}
+      onAction={onEnable}
+      className="xl:hidden"
     >
-      <BellOff className="size-5 shrink-0" aria-hidden="true" />
-      <p className="min-w-0 flex-1 text-[0.9375rem] leading-snug font-medium">
-        Som de novos pedidos desligado neste celular
+      Som desligado
+    </OrdersNotice>
+  );
+}
+
+/** Tempo real só aparece quando há problema. */
+export function OrdersConnectionNotice({
+  refreshing,
+  onRefresh,
+}: {
+  refreshing: boolean;
+  onRefresh: () => void;
+}) {
+  return (
+    <OrdersNotice
+      icon={WifiOff}
+      // Presa abaixo do topo: vale também para quem está no meio da lista.
+      className="sticky top-[var(--orders-notice-top)] z-[25] shadow-sm"
+      action={refreshing ? 'Atualizando…' : 'Atualizar'}
+      disabled={refreshing}
+      onAction={onRefresh}
+    >
+      Sem conexão
+    </OrdersNotice>
+  );
+}
+
+/** Celular e tablet: lupa que abre "Buscar e filtrar", marcada com filtro ligado. */
+export function OrdersSearchButton({
+  active,
+  open,
+  onOpen,
+}: {
+  active: boolean;
+  open: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      id="orders-search-trigger"
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-controls="orders-search-sheet"
+      aria-label={active ? 'Buscar e filtrar, filtro ligado' : 'Buscar e filtrar'}
+      onClick={onOpen}
+      className={cn(
+        'focus-visible:ring-brand-500 relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl border focus-visible:ring-2 focus-visible:outline-none xl:hidden',
+        active
+          ? 'border-garrafa-900! bg-garrafa-900 text-white'
+          : 'border-border bg-surface text-text-primary hover:bg-surface-secondary',
+      )}
+    >
+      <Search className="size-5" aria-hidden="true" />
+      {active ? (
+        <span
+          className="border-surface-secondary bg-brand-600 absolute -top-1 -right-1 size-3.5 rounded-full border-2"
+          aria-hidden="true"
+        />
+      ) : null}
+    </button>
+  );
+}
+
+/** Celular e tablet: o que está filtrado e como limpar, sem abrir a folha. */
+export function OrdersActiveFilters({
+  descriptions,
+  onClear,
+}: {
+  descriptions: string[];
+  onClear: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-2 xl:hidden">
+      <p className="text-text-secondary min-w-0 flex-1 truncate text-sm">
+        Mostrando <strong className="text-text-primary">{descriptions.join(' · ')}</strong>
       </p>
       <Button
         type="button"
-        variant="outline"
-        onClick={onEnable}
-        disabled={activating}
-        className="bg-surface text-info h-10 shrink-0 rounded-[0.625rem] px-4 font-bold"
+        variant="ghost"
+        onClick={onClear}
+        className="text-brand-700 h-11 shrink-0 px-3 font-bold"
       >
-        {activating ? 'Ativando…' : 'Ativar'}
+        Limpar
       </Button>
     </div>
+  );
+}
+
+/** Os antigos em uma linha: no fim da lista ou, no computador, ao lado dos filtros. */
+export function OrdersStaleLine({ total, inline = false }: { total: number; inline?: boolean }) {
+  if (inline) {
+    return (
+      <Link
+        href="/dashboard/orders/antigos"
+        aria-label={`Revisar ${total} ${total === 1 ? 'pedido antigo' : 'pedidos antigos'}`}
+        className="text-text-primary hover:bg-surface-tertiary focus-visible:ring-brand-500 inline-flex h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-[0.9375rem] font-semibold focus-visible:ring-2 focus-visible:outline-none"
+      >
+        <Archive className="size-[1.125rem]" aria-hidden="true" />
+        {total} {total === 1 ? 'antigo' : 'antigos'}
+        <span className="text-brand-700 font-bold">Revisar</span>
+      </Link>
+    );
+  }
+  return (
+    <Link
+      href="/dashboard/orders/antigos"
+      className="border-border bg-surface text-text-primary hover:bg-surface-secondary focus-visible:ring-brand-500 flex min-h-14 w-full items-center gap-3 rounded-[0.875rem] border px-4 text-left text-[0.9375rem] focus-visible:ring-2 focus-visible:outline-none xl:hidden"
+    >
+      <Archive className="text-text-secondary size-5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1 font-semibold">
+        {total} {total === 1 ? 'pedido antigo' : 'pedidos antigos'}
+      </span>
+      <span className="text-brand-700 font-bold">Revisar</span>
+    </Link>
   );
 }
 
@@ -217,30 +365,32 @@ type QuickFilterKey = 'all' | 'DELIVERY' | 'PICKUP' | 'payment';
 /** Computador: filtros rápidos que usam os mesmos filtros avançados do servidor. */
 export function OrdersQuickFilters({
   filters,
-  totalCount,
+  counts,
   onChange,
 }: {
   filters: OrderBoardFilters;
-  totalCount: number;
+  counts?: OrderBoardFilterCountsDTO;
   onChange: (update: (current: OrderBoardFilters) => OrderBoardFilters) => void;
 }) {
-  const pendingPayment = filters.paymentStatus === 'PENDING';
+  const pendingPayment = filters.paymentStatus === 'TO_COLLECT';
   const active: Record<QuickFilterKey, boolean> = {
     all: !filters.modality && !filters.paymentStatus,
     DELIVERY: filters.modality === 'DELIVERY',
     PICKUP: filters.modality === 'PICKUP',
     payment: pendingPayment,
   };
-  const chips: Array<{ key: QuickFilterKey; label: string; apply: () => void }> = [
+  const chips: Array<{ key: QuickFilterKey; label: string; count?: number; apply: () => void }> = [
     {
       key: 'all',
       label: 'Todos',
+      count: counts?.all,
       apply: () =>
         onChange((current) => ({ ...current, modality: undefined, paymentStatus: undefined })),
     },
     {
       key: 'DELIVERY',
       label: 'Entrega',
+      count: counts?.delivery,
       apply: () =>
         onChange((current) => ({
           ...current,
@@ -250,6 +400,7 @@ export function OrdersQuickFilters({
     {
       key: 'PICKUP',
       label: 'Retirada',
+      count: counts?.pickup,
       apply: () =>
         onChange((current) => ({
           ...current,
@@ -258,11 +409,12 @@ export function OrdersQuickFilters({
     },
     {
       key: 'payment',
-      label: 'Pagamento pendente',
+      label: 'A receber',
+      count: counts?.toCollect,
       apply: () =>
         onChange((current) => ({
           ...current,
-          paymentStatus: current.paymentStatus === 'PENDING' ? undefined : 'PENDING',
+          paymentStatus: current.paymentStatus === 'TO_COLLECT' ? undefined : 'TO_COLLECT',
         })),
     },
   ];
@@ -275,18 +427,14 @@ export function OrdersQuickFilters({
           aria-pressed={active[chip.key]}
           onClick={chip.apply}
           className={cn(
-            'focus-visible:ring-brand-500 inline-flex h-11 items-center gap-2 rounded-full border px-4 text-[0.9375rem] transition-colors focus-visible:ring-2 focus-visible:outline-none',
+            'focus-visible:ring-brand-500 inline-flex h-11 items-center gap-1.5 rounded-full border px-4 text-[0.9375rem] transition-colors focus-visible:ring-2 focus-visible:outline-none',
             active[chip.key]
               ? 'bg-surface-inverse border-transparent! font-bold text-white'
               : 'border-border bg-surface text-text-primary hover:bg-surface-secondary font-semibold',
           )}
         >
           {chip.label}
-          {chip.key === 'all' && active.all ? (
-            <span className="text-[0.9375rem] font-semibold tabular-nums opacity-80">
-              {totalCount}
-            </span>
-          ) : null}
+          {chip.count === undefined ? null : <span className="tabular-nums">{chip.count}</span>}
         </button>
       ))}
     </div>

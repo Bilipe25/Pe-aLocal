@@ -21,15 +21,12 @@ test.describe('painel operacional autenticado', () => {
     await loginAs(page, owner!);
     await page.goto('/dashboard/orders');
 
-    await expect(page.getByRole('heading', { name: /Central de pedidos/i })).toBeVisible();
-    await page
-      .getByRole('group', { name: 'Filtrar por etapa' })
-      .getByRole('button', { name: 'Em preparo' })
-      .click();
-    await page.getByRole('button', { name: /Buscar pedidos|Abrir busca/ }).click();
-    const mobileSearch = page.getByRole('dialog', { name: 'Buscar pedidos' });
+    await expect(page.getByRole('heading', { level: 1, name: /Pedidos/ })).toBeVisible();
+    await page.getByRole('tab', { name: /^Preparo/ }).click();
+    await page.getByRole('button', { name: /^Buscar e filtrar/ }).click();
+    const mobileSearch = page.getByRole('dialog', { name: 'Buscar e filtrar' });
     await mobileSearch.getByRole('searchbox', { name: 'Buscar pedidos' }).fill('#');
-    await mobileSearch.getByRole('button', { name: 'Ver pedidos' }).click();
+    await mobileSearch.getByRole('button', { name: /^Ver \d+ pedido/ }).click();
 
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -99,7 +96,7 @@ test.describe('painel operacional autenticado', () => {
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
       const scrollOwnership = await page.evaluate(() => {
-        const laneList = document.querySelector<HTMLElement>('.orders-lane-list');
+        const laneList = document.querySelector<HTMLElement>('.orders-column-list');
         const sidebar = document.querySelector<HTMLElement>('aside');
         const shell = document.querySelector<HTMLElement>('.dashboard-shell');
         const main = document.querySelector<HTMLElement>('main');
@@ -110,7 +107,7 @@ test.describe('painel operacional autenticado', () => {
           sidebarPosition: sidebar ? getComputedStyle(sidebar).position : null,
         };
       });
-      expect(scrollOwnership.laneOverflowY).toBe('visible');
+      expect(scrollOwnership.laneOverflowY).toBe('auto');
       expect(scrollOwnership.mainOverflowY).toBe('visible');
       expect(scrollOwnership.shellPosition).toBe('static');
       expect(scrollOwnership.sidebarPosition).toBe('sticky');

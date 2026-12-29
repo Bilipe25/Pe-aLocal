@@ -12,6 +12,7 @@ import {
   processLoyaltyForOrder,
   restoreLoyaltyRewardForCancelledOrder,
 } from '@/server/services/loyalty.service';
+import { syncOrderEventsAfterCommit } from '@/server/services/store-notification-sync.service';
 
 export type OrderEventPublishMode = 'direct' | 'dual' | 'outbox';
 
@@ -90,7 +91,9 @@ async function markDirectlyProcessed(eventIds: string[]) {
   }
 }
 
-async function attemptDirectPublish(publish: () => Promise<void>) {
+async function attemptDirectPublish(eventIds: string[], publish: () => Promise<void>) {
+  // Antes do sinal: quando a tela reler o sininho, o aviso já precisa estar lá.
+  await syncOrderEventsAfterCommit(eventIds);
   try {
     await publish();
     return true;
@@ -155,7 +158,7 @@ export async function dispatchCommittedOrderEvents(input: {
   if (mode === 'direct') {
     const [projected, published] = await Promise.all([
       attemptDirectProjection(input.eventIds),
-      attemptDirectPublish(input.publishDirect),
+      attemptDirectPublish(input.eventIds, input.publishDirect),
     ]);
     if (projected && published) await markDirectlyProcessed(input.eventIds);
     return { notificationPending: !projected || !published };
@@ -171,7 +174,7 @@ export async function dispatchCommittedOrderEvents(input: {
 
   const [enqueued, published] = await Promise.all([
     enqueueEvents(input.eventIds),
-    attemptDirectPublish(input.publishDirect),
+    attemptDirectPublish(input.eventIds, input.publishDirect),
   ]);
   return { notificationPending: !enqueued && !published };
 }

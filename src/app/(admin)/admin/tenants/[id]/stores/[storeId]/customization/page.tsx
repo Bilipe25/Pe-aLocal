@@ -3,9 +3,11 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
 import { TenantAccessError } from '@/server/errors';
+import { DayClosingSwitch } from '@/components/admin/day-closing-switch';
 import { CustomizationEditor } from '@/components/admin/customization-editor';
 import { toCustomizationEditorProps } from '@/features/customization/editor-props';
 import { getAdminCustomizationData } from '@/server/services/store-customization.service';
+import { getAdminDayClosing } from '@/server/services/store-day-settings.service';
 
 export const metadata = { title: 'Personalização da loja' };
 
@@ -26,6 +28,7 @@ export default async function AdminStoreCustomizationPage({
     throw error;
   }
 
+  const dayClosing = await getAdminDayClosing(tenantId, storeId);
   const { store } = data;
   const { key: editorKey, ...editorProps } = toCustomizationEditorProps(tenantId, storeId, data);
 
@@ -62,6 +65,8 @@ export default async function AdminStoreCustomizationPage({
           </Link>
         </div>
       </header>
+
+      <DayClosingSwitch tenantId={tenantId} storeId={storeId} enabled={dayClosing} />
 
       <CustomizationEditor key={editorKey} mode="admin" {...editorProps} />
     </div>

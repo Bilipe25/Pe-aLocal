@@ -1,4 +1,5 @@
 import { notFound, redirect } from 'next/navigation';
+import { promisedPrepMinutes } from '@/domain/orders/prep-time';
 import { summarizeAdjustments } from '@/lib/checkout/adjustment-summary';
 import Link from 'next/link';
 import {
@@ -135,8 +136,7 @@ export default async function OrderPage({ params }: OrderPageProps) {
 
   const initialTrackingState = toCustomerOrderTrackingState({
     ...order,
-    estimatedTimeMinMinutes: order.store.settings?.estimatedTimeMinMinutes ?? 30,
-    estimatedTimeMaxMinutes: order.store.settings?.estimatedTimeMaxMinutes ?? 50,
+    ...promisedPrepMinutes(order),
   });
   const trackingChannel = await privateCustomerOrderChannel(order.publicToken);
   // Cada cupom e oferta aparece pelo nome; somas iguais às gravadas no pedido.

@@ -24,7 +24,12 @@ function transaction() {
       findMany: vi.fn().mockResolvedValue([]),
     },
     $executeRaw: vi.fn().mockResolvedValue(0),
-    $queryRaw: vi.fn().mockResolvedValue([{ now: new Date('2026-08-28T12:00:00.000Z') }]),
+    $queryRaw: vi
+      .fn()
+      .mockResolvedValue([
+        { now: new Date('2026-08-28T12:00:00.000Z'), timeZone: 'America/Fortaleza' },
+      ]),
+    store: { findMany: vi.fn().mockResolvedValue([{ timeZone: 'America/Fortaleza' }]) },
     loyaltyContribution: {
       findFirst: vi.fn().mockResolvedValue(null),
       create: vi.fn().mockResolvedValue({ id: 'contribution-a' }),
@@ -66,6 +71,7 @@ function transaction() {
     },
     loyaltyReward: {
       create: vi.fn().mockResolvedValue({ id: 'reward-a', expiresAt: null }),
+      findFirst: vi.fn().mockResolvedValue(null),
       findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
@@ -81,6 +87,22 @@ function transaction() {
 
 describe('progressão da Fidelidade V1', () => {
   beforeEach(() => vi.restoreAllMocks());
+
+  it('não credita um pedido abaixo do valor mínimo da cartela', async () => {
+    const tx = transaction();
+    const order = await tx.order.findFirst();
+    const cycle = await tx.loyaltyCycle.findFirst();
+    tx.order.findFirst.mockResolvedValue({ ...order, subtotal: 1_999 });
+    tx.loyaltyCycle.findFirst.mockResolvedValue({ ...cycle, minimumEarningValue: 2_000 });
+    const result = await processLoyaltyForOrder(tx as never, {
+      tenantId: 'tenant-a',
+      storeId: 'store-a',
+      orderId: 'order-a',
+    });
+    expect(result).toEqual({ credited: false, reason: 'below_minimum' });
+    expect(tx.loyaltyContribution.create).not.toHaveBeenCalled();
+    expect(tx.loyaltyCycle.update).not.toHaveBeenCalled();
+  });
 
   it('não credita um pedido sem identidade verificada', async () => {
     const tx = transaction();
@@ -242,6 +264,82 @@ describe('progressão da Fidelidade V1', () => {
     expect(result).toMatchObject({ credited: true, rewardCreated: true, rewardId: 'reward-a' });
   });
 
+  describe('pedido reembolsado', () => {
+    function refundedTx() {
+      const tx = transaction();
+      tx.order.findFirst.mockResolvedValue(null); // Não está mais pago.
+      tx.loyaltyContribution.findFirst.mockResolvedValue({
+        id: 'contribution-a',
+        consumerIdentityId: 'identity-a',
+        cycleId: 'cycle-a',
+      });
+      return Object.assign(tx, {
+        loyaltyContributionReversal: { create: vi.fn().mockResolvedValue({ id: 'reversal-a' }) },
+      });
+    }
+    const input = { tenantId: 'tenant-a', storeId: 'store-a', orderId: 'order-a' };
+
+    it('tira um ponto da cartela e registra o estorno', async () => {
+      const tx = refundedTx();
+
+      await processLoyaltyForOrder(tx as never, input);
+
+      expect(tx.loyaltyCycle.update).toHaveBeenCalledWith({
+        where: { id: 'cycle-a' },
+        data: { progress: { decrement: 1 } },
+      });
+      expect(tx.loyaltyContributionReversal.create).toHaveBeenCalledWith({
+        data: {
+          tenantId: 'tenant-a',
+          storeId: 'store-a',
+          contributionId: 'contribution-a',
+          outcome: 'POINT_REMOVED',
+          cycleId: 'cycle-a',
+        },
+      });
+    });
+
+    it('não estorna de novo quando o mesmo aviso se repete', async () => {
+      const tx = refundedTx();
+      tx.loyaltyContribution.findFirst
+        .mockResolvedValueOnce({ consumerIdentityId: 'identity-a' })
+        .mockResolvedValueOnce(null); // Outro processamento estornou enquanto esperava a trava.
+
+      await processLoyaltyForOrder(tx as never, input);
+
+      expect(tx.loyaltyCycle.update).not.toHaveBeenCalled();
+      expect(tx.loyaltyContributionReversal.create).not.toHaveBeenCalled();
+    });
+
+    it('devolve o prêmio que o próprio pedido usou', async () => {
+      const tx = refundedTx();
+      tx.loyaltyReward.findFirst.mockResolvedValueOnce({ consumerIdentityId: 'identity-a' });
+
+      await processLoyaltyForOrder(tx as never, input);
+
+      expect(tx.loyaltyReward.updateMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ orderId: 'order-a' }),
+          data: expect.objectContaining({ status: 'AVAILABLE', orderId: null }),
+        }),
+      );
+    });
+
+    it('não cobra um prêmio já usado', async () => {
+      const tx = refundedTx();
+      tx.loyaltyReward.findFirst
+        .mockResolvedValueOnce(null) // Este pedido não usou prêmio.
+        .mockResolvedValue({ id: 'reward-a', status: 'REDEEMED', expiresAt: null });
+
+      await processLoyaltyForOrder(tx as never, input);
+
+      expect(tx.loyaltyCycle.update).not.toHaveBeenCalled();
+      expect(tx.loyaltyContributionReversal.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ outcome: 'KEPT' }),
+      });
+    });
+  });
+
   it('restaura uma recompensa consumida quando o pedido é cancelado', async () => {
     const tx = transaction();
     await restoreLoyaltyRewardForCancelledOrder(tx as never, {
@@ -256,6 +354,25 @@ describe('progressão da Fidelidade V1', () => {
       }),
       data: expect.objectContaining({ status: 'AVAILABLE', orderId: null }),
     });
+  });
+
+  it('dá 7 dias ao prêmio que venceu durante o pedido, menos no Pix online nunca pago', async () => {
+    const tx = transaction();
+    await restoreLoyaltyRewardForCancelledOrder(tx as never, {
+      tenantId: 'tenant-a',
+      storeId: 'store-a',
+      orderId: 'order-a',
+    });
+    const calls = tx.loyaltyReward.updateMany.mock.calls.map(([call]) => call);
+    const [unpaid, extended] = calls;
+    expect(unpaid).toMatchObject({
+      where: { order: { payment: { is: { provider: { not: null }, paidAt: null } } } },
+      data: { status: 'EXPIRED' },
+    });
+    expect(extended.data.status).toBe('AVAILABLE');
+    // Só venceu o que é de antes de hoje, no horário da loja.
+    expect(extended.where.expiresAt).toEqual({ lt: new Date('2026-08-28T03:00:00.000Z') });
+    expect(extended.data.expiresAt).toEqual(new Date('2026-09-04T12:00:00.000Z'));
   });
 
   it('processa safe claim somente para pedidos entregues ainda sem contribuição', async () => {

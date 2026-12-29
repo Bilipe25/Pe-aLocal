@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Button } from '@/components/ui/button';
 import { completeOrderAction } from '@/features/orders/admin-actions';
+import type { PaymentMethod } from '@/types';
 type Holder = 'store' | 'courier';
 export function useCashHolder() {
   const [open, show] = useState(false);
@@ -11,7 +12,11 @@ export function useCashHolder() {
     show(false);
     resolve.current(holder);
   }
-  async function complete(input: { orderId: string; expectedVersion: number }) {
+  async function complete(input: {
+    orderId: string;
+    expectedVersion: number;
+    method?: PaymentMethod;
+  }) {
     const result = await completeOrderAction(input);
     if (result.success || !result.error.details?.some((d) => d.field === 'cashHolder'))
       return result;

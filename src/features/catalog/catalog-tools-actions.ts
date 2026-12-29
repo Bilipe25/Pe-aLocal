@@ -77,6 +77,7 @@ const sourceGroupSelect = {
       imageAssetId: true,
       maxFlavors: true,
       isAvailable: true,
+      unavailableUntil: true,
       sortOrder: true,
       sizePrices: { select: { sizeOptionId: true, price: true } },
     },
@@ -142,6 +143,7 @@ async function copyGroupsIntoProduct(tx: Tx, groups: SourceGroup[], targetProduc
           imageAssetId: option.imageAssetId,
           maxFlavors: option.maxFlavors,
           isAvailable: option.isAvailable,
+          unavailableUntil: option.unavailableUntil,
           sortOrder: option.sortOrder,
         },
         select: { id: true },
@@ -581,86 +583,6 @@ export async function setOptionAvailabilityAction(
     });
     updateTag(CACHE_TAGS.catalog(store.id));
     return actionSuccess();
-  } catch (error) {
-    return actionError(error);
-  }
-}
-
-export interface StoreOptionSummary {
-  name: string;
-  total: number;
-  unavailable: number;
-}
-
-/** Adicionais da loja agrupados pelo nome (ex.: "Bacon" em 8 lanches). */
-export async function listStoreOptionsByNameAction(): Promise<StoreOptionSummary[]> {
-  const { session, store } = await requireActiveStoreContext(
-    Permission.MANAGE_PRODUCT_AVAILABILITY,
-  );
-  const options = await getDb().productOption.findMany({
-    where: {
-      archivedAt: null,
-      group: {
-        archivedAt: null,
-        kind: 'STANDARD',
-        product: { tenantId: session.tenantId, storeId: store.id, archivedAt: null },
-      },
-    },
-    select: { name: true, isAvailable: true },
-    take: 5000,
-  });
-  const byName = new Map<string, StoreOptionSummary>();
-  for (const option of options) {
-    const key = option.name.trim().toLocaleLowerCase('pt-BR');
-    const current = byName.get(key) ?? { name: option.name.trim(), total: 0, unavailable: 0 };
-    current.total += 1;
-    if (!option.isAvailable) current.unavailable += 1;
-    byName.set(key, current);
-  }
-  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-}
-
-export async function setOptionAvailabilityByNameAction(
-  name: string,
-  isAvailable: boolean,
-): Promise<ActionResult<{ updated: number }>> {
-  try {
-    const { session, store } = await requireActiveStoreContext(
-      Permission.MANAGE_PRODUCT_AVAILABILITY,
-    );
-    const trimmed = name.trim();
-    if (trimmed.length < 1 || trimmed.length > 120) return fail('Nome do adicional inválido.');
-
-    const updated = await getDb().$transaction(async (tx) => {
-      const result = await tx.productOption.updateMany({
-        where: {
-          archivedAt: null,
-          name: { equals: trimmed, mode: 'insensitive' },
-          isAvailable: !isAvailable,
-          group: {
-            archivedAt: null,
-            kind: 'STANDARD',
-            product: { tenantId: session.tenantId, storeId: store.id, archivedAt: null },
-          },
-        },
-        data: { isAvailable: Boolean(isAvailable), version: { increment: 1 } },
-      });
-      await auditRepo.createAuditLog(
-        {
-          tenantId: session.tenantId,
-          storeId: store.id,
-          userId: session.userId,
-          action: 'OPTION_UPDATED',
-          entity: 'ProductOption',
-          entityId: null,
-          metadata: { byName: trimmed, isAvailable: Boolean(isAvailable), count: result.count },
-        },
-        tx,
-      );
-      return result.count;
-    });
-    updateTag(CACHE_TAGS.catalog(store.id));
-    return actionSuccess({ updated });
   } catch (error) {
     return actionError(error);
   }

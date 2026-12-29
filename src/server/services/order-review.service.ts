@@ -11,6 +11,11 @@ import {
   NotFoundError,
   PublicTokenExpiredError,
 } from '@/server/errors';
+import { findPendingReviews, REVIEW_REPLY_ENTITY } from '@/server/services/store-pendings.service';
+import {
+  notifyAfterCommit,
+  syncReviewNotifications,
+} from '@/server/services/store-notification-sources.service';
 
 export const orderReviewInputSchema = z.object({
   rating: z.coerce
@@ -96,6 +101,8 @@ export async function submitOrderReview(input: {
       },
       select: { rating: true, comment: true, createdAt: true },
     });
+    const { tenantId, storeId, id: orderId } = order;
+    await notifyAfterCommit((db) => syncReviewNotifications(db, { tenantId, storeId, orderId }));
     return toDto(review);
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -148,54 +155,61 @@ export async function getStoreReviewSummary(
 }
 
 /** O envio acontece fora do painel. A auditoria registra a confirmação do lojista. */
-const REVIEW_REPLY_ENTITY = 'OrderReviewReply';
-
-async function confirmedReviewIds(tenantId: string, storeId: string) {
+/** Sem `orderIds`, todas as respondidas da loja. */
+async function confirmedReviewIds(tenantId: string, storeId: string, orderIds?: string[]) {
+  if (orderIds?.length === 0) return new Set<string>();
   const marks = await getDb().auditLog.findMany({
-    where: { tenantId, storeId, entity: REVIEW_REPLY_ENTITY, action: 'UPDATE' },
+    where: {
+      tenantId,
+      storeId,
+      entity: REVIEW_REPLY_ENTITY,
+      action: 'UPDATE',
+      ...(orderIds ? { entityId: { in: orderIds } } : {}),
+    },
     distinct: ['entityId'],
     select: { entityId: true },
   });
-  return marks.flatMap(({ entityId }) => (entityId ? [entityId] : []));
+  return new Set(marks.flatMap(({ entityId }) => (entityId ? [entityId] : [])));
 }
 
 export async function getDashboardReviewSummary(tenantId: string, storeId: string) {
-  const [summary, confirmed] = await Promise.all([
+  const [summary, pending] = await Promise.all([
     getStoreReviewSummary(tenantId, storeId, { includeUncommented: true }),
-    confirmedReviewIds(tenantId, storeId),
+    findPendingReviews(getDb(), { tenantId, storeId }),
   ]);
-  const where = { tenantId, storeId, orderId: { notIn: confirmed } };
-  const [unansweredCount, firstUnanswered] = await Promise.all([
-    getDb().orderReview.count({ where }),
-    getDb().orderReview.findFirst({
-      where,
-      orderBy: { createdAt: 'desc' },
-      select: { rating: true, order: { select: { id: true, orderNumber: true } } },
-    }),
-  ]);
+  const confirmed = await confirmedReviewIds(
+    tenantId,
+    storeId,
+    summary.recent.map((review) => review.orderId),
+  );
   return {
     ...summary,
     recent: summary.recent.map((review) => ({
       ...review,
-      answered: confirmed.includes(review.orderId),
+      // O painel só precisa de como chamar a pessoa.
+      customerName: review.customerName?.trim().split(/\s+/)[0] || null,
+      answered: confirmed.has(review.orderId),
     })),
-    unansweredCount,
-    firstUnanswered,
+    unansweredCount: pending.length,
   };
 }
 
+export type ReviewFilter = 'all' | 'pending' | 'unanswered';
+
+/** `pending`: as mesmas que contam em "Precisa de atenção" e no sininho. */
 export async function listDashboardReviews(
   tenantId: string,
   storeId: string,
   page: number,
-  unanswered: boolean,
+  filter: ReviewFilter,
 ) {
-  const confirmed = await confirmedReviewIds(tenantId, storeId);
-  const where = {
-    tenantId,
-    storeId,
-    ...(unanswered ? { orderId: { notIn: confirmed } } : {}),
-  };
+  const where: Prisma.OrderReviewWhereInput = { tenantId, storeId };
+  if (filter === 'pending') {
+    const pending = await findPendingReviews(getDb(), { tenantId, storeId });
+    where.orderId = { in: pending.map((review) => review.orderId) };
+  } else if (filter === 'unanswered') {
+    where.orderId = { notIn: [...(await confirmedReviewIds(tenantId, storeId))] };
+  }
   const [count, rows] = await Promise.all([
     getDb().orderReview.count({ where }),
     getDb().orderReview.findMany({
@@ -211,6 +225,11 @@ export async function listDashboardReviews(
       },
     }),
   ]);
+  const confirmed = await confirmedReviewIds(
+    tenantId,
+    storeId,
+    rows.map((review) => review.order.id),
+  );
   return {
     count,
     items: rows.map((review) => ({
@@ -218,7 +237,7 @@ export async function listDashboardReviews(
       orderId: review.order.id,
       orderNumber: review.order.orderNumber,
       customerName: review.order.customerName,
-      answered: confirmed.includes(review.order.id),
+      answered: confirmed.has(review.order.id),
     })),
   };
 }
@@ -248,4 +267,5 @@ export async function confirmDashboardReviewReply(input: {
       entityId: orderId,
       action: 'UPDATE',
     });
+  await notifyAfterCommit((db) => syncReviewNotifications(db, { tenantId, storeId, orderId }));
 }

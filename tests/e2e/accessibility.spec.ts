@@ -188,7 +188,8 @@ test.describe('acessibilidade WCAG', () => {
     }
 
     await page.goto('/dashboard');
-    await page.getByRole('button', { name: 'Abrir menu do painel' }).click();
-    await expect(page.getByRole('dialog', { name: 'Menu do painel' })).toBeVisible();
+    await page.getByRole('link', { name: 'Mais', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Mais', level: 1 })).toBeVisible();
+    await expectNoHighImpactViolations(page);
   });
 });

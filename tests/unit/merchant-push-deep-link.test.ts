@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   requireTenantStoreAccess: vi.fn(),
   findOrder: vi.fn(),
   rememberActiveStore: vi.fn(),
+  enabled: vi.fn(),
+  openNotification: vi.fn(),
 }));
 
 vi.mock('@/server/auth', () => ({
@@ -16,6 +18,11 @@ vi.mock('@/server/database/client', () => ({
 }));
 vi.mock('@/server/services/store-context.service', () => ({
   rememberActiveStore: mocks.rememberActiveStore,
+}));
+
+vi.mock('@/server/services/store-notification.service', () => ({
+  areStoreNotificationsEnabled: mocks.enabled,
+  openNotification: mocks.openNotification,
 }));
 
 import { GET } from '@/app/(dashboard)/dashboard/orders/open/route';
@@ -60,6 +67,25 @@ describe('deep link de pedido operacional', () => {
     );
     expect(response.status).toBe(404);
     expect(mocks.rememberActiveStore).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ state: 'opened', href: '/dashboard/billing' }, '/dashboard/billing'],
+    [{ state: 'missing' }, '/dashboard/notifications'],
+  ])('abre a tela do aviso quando o endereço traz um aviso', async (result, path) => {
+    mocks.findOrder.mockResolvedValue(null);
+    mocks.enabled.mockReturnValue(true);
+    mocks.openNotification.mockResolvedValue(result);
+    const response = await GET(
+      new Request(
+        `https://pedidolocal.test/dashboard/orders/open?store=${storeId}&order=${orderId}`,
+      ),
+    );
+    expect(response.headers.get('location')).toBe(`https://pedidolocal.test${path}`);
+    expect(mocks.openNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ storeId, tenantId: 'tenant-1' }),
+      orderId,
+    );
   });
 
   it('preserva o destino completo ao pedir autenticaÃ§Ã£o', async () => {

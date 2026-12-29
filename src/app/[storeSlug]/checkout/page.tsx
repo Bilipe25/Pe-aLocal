@@ -13,6 +13,7 @@ import { StorePurchaseHeader } from '@/components/storefront/store-purchase-head
 import { StoreClosedBanner } from '@/components/storefront/store-closed-banner';
 import { storeWhatsappUrl } from '@/lib/storefront/whatsapp';
 import { getPublicVapidKey } from '@/lib/web-push/config';
+import { withCurrentPrepTime } from '@/features/storefront/cart-fulfillment';
 import { getPublicCartFulfillment } from '@/server/queries/public-cart-fulfillment';
 import {
   getPublicDeliveryZones,
@@ -164,7 +165,7 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
               paymentConfig={store.paymentConfig}
               deliveryZones={deliveryZones}
               deliveryFeeMode={store.settings.deliveryFeeMode}
-              fulfillmentOptions={fulfillmentOptions}
+              fulfillmentOptions={withCurrentPrepTime(fulfillmentOptions, new Date())}
               publicVapidKey={getPublicVapidKey()}
               expectsDeviceRecognition={isStorefrontDeviceToken(
                 (await cookies()).get(getStorefrontDeviceCookieName())?.value,

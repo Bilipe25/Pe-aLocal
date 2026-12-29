@@ -25,7 +25,13 @@ function menuItems(trigger: string) {
     .map((item) => item.textContent);
 }
 
-const props = { categories: [], products: [], canManageCatalog: true, canManageAvailability: true };
+const props = {
+  storeId: 'store-1',
+  categories: [],
+  products: [],
+  canManageCatalog: true,
+  canManageAvailability: true,
+};
 
 describe('barra de ferramentas do Catálogo', () => {
   it('agrupa as ferramentas num menu e a IA num botão próprio', () => {

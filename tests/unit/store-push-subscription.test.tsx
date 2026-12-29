@@ -1,10 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  StorePushSubscription,
-  StorePushSubscriptionProvider,
-} from '@/components/dashboard/store-push-subscription';
+import { PushOffBanner } from '@/components/dashboard/push-off-banner';
+import { StorePushSubscriptionProvider } from '@/components/dashboard/store-push-subscription';
+import { PushDeviceCard } from '@/features/notifications/components/push-device-card';
 
 describe('alertas globais do estabelecimento', () => {
   afterEach(() => {
@@ -12,7 +11,7 @@ describe('alertas globais do estabelecimento', () => {
     vi.restoreAllMocks();
   });
 
-  it('compartilha uma única sincronização entre os controles desktop e mobile', async () => {
+  it('compartilha uma única sincronização e some com a faixa quando está ligado', async () => {
     const getSubscription = vi.fn().mockResolvedValue({
       endpoint: 'https://fcm.googleapis.com/fcm/send/device-id',
     });
@@ -35,14 +34,15 @@ describe('alertas globais do estabelecimento', () => {
 
     render(
       <StorePushSubscriptionProvider publicVapidKey="vapid-public-key">
-        <StorePushSubscription storeName="Burger do Zé" />
-        <StorePushSubscription storeName="Burger do Zé" surface="mobile-menu" />
+        <PushOffBanner storeName="Burger do Zé" />
+        <PushDeviceCard storeName="Burger do Zé" />
       </StorePushSubscriptionProvider>,
     );
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     expect(getSubscription).toHaveBeenCalledOnce();
-    expect(screen.getAllByText('Ativos neste dispositivo')).toHaveLength(2);
+    expect(await screen.findByText(/^Ativados/)).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Avisos desligados' })).toBeNull();
   });
 
   it('não deixa uma verificação antiga transformar ativação concluída em erro', async () => {
@@ -83,18 +83,17 @@ describe('alertas globais do estabelecimento', () => {
 
     render(
       <StorePushSubscriptionProvider publicVapidKey="vapid-public-key">
-        <StorePushSubscription storeName="Burger do Zé" />
+        <PushDeviceCard storeName="Burger do Zé" />
       </StorePushSubscriptionProvider>,
     );
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    fireEvent.click(screen.getByRole('button', { name: /alertas de pedidos/i }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Ativar para esta loja' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ativar' }, { timeout: 6_000 }));
 
     await waitFor(() =>
       expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true),
     );
-    expect(await screen.findByText('Ativos neste dispositivo')).toBeVisible();
+    expect(await screen.findByText(/^Ativados/)).toBeVisible();
     expect(screen.getByText('Alertas ativados com sucesso neste dispositivo.')).toBeVisible();
 
     finishInitialCheck(
@@ -105,7 +104,31 @@ describe('alertas globais do estabelecimento', () => {
     );
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    expect(screen.getByText('Ativos neste dispositivo')).toBeVisible();
+    expect(screen.getByText(/^Ativados/)).toBeVisible();
     expect(screen.queryByText('Falha temporária na verificação.')).not.toBeInTheDocument();
+  }, 10_000);
+
+  it.each([
+    ['default', 'Avisos desligados', 'Ativar'],
+    ['denied', 'Avisos bloqueados', 'Como liberar'],
+  ])('com a permissão %s, a faixa mostra o próximo passo', async (permission, title, action) => {
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        ready: Promise.resolve({ pushManager: { getSubscription: async () => null } }),
+      },
+    });
+    vi.stubGlobal('PushManager', class PushManager {});
+    vi.stubGlobal('Notification', { permission, requestPermission: vi.fn() });
+    render(
+      <StorePushSubscriptionProvider publicVapidKey="vapid-public-key">
+        <PushOffBanner storeName="Burger do Zé" />
+      </StorePushSubscriptionProvider>,
+    );
+    expect(await screen.findByText(title)).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('button', { name: action })).toBeEnabled());
+    if (permission !== 'denied') return;
+    fireEvent.click(screen.getByRole('button', { name: action }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('libere Notificações');
   });
 });

@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ReportsDashboard } from '@/features/reports/components/reports-dashboard';
+import { parseReportsPeriod, reportsPeriodQuery } from '@/features/reports/period-url';
 import type { AdvancedReportsDTO } from '@/types/reports';
 
 const mocks = vi.hoisted(() => ({ getAdvancedReportsAction: vi.fn() }));
@@ -27,29 +28,38 @@ function reportData(overrides: Partial<AdvancedReportsDTO> = {}): AdvancedReport
     period: {
       preset: 'LAST_7_DAYS',
       label: '12–18 de ago de 2026',
-      comparisonLabel: 'Mesmo intervalo imediatamente anterior',
+      comparisonLabel: '05–11 de ago de 2026',
       startLocalDate: '2026-08-12',
       endLocalDate: '2026-08-18',
+      todayLocalDate: '2026-08-18',
       timeZone: 'America/Fortaleza',
       granularity: 'DAY',
     },
     summary: {
-      completedValueCents: 842050,
-      operationalOrders: 186,
-      completedPaidOrders: 172,
+      salesCents: 842050,
+      orderCount: 186,
       averageTicketCents: 4896,
       cancelledOrders: 7,
       cancelledRatePercent: 3.8,
+      pendingCents: 2880,
+      refundedOrders: 1,
+      refundedCents: 2890,
+      previous: {
+        salesCents: 751830,
+        orderCount: 172,
+        averageTicketCents: 4371,
+        cancelledOrders: 9,
+      },
       comparisons: {
-        completedValue: {
+        sales: {
           direction: 'UP',
           changePercent: 12,
-          label: '12% acima do intervalo anterior',
+          label: '12% acima do período anterior',
         },
-        operationalOrders: {
+        orderCount: {
           direction: 'UP',
           changePercent: 8,
-          label: '8% acima do intervalo anterior',
+          label: '8% acima do período anterior',
         },
         averageTicket: {
           direction: 'STABLE',
@@ -59,15 +69,9 @@ function reportData(overrides: Partial<AdvancedReportsDTO> = {}): AdvancedReport
         cancelledOrders: {
           direction: 'DOWN',
           changePercent: -2,
-          label: '2% abaixo do intervalo anterior',
+          label: '2% abaixo do período anterior',
         },
       },
-    },
-    trend: {
-      direction: 'GROWING',
-      label: 'Tendência de crescimento',
-      description: '8% acima do intervalo anterior. Histórico, não previsão.',
-      sampleSize: 186,
     },
     series: [
       {
@@ -75,28 +79,31 @@ function reportData(overrides: Partial<AdvancedReportsDTO> = {}): AdvancedReport
         label: 'qua',
         fullLabel: 'quarta-feira, 12 de agosto',
         orderCount: 22,
-        completedValueCents: 98200,
+        salesCents: 98200,
       },
       {
         key: '2026-08-13',
         label: 'qui',
         fullLabel: 'quinta-feira, 13 de agosto',
         orderCount: 31,
-        completedValueCents: 147500,
+        salesCents: 147500,
       },
       {
         key: '2026-08-14',
         label: 'sex',
         fullLabel: 'sexta-feira, 14 de agosto',
         orderCount: 42,
-        completedValueCents: 191300,
+        salesCents: 191300,
       },
     ],
     products: {
       top: [
-        { productId: 'product-a', name: 'X-Bacon da Casa', quantity: 74 },
-        { productId: 'product-b', name: 'Batata crocante', quantity: 58 },
+        { productId: 'product-a', name: 'X-Bacon da Casa', quantity: 74, salesCents: 221260 },
+        { productId: 'product-b', name: 'Batata crocante', quantity: 58, salesCents: 92220 },
       ],
+      stopped: [],
+      addOns: [],
+      combos: [],
       movements: [
         {
           productId: 'product-a',
@@ -155,20 +162,38 @@ function reportData(overrides: Partial<AdvancedReportsDTO> = {}): AdvancedReport
         label: 'Entrega',
         orderCount: 121,
         sharePercent: 65.1,
-        completedPaidOrders: 110,
+        salesCents: 570000,
         averageTicketCents: 5182,
         cancelledOrders: 5,
         cancelledRatePercent: 4.1,
       },
       {
         modality: 'PICKUP',
-        label: 'Retirada',
+        label: 'Retirada e balcão',
         orderCount: 65,
         sharePercent: 34.9,
-        completedPaidOrders: 62,
+        salesCents: 272050,
         averageTicketCents: 4388,
         cancelledOrders: 2,
         cancelledRatePercent: 3.1,
+      },
+    ],
+    channels: [
+      {
+        channel: 'DELIVERY',
+        label: 'Entrega',
+        orderCount: 121,
+        salesCents: 570000,
+        sharePercent: 67.7,
+        averageTicketCents: 4711,
+      },
+      {
+        channel: 'COUNTER',
+        label: 'Balcão',
+        orderCount: 65,
+        salesCents: 272050,
+        sharePercent: 32.3,
+        averageTicketCents: 4185,
       },
     ],
     insights: [
@@ -210,117 +235,297 @@ function reportData(overrides: Partial<AdvancedReportsDTO> = {}): AdvancedReport
   };
 }
 
-describe('interface dos relatórios avançados V2', () => {
-  beforeEach(() => vi.clearAllMocks());
+describe('tela de Relatórios', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.history.replaceState(null, '', '/dashboard/reports');
+  });
 
-  it('apresenta a hierarquia aprovada, números coerentes e alternativa tabular ao gráfico', () => {
+  it('abre com vendas e o valor anterior, os mais vendidos e o que fazer, nesta ordem', () => {
     render(<ReportsDashboard initialData={reportData()} />);
 
-    expect(screen.getByRole('heading', { name: 'O que mudou na sua loja' })).toBeInTheDocument();
-    expect(screen.getByText('R$ 8.420,50')).toBeInTheDocument();
-    expect(screen.getByText('R$ 48,96')).toBeInTheDocument();
-    expect(screen.getByText('3,8% dos pedidos')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Destaques do período' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Tendência e produtos' })).toBeInTheDocument();
-    expect(screen.getByRole('table', { name: 'Pedidos por intervalo' })).toBeInTheDocument();
-    expect(screen.getAllByText('X-Bacon da Casa').length).toBeGreaterThan(0);
+    expect(screen.getByRole('heading', { level: 1, name: 'Relatórios' })).toBeInTheDocument();
+    // No celular a ordem na tela vem do `order` de cada cartão.
+    const position = (card: HTMLElement) => Number(/\border-(\d+)/.exec(card.className)?.[1]);
+    const cards = screen.getAllByRole('region').sort((a, b) => position(a) - position(b));
+    expect(
+      cards.map((card) => within(card).getByRole('heading', { level: 2 }).textContent),
+    ).toEqual([
+      'Quanto vendi',
+      'Mais vendidos',
+      'O que fazer',
+      'Vendas por dia',
+      'Produtos que mudaram',
+      'Tempo e horários',
+      'De onde vem a venda',
+    ]);
+    const sales = screen.getByRole('region', { name: 'Quanto vendi' });
+    expect(sales).toHaveTextContent(/R\$\s8\.420,50.*12% a mais.*antes R\$\s7\.518,30/);
+    expect(sales).toHaveTextContent(/Falta receber R\$\s28,80/);
+    expect(sales).toHaveTextContent('“Antes” é 05–11 de ago de 2026.');
+    expect(sales).toHaveTextContent(/1 pedido devolvido \(R\$\s28,90\) fora das vendas/);
     expect(screen.getByText('2min 12s')).toBeInTheDocument();
-    expect(screen.getByText('17min 54s')).toBeInTheDocument();
-    expect(screen.getByRole('table', { name: 'Comparação por modalidade' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hoje' })).toHaveClass('min-h-11');
   });
 
-  it('troca o período pela Server Action e atualiza o conteúdo', async () => {
-    const today = reportData({
-      period: {
-        preset: 'TODAY',
-        label: 'Hoje, até 12:34',
-        comparisonLabel: 'Mesmo horário de ontem',
-        startLocalDate: '2026-08-18',
-        endLocalDate: '2026-08-18',
-        timeZone: 'America/Fortaleza',
-        granularity: 'HOUR',
-      },
-      summary: { ...reportData().summary, operationalOrders: 24 },
-    });
-    mocks.getAdvancedReportsAction.mockResolvedValue({ success: true, data: today });
+  it('mostra de onde vem a venda, com valor, pedidos e o mesmo total de Vendas', () => {
     render(<ReportsDashboard initialData={reportData()} />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Hoje' }));
-
-    await waitFor(() =>
-      expect(mocks.getAdvancedReportsAction).toHaveBeenCalledWith({ preset: 'TODAY' }),
+    const card = screen.getByRole('region', { name: 'De onde vem a venda' });
+    expect(card).toHaveTextContent(
+      /Balcão\s*65 pedidos · média R\$\s41,85\s*R\$\s2\.720,50\s*32,3%/,
     );
-    await waitFor(() => expect(screen.getByText(/Hoje, até 12:34/)).toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Hoje' })).toHaveAttribute('aria-pressed', 'true');
+    expect(card).toHaveTextContent(/Total 186 pedidos\s*R\$\s8\.420,50$/);
   });
 
-  it('mostra vazio e erro sem expor estruturas incompletas', async () => {
-    const empty = reportData({
-      summary: {
-        ...reportData().summary,
-        operationalOrders: 0,
-        completedPaidOrders: 0,
-        completedValueCents: 0,
-        averageTicketCents: 0,
-        cancelledOrders: 0,
-        cancelledRatePercent: 0,
-      },
-      insights: [],
-      intelligenceState: 'INSUFFICIENT',
-    });
-    mocks.getAdvancedReportsAction.mockResolvedValue({
-      success: false,
-      error: { code: 'INTERNAL_ERROR', message: 'Não foi possível atualizar agora.' },
-    });
-    render(<ReportsDashboard initialData={empty} />);
-
-    expect(
-      screen.getByRole('heading', { name: 'Ainda estamos conhecendo sua operação' }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Tendência e produtos' })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '30 dias' }));
-    await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível atualizar agora.'),
+  it('mostra 5 produtos com o valor e abre os 10', () => {
+    const data = reportData();
+    data.products.top = Array.from({ length: 10 }, (_, index) => ({
+      productId: `p-${index}`,
+      name: `Produto ${index + 1}`,
+      quantity: 20 - index,
+      salesCents: 100_000 - index * 1000,
+    }));
+    render(<ReportsDashboard initialData={data} />);
+    const top = within(screen.getByRole('region', { name: 'Mais vendidos' }));
+    expect(top.getAllByRole('listitem')).toHaveLength(5);
+    expect(top.getAllByRole('listitem')[0]).toHaveTextContent(
+      /Produto 1\s*20 vendidos\s*R\$\s1\.000,00/,
     );
-    expect(screen.getByRole('button', { name: 'Tentar novamente' })).toHaveClass('min-h-11');
+
+    const toggle = top.getByRole('button', { name: 'Ver os 10 mais vendidos' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(top.getAllByRole('listitem')).toHaveLength(10);
+    fireEvent.click(top.getByRole('button', { name: 'Mostrar só 5' }));
+    expect(top.getAllByRole('listitem')).toHaveLength(5);
   });
 
-  it('explica por que não há destaques quando a amostra é insuficiente', () => {
+  it('mostra quem parou de vender uma vez só, com a situação no Catálogo', () => {
+    const data = reportData();
+    data.products.stopped = [
+      { productId: 'product-c', name: 'Açaí', previousQuantity: 9, status: 'PAUSED' },
+    ];
+    data.products.movements.push({
+      productId: 'product-c',
+      name: 'Açaí',
+      currentQuantity: 0,
+      previousQuantity: 9,
+      direction: 'DOWN',
+      changePercent: -100,
+      label: '−100%',
+    });
+    render(<ReportsDashboard initialData={data} />);
+    expect(screen.getByRole('region', { name: 'Pararam de vender' })).toHaveTextContent(
+      /Açaí\s*Está pausado no Catálogo\s*0 vendidos\s*antes 9/,
+    );
+    expect(screen.getByRole('region', { name: 'Produtos que mudaram' })).not.toHaveTextContent(
+      'Açaí',
+    );
+  });
+
+  it('mostra adicionais e combos só quando existem', () => {
+    const { unmount } = render(<ReportsDashboard initialData={reportData()} />);
+    expect(screen.queryByRole('region', { name: 'Adicionais e combos' })).not.toBeInTheDocument();
+    unmount();
+
+    const data = reportData();
+    data.products.addOns = [{ name: 'Bacon extra', quantity: 1, salesCents: 500 }];
+    render(<ReportsDashboard initialData={data} />);
+    const extras = screen.getByRole('region', { name: 'Adicionais e combos' });
+    expect(extras).toHaveTextContent(/Adicionais pagos\s*Bacon extra\s*1 vendido\s*R\$\s5,00/);
+    expect(within(extras).queryByRole('heading', { name: 'Combos' })).not.toBeInTheDocument();
+  });
+
+  it('o gráfico escreve o valor e os pedidos de cada dia', () => {
+    render(<ReportsDashboard initialData={reportData()} />);
+    const days = within(screen.getByRole('region', { name: 'Vendas por dia' }));
+    expect(days.getAllByRole('listitem').map((day) => day.textContent)).toEqual([
+      expect.stringMatching(/^qua22 pedidosR\$\s982,00$/),
+      expect.stringMatching(/^qui31 pedidosR\$\s1\.475,00$/),
+      expect.stringMatching(/^sex42 pedidosR\$\s1\.913,00$/),
+    ]);
+  });
+
+  it('põe o botão da IA ao lado do título, fora dos números', () => {
+    render(<ReportsDashboard initialData={reportData()} assistant={<button>IA</button>} />);
+    expect(screen.getByRole('button', { name: 'IA' }).parentElement).toContainElement(
+      screen.getByRole('heading', { level: 1, name: 'Relatórios' }),
+    );
+  });
+
+  it('a cor segue o sentido: menos cancelados é bom, mais cancelados é ruim', () => {
+    const cancelled = () =>
+      screen.getByText('Cancelados').parentElement!.querySelector('.font-semibold');
+    const { unmount } = render(<ReportsDashboard initialData={reportData()} />);
+    expect(cancelled()).toHaveClass('text-success');
+    unmount();
+
+    const { summary } = reportData();
     render(
       <ReportsDashboard
         initialData={reportData({
-          insights: [],
-          intelligenceState: 'INSUFFICIENT',
-          trend: {
-            direction: 'INSUFFICIENT',
-            label: 'Sem tendência comparável',
-            description: 'Ainda não há base suficiente para comparar.',
-            sampleSize: 3,
+          summary: {
+            ...summary,
+            comparisons: {
+              ...summary.comparisons,
+              cancelledOrders: { direction: 'UP', changePercent: 40, label: '40% acima' },
+            },
           },
         })}
       />,
     );
+    expect(cancelled()).toHaveClass('text-error');
+  });
 
-    expect(screen.getByText(/Ainda não há dados suficientes para comparar/)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Operação' })).toBeInTheDocument();
-    expect(screen.getByText('Sem tendência comparável')).toBeInTheDocument();
-    expect(screen.getAllByText('X-Bacon da Casa').length).toBeGreaterThan(0);
+  it('cada dica diz o que fazer; destaque sem ação não aparece', () => {
+    const [bottleneck] = reportData().insights;
+    render(
+      <ReportsDashboard
+        initialData={reportData({
+          insights: [
+            bottleneck!,
+            { ...bottleneck!, id: 'COMMERCIAL_CHANGE', title: 'Movimento melhor' },
+          ],
+        })}
+      />,
+    );
+    const tips = screen.getByRole('region', { name: 'O que fazer' });
+    expect(tips).toHaveTextContent(/Preparo pede atenção.*Veja se falta gente na cozinha/);
+    expect(tips).not.toHaveTextContent('Movimento melhor');
+  });
+
+  it('troca o período pela Server Action e guarda a escolha no endereço', async () => {
+    const yesterday = reportData({
+      period: { ...reportData().period, preset: 'YESTERDAY', label: 'Ontem, 17 de agosto' },
+    });
+    mocks.getAdvancedReportsAction.mockResolvedValue({ success: true, data: yesterday });
+    render(<ReportsDashboard initialData={reportData()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ontem' }));
+
+    await waitFor(() => expect(screen.getByText('Ontem, 17 de agosto')).toBeInTheDocument());
+    expect(mocks.getAdvancedReportsAction).toHaveBeenCalledWith({ preset: 'YESTERDAY' });
+    expect(screen.getByRole('button', { name: 'Ontem' })).toHaveAttribute('aria-pressed', 'true');
+    expect(window.location.search).toBe('?periodo=ontem');
+  });
+
+  it('ao voltar para a tela, mostra o período que está no endereço', async () => {
+    window.history.replaceState(null, '', '/dashboard/reports?periodo=ontem');
+    const yesterday = reportData({
+      period: { ...reportData().period, preset: 'YESTERDAY', label: 'Ontem, 17 de agosto' },
+    });
+    mocks.getAdvancedReportsAction.mockResolvedValue({ success: true, data: yesterday });
+    render(<ReportsDashboard initialData={reportData()} />);
+    await waitFor(() => expect(screen.getByText('Ontem, 17 de agosto')).toBeInTheDocument());
+    expect(mocks.getAdvancedReportsAction).toHaveBeenCalledExactlyOnceWith({ preset: 'YESTERDAY' });
+  });
+
+  it('escolher datas não passa de hoje e também vai para o endereço', async () => {
+    mocks.getAdvancedReportsAction.mockResolvedValue({ success: true, data: reportData() });
+    render(<ReportsDashboard initialData={reportData()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Escolher datas' }));
+    expect(screen.getByLabelText('Até')).toHaveAttribute('max', '2026-08-18');
+    fireEvent.change(screen.getByLabelText('De'), { target: { value: '2026-08-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ver período' }));
+    await waitFor(() => expect(window.location.search).toBe('?de=2026-08-01&ate=2026-08-18'));
+    expect(mocks.getAdvancedReportsAction).toHaveBeenCalledWith({
+      preset: 'CUSTOM',
+      startLocalDate: '2026-08-01',
+      endLocalDate: '2026-08-18',
+    });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Hoje' })).toBeEnabled());
+  });
+
+  it('sem vendas diz isso com palavras simples e ainda conta os cancelados', () => {
+    render(
+      <ReportsDashboard
+        initialData={reportData({
+          period: { ...reportData().period, preset: 'TODAY' },
+          summary: { ...reportData().summary, orderCount: 0, salesCents: 0, cancelledOrders: 2 },
+        })}
+      />,
+    );
+    expect(screen.getByRole('heading', { name: 'Ainda sem vendas hoje' })).toBeInTheDocument();
+    expect(screen.getByText(/2 pedidos foram cancelados/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Mais vendidos' })).not.toBeInTheDocument();
+  });
+
+  it('sem internet avisa, mantém os números e o endereço, e tenta de novo', async () => {
+    mocks.getAdvancedReportsAction.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(<ReportsDashboard initialData={reportData()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Este mês' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Sem resposta do servidor. Confira a internet e tente de novo. Os dados anteriores continuam visíveis.',
+      ),
+    );
+    expect(screen.getByRole('region', { name: 'Quanto vendi' })).toHaveTextContent(
+      /R\$\s8\.420,50/,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '7 dias' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      ),
+    );
+    expect(window.location.search).toBe('');
+
+    mocks.getAdvancedReportsAction.mockResolvedValueOnce({ success: true, data: reportData() });
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(mocks.getAdvancedReportsAction).toHaveBeenLastCalledWith({ preset: 'THIS_MONTH' });
+  });
+
+  it('com poucos pedidos não dá dica, não compara e não aponta horário fraco', () => {
+    render(
+      <ReportsDashboard
+        initialData={reportData({
+          intelligenceState: 'INSUFFICIENT',
+          summary: { ...reportData().summary, previous: null },
+        })}
+      />,
+    );
+    expect(screen.getByText(/As dicas aparecem quando houver pedidos/)).toBeInTheDocument();
+    expect(screen.queryByText(/^antes R/)).not.toBeInTheDocument();
+    expect(screen.getByText(/A comparação aparece quando/)).toBeInTheDocument();
+    expect(screen.queryByText('Horário com menos pedidos')).not.toBeInTheDocument();
   });
 
   it('mantém duração anômala visível em horas legíveis', () => {
     render(
       <ReportsDashboard
         initialData={reportData({
-          operation: {
-            ...reportData().operation,
-            averageAcceptanceSeconds: 40309,
-          },
+          operation: { ...reportData().operation, averageAcceptanceSeconds: 40309 },
         })}
       />,
     );
-
     expect(screen.getByText('11h 11min 49s')).toBeInTheDocument();
+  });
+});
+
+describe('período no endereço', () => {
+  it('ida e volta dão o mesmo período', () => {
+    for (const input of [
+      { preset: 'TODAY' },
+      { preset: 'YESTERDAY' },
+      { preset: 'LAST_7_DAYS' },
+      { preset: 'THIS_MONTH' },
+      { preset: 'CUSTOM', startLocalDate: '2026-08-01', endLocalDate: '2026-08-18' },
+    ] as const) {
+      const params = Object.fromEntries(new URLSearchParams(reportsPeriodQuery(input)));
+      expect(parseReportsPeriod(params)).toEqual(input);
+    }
+  });
+
+  it('endereço vazio ou inválido abre em 7 dias', () => {
+    for (const params of [
+      {},
+      { periodo: 'toString' },
+      { periodo: ['hoje', 'ontem'] },
+      { de: '2026-08-18', ate: '2026-08-01' },
+      { de: '2026-02-31', ate: '2026-03-01' },
+    ]) {
+      expect(parseReportsPeriod(params)).toEqual({ preset: 'LAST_7_DAYS' });
+    }
   });
 });

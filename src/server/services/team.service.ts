@@ -1,6 +1,7 @@
 import { releaseCourier } from './courier-ledger';
 import type { AuditAction, Prisma } from '@prisma/client';
 
+import { MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { isPinOnlyEmail, isPinRole, MAX_PIN_ATTEMPTS, PIN_ROLES } from '@/domain/team/pin-access';
 import { notifyTeamAccessChanged } from '@/lib/pusher/server';
 import { formatCurrency } from '@/lib/utils';
@@ -29,6 +30,7 @@ import {
   type TenantRole,
 } from '@/server/permissions';
 import { isPinAccessConfigured, teamDisplayName } from '@/server/services/team-pin.service';
+import { disableMemberPushDevices } from '@/server/services/web-push-revocation.service';
 
 // =============================================================================
 // Equipe do estabelecimento
@@ -126,7 +128,7 @@ export async function lockManageableMember(
   }
   if (!canManageMember(actor, member)) {
     throw new AuthorizationError(
-      'O acesso de um proprietário só pode ser alterado pelo suporte do PedidoLocal.',
+      `O acesso de um proprietário só pode ser alterado pelo suporte do ${MERCHANT_BRAND_NAME}.`,
     );
   }
   return member;
@@ -250,6 +252,7 @@ export async function updateTeamMember(tenantId: string, memberId: string, input
 
     if (member.role === 'COURIER' && (!nextActive || nextRole !== 'COURIER'))
       await releaseCourier(tx, tenantId, member.userId, actor.userId);
+    if (!nextActive) await disableMemberPushDevices(tx, { tenantId, userId: member.userId });
     if (!isPinRole(nextRole)) {
       await revokePinAccess(tx, member.id);
     } else if (!nextActive) {
@@ -312,6 +315,7 @@ export async function removeTeamMember(tenantId: string, memberId: string) {
       select: { id: true },
     });
     if (member.role === 'COURIER') await releaseCourier(tx, tenantId, member.userId, actor.userId);
+    await disableMemberPushDevices(tx, { tenantId, userId: member.userId });
     await revokePinAccess(tx, member.id);
     await tx.auditLog.create({
       data: {

@@ -32,6 +32,8 @@ export interface KdsOrderDTO {
   /** Início e fim do horário agendado; nulos em pedido para agora. */
   scheduledFor: string | null;
   scheduledUntil: string | null;
+  /** Hora prometida ao cliente; nula em pedido antigo. */
+  promisedUntil?: string | null;
   notes: string | null;
   items: KdsOrderItemDTO[];
 }

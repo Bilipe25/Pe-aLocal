@@ -29,6 +29,15 @@ const REFUND_REASONS: Array<{
   { value: 'OTHER', label: 'Outro' },
 ];
 
+const REFUND_METHODS: Array<{
+  value: NonNullable<RefundPaymentInput['refundMethod']>;
+  label: string;
+}> = [
+  { value: 'PIX', label: 'Pix' },
+  { value: 'CASH', label: 'Dinheiro do caixa' },
+  { value: 'CARD_IN_PERSON', label: 'Cartão' },
+];
+
 type PaymentDecisionDialogProps = {
   orderNumber: number;
   trigger: ReactNode;
@@ -43,9 +52,12 @@ type PaymentDecisionDialogProps = {
     }
   | {
       kind: 'refund';
+      /** Loja com o Fechamento do dia: a devolução em dinheiro sai do caixa. */
+      askMethod?: boolean;
       onConfirm: (
         reasonCode: RefundPaymentInput['reasonCode'],
         note: string | undefined,
+        refundMethod: RefundPaymentInput['refundMethod'],
       ) => Promise<boolean>;
     }
 );
@@ -55,9 +67,14 @@ export function PaymentDecisionDialog(props: PaymentDecisionDialogProps) {
   const [pending, setPending] = useState(false);
   const [reasonCode, setReasonCode] = useState('');
   const [note, setNote] = useState('');
+  const [method, setMethod] = useState('');
+  const askMethod = props.kind === 'refund' && Boolean(props.askMethod);
   const reasons = props.kind === 'failure' ? FAILURE_REASONS : REFUND_REASONS;
   const noteRequired = reasonCode === 'OTHER';
-  const canSubmit = Boolean(reasonCode) && (!noteRequired || Boolean(note.trim()));
+  const canSubmit =
+    Boolean(reasonCode) &&
+    (!noteRequired || Boolean(note.trim())) &&
+    (!askMethod || Boolean(method));
 
   async function handleConfirm() {
     if (!reasonCode || !canSubmit) return;
@@ -72,11 +89,13 @@ export function PaymentDecisionDialog(props: PaymentDecisionDialogProps) {
           : await props.onConfirm(
               reasonCode as RefundPaymentInput['reasonCode'],
               note.trim() || undefined,
+              askMethod ? (method as RefundPaymentInput['refundMethod']) : undefined,
             );
       if (confirmed) {
         setOpen(false);
         setReasonCode('');
         setNote('');
+        setMethod('');
       }
     } finally {
       setPending(false);
@@ -112,6 +131,26 @@ export function PaymentDecisionDialog(props: PaymentDecisionDialogProps) {
           </div>
 
           <div className="mt-5 space-y-4">
+            {askMethod && (
+              <div className="space-y-2">
+                <Label htmlFor={`payment-refund-method-${props.orderNumber}`}>Como devolveu?</Label>
+                <select
+                  id={`payment-refund-method-${props.orderNumber}`}
+                  value={method}
+                  onChange={(event) => setMethod(event.target.value)}
+                  className="border-border bg-surface text-text-primary focus-visible:ring-brand-500 h-11 w-full rounded-lg border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
+                  disabled={pending}
+                >
+                  <option value="">Selecione</option>
+                  {REFUND_METHODS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="space-y-2">
               <Label htmlFor={`payment-reason-${props.orderNumber}`}>Motivo</Label>
               <select

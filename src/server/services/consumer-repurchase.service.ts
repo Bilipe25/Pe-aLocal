@@ -95,7 +95,12 @@ export async function getCustomerRepurchaseShortcuts(input: {
       storeId: input.storeId,
       orderId: group.latestOrder.id,
     });
-    if (rebuild && rebuild.readyItems.length > 0 && rebuild.issues.length === 0) {
+    if (
+      rebuild &&
+      rebuild.readyItems.length > 0 &&
+      rebuild.issues.length === 0 &&
+      rebuild.readyItems.every((item) => !item.missingOptions?.length)
+    ) {
       safeGroups.push(group);
     }
   }

@@ -6,12 +6,16 @@ import {
   ADVANCED_REPORT_THRESHOLDS,
   buildAdvancedReportInsights,
 } from '@/domain/reports/advanced-report-insights';
+import { weekdayIndex } from '@/domain/ai/forecast';
 import {
   addLocalDays,
   resolveReportPeriod,
   type ResolvedReportPeriod,
 } from '@/domain/reports/report-period';
+import { averageSaleCents } from '@/domain/reports/store-sales';
+import { businessDate, type StoreSchedule } from '@/features/stores/next-business-day';
 import * as reportsRepo from '@/server/repositories/reports.repository';
+import { getComparedSales, type DailySales } from '@/server/services/store-sales.service';
 import type {
   AdvancedReportsDTO,
   ReportDurationComparison,
@@ -23,6 +27,8 @@ import type {
 export interface ReportsServiceContext {
   tenantId: string;
   storeId: string;
+  /** Horários da loja: definem onde cada dia começa e termina. */
+  schedule: StoreSchedule;
   timeZone: string;
   operationalSlaEnabled: boolean;
 }
@@ -44,10 +50,16 @@ function percentageChange(current: number, previous: number) {
   return roundOne(((current - previous) / previous) * 100);
 }
 
+const NO_BASE: ReportMetricComparison = {
+  direction: 'NO_BASE',
+  changePercent: null,
+  label: 'Sem base anterior',
+};
+
 function comparison(current: number, previous: number): ReportMetricComparison {
   const changePercent = percentageChange(current, previous);
   if (changePercent === null) {
-    return { direction: 'NO_BASE', changePercent: null, label: 'Sem base anterior' };
+    return { ...NO_BASE };
   }
   if (Math.abs(changePercent) < 0.1) {
     return { direction: 'STABLE', changePercent: 0, label: 'Sem mudança relevante' };
@@ -55,7 +67,7 @@ function comparison(current: number, previous: number): ReportMetricComparison {
   return {
     direction: changePercent > 0 ? 'UP' : 'DOWN',
     changePercent,
-    label: `${Math.abs(changePercent).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% ${changePercent > 0 ? 'acima' : 'abaixo'} do intervalo anterior`,
+    label: `${Math.abs(changePercent).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% ${changePercent > 0 ? 'acima' : 'abaixo'} do período anterior`,
   };
 }
 
@@ -121,7 +133,10 @@ function localDateLabel(localDate: string, options: Intl.DateTimeFormatOptions) 
     .replace('.', '');
 }
 
-function seriesLabels(key: string, granularity: ReportSeriesGranularity, durationDays: number) {
+function seriesLabels(
+  key: string,
+  { granularity, durationDays, startLocalDate, endLocalDate }: ResolvedReportPeriod,
+) {
   if (granularity === 'HOUR') {
     const hour = Number(key.slice(11, 13));
     return {
@@ -135,27 +150,52 @@ function seriesLabels(key: string, granularity: ReportSeriesGranularity, duratio
       fullLabel: localDateLabel(key, { weekday: 'long', day: '2-digit', month: 'long' }),
     };
   }
+  if (granularity === 'WEEK') {
+    // A primeira e a última semana podem começar ou acabar no meio: o rótulo diz os dias contados.
+    const weekEnd = addLocalDays(key, 6);
+    const from = key < startLocalDate ? startLocalDate : key;
+    const to = weekEnd > endLocalDate ? endLocalDate : weekEnd;
+    const short = (date: string) => localDateLabel(date, { day: '2-digit', month: '2-digit' });
+    const label = from === to ? short(from) : `${short(from)} a ${short(to)}`;
+    return { label, fullLabel: label };
+  }
   return {
     label: localDateLabel(key, { day: '2-digit', month: 'short' }),
-    fullLabel:
-      granularity === 'WEEK'
-        ? `Semana de ${localDateLabel(key, { day: '2-digit', month: 'long' })}`
-        : localDateLabel(key, { day: '2-digit', month: 'long', year: 'numeric' }),
+    fullLabel: localDateLabel(key, { day: '2-digit', month: 'long', year: 'numeric' }),
   };
 }
 
-function completeDailySeries(
-  rows: Awaited<ReturnType<typeof reportsRepo.getReportsSeries>>,
-  period: ResolvedReportPeriod,
-) {
-  if (period.granularity !== 'DAY') return rows;
+type SeriesPoint = { key: string; orderCount: number; salesCents: number };
+
+/** Da primeira à última hora com venda, sem pular as horas paradas. */
+function hourlySeries(rows: readonly SeriesPoint[]) {
+  const first = rows[0];
+  const last = rows.at(-1);
+  if (!first || !last) return [];
   const byKey = new Map(rows.map((row) => [row.key, row]));
-  const complete = [];
-  for (let index = 0; index < period.durationDays; index += 1) {
-    const key = addLocalDays(period.startLocalDate, index);
-    complete.push(byKey.get(key) ?? { key, orderCount: 0, completedValueCents: 0 });
+  const points: SeriesPoint[] = [];
+  const end = Date.parse(`${last.key}Z`);
+  for (let time = Date.parse(`${first.key}Z`); time <= end; time += 3_600_000) {
+    const key = new Date(time).toISOString().slice(0, 16);
+    points.push(byKey.get(key) ?? { key, orderCount: 0, salesCents: 0 });
   }
-  return complete;
+  return points;
+}
+
+/** Dia a dia ou por semana (começando na segunda), sempre com os dias sem venda. */
+function dailySeries(days: readonly DailySales[], granularity: ReportSeriesGranularity) {
+  const points = new Map<string, SeriesPoint>();
+  for (const day of days) {
+    const key =
+      granularity === 'WEEK'
+        ? addLocalDays(day.localDate, -((weekdayIndex(day.localDate) + 6) % 7))
+        : day.localDate;
+    const point = points.get(key) ?? { key, orderCount: 0, salesCents: 0 };
+    point.orderCount += day.orderCount;
+    point.salesCents += day.salesCents;
+    points.set(key, point);
+  }
+  return [...points.values()];
 }
 
 function hourWindowLabel(startHour: number) {
@@ -164,10 +204,10 @@ function hourWindowLabel(startHour: number) {
 
 function buildHourPatterns(
   rows: reportsRepo.HourDistributionRow[],
-  operationalOrders: number,
+  orderCount: number,
   durationDays: number,
 ): AdvancedReportsDTO['hours'] {
-  if (operationalOrders < ADVANCED_REPORT_THRESHOLDS.minimumHourlyWindowOrders) {
+  if (orderCount < ADVANCED_REPORT_THRESHOLDS.minimumHourlyWindowOrders) {
     return { peak: null, quiet: null, strongestWeekday: null };
   }
   const counts = Array.from({ length: 24 }, () => 0);
@@ -198,7 +238,7 @@ function buildHourPatterns(
       ? {
           ...window,
           label: hourWindowLabel(window.startHour),
-          sharePercent: roundOne((window.orderCount / operationalOrders) * 100),
+          sharePercent: roundOne((window.orderCount / orderCount) * 100),
         }
       : null;
   return { peak: mapWindow(peakWindow), quiet: mapWindow(quietWindow), strongestWeekday: null };
@@ -215,37 +255,124 @@ const WEEKDAY_LABELS = [
 ] as const;
 
 function strongestWeekday(
-  rows: reportsRepo.WeekdayDistributionRow[],
-  operationalOrders: number,
-  durationDays: number,
+  days: readonly DailySales[],
+  totalOrders: number,
+  firstDate: string | null,
 ): AdvancedReportsDTO['hours']['strongestWeekday'] {
-  if (durationDays < 28 || operationalOrders < ADVANCED_REPORT_THRESHOLDS.minimumInsightOrders) {
-    return null;
-  }
-  const strongest = [...rows].sort(
-    (left, right) => right.orderCount - left.orderCount || left.weekday - right.weekday,
-  )[0];
-  if (!strongest) return null;
+  // Só depois de quatro semanas de loja vendendo: antes disso, um dia bom vira "padrão".
+  const covered = days.filter((day) => firstDate !== null && day.localDate >= firstDate).length;
+  if (covered < 28 || totalOrders < ADVANCED_REPORT_THRESHOLDS.minimumInsightOrders) return null;
+  const counts = WEEKDAY_LABELS.map(() => 0);
+  for (const day of days) counts[weekdayIndex(day.localDate)]! += day.orderCount;
+  const orderCount = Math.max(...counts);
+  const weekday = counts.indexOf(orderCount);
   return {
-    weekday: strongest.weekday,
-    label: WEEKDAY_LABELS[strongest.weekday] ?? 'Dia da semana',
-    orderCount: strongest.orderCount,
-    sharePercent: roundOne((strongest.orderCount / operationalOrders) * 100),
+    weekday,
+    label: WEEKDAY_LABELS[weekday]!,
+    orderCount,
+    sharePercent: roundOne((orderCount / totalOrders) * 100),
   };
 }
 
-function buildProductViews(rows: reportsRepo.ProductTrendRow[]): AdvancedReportsDTO['products'] {
-  const top = rows
+/** Quantos produtos entram na comparação que alimenta as dicas, a IA e os avisos. */
+const TREND_PRODUCTS = 25;
+/** Só a tela lê todos os produtos vendidos: ela mostra 10 e procura os que pararam. */
+const ALL_PRODUCTS = 1000;
+const LISTED_PRODUCTS = 10;
+const LISTED_EXTRAS = 5;
+/** Em um dia só, não vender é comum: não quer dizer que o produto parou. */
+const MINIMUM_DAYS_TO_STOP = 7;
+
+function namedSales(rows: reportsRepo.NamedSalesRow[]) {
+  return rows.map((row) => ({ ...row, salesCents: safeNumber(row.salesCents) }));
+}
+
+async function findStoppedProducts(
+  context: ReportsServiceContext,
+  rows: reportsRepo.ProductTrendRow[],
+): Promise<AdvancedReportsDTO['products']['stopped']> {
+  const candidates = rows
+    .filter(
+      (row) =>
+        row.currentQuantity === 0 &&
+        row.previousQuantity >= ADVANCED_REPORT_THRESHOLDS.minimumProductReferenceQuantity,
+    )
+    .sort((left, right) => right.previousQuantity - left.previousQuantity);
+  if (candidates.length === 0) return [];
+  const catalog = new Map(
+    (
+      await reportsRepo.getCatalogStatus(
+        context,
+        candidates.map((row) => row.productId),
+      )
+    ).map((product) => [product.id, product]),
+  );
+  return candidates
+    .flatMap((row) => {
+      const product = catalog.get(row.productId);
+      if (!product) return [];
+      const status: AdvancedReportsDTO['products']['stopped'][number]['status'] =
+        !product.isAvailable ? 'PAUSED' : product.isSoldOut ? 'SOLD_OUT' : 'ON_SALE';
+      return [
+        {
+          productId: row.productId,
+          name: row.name,
+          previousQuantity: row.previousQuantity,
+          status,
+        },
+      ];
+    })
+    .slice(0, LISTED_EXTRAS);
+}
+
+const CHANNELS = [
+  { channel: 'DELIVERY', label: 'Entrega', modality: 'DELIVERY', counter: false },
+  { channel: 'PICKUP', label: 'Retirada', modality: 'PICKUP', counter: false },
+  { channel: 'COUNTER', label: 'Balcão', modality: 'PICKUP', counter: true },
+  { channel: 'TABLE', label: 'Mesa', modality: 'DINE_IN', counter: false },
+] as const;
+
+function buildChannels(rows: reportsRepo.ModalityRow[]): AdvancedReportsDTO['channels'] {
+  const totalCents = rows.reduce((total, row) => total + safeNumber(row.salesCents), 0);
+  return CHANNELS.flatMap(({ channel, label, modality, counter }) => {
+    const row = rows.find((item) => item.modality === modality && item.counter === counter);
+    if (!row || row.orderCount === 0) return [];
+    const salesCents = safeNumber(row.salesCents);
+    return [
+      {
+        channel,
+        label,
+        orderCount: row.orderCount,
+        salesCents,
+        sharePercent: totalCents > 0 ? roundOne((salesCents / totalCents) * 100) : 0,
+        averageTicketCents: Math.round(salesCents / row.orderCount),
+      },
+    ];
+  });
+}
+
+function buildProductViews(
+  allRows: reportsRepo.ProductTrendRow[],
+  hasBase: boolean,
+  listed: number,
+): Pick<AdvancedReportsDTO['products'], 'top' | 'movements'> {
+  const top = allRows
     .filter((row) => row.currentQuantity > 0)
     .sort(
       (left, right) =>
         right.currentQuantity - left.currentQuantity ||
         left.productId.localeCompare(right.productId),
     )
-    .slice(0, 5)
-    .map((row) => ({ productId: row.productId, name: row.name, quantity: row.currentQuantity }));
+    .slice(0, listed)
+    .map((row) => ({
+      productId: row.productId,
+      name: row.name,
+      quantity: row.currentQuantity,
+      salesCents: safeNumber(row.currentCents),
+    }));
 
-  const movements = rows
+  // Sem período anterior, todo produto pareceria novo.
+  const movements = (hasBase ? allRows.slice(0, TREND_PRODUCTS) : [])
     .flatMap<AdvancedReportsDTO['products']['movements'][number]>((row) => {
       if (
         row.previousQuantity === 0 &&
@@ -259,7 +386,7 @@ function buildProductViews(rows: reportsRepo.ProductTrendRow[]): AdvancedReports
             previousQuantity: 0,
             direction: 'NEW',
             changePercent: null,
-            label: 'Novo no período',
+            label: 'Não vendia antes',
           },
         ];
       }
@@ -397,48 +524,11 @@ function buildBottleneck(
     title: `O principal aumento aconteceu no ${stageLabel}.`,
     description: peakWindow
       ? `Entre ${peakWindow.label}, a média chegou a ${formatDurationCompact(peakWindow.averageSeconds)}.`
-      : `A média ficou ${formatDurationCompact(selected.comparison.changeSeconds)} mais lenta que no intervalo anterior.`,
+      : `A média ficou ${formatDurationCompact(selected.comparison.changeSeconds)} mais lenta que no período anterior.`,
     currentAverageSeconds: Math.round(selected.currentAverage),
     previousAverageSeconds: Math.round(selected.previousAverage),
     changeSeconds: selected.comparison.changeSeconds,
     peakWindow,
-  };
-}
-
-function buildTrend(
-  currentOrders: number,
-  previousOrders: number,
-  comparisonValue: ReportMetricComparison,
-): AdvancedReportsDTO['trend'] {
-  if (
-    currentOrders < ADVANCED_REPORT_THRESHOLDS.minimumInsightOrders ||
-    previousOrders < ADVANCED_REPORT_THRESHOLDS.minimumInsightOrders ||
-    comparisonValue.changePercent === null
-  ) {
-    return {
-      direction: 'INSUFFICIENT',
-      label: 'Sem tendência comparável',
-      description: 'Ainda não há base suficiente para descrever uma mudança com segurança.',
-      sampleSize: currentOrders,
-    };
-  }
-  if (
-    Math.abs(comparisonValue.changePercent) <
-    ADVANCED_REPORT_THRESHOLDS.minimumCommercialChangePercent
-  ) {
-    return {
-      direction: 'STABLE',
-      label: 'Movimento estável',
-      description: 'A variação ficou abaixo do limite considerado relevante.',
-      sampleSize: currentOrders,
-    };
-  }
-  const growing = comparisonValue.changePercent > 0;
-  return {
-    direction: growing ? 'GROWING' : 'DECLINING',
-    label: growing ? 'Tendência de crescimento' : 'Tendência de queda',
-    description: `${Math.abs(comparisonValue.changePercent).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% ${growing ? 'acima' : 'abaixo'} do intervalo anterior. Histórico, não previsão.`,
-    sampleSize: currentOrders,
   };
 }
 
@@ -458,10 +548,10 @@ export async function getAdvancedReports(
   return unstable_cache(
     () => computeAdvancedReports(context, input, minute),
     [
-      'advanced-reports-v1',
+      'advanced-reports-v5',
       context.tenantId,
       context.storeId,
-      context.timeZone,
+      JSON.stringify(context.schedule),
       String(context.operationalSlaEnabled),
       JSON.stringify(input),
       minute.toISOString(),
@@ -479,6 +569,8 @@ export interface ReportSections {
   series: boolean;
   products: boolean;
   rankCurrentProducts?: boolean;
+  /** Lista de 10 produtos, os que pararam, adicionais e combos: só a tela usa. */
+  productDetails: boolean;
   hours: boolean;
   operation: boolean;
   modalities: boolean;
@@ -488,6 +580,7 @@ export interface ReportSections {
 const ALL_SECTIONS: ReportSections = {
   series: true,
   products: true,
+  productDetails: true,
   hours: true,
   operation: true,
   modalities: true,
@@ -514,6 +607,7 @@ export function getPartialReports(
   const only: ReportSections = {
     series: false,
     products: false,
+    productDetails: false,
     hours: false,
     operation: false,
     modalities: false,
@@ -529,7 +623,7 @@ async function computeAdvancedReports(
   now: Date,
   sections: ReportSections = ALL_SECTIONS,
 ): Promise<AdvancedReportsDTO> {
-  const period = resolveReportPeriod(input, context.timeZone, now);
+  const period = resolveReportPeriod(input, context.schedule, now);
   const currentScope: reportsRepo.ReportsQueryScope = {
     tenantId: context.tenantId,
     storeId: context.storeId,
@@ -544,12 +638,12 @@ async function computeAdvancedReports(
   };
 
   const [
-    currentSummary,
-    previousSummary,
-    rawSeries,
+    { days, current, previous, hasBase, firstOrder },
+    hourSeries,
     productRows,
+    addOnRows,
+    comboRows,
     hourRows,
-    weekdayRows,
     currentDurations,
     previousDurations,
     durationHourRows,
@@ -557,20 +651,26 @@ async function computeAdvancedReports(
     currentSla,
     previousSla,
   ] = await Promise.all([
-    reportsRepo.getReportsSummary(currentScope),
-    reportsRepo.getReportsSummary(previousScope),
-    sections.series
-      ? reportsRepo.getReportsSeries(currentScope, period.granularity)
+    getComparedSales(context, context.schedule, period),
+    sections.series && period.granularity === 'HOUR'
+      ? reportsRepo.getReportsHourSeries(currentScope)
       : Promise.resolve([]),
     sections.products
       ? sections.rankCurrentProducts
-        ? reportsRepo.getReportsProductTrends(currentScope, previousScope, 25, 'mais')
-        : reportsRepo.getReportsProductTrends(currentScope, previousScope)
+        ? reportsRepo.getReportsProductTrends(currentScope, previousScope, TREND_PRODUCTS, 'mais')
+        : reportsRepo.getReportsProductTrends(
+            currentScope,
+            previousScope,
+            sections.productDetails ? ALL_PRODUCTS : TREND_PRODUCTS,
+          )
+      : Promise.resolve([]),
+    sections.productDetails
+      ? reportsRepo.getReportsAddOns(currentScope, LISTED_EXTRAS)
+      : Promise.resolve([]),
+    sections.productDetails
+      ? reportsRepo.getReportsCombos(currentScope, LISTED_EXTRAS)
       : Promise.resolve([]),
     sections.hours ? reportsRepo.getReportsHourDistribution(currentScope) : Promise.resolve([]),
-    sections.hours && period.durationDays >= 28
-      ? reportsRepo.getReportsWeekdayDistribution(currentScope)
-      : Promise.resolve([]),
     sections.operation
       ? reportsRepo.getReportsDurations(currentScope)
       : Promise.resolve(EMPTY_DURATIONS),
@@ -587,31 +687,28 @@ async function computeAdvancedReports(
       : Promise.resolve(null),
   ]);
 
-  const completedValueCents = safeNumber(currentSummary.completedValueCents);
-  const previousCompletedValueCents = safeNumber(previousSummary.completedValueCents);
-  const averageTicketCents =
-    currentSummary.completedPaidOrders > 0
-      ? Math.round(completedValueCents / currentSummary.completedPaidOrders)
-      : 0;
-  const previousAverageTicketCents =
-    previousSummary.completedPaidOrders > 0
-      ? Math.round(previousCompletedValueCents / previousSummary.completedPaidOrders)
-      : 0;
+  const averageTicketCents = averageSaleCents(current) ?? 0;
+  const placedOrders = current.orderCount + current.cancelledCount + current.refundedCount;
   const cancelledRatePercent =
-    currentSummary.operationalOrders > 0
-      ? roundOne((currentSummary.cancelledOrders / currentSummary.operationalOrders) * 100)
-      : 0;
-  const operationalOrdersComparison = comparison(
-    currentSummary.operationalOrders,
-    previousSummary.operationalOrders,
-  );
-  const products = buildProductViews(productRows);
-  const hours = buildHourPatterns(hourRows, currentSummary.operationalOrders, period.durationDays);
-  hours.strongestWeekday = strongestWeekday(
-    weekdayRows,
-    currentSummary.operationalOrders,
-    period.durationDays,
-  );
+    placedOrders > 0 ? roundOne((current.cancelledCount / placedOrders) * 100) : 0;
+  const orderCountComparison = comparison(current.orderCount, previous.orderCount);
+  const products: AdvancedReportsDTO['products'] = {
+    ...buildProductViews(productRows, hasBase, sections.productDetails ? LISTED_PRODUCTS : 5),
+    stopped:
+      sections.productDetails && hasBase && period.durationDays >= MINIMUM_DAYS_TO_STOP
+        ? await findStoppedProducts(context, productRows)
+        : [],
+    addOns: namedSales(addOnRows),
+    combos: namedSales(comboRows),
+  };
+  const hours = buildHourPatterns(hourRows, current.orderCount, period.durationDays);
+  if (sections.hours) {
+    hours.strongestWeekday = strongestWeekday(
+      days,
+      current.orderCount,
+      firstOrder && businessDate(context.schedule, firstOrder),
+    );
+  }
   const acceptanceComparison = durationComparison(
     currentDurations.averageAcceptanceSeconds,
     currentDurations.acceptanceSampleSize,
@@ -634,26 +731,24 @@ async function computeAdvancedReports(
     preparationComparison,
   );
 
-  const modalityByName = new Map(modalityRows.map((row) => [row.modality, row]));
   const modalities = (['DELIVERY', 'PICKUP', 'DINE_IN'] as const).map((modality) => {
-    const row = modalityByName.get(modality);
-    const orderCount = row?.orderCount ?? 0;
-    const completedPaidOrders = row?.completedPaidOrders ?? 0;
-    const completedModalityValue = safeNumber(row?.completedValueCents ?? 0);
-    const cancelledOrders = row?.cancelledOrders ?? 0;
+    const rows = modalityRows.filter((row) => row.modality === modality);
+    const orderCount = rows.reduce((total, row) => total + row.orderCount, 0);
+    const salesCents = rows.reduce((total, row) => total + safeNumber(row.salesCents), 0);
+    const cancelledOrders = rows.reduce((total, row) => total + row.cancelledOrders, 0);
     return {
       modality,
-      label: modality === 'DELIVERY' ? 'Entrega' : modality === 'DINE_IN' ? 'Salão' : 'Retirada',
+      label:
+        modality === 'DELIVERY' ? 'Entrega' : modality === 'DINE_IN' ? 'Mesa' : 'Retirada e balcão',
       orderCount,
-      sharePercent:
-        currentSummary.operationalOrders > 0
-          ? roundOne((orderCount / currentSummary.operationalOrders) * 100)
-          : 0,
-      completedPaidOrders,
-      averageTicketCents:
-        completedPaidOrders > 0 ? Math.round(completedModalityValue / completedPaidOrders) : 0,
+      sharePercent: current.orderCount > 0 ? roundOne((orderCount / current.orderCount) * 100) : 0,
+      salesCents,
+      averageTicketCents: orderCount > 0 ? Math.round(salesCents / orderCount) : 0,
       cancelledOrders,
-      cancelledRatePercent: orderCount > 0 ? roundOne((cancelledOrders / orderCount) * 100) : 0,
+      cancelledRatePercent:
+        orderCount + cancelledOrders > 0
+          ? roundOne((cancelledOrders / (orderCount + cancelledOrders)) * 100)
+          : 0,
     };
   });
 
@@ -665,17 +760,18 @@ async function computeAdvancedReports(
           comparison: comparison(currentSla.attentionOrders, previousSla.attentionOrders),
         }
       : null;
-  const completeSeries = completeDailySeries(rawSeries, period);
-  const series = completeSeries.map((row) => ({
-    key: row.key,
-    ...seriesLabels(row.key, period.granularity, period.durationDays),
-    orderCount: row.orderCount,
-    completedValueCents: safeNumber(row.completedValueCents),
+  const points: SeriesPoint[] =
+    period.granularity === 'HOUR'
+      ? hourlySeries(hourSeries.map((row) => ({ ...row, salesCents: safeNumber(row.salesCents) })))
+      : dailySeries(days, period.granularity);
+  const series = (sections.series ? points : []).map((point) => ({
+    ...point,
+    ...seriesLabels(point.key, period),
   }));
   const insights = buildAdvancedReportInsights({
-    currentOperationalOrders: currentSummary.operationalOrders,
-    previousOperationalOrders: previousSummary.operationalOrders,
-    operationalOrdersChangePercent: operationalOrdersComparison.changePercent,
+    currentOperationalOrders: current.orderCount,
+    previousOperationalOrders: previous.orderCount,
+    operationalOrdersChangePercent: orderCountComparison.changePercent,
     productMovements: products.movements,
     bottleneck,
     modalities,
@@ -689,31 +785,34 @@ async function computeAdvancedReports(
       comparisonLabel: period.comparisonLabel,
       startLocalDate: period.startLocalDate,
       endLocalDate: period.endLocalDate,
+      todayLocalDate: period.todayLocalDate,
       timeZone: context.timeZone,
       granularity: period.granularity,
     },
     summary: {
-      completedValueCents,
-      operationalOrders: currentSummary.operationalOrders,
-      completedPaidOrders: currentSummary.completedPaidOrders,
+      salesCents: current.salesCents,
+      orderCount: current.orderCount,
       averageTicketCents,
-      cancelledOrders: currentSummary.cancelledOrders,
+      pendingCents: current.pendingCents,
+      cancelledOrders: current.cancelledCount,
       cancelledRatePercent,
+      refundedOrders: current.refundedCount,
+      refundedCents: current.refundedCents,
+      previous: hasBase
+        ? {
+            salesCents: previous.salesCents,
+            orderCount: previous.orderCount,
+            averageTicketCents: averageSaleCents(previous) ?? 0,
+            cancelledOrders: previous.cancelledCount,
+          }
+        : null,
       comparisons: {
-        completedValue: comparison(completedValueCents, previousCompletedValueCents),
-        operationalOrders: operationalOrdersComparison,
-        averageTicket: comparison(averageTicketCents, previousAverageTicketCents),
-        cancelledOrders: comparison(
-          currentSummary.cancelledOrders,
-          previousSummary.cancelledOrders,
-        ),
+        sales: comparison(current.salesCents, previous.salesCents),
+        orderCount: orderCountComparison,
+        averageTicket: comparison(averageTicketCents, averageSaleCents(previous) ?? 0),
+        cancelledOrders: comparison(current.cancelledCount, previous.cancelledCount),
       },
     },
-    trend: buildTrend(
-      currentSummary.operationalOrders,
-      previousSummary.operationalOrders,
-      operationalOrdersComparison,
-    ),
     series,
     products,
     hours,
@@ -734,10 +833,11 @@ async function computeAdvancedReports(
       sla,
     },
     modalities,
+    channels: buildChannels(modalityRows),
     insights,
     intelligenceState:
-      currentSummary.operationalOrders >= ADVANCED_REPORT_THRESHOLDS.minimumInsightOrders &&
-      previousSummary.operationalOrders >= ADVANCED_REPORT_THRESHOLDS.minimumInsightOrders
+      current.orderCount >= ADVANCED_REPORT_THRESHOLDS.minimumInsightOrders &&
+      previous.orderCount >= ADVANCED_REPORT_THRESHOLDS.minimumInsightOrders
         ? 'READY'
         : 'INSUFFICIENT',
   };

@@ -1,10 +1,11 @@
 'use server';
 
 import { buildReviewReplyPrompt, cleanReviewReply, firstName } from '@/domain/ai/review-reply';
+import { composeDailySummary } from '@/domain/ai/daily-summary';
 import { buildDailySummaryPrompt, cleanChatOutput } from '@/domain/ai/store-insights';
 import { storeWhatsappUrl } from '@/lib/storefront/whatsapp';
 import { getDb } from '@/server/database/client';
-import { getStoreLocalDate } from '@/lib/time/store-time';
+import { businessDate } from '@/features/stores/next-business-day';
 import { actionError, actionSuccess, ValidationError, type ActionResult } from '@/server/errors';
 import { readCachedAnswer, saveCachedAnswer } from '@/server/services/ai-answer-cache.service';
 import {
@@ -50,7 +51,7 @@ export async function generateDailySummaryAction(input: {
     if (!input.refresh) {
       const saved = await readSavedDailySummary(
         task.storeId,
-        task.timeZone,
+        factsContext.schedule,
         factsContext.advanced,
         now,
       );
@@ -75,13 +76,12 @@ export async function generateDailySummaryAction(input: {
       maxTokens: prompt.maxTokens,
       temperature: prompt.temperature,
     });
-    const text = cleanChatOutput(result.text);
-    if (!text) throw new ValidationError('A IA não trouxe uma resposta útil. Tente de novo.');
+    const text = composeDailySummary(cleanChatOutput(result.text), facts.summary);
 
     await saveCachedAnswer({
       tenantId: task.tenantId,
       storeId: task.storeId,
-      key: dailySummaryKey(getStoreLocalDate(now, task.timeZone), factsContext.advanced),
+      key: dailySummaryKey(businessDate(factsContext.schedule, now), factsContext.advanced),
       feature: 'insights.daily-summary',
       text,
       ttlSeconds: DAILY_SUMMARY_TTL_SECONDS,

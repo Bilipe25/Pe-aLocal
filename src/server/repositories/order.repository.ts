@@ -62,6 +62,8 @@ import {
   createPosOrderFingerprint,
 } from '@/server/services/order-idempotency.service';
 import { appendOrderOutboxEvent } from '@/server/services/order-outbox.service';
+import { findDineInLoyaltyCustomerId } from '@/server/services/dine-in-loyalty.service';
+import { applyPosLoyaltyReward } from '@/server/services/pos-loyalty.service';
 import { createLoyaltyNotificationEvent } from '@/server/services/operational-outbox.service';
 import {
   getOrCreateDiningSessionForCheckout,
@@ -86,6 +88,8 @@ type CreateOrderParams =
   | {
       input: DineInCheckoutInput;
       tableToken: string;
+      /** Quem está na conta: o pedido pode contar para a Fidelidade. */
+      consumerSessionTokenHash?: string | null;
     }
   | {
       input: PosOrderInput;
@@ -683,8 +687,24 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
       let quote = pos
         ? applyAuthorizedPosManualDiscount(baseQuote, posInput!.manualDiscount)
         : baseQuote;
-      const loyaltyRewardId = standardInput?.loyaltyRewardId;
-      if (loyaltyRewardId) {
+      const loyaltyRewardId = pos ? posInput!.loyaltyRewardId : standardInput?.loyaltyRewardId;
+      let loyaltyIdentityId = authenticatedIdentity?.consumerIdentity.id ?? null;
+      if (pos && loyaltyRewardId) {
+        const loyalty = await applyPosLoyaltyReward(
+          tx,
+          {
+            tenantId: store.tenantId,
+            storeId: store.id,
+            customerId: posCustomer?.id ?? null,
+            rewardId: loyaltyRewardId,
+            atTable: posInput!.modality === 'DINE_IN',
+            now,
+          },
+          quote,
+        );
+        quote = loyalty.quote;
+        loyaltyIdentityId = loyalty.consumerIdentityId;
+      } else if (loyaltyRewardId) {
         if (
           standardInput?.identityMode !== 'AUTHENTICATED' ||
           // Recompensa já emitida vale mesmo com a Fidelidade fora do plano.
@@ -707,13 +727,17 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
       const publicQuote = toPublicCheckoutQuote(quote);
 
       if (quote.quoteFingerprint !== input.expectedQuoteFingerprint) {
-        throw new QuoteChangedError(publicQuote as unknown as Record<string, unknown>);
+        throw new QuoteChangedError(
+          publicQuote as unknown as Record<string, unknown>,
+          // "X-Burger: Bacon acabou hoje." diz mais que "os valores mudaram".
+          quote.issues.find((issue) => issue.code === 'OPTION_UNAVAILABLE')?.message,
+        );
       }
       if (!quote.canCheckout) {
         const issue = quote.issues[0];
         const code =
-          issue?.code === 'PRODUCT_UNAVAILABLE'
-            ? 'PRODUCT_UNAVAILABLE'
+          issue?.code === 'PRODUCT_UNAVAILABLE' || issue?.code === 'OPTION_UNAVAILABLE'
+            ? issue.code
             : issue?.code === 'OUTSIDE_DELIVERY_AREA'
               ? 'OUTSIDE_DELIVERY_AREA'
               : issue?.code === 'SAVED_ADDRESS_UNAVAILABLE'
@@ -740,6 +764,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
           automaticDiscount: quote.automaticDiscount ?? 0,
           couponDiscount: quote.couponDiscount ?? 0,
           manualDiscount: quote.manualDiscount ?? 0,
+          loyaltyDiscount: quote.loyaltyDiscount ?? 0,
           discount: quote.discount,
           deliveryFee: quote.deliveryFee,
           total: quote.total,
@@ -1013,6 +1038,19 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
               }),
             )
           : null;
+      // Fora da identidade do pedido: a repetição do envio não pode depender do login.
+      const dineInCustomerId =
+        dineIn &&
+        params.consumerSessionTokenHash &&
+        store.entitlement?.loyaltyEnabled &&
+        store.entitlement.consumerIdentityEnabled
+          ? await findDineInLoyaltyCustomerId(tx, {
+              tenantId: store.tenantId,
+              storeId: store.id,
+              sessionTokenHash: params.consumerSessionTokenHash,
+              now,
+            })
+          : null;
       const diningSession =
         dineIn || (pos && posInput!.modality === 'DINE_IN')
           ? await getOrCreateDiningSessionForCheckout(tx, diningTable!, now)
@@ -1064,10 +1102,10 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
             id: loyaltyRewardId,
             tenantId: store.tenantId,
             storeId: store.id,
-            consumerIdentityId: authenticatedIdentity!.consumerIdentity.id,
+            consumerIdentityId: loyaltyIdentityId!,
+            // O prazo já foi conferido nesta transação por getCheckoutLoyaltyRewards.
             status: 'AVAILABLE',
             orderId: null,
-            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
           },
           data: { status: 'RESERVED', reservedAt: now },
         });
@@ -1083,7 +1121,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
         data: {
           tenantId: store.tenantId,
           storeId: store.id,
-          customerId: resolvedIdentity.customerId,
+          customerId: resolvedIdentity.customerId ?? dineInCustomerId,
           createdById: pos ? params.pos.userId : null,
           origin: pos ? 'POS' : dineIn ? 'DINE_IN_QR' : 'STOREFRONT',
           posTerminalId: posTerminal?.id ?? null,
@@ -1120,6 +1158,8 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
             onlinePayment && !quote.scheduledFor ? null : new Date(quote.promisedFulfillmentMinAt),
           promisedFulfillmentMaxAt:
             onlinePayment && !quote.scheduledFor ? null : new Date(quote.promisedFulfillmentMaxAt),
+          promisedMinMinutes: quote.scheduledFor ? null : quote.estimatedMinMinutes,
+          promisedMaxMinutes: quote.scheduledFor ? null : quote.estimatedMaxMinutes,
           operationalStartedAt: onlinePayment ? null : now,
           scheduledFor: quote.scheduledFor ? new Date(quote.scheduledFor) : null,
           subtotal: quote.subtotal,
@@ -1204,7 +1244,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
             id: loyaltyRewardId,
             tenantId: store.tenantId,
             storeId: store.id,
-            consumerIdentityId: authenticatedIdentity!.consumerIdentity.id,
+            consumerIdentityId: loyaltyIdentityId!,
             status: 'RESERVED',
             orderId: null,
           },
@@ -1224,7 +1264,7 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
         await createLoyaltyNotificationEvent(tx, {
           tenantId: store.tenantId,
           storeId: store.id,
-          consumerIdentityId: authenticatedIdentity!.consumerIdentity.id,
+          consumerIdentityId: loyaltyIdentityId!,
           rewardId: loyaltyRewardId,
           eventType: 'LOYALTY_REWARD_REDEEMED',
           occurredAt: now,
@@ -1439,6 +1479,13 @@ async function createOrderOnce(params: CreateOrderParams): Promise<CreateOrderRe
               deliveryZoneId: quote.deliveryZoneId,
               now,
             });
+
+      if (dineInCustomerId) {
+        await tx.customer.updateMany({
+          where: { id: dineInCustomerId, tenantId: store.tenantId },
+          data: { lastOrderAt: now },
+        });
+      }
 
       const recognitionSessionId =
         recognizedIdentity?.sessionId ?? activeUnconfirmedRecognition?.sessionId ?? null;
@@ -1671,6 +1718,8 @@ export async function getOrderByPublicToken(publicToken: string) {
       dispatchedAt: true,
       promisedFulfillmentMinAt: true,
       promisedFulfillmentMaxAt: true,
+      promisedMinMinutes: true,
+      promisedMaxMinutes: true,
       updatedAt: true,
       cancellationReasonCode: true,
       notes: true,
@@ -1771,6 +1820,8 @@ export async function getOrderTrackingStateByPublicToken(publicToken: string, st
       dispatchedAt: true,
       promisedFulfillmentMinAt: true,
       promisedFulfillmentMaxAt: true,
+      promisedMinMinutes: true,
+      promisedMaxMinutes: true,
       updatedAt: true,
       cancellationReasonCode: true,
       store: {

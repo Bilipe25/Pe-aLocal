@@ -8,22 +8,33 @@ const repository = readFileSync(
   'utf8',
 );
 
+const sales = readFileSync(
+  join(process.cwd(), 'src/server/repositories/store-sales.repository.ts'),
+  'utf8',
+);
+
 describe('isolamento das consultas de relatórios V2', () => {
-  it('ancora agregações no tenant, loja e início operacional', () => {
-    expect(repository.match(/scope\.tenantId/g)?.length).toBeGreaterThanOrEqual(7);
-    expect(repository.match(/scope\.storeId/g)?.length).toBeGreaterThanOrEqual(7);
-    expect(repository.match(/operationalStartedAt/g)?.length).toBeGreaterThanOrEqual(12);
-    expect(repository).not.toContain('createdAt" >=');
+  it('ancora agregações no tenant, na loja e no momento do pedido', () => {
+    // O filtro mora em um lugar só; cada consulta de pedidos passa por ele.
+    expect(sales).toContain('orders."tenantId" = ${tenantId}');
+    expect(sales).toContain('orders."storeId" = ${storeId}');
+    expect(repository.match(/WHERE \$\{placedIn\(scope\)\}/g)?.length).toBeGreaterThanOrEqual(5);
+    expect(repository.match(/FROM "orders" AS orders/g)?.length).toBe(
+      repository.match(/WHERE \$\{placedIn\(scope\)\}/g)?.length,
+    );
     expect(repository).toContain('GROUP BY 1');
     expect(repository).not.toContain('GROUP BY ${bucket}');
   });
 
-  it('não projeta dados pessoais e restringe receita/produtos a concluídos e pagos', () => {
+  it('a regra do que é venda não se repete nas consultas', () => {
+    expect(repository).toContain('${IS_SALE}');
+    expect(repository).not.toMatch(/"status" (?:=|<>|NOT IN)|"paymentStatus" (?:=|<>)/);
+  });
+
+  it('não projeta dados pessoais', () => {
     expect(repository).not.toMatch(
       /customerName|customerPhone|deliveryAddress|deliveryStreet|notes/,
     );
-    expect(repository.match(/"status" = 'DELIVERED'/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(repository.match(/"paymentStatus" = 'PAID'/g)?.length).toBeGreaterThanOrEqual(3);
     expect(repository).toContain('SUM("quantity")');
     expect(repository).toContain('ARRAY_AGG');
     expect(repository).toContain('ORDER BY ("period" = \'current\') DESC');

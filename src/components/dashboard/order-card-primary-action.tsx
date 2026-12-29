@@ -2,7 +2,7 @@
 
 import { useCashHolder } from '@/features/deliveries/components/cash-holder';
 import { useState } from 'react';
-import { Check, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
@@ -22,23 +22,27 @@ import { useCouriers } from '@/hooks/use-couriers';
 import { invalidateOperationalOrderData } from '@/lib/query/invalidation';
 import { applyConfirmedOrderTransition } from '@/lib/query/order-cache';
 import {
-  describePaymentCollectionOnCompletion,
-  getPaymentCollection,
-} from '@/domain/orders/payment-collection';
-import {
   getNextOperationalAction,
   type OrderOperationalAction,
 } from '@/domain/orders/order-workflow';
-import type { OrderQueueItemDTO } from '@/types/order-query';
+import type { OrderBoardItemDTO, OrderQueueItemDTO } from '@/types/order-query';
 import type { ActionResult } from '@/server/errors';
+import type { PaymentMethod } from '@/types';
 import { CourierDialog } from './courier-dialog';
-import { NETWORK_ERROR, paymentConfirmationCopy, showOrderActionError } from './order-action-error';
+import {
+  completionCopy,
+  NETWORK_ERROR,
+  paymentConfirmationCopy,
+  showOrderActionError,
+} from './order-action-error';
 import { ORDER_ACTION_PRESENTATION } from './order-action-presentation';
+import { ReceiveDialog, useReceiptOptions } from './receive-dialog';
 
 type OrderMutation = (input: {
   orderId: string;
   expectedVersion: number;
   courierId?: string | null;
+  method?: PaymentMethod;
 }) => Promise<ActionResult<OrderActionData>>;
 
 const ACTIONS: Partial<Record<OrderOperationalAction, OrderMutation>> = {
@@ -63,17 +67,15 @@ export function OrderCardPrimaryAction({
   storeId,
   onChanged,
   onOrderChanged,
-  onStatusChanged,
 }: {
-  order: OrderQueueItemDTO;
+  order: OrderQueueItemDTO & Pick<OrderBoardItemDTO, 'change' | 'courierName'>;
   storeId: string;
   authorizationScope: string;
   onChanged?: () => void;
-  /** Avisado com a nova etapa, para o quadro no celular seguir o pedido. */
-  onStatusChanged?: (orderId: string, status: OrderQueueItemDTO['status']) => void;
   onOrderChanged?: (orderId: string) => void;
 }) {
   const cash = useCashHolder();
+  const receiptOptions = useReceiptOptions(order.modality, order.paymentMethod);
   const [loading, setLoading] = useState(false);
   const queryClient = useQueryClient();
   const action = order.nextActionLabel
@@ -97,11 +99,15 @@ export function OrderCardPrimaryAction({
    * Mostra a etapa nova assim que o servidor confirma e recarrega o resto em
    * segundo plano. Esperar todas as consultas travava o botão por vários segundos.
    */
-  function applyConfirmed(data: OrderActionData & { statusChangedAt?: string }) {
+  function applyConfirmed(
+    data: OrderActionData & { statusChangedAt?: string },
+    paymentMethod?: PaymentMethod,
+  ) {
     applyConfirmedOrderTransition(queryClient, storeId, {
       orderId: data.orderId,
       status: data.status,
       paymentStatus: data.paymentStatus,
+      paymentMethod,
       version: data.version,
       statusChangedAt: data.statusChangedAt,
     });
@@ -142,7 +148,7 @@ export function OrderCardPrimaryAction({
     else void execute();
   }
 
-  async function execute(courierId?: string | null) {
+  async function execute(courierId?: string | null, method?: PaymentMethod) {
     if (!mutation || !action) return false;
     setLoading(true);
     try {
@@ -150,18 +156,19 @@ export function OrderCardPrimaryAction({
         orderId: order.id,
         expectedVersion: order.version,
         ...(courierId ? { courierId } : {}),
+        ...(method ? { method } : {}),
       });
       if (!result.success) {
         showOrderActionError({
           orderNumber: order.orderNumber,
           actionLabel: ORDER_ACTION_PRESENTATION[action].errorVerb,
           error: result.error,
-          retry: () => void execute(courierId),
+          retry: () => void execute(courierId, method),
         });
         if (result.error.code === 'CONFLICT') void refresh().catch(() => undefined);
         return false;
       }
-      applyConfirmed(result.data);
+      applyConfirmed(result.data, method);
       if (result.data.notificationPending) {
         toast.warning('Pedido atualizado. A notificação em tempo real está pendente.');
       }
@@ -178,7 +185,6 @@ export function OrderCardPrimaryAction({
             },
       );
       onOrderChanged?.(order.id);
-      onStatusChanged?.(order.id, result.data.status);
       onChanged?.();
       return true;
     } catch {
@@ -186,7 +192,7 @@ export function OrderCardPrimaryAction({
         orderNumber: order.orderNumber,
         actionLabel: ORDER_ACTION_PRESENTATION[action].errorVerb,
         error: NETWORK_ERROR,
-        retry: () => void execute(courierId),
+        retry: () => void execute(courierId, method),
       });
       return false;
     } finally {
@@ -202,22 +208,21 @@ export function OrderCardPrimaryAction({
       type="button"
       size="sm"
       disabled={loading}
+      aria-busy={loading}
       aria-label={loading ? undefined : `${presentation.label} #${order.orderNumber}`}
       onClick={needsConfirmation(action) ? undefined : () => void start()}
-      className={`h-12 min-h-12 w-full rounded-[0.625rem] text-[0.9375rem] font-bold xl:h-11 xl:min-h-11 xl:text-sm ${presentation.className}`}
+      className={`h-12 min-h-12 w-full rounded-[0.625rem] px-1.5 text-[0.9375rem] font-bold md:h-11 md:min-h-11 md:text-sm ${presentation.className}`}
     >
+      {loading ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
       {loading ? (
-        <Loader2 className="animate-spin" aria-hidden="true" />
-      ) : (
-        <Check className="size-[1.125rem] xl:hidden" aria-hidden="true" />
-      )}
-      {loading ? (
-        'Atualizando…'
-      ) : (
+        'Enviando…'
+      ) : presentation.shortLabel ? (
         <>
-          <span className="xl:hidden">{presentation.label}</span>
-          <span className="hidden xl:inline">{presentation.compactLabel}</span>
+          <span className="@min-[13rem]:hidden">{presentation.shortLabel}</span>
+          <span className="hidden @min-[13rem]:inline">{presentation.label}</span>
         </>
+      ) : (
+        presentation.label
       )}
     </Button>
   );
@@ -239,26 +244,39 @@ export function OrderCardPrimaryAction({
   }
   if (!needsConfirmation(action)) return button;
 
-  const collection = action === 'CONFIRM_PAYMENT' ? null : getPaymentCollection(order);
-  const paymentCopy = action === 'CONFIRM_PAYMENT' ? paymentConfirmationCopy(order) : null;
+  // Servir a mesa e entregar pedido já pago não recebem nada.
+  const receives =
+    action === 'CONFIRM_PAYMENT' ||
+    (action !== 'COMPLETE_DINE_IN' && order.paymentStatus === 'PENDING');
+  const copy = (method: PaymentMethod | null) =>
+    action === 'CONFIRM_PAYMENT'
+      ? paymentConfirmationCopy({ ...order, paymentMethod: method })
+      : completionCopy({
+          ...order,
+          paymentMethod: method ?? order.paymentMethod,
+          change: method === order.paymentMethod ? order.change : null,
+        });
 
   return (
     <>
-      {' '}
       {cash.dialog}
-      <ConfirmDialog
-        title={paymentCopy ? paymentCopy.title : 'Concluir este pedido?'}
-        description={
-          paymentCopy
-            ? paymentCopy.description
-            : collection
-              ? describePaymentCollectionOnCompletion(collection)
-              : 'Confirme somente depois da entrega ou retirada pelo cliente.'
-        }
-        confirmLabel={paymentCopy ? paymentCopy.confirmLabel : 'Concluir pedido'}
-        onConfirm={() => execute()}
-        trigger={button}
-      />
+      {receives ? (
+        <ReceiveDialog
+          options={receiptOptions}
+          agreed={order.modality === 'DINE_IN' ? null : order.paymentMethod}
+          copy={copy}
+          confirmClassName={presentation.className}
+          onConfirm={(method) => execute(null, method)}
+          trigger={button}
+        />
+      ) : (
+        <ConfirmDialog
+          {...copy(order.paymentMethod)}
+          confirmClassName={presentation.className}
+          onConfirm={() => execute()}
+          trigger={button}
+        />
+      )}
     </>
   );
 }

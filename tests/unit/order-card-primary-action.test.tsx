@@ -207,7 +207,7 @@ describe('ação operacional direta do card', () => {
     expect(screen.getByRole('button', { name: 'Aceitar pedido #1042' })).toBeEnabled();
   });
 
-  it('lembra o valor e o troco ao concluir uma entrega paga em dinheiro', async () => {
+  it('pergunta se recebeu, com valor e troco, ao concluir uma entrega em dinheiro', async () => {
     const queryClient = new QueryClient();
     render(
       <QueryClientProvider client={queryClient}>
@@ -219,6 +219,7 @@ describe('ação operacional direta do card', () => {
             paymentMethod: 'CASH',
             total: 3990,
             changeFor: 5000,
+            change: 1010,
             nextActionLabel: 'Concluir pedido',
           }}
           storeId="store-a"
@@ -227,14 +228,13 @@ describe('ação operacional direta do card', () => {
       </QueryClientProvider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Concluir pedido #1042' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Foi entregue #1042' }));
 
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('dialog', { name: /Recebeu R\$\s39,90\?/ });
     expect(
-      within(dialog).getByText(
-        'Receba R$ 39,90 em dinheiro. O cliente paga com R$ 50,00: troco de R$ 10,10. Ao concluir, o pagamento fica registrado como recebido.',
-      ),
+      within(dialog).getByText(/O cliente paga com R\$\s50,00: troco de R\$\s10,10/),
     ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Sim, recebi' })).toBeEnabled();
   });
 
   describe('despacho', () => {
@@ -263,7 +263,7 @@ describe('ação operacional direta do card', () => {
           <OrderCardPrimaryAction order={ready} storeId="store-a" authorizationScope="u" />
         </QueryClientProvider>,
       );
-      fireEvent.click(screen.getByRole('button', { name: /despachar/i }));
+      fireEvent.click(screen.getByRole('button', { name: /saiu para entrega/i }));
     }
 
     it('sem entregadores na equipe, despacha direto como antes', async () => {

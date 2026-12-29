@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 
+import { MERCHANT_ICONS, MERCHANT_BRAND_NAME } from '@/lib/brand/merchant-brand';
 import { Features } from '@/components/marketing/features';
 import { Hero } from '@/components/marketing/hero';
 import { MarketingAnalytics } from '@/components/marketing/marketing-analytics';
@@ -33,7 +34,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const description = describe(await getSiteOffer());
   return {
     metadataBase: getSiteUrl(),
-    title: { absolute: `PedidoLocal | ${TITLE}` },
+    title: { absolute: `${MERCHANT_BRAND_NAME} | ${TITLE}` },
     description,
     alternates: {
       canonical: getSiteUrl().toString(),
@@ -41,24 +42,24 @@ export async function generateMetadata(): Promise<Metadata> {
     openGraph: {
       type: 'website',
       locale: 'pt_BR',
-      siteName: 'PedidoLocal',
-      title: 'PedidoLocal: venda direto pelo seu cardápio, sem comissão por pedido',
+      siteName: MERCHANT_BRAND_NAME,
+      title: `${MERCHANT_BRAND_NAME}: venda direto pelo seu cardápio, sem comissão por pedido`,
       description,
       url: getSiteUrl().toString(),
       images: [
         {
-          url: '/marketing/og-pedidolocal-2.jpg',
+          url: '/marketing/og-pratoca-1.jpg',
           width: 1200,
           height: 630,
-          alt: 'PedidoLocal: venda direto pelo seu cardápio, sem comissão por pedido.',
+          alt: `${MERCHANT_BRAND_NAME}: venda direto pelo seu cardápio, sem comissão por pedido.`,
         },
       ],
     },
     twitter: {
       card: 'summary_large_image',
-      title: 'PedidoLocal: venda direto pelo seu cardápio, sem comissão por pedido',
+      title: `${MERCHANT_BRAND_NAME}: venda direto pelo seu cardápio, sem comissão por pedido`,
       description,
-      images: ['/marketing/og-pedidolocal-2.jpg'],
+      images: ['/marketing/og-pratoca-1.jpg'],
     },
   };
 }
@@ -69,9 +70,9 @@ function buildJsonLd(offer: SiteOffer) {
     {
       '@context': 'https://schema.org',
       '@type': 'Organization',
-      name: 'PedidoLocal',
+      name: MERCHANT_BRAND_NAME,
       url: siteUrl,
-      logo: new URL('/pwa/pedidolocal-icon-v1-512.png', siteUrl).toString(),
+      logo: new URL(MERCHANT_ICONS.any512, siteUrl).toString(),
       contactPoint: {
         '@type': 'ContactPoint',
         telephone: `+${MARKETING_WHATSAPP_NUMBER}`,
@@ -83,7 +84,7 @@ function buildJsonLd(offer: SiteOffer) {
     {
       '@context': 'https://schema.org',
       '@type': 'SoftwareApplication',
-      name: 'PedidoLocal',
+      name: MERCHANT_BRAND_NAME,
       applicationCategory: 'BusinessApplication',
       operatingSystem: 'Web',
       url: siteUrl,

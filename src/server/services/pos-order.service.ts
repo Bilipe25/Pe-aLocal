@@ -2,6 +2,7 @@ import 'server-only';
 
 import { Prisma } from '@prisma/client';
 
+import { isBlockedByStock, isOptionOutToday } from '@/domain/catalog/option-stock';
 import { storeAssetUrl } from '@/features/assets/urls';
 import { normalizePhone } from '@/lib/brazil';
 import { buildOrderCompositionSignature } from '@/server/services/consumer-repurchase.service';
@@ -21,7 +22,13 @@ import {
 import { getEffectiveStoreAvailabilityForTenant } from '@/server/services/store-availability.service';
 import { requirePosContext, type PosContext } from '@/server/services/pos-context.service';
 import { rebuildPosOrderInputFromDraft } from '@/server/services/pos-draft.service';
+import {
+  attachPosLoyaltyBenefits,
+  getPosLoyaltyRewards,
+  isCounterRedemptionEnabled,
+} from '@/server/services/pos-loyalty.service';
 import { getPosOperationalOverview } from '@/server/services/pos-operations.service';
+import { isDayClosingEnabled } from '@/server/services/store-day.service';
 
 async function resolveQuoteAddress(context: PosContext, input: PosQuoteInput) {
   const addressId = input.deliveryAddress?.customerAddressId;
@@ -79,9 +86,7 @@ async function resolveQuoteAddress(context: PosContext, input: PosQuoteInput) {
 async function resolveQuoteTable(context: PosContext, input: PosQuoteInput) {
   if (input.modality !== 'DINE_IN' || !input.diningTableId) return null;
   if (!context.store.entitlement?.dineInQrEnabled) {
-    throw new BusinessRuleError(
-      'A modalidade Mesa exige que o recurso de salão esteja habilitado.',
-    );
+    throw new BusinessRuleError('Para vender em mesa, o Salão precisa estar ligado.');
   }
   const table = await getDb().storeDiningTable.findFirst({
     where: {
@@ -93,6 +98,15 @@ async function resolveQuoteTable(context: PosContext, input: PosQuoteInput) {
   });
   if (!table?.isActive) throw new BusinessRuleError('A mesa selecionada não está ativa.');
   return table;
+}
+
+async function resolveQuoteLoyalty(context: PosContext, input: PosQuoteInput) {
+  const customerId = input.customerId;
+  if (!customerId || input.modality === 'DINE_IN') return null;
+  if (!hasTenantPermission(context.session, Permission.VIEW_CUSTOMER_CONTACT)) return null;
+  const scope = { tenantId: context.session.tenantId, storeId: context.store.id };
+  if (!(await isCounterRedemptionEnabled(getDb(), scope))) return null;
+  return getDb().$transaction((tx) => getPosLoyaltyRewards(tx, { ...scope, customerId }));
 }
 
 export async function calculatePosQuote(input: PosQuoteInput) {
@@ -133,7 +147,11 @@ export async function calculatePosQuote(input: PosQuoteInput) {
     diningTable,
   });
   if (!baseQuote) throw new BusinessRuleError('A loja ativa não está disponível.');
-  const quote = applyAuthorizedPosManualDiscount(baseQuote, input.manualDiscount);
+  const manualQuote = applyAuthorizedPosManualDiscount(baseQuote, input.manualDiscount);
+  const loyalty = await resolveQuoteLoyalty(context, input);
+  const quote = loyalty
+    ? attachPosLoyaltyBenefits(manualQuote, loyalty.rewards, input.loyaltyRewardId)
+    : manualQuote;
   return {
     quote: toPublicCheckoutQuote(quote),
     availabilityWarning:
@@ -153,6 +171,12 @@ export async function createPosOrder(input: PosOrderInput) {
     throw new AuthorizationError('Seu perfil não pode aplicar desconto manual.');
   }
   if (
+    orderInput.loyaltyRewardId &&
+    !hasTenantPermission(context.session, Permission.VIEW_CUSTOMER_CONTACT)
+  ) {
+    throw new AuthorizationError('Seu perfil não pode usar o prêmio de um cliente.');
+  }
+  if (
     orderInput.modality === 'DINE_IN' &&
     (!context.store.entitlement?.dineInQrEnabled ||
       !hasTenantPermission(context.session, Permission.OPERATE_DINING_ROOM))
@@ -170,9 +194,7 @@ export async function createPosOrder(input: PosOrderInput) {
     orderInput.paidNow &&
     orderInput.paymentMethod !== 'PIX'
   ) {
-    throw new BusinessRuleError(
-      'No Delivery, somente o Pix manual pode ser marcado como pago agora.',
-    );
+    throw new BusinessRuleError('Na entrega, só o Pix pode ser marcado como pago agora.');
   }
 
   console.info('[POS_ORDER_CREATE_STARTED]', {
@@ -478,6 +500,7 @@ export async function getStaffCatalog(scope: { tenantId: string; storeId: string
                 name: true,
                 price: true,
                 maxFlavors: true,
+                unavailableUntil: true,
                 sizePrices: { select: { sizeOptionId: true, price: true } },
               },
             },
@@ -486,10 +509,20 @@ export async function getStaffCatalog(scope: { tenantId: string; storeId: string
       },
     }),
   ]);
+  const now = new Date();
   return {
     categories,
     products: products.map((product) => ({
       ...product,
+      isSoldOut: product.isSoldOut || isBlockedByStock(product.optionGroups, now),
+      // A equipe continua vendo o adicional que acabou hoje, sem poder escolher.
+      optionGroups: product.optionGroups.map((group) => ({
+        ...group,
+        options: group.options.map(({ unavailableUntil, ...option }) => ({
+          ...option,
+          outToday: isOptionOutToday({ unavailableUntil }, now),
+        })),
+      })),
       imageUrl: product.imageAssetId ? storeAssetUrl(product.imageAssetId, 384) : product.imageUrl,
     })),
   };
@@ -497,67 +530,93 @@ export async function getStaffCatalog(scope: { tenantId: string; storeId: string
 
 export async function getPosWorkspace() {
   const context = await requirePosContext();
-  const [catalog, offers, deliveryZones, tables, settings, availability, operations, storeAddress] =
-    await Promise.all([
-      getStaffCatalog({ tenantId: context.session.tenantId, storeId: context.store.id }),
-      getPublicOffers(context.store.id, context.session.tenantId, context.store.timeZone),
-      getPublicDeliveryZones(context.store.id),
-      context.store.entitlement?.dineInQrEnabled
-        ? getDb().storeDiningTable.findMany({
-            where: {
-              tenantId: context.session.tenantId,
-              storeId: context.store.id,
-              isActive: true,
+  const [
+    catalog,
+    offers,
+    deliveryZones,
+    tables,
+    settings,
+    availability,
+    operations,
+    storeAddress,
+    dayClosing,
+    counterRedemption,
+  ] = await Promise.all([
+    getStaffCatalog({ tenantId: context.session.tenantId, storeId: context.store.id }),
+    getPublicOffers(context.store.id, context.session.tenantId, context.store.timeZone),
+    getPublicDeliveryZones(context.store.id),
+    context.store.entitlement?.dineInQrEnabled
+      ? getDb().storeDiningTable.findMany({
+          where: {
+            tenantId: context.session.tenantId,
+            storeId: context.store.id,
+            isActive: true,
+          },
+          orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
+          select: {
+            id: true,
+            label: true,
+            sessions: {
+              where: { status: 'OPEN' },
+              take: 1,
+              select: { id: true, openedAt: true },
             },
-            orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
-            select: {
-              id: true,
-              label: true,
-              sessions: {
-                where: { status: 'OPEN' },
-                take: 1,
-                select: { id: true, openedAt: true },
-              },
-            },
-          })
-        : Promise.resolve([]),
-      getDb().storeSettings.findUnique({
-        where: { storeId: context.store.id },
-        select: {
-          deliveryEnabled: true,
-          pickupEnabled: true,
-          acceptsPix: true,
-          pixKey: true,
-          pixKeyType: true,
-          pixRecipient: true,
-          acceptsCash: true,
-          acceptsCardOnDelivery: true,
-          acceptsCardInPerson: true,
-          deliveryFeeMode: true,
-        },
-      }),
-      getEffectiveStoreAvailabilityForTenant(context.session.tenantId, context.store.id),
-      getPosOperationalOverview(context),
-      getDb().store.findFirst({
-        where: { id: context.store.id, tenantId: context.session.tenantId },
-        select: { address: { select: { city: true } } },
-      }),
-    ]);
+          },
+        })
+      : Promise.resolve([]),
+    getDb().storeSettings.findUnique({
+      where: { storeId: context.store.id },
+      select: {
+        deliveryEnabled: true,
+        pickupEnabled: true,
+        acceptsPix: true,
+        pixKey: true,
+        pixKeyType: true,
+        pixRecipient: true,
+        acceptsCash: true,
+        acceptsCardOnDelivery: true,
+        acceptsCardInPerson: true,
+        deliveryFeeMode: true,
+      },
+    }),
+    getEffectiveStoreAvailabilityForTenant(context.session.tenantId, context.store.id),
+    getPosOperationalOverview(context),
+    getDb().store.findFirst({
+      where: { id: context.store.id, tenantId: context.session.tenantId },
+      select: { address: { select: { city: true, state: true } } },
+    }),
+    hasTenantPermission(context.session, Permission.REGISTER_CASH_MOVEMENT)
+      ? isDayClosingEnabled({ tenantId: context.session.tenantId, storeId: context.store.id })
+      : false,
+    context.store.entitlement?.consumerIdentityEnabled &&
+    hasTenantPermission(context.session, Permission.VIEW_CUSTOMER_CONTACT)
+      ? isCounterRedemptionEnabled(getDb(), {
+          tenantId: context.session.tenantId,
+          storeId: context.store.id,
+        })
+      : false,
+  ]);
 
   return {
+    // Separa o que o PDV guarda no aparelho por pessoa.
+    userId: context.session.userId,
     store: {
       id: context.store.id,
       name: context.store.name,
       slug: context.store.slug,
       city: storeAddress?.address?.city ?? null,
+      state: storeAddress?.address?.state ?? null,
     },
     capabilities: {
       canLookupCustomer: hasTenantPermission(context.session, Permission.VIEW_CUSTOMER_CONTACT),
+      canUseLoyaltyReward: counterRedemption,
+      canViewRecentOrders: hasTenantPermission(context.session, Permission.VIEW_ORDER_HISTORY),
       canConfirmPayment: hasTenantPermission(context.session, Permission.CONFIRM_MANUAL_PAYMENT),
       canUseDiningRoom: Boolean(
         context.store.entitlement?.dineInQrEnabled &&
         hasTenantPermission(context.session, Permission.OPERATE_DINING_ROOM),
       ),
+      canRegisterCashMovement: dayClosing,
       canManagePosShortcuts: hasTenantPermission(context.session, Permission.MANAGE_POS_SHORTCUTS),
       canManagePosTerminals: hasTenantPermission(context.session, Permission.MANAGE_POS_TERMINALS),
       canApplyManualDiscount: hasTenantPermission(

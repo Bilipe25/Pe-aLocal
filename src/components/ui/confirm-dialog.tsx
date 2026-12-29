@@ -5,6 +5,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Loader2, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 
 interface ConfirmDialogProps {
   /** Opcional quando o diálogo é aberto por fora (ex.: item de um menu). */
@@ -14,8 +15,14 @@ interface ConfirmDialogProps {
   title: string;
   description: string;
   confirmLabel: string;
+  /** O que será afetado, entre a explicação e os botões. */
+  children?: ReactNode;
   onConfirm: () => Promise<boolean | void> | boolean | void;
   destructive?: boolean;
+  /** Enquanto faltar uma escolha dentro do diálogo. */
+  confirmDisabled?: boolean;
+  /** Cor do botão de confirmar, quando ele repete a cor da ação que abriu o diálogo. */
+  confirmClassName?: string;
   pendingLabel?: string;
   /** Texto do botão que fecha sem confirmar. */
   cancelLabel?: string;
@@ -27,8 +34,11 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
+  children,
   onConfirm,
   destructive = false,
+  confirmClassName,
+  confirmDisabled = false,
   pendingLabel = 'Processando…',
   cancelLabel = 'Cancelar',
   portalToStorefrontTheme = false,
@@ -91,7 +101,7 @@ export function ConfirmDialog({
               <Button
                 variant="ghost"
                 size="icon"
-                className="confirm-dialog-close"
+                className="confirm-dialog-close shrink-0"
                 aria-label="Fechar confirmação"
                 disabled={pending}
               >
@@ -99,6 +109,7 @@ export function ConfirmDialog({
               </Button>
             </Dialog.Close>
           </div>
+          {children ? <div className="mt-4">{children}</div> : null}
           <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Dialog.Close asChild>
               <Button
@@ -112,8 +123,8 @@ export function ConfirmDialog({
             </Dialog.Close>
             <Button
               variant={destructive ? 'destructive' : 'default'}
-              className="confirm-dialog-confirm"
-              disabled={pending}
+              className={cn('confirm-dialog-confirm', confirmClassName)}
+              disabled={pending || confirmDisabled}
               aria-busy={pending}
               onClick={handleConfirm}
             >

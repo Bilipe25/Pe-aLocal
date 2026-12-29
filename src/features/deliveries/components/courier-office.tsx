@@ -256,8 +256,9 @@ export function CourierOffice({ storeId }: { storeId: string }) {
     </details>
   );
 }
-export function useStops(storeId: string) {
+export function useStops(storeId: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ['courier-stops', storeId],
     queryFn: async () => {
       const r = await readStops(storeId);

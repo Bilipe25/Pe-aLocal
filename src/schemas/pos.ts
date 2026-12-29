@@ -52,7 +52,12 @@ export const posDeliveryAddressSchema = z
       (value) => (value === '' || value === null ? undefined : value),
       z.guid().optional(),
     ),
-    postalCode: postalCodeSchema.optional(),
+    /** A tela manda '' quando o campo fica vazio; a cotação cobra o CEP se a loja precisar dele. */
+    postalCode: z.preprocess(
+      (value) =>
+        value === null || (typeof value === 'string' && value.trim() === '') ? undefined : value,
+      postalCodeSchema.optional(),
+    ),
     street: trimmed(160).min(2, 'Informe a rua.'),
     number: trimmed(30).min(1, 'Informe o número.'),
     complement: trimmed(120).optional().default(''),
@@ -91,6 +96,8 @@ const baseShape = {
     .max(MAX_CHECKOUT_LINES),
   couponCode: couponCodeSchema.optional(),
   manualDiscount: posManualDiscountSchema.optional(),
+  /** Prêmio da Fidelidade do cliente escolhido. */
+  loyaltyRewardId: z.guid().optional(),
   notes: trimmed(500).optional().default(''),
 } as const;
 
@@ -148,7 +155,7 @@ function addPosRefinements<T extends z.ZodTypeAny>(schema: T) {
     if (data.modality !== 'DINE_IN' && data.diningTableId) {
       ctx.addIssue({
         code: 'custom',
-        message: 'A mesa só pode ser usada na modalidade Mesa.',
+        message: 'A mesa só pode ser usada em pedidos de mesa.',
         path: ['diningTableId'],
       });
     }
@@ -162,21 +169,21 @@ function addPosRefinements<T extends z.ZodTypeAny>(schema: T) {
     if (data.paymentMethod === 'CARD_ON_DELIVERY' && data.modality !== 'DELIVERY') {
       ctx.addIssue({
         code: 'custom',
-        message: 'Cartão na entrega é exclusivo para Delivery.',
+        message: 'Cartão na entrega só vale em pedidos de entrega.',
         path: ['paymentMethod'],
       });
     }
     if (data.paymentMethod === 'CARD_IN_PERSON' && data.modality === 'DELIVERY') {
       ctx.addIssue({
         code: 'custom',
-        message: 'Cartão presencial é exclusivo para Retirada ou Mesa.',
+        message: 'Cartão na loja só vale para retirada ou mesa.',
         path: ['paymentMethod'],
       });
     }
     if (data.modality === 'DELIVERY' && data.paidNow && data.paymentMethod !== 'PIX') {
       ctx.addIssue({
         code: 'custom',
-        message: 'No Delivery, somente o Pix manual pode ser marcado como pago agora.',
+        message: 'Na entrega, só o Pix pode ser marcado como pago agora.',
         path: ['paidNow'],
       });
     }
@@ -211,7 +218,7 @@ export const posOrderSchema = addPosRefinements(
   if (Boolean(data.draftId) !== (data.expectedDraftVersion != null)) {
     ctx.addIssue({
       code: 'custom',
-      message: 'A versão do pedido em espera é obrigatória.',
+      message: 'Este pedido guardado mudou. Atualize a lista e tente de novo.',
       path: ['expectedDraftVersion'],
     });
   }
@@ -241,7 +248,7 @@ export const savePosDraftSchema = z
     if (data.expectedVersion != null && !data.draftId) {
       ctx.addIssue({
         code: 'custom',
-        message: 'A versão do pedido em espera é obrigatória.',
+        message: 'Este pedido guardado mudou. Atualize a lista e tente de novo.',
         path: ['expectedVersion'],
       });
     }
@@ -262,7 +269,7 @@ export const posTerminalSchema = z
     if (data.id && data.expectedVersion == null) {
       ctx.addIssue({
         code: 'custom',
-        message: 'A versão do terminal é obrigatória.',
+        message: 'Este balcão mudou. Atualize a página e tente de novo.',
         path: ['expectedVersion'],
       });
     }

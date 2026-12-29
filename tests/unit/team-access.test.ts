@@ -139,6 +139,19 @@ const NAMED_LATER: Permission[] = ['VIEW_LOYALTY', 'VIEW_STORE_PLAN', 'VIEW_CUST
 /** A tela da cozinha pedia ver e mudar pedidos; quem tinha as duas ganha só este nome. */
 const KITCHEN_SCREEN: Permission = 'OPERATE_KITCHEN';
 
+/** "Acabou hoje": nasceu para dono, gerente, atendente e cozinha. */
+const OUT_TODAY: Permission = 'MARK_OPTIONS_OUT_TODAY';
+
+/** "Mais tempo": as mesmas pessoas. */
+const MORE_TIME: Permission = 'ADD_PREP_TIME';
+
+/** "Fechamento do dia": dono e gerente fecham e acertam; o atendente só lança no caixa. */
+const CASH_MOVEMENT: Permission = 'REGISTER_CASH_MOVEMENT';
+const DAY_CLOSING: Permission[] = ['CLOSE_STORE_DAY', 'SETTLE_COURIERS'];
+
+/** "WhatsApp da loja": dono e gerente. */
+const WHATSAPP_TEXTS: Permission = 'MANAGE_STORE_WHATSAPP';
+
 const NO_OVERRIDES = {
   canManageOrders: null,
   canUsePos: null,
@@ -158,13 +171,21 @@ describe('quem já tem acesso não ganha nem perde permissão', () => {
   it.each(['OWNER', 'MANAGER', 'ATTENDANT'] as const)('%s sem ajustes', (role) => {
     const expected = [
       ...BEFORE[role],
-      ...(role === 'ATTENDANT' ? [] : NAMED_LATER),
+      ...(role === 'ATTENDANT' ? [] : [...NAMED_LATER, ...DAY_CLOSING, WHATSAPP_TEXTS]),
       KITCHEN_SCREEN,
+      OUT_TODAY,
+      MORE_TIME,
+      CASH_MOVEMENT,
     ];
     expect(getTenantPermissions(memberTenantAccess({ role, ...NO_OVERRIDES })).sort()).toEqual(
       [...expected].sort(),
     );
     expect(getTenantPermissions(defaultTenantAccess(role)).sort()).toEqual([...expected].sort());
+  });
+
+  it('sem o PDV, o gerente ainda lança no caixa e o atendente não', () => {
+    expect(can('MANAGER', { pos: false }, CASH_MOVEMENT)).toBe(true);
+    expect(can('ATTENDANT', { pos: false }, CASH_MOVEMENT)).toBe(false);
   });
 
   it('a tela da cozinha acompanha ver e mudar pedidos em todos os ajustes', () => {
@@ -181,9 +202,20 @@ describe('quem já tem acesso não ganha nem perde permissão', () => {
 describe('Cozinha e Entregador', () => {
   const everything = { orders: true, pos: true, cancelOrders: true, catalog: true, reports: true };
 
+  it('garçom e entregador não marcam adicional em falta nem mudam o prazo', () => {
+    for (const permission of [OUT_TODAY, MORE_TIME]) {
+      expect(can('WAITER', everything, permission)).toBe(false);
+      expect(can('COURIER', everything, permission)).toBe(false);
+    }
+  });
+
   it('têm só a própria tela, mesmo com todos os ajustes ligados', () => {
     for (const overrides of [{}, everything]) {
-      expect(getTenantPermissions(access('KITCHEN', overrides))).toEqual(['OPERATE_KITCHEN']);
+      expect(getTenantPermissions(access('KITCHEN', overrides))).toEqual([
+        'OPERATE_KITCHEN',
+        'MARK_OPTIONS_OUT_TODAY',
+        'ADD_PREP_TIME',
+      ]);
       expect(getTenantPermissions(access('COURIER', overrides))).toEqual(['DELIVER_ORDERS']);
     }
   });

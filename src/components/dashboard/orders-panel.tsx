@@ -1,19 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
-import dynamic from 'next/dynamic';
-import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
-  BellRing,
-  CalendarClock,
-  Check,
-  ChevronRight,
-  ExternalLink,
-  RefreshCw,
-  SlidersHorizontal,
-} from 'lucide-react';
-import type { OrderStatus, PaymentStatus } from '@prisma/client';
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type SetStateAction,
+} from 'react';
+import dynamic from 'next/dynamic';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { CalendarClock, Check, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import type { OrderStatus } from '@prisma/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
@@ -26,21 +25,31 @@ import {
   useOrderNotificationSignals,
 } from '@/hooks/use-orders';
 import { useOrderNotificationSound } from '@/hooks/use-order-notification-sound';
+import { OPEN_ORDER_EVENT } from '@/features/notifications/client';
+import { useNotifications } from '@/features/notifications/components/notifications-provider';
+import { useConnectionProblem } from '@/hooks/use-connection-problem';
 import { useOrderRealtime } from '@/hooks/use-order-realtime';
 import { collectOrderSignals, type IncomingOrderSignal } from '@/lib/orders/order-notifications';
 import { invalidateOperationalOrderData } from '@/lib/query/invalidation';
 import { isOrderVersionOnBoard } from '@/lib/query/order-cache';
-import { getNextStoreMidnight, getStoreLocalDate } from '@/lib/time/store-time';
+import { addLocalDays } from '@/features/stores/availability';
+import {
+  businessDate,
+  businessDayStart,
+  type StoreSchedule,
+} from '@/features/stores/next-business-day';
 import { cn } from '@/lib/utils';
 import { runOrderQuery } from '@/features/orders/query-client';
 import {
   ORDER_ACTIVE_STATUSES,
   ORDER_BOARD_LANE_PAGE_SIZE,
   ORDER_FINISHED_STATUSES,
+  ORDER_HISTORY_PAGE_SIZE,
 } from '@/features/orders/query-constants';
 import type {
   OrderBoardFilters,
   OrderBoardLaneKey,
+  OrderBoardPaymentFilter,
   OrderBoardSnapshotDTO,
   OrderNotificationSignalsDTO,
   OrderQueueItemDTO,
@@ -56,7 +65,15 @@ import {
   wasFirstOrderCelebrated,
 } from './first-order-celebration';
 import { OrderLaneLoadMoreButton } from './order-lane-load-more-button';
-import { StaleOrdersSection } from './stale-orders-section';
+import {
+  OrderHistoryDay,
+  OrderHistoryList,
+  OrderHistoryLoadMore,
+  OrderHistorySkeleton,
+  OrderHistoryStatusFilter,
+  historySummaryLine,
+} from './order-history';
+import { StaleOrderList } from './stale-order-list';
 import {
   appendLanePage,
   emptyLanePagination,
@@ -69,14 +86,19 @@ import { getAdvancedFilterCount, initialOrderBoardFilters, OrderFilters } from '
 import {
   type ActiveOrderBoardLaneKey,
   orderCountLabel,
+  OrdersActiveFilters,
+  OrdersConnectionNotice,
   OrdersEmptyState,
   OrdersHistoryButton,
   OrdersLiveLine,
   OrdersQuickFilters,
+  OrdersSearchButton,
   OrdersSoundNotice,
   OrdersStageTabs,
+  OrdersStaleLine,
   OrdersViewSwitch,
 } from './orders-board-parts';
+import { describeActiveFilters, OrdersSearchSheet } from './orders-search-sheet';
 import { useDashboardOperations } from './dashboard-operations-context';
 import { requestMerchantPushReconciliation } from './store-push-subscription';
 
@@ -94,7 +116,8 @@ const ALL_STATUSES: OrderStatus[] = [
   'DELIVERED',
   'CANCELLED',
 ];
-const ALL_PAYMENT_STATUSES: PaymentStatus[] = [
+const ALL_PAYMENT_FILTERS: OrderBoardPaymentFilter[] = [
+  'TO_COLLECT',
   'PENDING',
   'CUSTOMER_REPORTED_PAID',
   'PAID',
@@ -106,38 +129,29 @@ const ALL_PAYMENT_STATUSES: PaymentStatus[] = [
 const ACTIVE_LANE_DEFINITIONS: Array<{
   key: OrderBoardLaneKey;
   title: string;
-  description: string;
-  tone: string;
 }> = [
   {
     key: 'NEW',
     title: 'Novos pedidos',
-    description: 'Aguardando aceite',
-    tone: 'orders-lane-new',
   },
   {
     key: 'PREPARATION',
     title: 'Em preparo',
-    description: 'Confirmados e na cozinha',
-    tone: 'orders-lane-preparation',
   },
   {
     key: 'READY_AND_DELIVERY',
     title: 'Prontos e em rota',
-    description: 'Saída e entrega',
-    tone: 'orders-lane-ready',
   },
 ];
 
 /**
- * No computador o quadro tem quatro colunas. O servidor entrega "Prontos" e "Em entrega"
+ * No computador o quadro tem quatro colunas; no tablet, três. O servidor entrega "Prontos" e "Em entrega"
  * na mesma faixa (paginação única), então a tela separa os dois pelo status do pedido.
  */
 interface BoardColumn {
   key: string;
   lane: OrderBoardLaneKey;
   title: string;
-  description: string;
   dot: string;
   count: (summary: OrderBoardSnapshotDTO['summary']) => number;
   only?: OrderStatus;
@@ -148,7 +162,6 @@ const BOARD_COLUMNS: BoardColumn[] = [
     key: 'NEW',
     lane: 'NEW',
     title: 'Novos',
-    description: 'Aguardando aceite',
     dot: 'bg-brand-600',
     count: (summary) => summary.newCount,
   },
@@ -156,7 +169,6 @@ const BOARD_COLUMNS: BoardColumn[] = [
     key: 'PREPARATION',
     lane: 'PREPARATION',
     title: 'Em preparo',
-    description: 'Confirmados e na cozinha',
     dot: 'bg-mostarda',
     count: (summary) => summary.preparingCount,
   },
@@ -164,7 +176,6 @@ const BOARD_COLUMNS: BoardColumn[] = [
     key: 'READY',
     lane: 'READY_AND_DELIVERY',
     title: 'Prontos',
-    description: 'Esperando sair',
     dot: 'bg-success',
     count: (summary) => summary.readyCount,
     only: 'READY',
@@ -173,19 +184,18 @@ const BOARD_COLUMNS: BoardColumn[] = [
     key: 'DELIVERY',
     lane: 'READY_AND_DELIVERY',
     title: 'Em entrega',
-    description: 'A caminho do cliente',
     dot: 'bg-info',
     count: (summary) => summary.deliveryCount,
     only: 'OUT_FOR_DELIVERY',
   },
 ];
 
-const FINISHED_LANE_DEFINITION = {
-  key: 'FINISHED' as const,
-  title: 'Histórico do dia',
-  description: 'Concluídos e cancelados',
-  tone: 'orders-lane-finished',
-};
+const BOARD_COLUMN_GROUPS = [
+  ...BOARD_COLUMNS.slice(0, 2).map((column) => [column]),
+  BOARD_COLUMNS.slice(2),
+];
+
+const ACTIVE_LANES = ['NEW', 'PREPARATION', 'READY_AND_DELIVERY'] as const;
 
 function sameStatuses(current: OrderStatus[] | undefined, expected: OrderStatus[]) {
   return (
@@ -209,6 +219,14 @@ function laneFromStatuses(statuses: OrderStatus[] | undefined): ActiveOrderBoard
     return 'READY_AND_DELIVERY';
   }
   return null;
+}
+
+const ORDER_NUMBER = /^#?\d+$/;
+
+/** Número vale desde o primeiro dígito; nome e telefone, a partir de duas letras. */
+function searchQuery(search: string) {
+  const trimmed = search.trim();
+  return ORDER_NUMBER.test(trimmed) || trimmed.length >= 2 ? trimmed : undefined;
 }
 
 function validLocalDate(value: string | null) {
@@ -235,8 +253,8 @@ function filtersFromUrl(searchParams: URLSearchParams, localDate: string): Order
     localDate: validLocalDate(searchParams.get('date')) ?? localDate,
     statuses: resolvedStatuses,
     paymentStatus:
-      rawPayment && ALL_PAYMENT_STATUSES.includes(rawPayment as PaymentStatus)
-        ? (rawPayment as PaymentStatus)
+      rawPayment && ALL_PAYMENT_FILTERS.includes(rawPayment as OrderBoardPaymentFilter)
+        ? (rawPayment as OrderBoardPaymentFilter)
         : undefined,
     modality:
       rawModality === 'DELIVERY' || rawModality === 'PICKUP' || rawModality === 'DINE_IN'
@@ -269,16 +287,15 @@ function isOrderId(value: string | null) {
   );
 }
 
-function OrdersBoardSkeleton({ historyMode }: { historyMode: boolean }) {
-  const columns = historyMode ? 1 : 4;
+function OrdersBoardSkeleton() {
   return (
     <div aria-label="Carregando quadro de pedidos" role="status" className="flex gap-3.5">
-      {Array.from({ length: columns }, (_, index) => (
+      {Array.from({ length: 4 }, (_, index) => (
         <section
           key={index}
           className={cn(
             'bg-surface-tertiary min-w-0 flex-1 rounded-[0.875rem] p-2.5',
-            index > 0 && 'hidden xl:block',
+            index > 0 && (index > 2 ? 'hidden xl:block' : 'hidden md:block'),
           )}
         >
           <div className="bg-surface h-10 animate-pulse rounded-lg" />
@@ -303,8 +320,7 @@ function uniqueOrders(first: OrderQueueItemDTO[], extra: OrderQueueItemDTO[]) {
 
 export function OrdersPanel({
   storeId,
-  storeSlug,
-  timeZone,
+  schedule,
   initialLocalDate,
   authorizationScope,
   notificationBaseline,
@@ -312,8 +328,7 @@ export function OrdersPanel({
 }: {
   storeId: string;
   storeName: string;
-  storeSlug: string;
-  timeZone: string;
+  schedule: StoreSchedule;
   initialLocalDate: string;
   authorizationScope: string;
   notificationBaseline: OrderNotificationSignalsDTO;
@@ -324,13 +339,13 @@ export function OrdersPanel({
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const operations = useDashboardOperations();
-  const { search, register, reset } = operations;
+  const { search, setSearch, register, reset } = operations;
   const initialFilters = useMemo(
     () => filtersFromUrl(new URLSearchParams(searchParams.toString()), initialLocalDate),
     [initialLocalDate, searchParams],
   );
+  const { timeZone } = schedule;
   const [localDate, setLocalDate] = useState(initialLocalDate);
-  const [staleOnly, setStaleOnly] = useState(() => searchParams.get('stale') === '1');
   const [filterState, setFilterState] = useState(() => ({
     filters: initialFilters,
     searchToken: 'none',
@@ -341,7 +356,7 @@ export function OrdersPanel({
   const [mobileLane, setMobileLane] = useState<ActiveOrderBoardLaneKey>(
     () => laneFromStatuses(initialFilters.statuses) ?? 'NEW',
   );
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(() => {
     const orderId = searchParams.get('order');
     return isOrderId(orderId) ? orderId : null;
@@ -357,7 +372,11 @@ export function OrdersPanel({
   const notifiedOrderIds = useRef(new Set<string>());
   const pendingRefreshIds = useRef(new Set<string>());
   const refreshTimeout = useRef<number | null>(null);
-  const sound = useOrderNotificationSound(`${authorizationScope}:${storeId}`);
+  const notifications = useNotifications();
+  const ownSound = useOrderNotificationSound(`${authorizationScope}:${storeId}`);
+  // Com o sininho ligado, é ele que toca o pedido novo, em qualquer tela do painel.
+  const sound = notifications?.sound ?? ownSound;
+  const ringsHere = !notifications;
   const soundRef = useRef(sound);
 
   useEffect(() => {
@@ -367,6 +386,7 @@ export function OrdersPanel({
   const updateFilters = useCallback((update: SetStateAction<OrderBoardFilters>) => {
     setFilterState((current) => {
       const nextFilters = typeof update === 'function' ? update(current.filters) : update;
+      if (nextFilters === current.filters) return current;
       return {
         filters: nextFilters,
         revision: current.revision + 1,
@@ -413,29 +433,6 @@ export function OrdersPanel({
     [resetChangedPagination],
   );
 
-  /**
-   * No celular só uma coluna aparece. Quando o lojista avança o último pedido da
-   * coluna, a tela segue o pedido para a próxima etapa em vez de ficar em
-   * "Tudo em dia".
-   */
-  const handleOrderStatusChanged = useCallback(
-    (orderId: string, status: OrderStatus) => {
-      if (historyMode || typeof window === 'undefined') return;
-      if (!window.matchMedia?.('(max-width: 767px)').matches) return;
-      const target = laneFromStatuses(
-        status === 'CONFIRMED' || status === 'PREPARING' ? ['CONFIRMED', 'PREPARING'] : [status],
-      );
-      if (!target || target === mobileLane) return;
-      const remaining = (boardQuery.data?.lanes[mobileLane]?.items ?? []).filter(
-        (item) => item.id !== orderId,
-      );
-      if (remaining.length > 0) return;
-      setMobileLane(target);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    },
-    [boardQuery.data, historyMode, mobileLane],
-  );
-
   const scheduleRefresh = useCallback(
     (orderIds: string[] = [], resetAllPages = false) => {
       orderIds.forEach((orderId) => pendingRefreshIds.current.add(orderId));
@@ -462,7 +459,7 @@ export function OrdersPanel({
             ...current.filter((order) => !incomingIds.has(order.orderId)),
           ].slice(0, 5);
         });
-        void soundRef.current.play();
+        if (ringsHere) void soundRef.current.play();
         const first = unseenNewOrders.find((order) => isFirstStoreOrder(order.orderNumber));
         if (first && !wasFirstOrderCelebrated(storeId)) {
           markFirstOrderCelebrated(storeId);
@@ -475,7 +472,7 @@ export function OrdersPanel({
         }
       }
     },
-    [scheduleRefresh, storeId],
+    [ringsHere, scheduleRefresh, setFirstOrderId, setRecentNewOrders, storeId],
   );
 
   const connectionState = useOrderRealtime(storeId, {
@@ -500,6 +497,7 @@ export function OrdersPanel({
     },
     onReconcileRequired: () => scheduleRefresh([], true),
   });
+  const connectionProblem = useConnectionProblem(connectionState);
   const pollingInterval = orderPollingInterval(connectionState);
   useOrderNotificationSignals(
     storeId,
@@ -519,13 +517,6 @@ export function OrdersPanel({
       });
     }
   }, [authorizationScope, boardQuery, filterRevision, queryClient, setLanePagination, storeId]);
-  const refreshRef = useRef(refresh);
-
-  useEffect(() => {
-    refreshRef.current = refresh;
-  }, [refresh]);
-
-  const refreshFromShell = useCallback(() => void refreshRef.current(), []);
   const toggleSoundFromShell = useCallback(() => void soundRef.current.toggle(), []);
   const openLatestOrder = useCallback(() => {
     setRecentNewOrders((current) => {
@@ -534,35 +525,19 @@ export function OrdersPanel({
       return latest ? current.filter((item) => item.orderId !== latest.orderId) : current;
     });
   }, [setRecentNewOrders, setSelectedOrderId]);
-  const openFiltersFromShell = useCallback(() => {
-    setStaleOnly(false);
-    setMobileFiltersOpen(true);
-  }, [setMobileFiltersOpen]);
-  const activeFilterCount = getAdvancedFilterCount(filters, localDate, historyMode);
+  const activeFilterCount = getAdvancedFilterCount(filters, historyMode);
 
   useEffect(() => {
     register({
-      realtimeState: connectionState,
       recentOrderCount: recentNewOrders.length,
-      activeFilterCount,
-      filtersOpen: mobileFiltersOpen,
-      isRefreshing: boardQuery.isFetching,
       soundEnabled: sound.enabled,
       soundActivating: sound.isActivating,
-      onRefresh: refreshFromShell,
       onToggleSound: toggleSoundFromShell,
       onOpenLatestOrder: openLatestOrder,
-      onOpenFilters: openFiltersFromShell,
     });
   }, [
-    activeFilterCount,
-    boardQuery.isFetching,
-    connectionState,
-    mobileFiltersOpen,
     openLatestOrder,
-    openFiltersFromShell,
     recentNewOrders.length,
-    refreshFromShell,
     register,
     sound.enabled,
     sound.isActivating,
@@ -571,49 +546,74 @@ export function OrdersPanel({
 
   useEffect(() => () => reset(), [reset]);
 
+  // O sininho abre o pedido aqui mesmo quando a Central já está na tela.
   useEffect(() => {
-    const trimmed = search.trim();
-    const isOrderNumber = /^#?\d+$/.test(trimmed);
-    const delay = isOrderNumber ? 250 : 400;
-    const timeout = window.setTimeout(() => {
-      updateFilters((current) => ({
-        ...current,
-        query: isOrderNumber ? trimmed : trimmed.length >= 2 ? trimmed : undefined,
-      }));
-    }, delay);
+    const open = (event: Event) => {
+      const orderId = (event as CustomEvent<string>).detail;
+      if (isOrderId(orderId)) setSelectedOrderId(orderId);
+    };
+    window.addEventListener(OPEN_ORDER_EVENT, open);
+    return () => window.removeEventListener(OPEN_ORDER_EVENT, open);
+  }, []);
+
+  // Abrir o pedido por aqui também para o destaque e o som em todos os aparelhos.
+  const reportOpened = notifications?.orderOpened;
+  const isUnopened = notifications?.summary.newOrders.some(
+    (order) => order.orderId === selectedOrderId,
+  );
+  const onOrderOpened = useEffectEvent((orderId: string) => reportOpened?.(orderId));
+  useEffect(() => {
+    if (selectedOrderId && isUnopened) onOrderOpened(selectedOrderId);
+  }, [isUnopened, selectedOrderId]);
+
+  useEffect(() => {
+    const query = searchQuery(search);
+    const timeout = window.setTimeout(
+      () => updateFilters((current) => (current.query === query ? current : { ...current, query })),
+      query && ORDER_NUMBER.test(query) ? 250 : 400,
+    );
     return () => window.clearTimeout(timeout);
   }, [search, updateFilters]);
 
   useEffect(() => {
     selectedOrderRef.current = selectedOrderId;
-    const params = new URLSearchParams(filtersToUrl(filters, selectedOrderId));
-    if (staleOnly) params.set('stale', '1');
-    const query = params.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
-  }, [filters, pathname, router, selectedOrderId, staleOnly]);
+    const query = filtersToUrl(filters, selectedOrderId);
+    const url = query ? `${pathname}?${query}` : pathname;
+    // Só troca o endereço, sem router.replace: a navegação descarta a server action em
+    // andamento e o Next perde a ação tocada até ela terminar (botão preso em "Enviando…").
+    // O timer deixa a troca sozinha na fila do Next, depois de ele assumir o histórico.
+    const timeout = window.setTimeout(() => {
+      if (url === `${window.location.pathname}${window.location.search}`) return;
+      window.history.replaceState(null, '', url);
+    }, 0);
+    return () => window.clearTimeout(timeout);
+  }, [filters, pathname, selectedOrderId]);
 
   useEffect(() => {
     let timeout: number;
-    const scheduleMidnight = () => {
+    const scheduleNextDay = () => {
       const currentDate = new Date();
-      const nextMidnight = getNextStoreMidnight(currentDate, timeZone);
+      const nextDay = businessDayStart(
+        schedule,
+        addLocalDays(businessDate(schedule, currentDate), 1),
+      );
       timeout = window.setTimeout(
         () => {
-          const nextLocalDate = getStoreLocalDate(new Date(), timeZone);
+          const nextLocalDate = businessDate(schedule, new Date());
           setLocalDate((previous) => {
             updateFilters((current) =>
               current.localDate === previous ? { ...current, localDate: nextLocalDate } : current,
             );
             return nextLocalDate;
           });
-          scheduleMidnight();
+          scheduleNextDay();
         },
-        Math.max(1_000, nextMidnight.getTime() - currentDate.getTime() + 1_000),
+        Math.max(1_000, nextDay.getTime() - currentDate.getTime() + 1_000),
       );
     };
-    scheduleMidnight();
+    scheduleNextDay();
     return () => window.clearTimeout(timeout);
-  }, [timeZone, updateFilters]);
+  }, [schedule, updateFilters]);
 
   useEffect(
     () => () => {
@@ -644,7 +644,7 @@ export function OrdersPanel({
         ...filters,
         lane: laneKey,
         cursor,
-        pageSize: ORDER_BOARD_LANE_PAGE_SIZE,
+        pageSize: laneKey === 'FINISHED' ? ORDER_HISTORY_PAGE_SIZE : ORDER_BOARD_LANE_PAGE_SIZE,
       });
       if (!result.success) {
         setLanePagination((current) => {
@@ -675,18 +675,21 @@ export function OrdersPanel({
     const previousId = selectedOrderRef.current;
     setSelectedOrderId(null);
     window.requestAnimationFrame(() => {
-      const target = previousId
-        ? document.getElementById(`order-card-trigger-${previousId}`)
-        : null;
+      // No histórico a tabela e a lista do celular estão na página; vale a que aparece.
+      const target = [
+        ...document.querySelectorAll<HTMLElement>(`[data-order-trigger="${previousId}"]`),
+      ].find((element) => element.offsetParent !== null);
       const fallback = document.getElementById('orders-board-region');
-      (target ?? fallback)?.focus();
+      // A lista fica onde estava: o foco volta ao cartão sem rolar a tela.
+      (target ?? fallback)?.focus({ preventScroll: true });
     });
   }
 
   function changeBoardView(showHistory: boolean) {
-    setStaleOnly(false);
+    if (showHistory === historyMode) return;
     updateFilters((current) => ({
       ...current,
+      localDate,
       statuses: showHistory ? [...ORDER_FINISHED_STATUSES] : [...ORDER_ACTIVE_STATUSES],
       delayedOnly: false,
     }));
@@ -698,12 +701,6 @@ export function OrdersPanel({
       boardQuery.data.summary.readyCount +
       boardQuery.data.summary.deliveryCount
     : 0;
-  const operationalSla =
-    temporalSummaryQuery.data &&
-    boardQuery.data &&
-    temporalSummaryQuery.dataUpdatedAt > boardQuery.dataUpdatedAt
-      ? temporalSummaryQuery.data.operationalSla
-      : boardQuery.data?.operationalSla;
   const boardOrderCount = boardQuery.data
     ? historyMode
       ? boardQuery.data.lanes.FINISHED.total
@@ -718,6 +715,10 @@ export function OrdersPanel({
   }, [boardQuery.dataUpdatedAt, boardQuery.data?.summary.newCount]);
 
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  // Trocar de filtro recarrega o quadro: os números ficam até chegarem os novos.
+  const latestCounts = boardQuery.data?.filterCounts;
+  const [filterCounts, setFilterCounts] = useState(latestCounts);
+  if (latestCounts && latestCounts !== filterCounts) setFilterCounts(latestCounts);
   const summary = boardQuery.data?.summary;
   const delayedCount =
     temporalSummaryQuery.data &&
@@ -729,13 +730,53 @@ export function OrdersPanel({
   const boardIsEmpty =
     Boolean(boardQuery.data) &&
     !historyMode &&
-    !staleOnly &&
     activeOrderCount === 0 &&
     activeFilterCount === 0 &&
     !filters.query &&
     staleTotal === 0 &&
     !(boardQuery.data?.scheduled && boardQuery.data.scheduled.total > 0);
-  const detailsOpen = Boolean(selectedOrderId);
+  // No computador o quadro ocupa a tela e cada coluna rola por dentro.
+  // A busca também acha pedidos antigos, que não estão nas colunas. Eles vêm logo
+  // abaixo do quadro, ou no lugar dele quando só há antigos.
+  const foundStale = !historyMode && Boolean(filters.query) && staleTotal > 0;
+  const onlyStaleFound = foundStale && boardOrderCount === 0 && !boardQuery.data?.scheduled?.total;
+  const fitsScreen = !historyMode && !boardIsEmpty && !foundStale;
+  // Com "Só atrasados", as abas contam os atrasados de cada etapa.
+  const tabSummary =
+    summary && boardQuery.data && filters.delayedOnly
+      ? {
+          ...summary,
+          newCount: boardQuery.data.lanes.NEW.total,
+          preparingCount: boardQuery.data.lanes.PREPARATION.total,
+          readyCount: boardQuery.data.lanes.READY_AND_DELIVERY.total,
+          deliveryCount: 0,
+        }
+      : summary;
+  const activeFilters = describeActiveFilters(filters, search, historyMode);
+  // A busca também alcança agendados e antigos, que ficam fora das colunas.
+  const resultCount =
+    boardQuery.data && filters.query === searchQuery(search)
+      ? boardOrderCount +
+        (historyMode ? 0 : (boardQuery.data.scheduled?.total ?? 0)) +
+        (historyMode || !filters.query ? 0 : staleTotal)
+      : null;
+
+  function clearFilters() {
+    setSearch('');
+    updateFilters((current) => ({
+      localDate: current.localDate,
+      statuses: current.statuses,
+    }));
+  }
+
+  /** Mostra a etapa que tem resultado quando a aba atual ficou vazia. */
+  function showResults() {
+    if (historyMode || !boardQuery.data) return;
+    const { lanes } = boardQuery.data;
+    if (lanes[mobileLane].total > 0) return;
+    const lane = ACTIVE_LANES.find((key) => lanes[key].total > 0);
+    if (lane) setMobileLane(lane);
+  }
 
   function enableSound() {
     void sound.toggle();
@@ -745,42 +786,68 @@ export function OrdersPanel({
     void (sound.enabled ? sound.play() : sound.toggle());
   }
 
+  const history = boardQuery.data?.history;
+  const historyPagination = lanePaginationForRevision(lanePagination, filterRevision);
+  const historyOrders = uniqueOrders(
+    boardQuery.data?.lanes.FINISHED.items ?? [],
+    historyPagination.items.FINISHED ?? [],
+  );
+  const historyCursor = laneCursorForPagination(
+    lanePagination,
+    filterRevision,
+    'FINISHED',
+    boardQuery.data?.lanes.FINISHED.nextCursor ?? null,
+  );
+  const filtersButton = (
+    <button
+      type="button"
+      aria-expanded={advancedOpen}
+      onClick={() => setAdvancedOpen((open) => !open)}
+      className="text-text-primary hover:bg-surface-tertiary focus-visible:ring-brand-500 inline-flex h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-[0.9375rem] font-semibold focus-visible:ring-2 focus-visible:outline-none"
+    >
+      <SlidersHorizontal className="size-[1.125rem]" aria-hidden="true" />
+      Filtros
+      {activeFilterCount > 0 ? (
+        <span
+          className="bg-brand-600 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs leading-5 font-bold text-white"
+          aria-label={`${activeFilterCount} ${activeFilterCount === 1 ? 'filtro ativo' : 'filtros ativos'}`}
+        >
+          {activeFilterCount}
+        </span>
+      ) : null}
+    </button>
+  );
+
   return (
-    <div className="orders-workspace">
-      <div className={cn('orders-workspace-main', detailsOpen && 'xl:pr-[27.5rem]')}>
-        <header className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="font-display text-text-primary text-[1.875rem] leading-9 font-semibold tracking-[-0.01em] xl:text-4xl xl:leading-11">
-              <span className="xl:hidden">Pedidos</span>
-              <span className="hidden xl:inline">Central de Pedidos</span>
-            </h1>
+    <div className="orders-workspace" data-offline={connectionProblem ? 'true' : undefined}>
+      <div className="orders-workspace-main" data-board={fitsScreen ? 'true' : undefined}>
+        <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3">
+          <h1 className="font-display text-text-primary text-[1.875rem] leading-9 font-semibold tracking-[-0.01em] xl:text-4xl xl:leading-11">
+            Pedidos
+          </h1>
+          <div className="flex shrink-0 items-center gap-2 md:row-span-2">
+            <OrdersSearchButton
+              active={activeFilters.length > 0}
+              open={searchOpen}
+              onOpen={() => setSearchOpen(true)}
+            />
+            <OrdersHistoryButton historyMode={historyMode} onChange={changeBoardView} />
+            <div className="hidden md:block">
+              <OrdersViewSwitch historyMode={historyMode} onChange={changeBoardView} />
+            </div>
+          </div>
+          <div className="max-md:col-span-2">
             <OrdersLiveLine
               activeCount={activeOrderCount}
               delayedCount={delayedCount}
-              historyLabel={historyMode ? 'Histórico · concluídos e cancelados do dia' : undefined}
+              historyLabel={
+                historyMode
+                  ? history
+                    ? historySummaryLine(history)
+                    : 'Concluídos e cancelados do dia'
+                  : undefined
+              }
             />
-          </div>
-          <div className="flex shrink-0 items-center gap-3">
-            <OrdersHistoryButton historyMode={historyMode} onChange={changeBoardView} />
-            <div className="hidden xl:block">
-              <OrdersViewSwitch historyMode={historyMode} onChange={changeBoardView} />
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              asChild
-              className="orders-storefront-link hidden h-11 shrink-0 text-[0.9375rem] font-semibold xl:inline-flex"
-            >
-              <Link
-                href={`/${storeSlug}`}
-                target="_blank"
-                rel="noreferrer"
-                aria-label="Abrir cardápio em nova aba"
-              >
-                <ExternalLink aria-hidden="true" />
-                <span>Ver cardápio</span>
-              </Link>
-            </Button>
           </div>
         </header>
 
@@ -790,95 +857,72 @@ export function OrdersPanel({
           </p>
         )}
 
-        {!historyMode ? <PrintAlerts storeId={storeId} /> : null}
-
-        {staleOnly ? (
-          <div className="border-border bg-surface flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3">
-            <strong>Pedidos abertos há mais de 24 h</strong>
-            <Button type="button" variant="outline" onClick={() => setStaleOnly(false)}>
-              Ver todos os pedidos
-            </Button>
-          </div>
+        {connectionProblem ? (
+          <OrdersConnectionNotice
+            refreshing={boardQuery.isRefetching && boardQuery.fetchStatus === 'fetching'}
+            onRefresh={() => void refresh()}
+          />
         ) : null}
 
-        {!staleOnly && !historyMode ? (
-          summary ? (
-            <OrdersStageTabs summary={summary} value={mobileLane} onChange={setMobileLane} />
+        {!historyMode ? <PrintAlerts storeId={storeId} /> : null}
+
+        {!historyMode ? (
+          tabSummary ? (
+            <OrdersStageTabs summary={tabSummary} value={mobileLane} onChange={setMobileLane} />
           ) : (
-            <div className="bg-surface-tertiary h-14 animate-pulse rounded-2xl xl:hidden" />
+            <div className="bg-surface-tertiary h-14 animate-pulse rounded-2xl md:hidden" />
           )
         ) : null}
 
-        {!staleOnly && !historyMode && !sound.enabled && !boardIsEmpty ? (
+        {!historyMode && !sound.enabled && !boardIsEmpty ? (
           <OrdersSoundNotice activating={sound.isActivating} onEnable={enableSound} />
         ) : null}
 
-        {!staleOnly && !historyMode ? (
-          <div className="hidden items-center justify-between gap-3 xl:flex">
-            <OrdersQuickFilters
-              filters={filters}
-              totalCount={activeOrderCount}
-              onChange={updateFilters}
-            />
-            <button
-              type="button"
-              aria-expanded={advancedOpen}
-              onClick={() => setAdvancedOpen((open) => !open)}
-              className="text-text-primary hover:bg-surface-tertiary focus-visible:ring-brand-500 inline-flex h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-[0.9375rem] font-semibold focus-visible:ring-2 focus-visible:outline-none"
-            >
-              <SlidersHorizontal className="size-[1.125rem]" aria-hidden="true" />
-              Filtros avançados
-              {activeFilterCount > 0 ? (
-                <span
-                  className="bg-brand-600 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs leading-5 font-bold text-white"
-                  aria-label={`${activeFilterCount} ${activeFilterCount === 1 ? 'filtro ativo' : 'filtros ativos'}`}
-                >
-                  {activeFilterCount}
-                </span>
-              ) : null}
-            </button>
-          </div>
+        {activeFilters.length > 0 ? (
+          <OrdersActiveFilters descriptions={activeFilters} onClear={clearFilters} />
         ) : null}
 
-        {!staleOnly && (
-          <OrderFilters
-            filters={filters}
-            localDate={localDate}
-            timeZone={timeZone}
-            historyMode={historyMode}
-            mobileOpen={mobileFiltersOpen}
-            desktopOpen={historyMode || advancedOpen}
-            onMobileOpenChange={setMobileFiltersOpen}
-            onChange={updateFilters}
-          />
+        {!historyMode ? (
+          <div className="hidden items-center justify-between gap-3 xl:flex">
+            <OrdersQuickFilters filters={filters} counts={filterCounts} onChange={updateFilters} />
+            <div className="flex shrink-0 items-center gap-1">
+              {staleTotal > 0 && !filters.query ? (
+                <OrdersStaleLine inline total={staleTotal} />
+              ) : null}
+              {filtersButton}
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <OrderHistoryDay
+              value={filters.localDate}
+              today={localDate}
+              onChange={(day) => updateFilters((current) => ({ ...current, localDate: day }))}
+            />
+            <div className="flex items-center gap-1">
+              <OrderHistoryStatusFilter
+                statuses={filters.statuses}
+                summary={history}
+                onChange={(statuses) => updateFilters((current) => ({ ...current, statuses }))}
+              />
+              <div className="hidden xl:block">{filtersButton}</div>
+            </div>
+          </div>
         )}
+
+        <OrderFilters
+          filters={filters}
+          timeZone={timeZone}
+          historyMode={historyMode}
+          open={advancedOpen}
+          onChange={updateFilters}
+        />
 
         <p className="sr-only" aria-live="polite" aria-atomic="true">
           {boardQuery.isFetching
             ? 'Atualizando pedidos.'
             : `${boardOrderCount} ${boardOrderCount === 1 ? 'pedido encontrado' : 'pedidos encontrados'}.`}
         </p>
-
-        {recentNewOrders.length > 0 && (
-          <section
-            className="orders-new-alert"
-            aria-live="polite"
-            aria-label="Pedidos recebidos agora"
-          >
-            <BellRing className="text-info shrink-0" aria-hidden="true" />
-            <p className="text-text-primary min-w-0 flex-1 text-sm">
-              <strong>
-                {recentNewOrders.length === 1 ? 'Novo pedido recebido' : 'Novos pedidos recebidos'}
-              </strong>{' '}
-              <span className="text-text-secondary">
-                Abra para revisar sem perder sua posição no quadro.
-              </span>
-            </p>
-            <Button type="button" size="sm" variant="outline" onClick={openLatestOrder}>
-              Abrir mais recente <ChevronRight aria-hidden="true" />
-            </Button>
-          </section>
-        )}
 
         {activeOrderCount > 500 && (
           <p
@@ -890,7 +934,7 @@ export function OrdersPanel({
           </p>
         )}
 
-        {boardQuery.error && boardQuery.data && (
+        {boardQuery.error && boardQuery.data && !connectionProblem && (
           <p
             className="border-warning/30 bg-warning-light text-warning rounded-xl border px-4 py-3 text-sm"
             role="status"
@@ -899,85 +943,13 @@ export function OrdersPanel({
           </p>
         )}
 
-        {!staleOnly &&
-        !historyMode &&
-        boardQuery.data?.scheduled &&
-        boardQuery.data.scheduled.total > 0 ? (
-          <section
-            className="border-info/30 bg-info-light/40 rounded-xl border p-3"
-            aria-labelledby="orders-scheduled-heading"
-            data-testid="orders-scheduled-section"
-          >
-            <header className="mb-2 flex items-center gap-2">
-              <CalendarClock className="text-info size-4 shrink-0" aria-hidden="true" />
-              <h2 id="orders-scheduled-heading" className="text-text-primary text-sm font-semibold">
-                Agendados
-              </h2>
-              <span
-                className="bg-info-light text-info rounded-full px-2 py-0.5 text-xs font-bold"
-                aria-label={orderCountLabel(boardQuery.data.scheduled.total)}
-              >
-                {boardQuery.data.scheduled.total}
-              </span>
-              <p className="text-text-secondary ml-auto hidden text-xs sm:block">
-                Entram no quadro 1 h antes do horário escolhido.
-              </p>
-            </header>
-            <div className="flex gap-3 overflow-x-auto pb-1">
-              {boardQuery.data.scheduled.items.map((order) => (
-                <div key={order.id} className="w-72 shrink-0">
-                  <OrderCard
-                    order={order}
-                    operationalSla={operationalSla}
-                    timeZone={timeZone}
-                    onClick={() => setSelectedOrderId(order.id)}
-                    selected={selectedOrderId === order.id}
-                    footer={
-                      <OrderCardPrimaryAction
-                        order={order}
-                        storeId={storeId}
-                        authorizationScope={authorizationScope}
-                        onOrderChanged={handleOrderChanged}
-                      />
-                    }
-                    menu={
-                      <OrderCardMenu
-                        orderId={order.id}
-                        orderNumber={order.orderNumber}
-                        modality={order.modality}
-                        canCancel
-                        onOpen={() => setSelectedOrderId(order.id)}
-                      />
-                    }
-                  />
-                </div>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {!historyMode && boardQuery.data?.stale && boardQuery.data.stale.total > 0 ? (
-          <StaleOrdersSection
-            expanded={staleOnly}
-            stale={boardQuery.data.stale}
-            storeId={storeId}
-            authorizationScope={authorizationScope}
-            operationalSla={operationalSla}
-            timeZone={timeZone}
-            selectedOrderId={selectedOrderId}
-            onSelect={setSelectedOrderId}
-            onOrderChanged={handleOrderChanged}
-          />
-        ) : null}
-
-        {staleOnly && boardQuery.data?.stale?.total === 0 && (
-          <p className="bg-surface text-text-secondary rounded-xl border p-4">
-            Nenhum pedido aberto há mais de 24 h.
-          </p>
-        )}
-        <div className="min-w-0">
+        <div className="orders-board-slot min-w-0">
           {boardQuery.isLoading ? (
-            <OrdersBoardSkeleton historyMode={historyMode} />
+            historyMode ? (
+              <OrderHistorySkeleton />
+            ) : (
+              <OrdersBoardSkeleton />
+            )
           ) : boardQuery.error && !boardQuery.data ? (
             <div className="border-error/30 bg-error-light rounded-xl border px-4 py-10 text-center">
               <p className="text-error font-semibold">Não foi possível carregar os pedidos.</p>
@@ -988,169 +960,194 @@ export function OrdersPanel({
             </div>
           ) : boardIsEmpty ? (
             <OrdersEmptyState onTestSound={testSound} onShowHistory={() => changeBoardView(true)} />
-          ) : boardQuery.data && !staleOnly ? (
+          ) : boardQuery.data && historyMode ? (
+            <div
+              id="orders-board-region"
+              role="region"
+              aria-label="Histórico de pedidos"
+              tabIndex={-1}
+              className="flex flex-col gap-3 focus:outline-none"
+            >
+              <OrderHistoryList
+                orders={historyOrders}
+                timeZone={timeZone}
+                selectedOrderId={selectedOrderId}
+                filtered={activeFilters.length > 0 || filters.statuses?.length === 1}
+                onSelect={setSelectedOrderId}
+              />
+              {historyPagination.errorLanes.FINISHED ? (
+                <p className="text-error text-center text-sm" role="status">
+                  Não foi possível carregar mais pedidos.
+                </p>
+              ) : null}
+              {historyCursor ? (
+                <OrderHistoryLoadMore
+                  loaded={historyOrders.length}
+                  total={boardQuery.data.lanes.FINISHED.total}
+                  loading={Boolean(historyPagination.loadingLanes.FINISHED)}
+                  onLoadMore={() => void loadMore('FINISHED')}
+                />
+              ) : null}
+            </div>
+          ) : boardQuery.data && !onlyStaleFound ? (
             <div
               id="orders-board-region"
               role="region"
               aria-label="Quadro operacional de pedidos"
-              tabIndex={0}
-              className="focus-visible:ring-brand-500 -mx-1 overflow-x-auto px-1 pb-2 focus-visible:ring-2 focus-visible:outline-none"
+              tabIndex={-1}
+              className="focus:outline-none xl:h-full"
             >
-              <div
-                className={cn(
-                  'flex flex-col gap-3 xl:flex-row xl:gap-3.5',
-                  historyMode && 'xl:max-w-3xl',
-                )}
-              >
-                {(historyMode
-                  ? [
-                      {
-                        key: 'FINISHED',
-                        lane: 'FINISHED' as OrderBoardLaneKey,
-                        title: FINISHED_LANE_DEFINITION.title,
-                        description: FINISHED_LANE_DEFINITION.description,
-                        dot: 'bg-text-muted',
-                        count: () => boardQuery.data.lanes.FINISHED.total,
-                        only: undefined,
-                      } satisfies BoardColumn,
-                    ]
-                  : BOARD_COLUMNS
-                ).map((column) => {
-                  const lane = boardQuery.data.lanes[column.lane];
-                  const paginationIsCurrent = lanePagination.revision === filterRevision;
-                  const allItems = uniqueOrders(
-                    lane.items,
-                    paginationIsCurrent ? (lanePagination.items[column.lane] ?? []) : [],
-                  );
-                  const items = column.only
-                    ? allItems.filter((order) => order.status === column.only)
-                    : allItems;
-                  const total = historyMode ? lane.total : column.count(boardQuery.data.summary);
-                  const nextCursor = laneCursorForPagination(
-                    lanePagination,
-                    filterRevision,
-                    column.lane,
-                    lane.nextCursor,
-                  );
-                  const laneIsLoading = Boolean(
-                    paginationIsCurrent && lanePagination.loadingLanes[column.lane],
-                  );
-                  const laneHasError = Boolean(
-                    paginationIsCurrent && lanePagination.errorLanes[column.lane],
-                  );
-                  // Só a última coluna da faixa mostra "Mais pedidos", que serve à faixa toda.
-                  const ownsLoadMore =
-                    column.key === 'DELIVERY' ||
-                    (!column.only && column.lane !== 'READY_AND_DELIVERY');
-                  const splitOnMobile = column.lane === 'READY_AND_DELIVERY' && !historyMode;
-                  const hiddenOnMobile =
-                    !historyMode &&
-                    column.lane !== mobileLane &&
-                    !(column.lane === 'READY_AND_DELIVERY' && mobileLane === 'READY_AND_DELIVERY');
-                  return (
-                    <section
-                      key={column.key}
-                      id={column.key === 'READY' ? undefined : `orders-lane-section-${column.lane}`}
-                      data-order-lane={column.lane}
-                      data-order-column={column.key}
-                      className={cn(
-                        'bg-surface-tertiary flex min-w-0 flex-col rounded-[0.875rem] p-2.5 xl:flex-[1_0_16.875rem]',
-                        hiddenOnMobile && 'hidden xl:flex',
-                        !splitOnMobile && 'max-xl:bg-transparent max-xl:p-0',
-                        historyMode && 'xl:flex-1',
-                      )}
-                      aria-label={column.title}
-                    >
-                      <header
+              <div className="flex flex-col gap-3 md:grid md:grid-cols-3 md:items-start xl:h-full xl:grid-cols-4 xl:grid-rows-[minmax(0,1fr)] xl:gap-3.5">
+                {BOARD_COLUMN_GROUPS.map((group) => {
+                  const sections = group.map((column) => {
+                    const lane = boardQuery.data.lanes[column.lane];
+                    const paginationIsCurrent = lanePagination.revision === filterRevision;
+                    const allItems = uniqueOrders(
+                      lane.items,
+                      paginationIsCurrent ? (lanePagination.items[column.lane] ?? []) : [],
+                    );
+                    const items = column.only
+                      ? allItems.filter((order) => order.status === column.only)
+                      : allItems;
+                    const total =
+                      filters.delayedOnly && !column.only
+                        ? lane.total
+                        : filters.delayedOnly
+                          ? items.length
+                          : column.count(boardQuery.data.summary);
+                    const nextCursor = laneCursorForPagination(
+                      lanePagination,
+                      filterRevision,
+                      column.lane,
+                      lane.nextCursor,
+                    );
+                    const laneIsLoading = Boolean(
+                      paginationIsCurrent && lanePagination.loadingLanes[column.lane],
+                    );
+                    const laneHasError = Boolean(
+                      paginationIsCurrent && lanePagination.errorLanes[column.lane],
+                    );
+                    // Só a última coluna da faixa mostra "Mais pedidos", que serve à faixa toda.
+                    const ownsLoadMore =
+                      column.key === 'DELIVERY' ||
+                      (!column.only && column.lane !== 'READY_AND_DELIVERY');
+                    const splitOnMobile = column.lane === 'READY_AND_DELIVERY';
+                    const hiddenOnMobile = column.lane !== mobileLane;
+                    return (
+                      <section
+                        key={column.key}
+                        id={
+                          column.key === 'READY' ? undefined : `orders-lane-section-${column.lane}`
+                        }
+                        data-order-lane={column.lane}
+                        data-order-column={column.key}
                         className={cn(
-                          'items-center justify-between gap-2.5 px-1.5 pt-1 pb-2.5',
-                          splitOnMobile ? 'flex' : 'hidden xl:flex',
+                          'md:bg-surface-tertiary flex min-w-0 flex-col md:rounded-[0.875rem] xl:max-h-full',
+                          hiddenOnMobile && 'hidden md:flex',
                         )}
+                        aria-label={column.title}
                       >
-                        <div className="flex min-w-0 items-start gap-2.5">
-                          <span
-                            className={cn('mt-1.5 size-2.5 shrink-0 rounded-full', column.dot)}
-                            aria-hidden="true"
-                          />
-                          <div className="min-w-0">
+                        <header
+                          className={cn(
+                            'orders-column-header items-center justify-between gap-2.5 pb-2.5 md:px-3.5 md:pt-3',
+                            splitOnMobile ? 'flex' : 'hidden md:flex',
+                          )}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span
+                              className={cn('size-2.5 shrink-0 rounded-full', column.dot)}
+                              aria-hidden="true"
+                            />
                             <h2
                               id={`orders-lane-${column.key}`}
                               className="text-text-primary truncate text-base leading-5 font-bold"
                             >
                               {column.title}
                             </h2>
-                            <p className="text-text-secondary truncate text-[0.8125rem]">
-                              {column.description}
-                            </p>
                           </div>
-                        </div>
-                        <span
-                          className={cn(
-                            'inline-flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full px-2 text-sm font-bold tabular-nums',
-                            column.key === 'NEW' && total > 0
-                              ? 'bg-brand-600 text-white'
-                              : 'bg-surface text-text-primary',
-                          )}
-                          aria-label={orderCountLabel(total)}
-                        >
-                          {total}
-                        </span>
-                      </header>
+                          <span
+                            className={cn(
+                              'inline-flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full px-2 text-sm font-bold tabular-nums',
+                              column.key === 'NEW' && total > 0
+                                ? 'bg-brand-600 text-white'
+                                : 'text-text-primary bg-[rgb(28_25_21/0.1)]',
+                            )}
+                            aria-label={orderCountLabel(total)}
+                          >
+                            {total}
+                          </span>
+                        </header>
 
-                      <div className="space-y-3 md:grid md:grid-cols-2 md:items-start md:gap-3 md:space-y-0 xl:block xl:space-y-3">
-                        {items.length ? (
-                          items.map((order) => (
-                            <OrderCard
-                              key={order.id}
-                              order={order}
-                              operationalSla={operationalSla}
-                              timeZone={timeZone}
-                              onClick={() => setSelectedOrderId(order.id)}
-                              selected={selectedOrderId === order.id}
-                              footer={
-                                <OrderCardPrimaryAction
+                        <div className="orders-column-list">
+                          <div className="space-y-3">
+                            {items.length ? (
+                              items.map((order) => (
+                                <OrderCard
+                                  key={order.id}
                                   order={order}
-                                  storeId={storeId}
-                                  authorizationScope={authorizationScope}
-                                  onOrderChanged={handleOrderChanged}
-                                  onStatusChanged={handleOrderStatusChanged}
+                                  timeZone={timeZone}
+                                  onClick={() => setSelectedOrderId(order.id)}
+                                  selected={selectedOrderId === order.id}
+                                  footer={
+                                    <OrderCardPrimaryAction
+                                      order={order}
+                                      storeId={storeId}
+                                      authorizationScope={authorizationScope}
+                                      onOrderChanged={handleOrderChanged}
+                                    />
+                                  }
+                                  menu={
+                                    <OrderCardMenu
+                                      orderId={order.id}
+                                      orderNumber={order.orderNumber}
+                                      modality={order.modality}
+                                      canCancel={Boolean(order.nextActionLabel)}
+                                      onOpen={() => setSelectedOrderId(order.id)}
+                                    />
+                                  }
                                 />
-                              }
-                              menu={
-                                <OrderCardMenu
-                                  orderId={order.id}
-                                  orderNumber={order.orderNumber}
-                                  modality={order.modality}
-                                  canCancel={Boolean(order.nextActionLabel)}
-                                  onOpen={() => setSelectedOrderId(order.id)}
-                                />
-                              }
-                            />
-                          ))
-                        ) : (
-                          <div className="border-border text-text-secondary flex items-center justify-center gap-2 rounded-xl border border-dashed px-3 py-8 text-sm md:col-span-2">
-                            <Check className="size-4" aria-hidden="true" />
-                            <span>Tudo em dia nesta etapa.</span>
+                              ))
+                            ) : (
+                              <div className="border-border text-text-secondary flex items-center justify-center gap-2 rounded-xl border border-dashed px-3 py-8 text-center text-sm">
+                                <Check className="size-4" aria-hidden="true" />
+                                <span>Tudo em dia nesta etapa.</span>
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
 
-                      {laneHasError && ownsLoadMore && (
-                        <p className="text-error mt-2 text-center text-sm" role="status">
-                          Não foi possível carregar mais pedidos.
-                        </p>
+                          {laneHasError && ownsLoadMore && (
+                            <p className="text-error mt-2 text-center text-sm" role="status">
+                              Não foi possível carregar mais pedidos.
+                            </p>
+                          )}
+                          {nextCursor && ownsLoadMore && (
+                            <OrderLaneLoadMoreButton
+                              laneTitle={column.title}
+                              loadedCount={allItems.length}
+                              totalCount={lane.total}
+                              isLoading={laneIsLoading}
+                              disabled={laneIsLoading}
+                              onLoadMore={() => void loadMore(column.lane)}
+                            />
+                          )}
+                        </div>
+                      </section>
+                    );
+                  });
+                  if (group.length === 1) return sections;
+                  // Tablet: Prontos e Em entrega dividem a última coluna, "Saída".
+                  return (
+                    <div
+                      key="SAIDA"
+                      role="group"
+                      aria-label="Saída"
+                      className={cn(
+                        'flex min-w-0 flex-col gap-3 xl:contents',
+                        mobileLane !== 'READY_AND_DELIVERY' && 'max-md:hidden',
                       )}
-                      {nextCursor && ownsLoadMore && (
-                        <OrderLaneLoadMoreButton
-                          laneTitle={column.title}
-                          loadedCount={allItems.length}
-                          totalCount={lane.total}
-                          isLoading={laneIsLoading}
-                          disabled={laneIsLoading}
-                          onLoadMore={() => void loadMore(column.lane)}
-                        />
-                      )}
-                    </section>
+                    >
+                      {sections}
+                    </div>
                   );
                 })}
               </div>
@@ -1158,6 +1155,91 @@ export function OrdersPanel({
           ) : null}
         </div>
       </div>
+
+      {!historyMode && boardQuery.data?.scheduled && boardQuery.data.scheduled.total > 0 ? (
+        <section
+          className="border-info/30 bg-info-light/40 rounded-xl border p-3"
+          aria-labelledby="orders-scheduled-heading"
+          data-testid="orders-scheduled-section"
+        >
+          <header className="mb-2 flex items-center gap-2">
+            <CalendarClock className="text-info size-4 shrink-0" aria-hidden="true" />
+            <h2 id="orders-scheduled-heading" className="text-text-primary text-sm font-semibold">
+              Agendados
+            </h2>
+            <span
+              className="bg-info-light text-info rounded-full px-2 py-0.5 text-xs font-bold"
+              aria-label={orderCountLabel(boardQuery.data.scheduled.total)}
+            >
+              {boardQuery.data.scheduled.total}
+            </span>
+            <p className="text-text-secondary ml-auto hidden text-xs sm:block">
+              Entram no quadro 1 h antes do horário escolhido.
+            </p>
+          </header>
+          <div className="flex gap-3 overflow-x-auto pb-1">
+            {boardQuery.data.scheduled.items.map((order) => (
+              <div key={order.id} className="w-72 shrink-0">
+                <OrderCard
+                  order={order}
+                  timeZone={timeZone}
+                  onClick={() => setSelectedOrderId(order.id)}
+                  selected={selectedOrderId === order.id}
+                  footer={
+                    <OrderCardPrimaryAction
+                      order={order}
+                      storeId={storeId}
+                      authorizationScope={authorizationScope}
+                      onOrderChanged={handleOrderChanged}
+                    />
+                  }
+                  menu={
+                    <OrderCardMenu
+                      orderId={order.id}
+                      orderNumber={order.orderNumber}
+                      modality={order.modality}
+                      canCancel
+                      onOpen={() => setSelectedOrderId(order.id)}
+                    />
+                  }
+                />
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {historyMode || staleTotal === 0 ? null : foundStale ? (
+        <section aria-labelledby="orders-stale-found" className="space-y-2.5 xl:max-w-3xl">
+          <h2 id="orders-stale-found" className="text-text-primary text-base font-bold">
+            {staleTotal} {staleTotal === 1 ? 'antigo encontrado' : 'antigos encontrados'}
+          </h2>
+          <StaleOrderList
+            orders={boardQuery.data?.stale?.items ?? []}
+            now={boardQuery.dataUpdatedAt}
+            selectedOrderId={selectedOrderId}
+            label="Pedidos antigos encontrados"
+            onSelect={setSelectedOrderId}
+          />
+        </section>
+      ) : (
+        <div className="xl:hidden">
+          <OrdersStaleLine total={staleTotal} />
+        </div>
+      )}
+
+      <OrdersSearchSheet
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        search={search}
+        onSearchChange={setSearch}
+        filters={filters}
+        historyMode={historyMode}
+        resultCount={resultCount}
+        onChange={(patch) => updateFilters((current) => ({ ...current, ...patch }))}
+        onClear={clearFilters}
+        onShowResults={showResults}
+      />
 
       <FirstOrderCelebration
         open={firstOrderId !== null}

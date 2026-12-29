@@ -22,6 +22,9 @@ export interface NoticeInvoice {
   extendedUntil: BillingDay | null;
 }
 
+/** Aviso de cobrança só toca no celular nesta faixa, no horário de Brasília. */
+export const NOTICE_HOURS = { from: '09:00', until: '21:00' };
+
 /** Se a tarefa ficar parada, um aviso ainda sai com até 2 dias de atraso; depois, não. */
 const LATE_NOTICE_DAYS = 2;
 
@@ -68,6 +71,21 @@ export function resolveOwnerNotice<T extends Pick<NoticeInvoice, 'dueOn'> & { no
 
 function inDays(days: number) {
   return days <= 0 ? 'hoje' : days === 1 ? 'amanhã' : `em ${days} dias`;
+}
+
+/** Na tela bloqueada o valor da fatura não aparece: o título já diz o que houve. */
+export function billingPushCopy(...args: Parameters<typeof billingNoticeCopy>) {
+  const copy = billingNoticeCopy(...args);
+  switch (args[0]) {
+    case 'DUE_TODAY':
+      return { ...copy, body: 'Toque para ver a fatura e pagar com Pix.' };
+    case 'OVERDUE':
+      return { ...copy, body: 'Toque para ver a fatura. Se já pagou, avise por lá.' };
+    case 'PAUSE_TOMORROW':
+      return { ...copy, body: 'Pague ou avise que já pagou para continuar recebendo pedidos.' };
+    default:
+      return copy;
+  }
 }
 
 export function billingNoticeCopy(

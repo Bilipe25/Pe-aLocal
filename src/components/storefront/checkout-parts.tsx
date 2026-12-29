@@ -1,6 +1,7 @@
 import { ReceiptText } from 'lucide-react';
 import Link from 'next/link';
 
+import { replacedPrizeNote } from '@/features/storefront/benefits';
 import { freeDeliveryAmount, summarizeAdjustments } from '@/lib/checkout/adjustment-summary';
 import { cn, formatCurrency } from '@/lib/utils';
 import type { CartItem } from '@/stores/cart-store';
@@ -68,6 +69,9 @@ function LoyaltyBenefitOption({
             {benefit.eligible
               ? `Você economiza ${formatCurrency(benefit.savings)}.`
               : benefit.reason}
+            {benefit.replacedProductName
+              ? ` ${replacedPrizeNote(benefit.replacedProductName)}`
+              : null}
           </span>
         </span>
       </label>
@@ -401,9 +405,11 @@ export function describeQuoteChanges(previous: CheckoutQuoteDto | null, next: Ch
   const changes: string[] = [];
   const previousLines = new Map(previous.lines.map((line) => [line.lineId, line]));
   const nextLines = new Map(next.lines.map((line) => [line.lineId, line]));
+  // Um item com aviso continua na sacola; só não entra na conta até o cliente decidir.
+  const waitingLines = new Set(next.issues.map((issue) => issue.lineId));
 
   for (const line of previous.lines) {
-    if (!nextLines.has(line.lineId)) {
+    if (!nextLines.has(line.lineId) && !waitingLines.has(line.sourceLineId ?? line.lineId)) {
       changes.push(`Item removido: ${line.quantity}× ${line.productName}.`);
     }
   }

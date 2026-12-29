@@ -37,7 +37,7 @@ export function OrderCardMenu({
         <button
           type="button"
           aria-label={`Mais ações do pedido ${orderNumber}`}
-          className="border-border bg-surface text-text-primary hover:bg-surface-secondary focus-visible:ring-brand-500 flex size-12 shrink-0 items-center justify-center rounded-[0.625rem] border focus-visible:ring-2 focus-visible:outline-none xl:size-11"
+          className="border-border bg-surface text-text-primary hover:bg-surface-secondary focus-visible:ring-brand-500 flex size-12 shrink-0 items-center justify-center rounded-[0.625rem] border focus-visible:ring-2 focus-visible:outline-none md:size-11"
         >
           <MoreHorizontal className="size-5" aria-hidden="true" />
         </button>

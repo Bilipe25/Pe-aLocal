@@ -165,11 +165,17 @@ export function applyConfirmedKdsTransition(
   }
 
   const targetLane = getKdsLaneForStatus(input.status);
-  const threshold = getOrderStageAlertThresholdMinutes({
-    status: input.status,
-    modality: currentOrder.modality,
-    estimatedTimeMaxMinutes: snapshot.estimatedTimeMaxMinutes,
-  });
+  const threshold = getOrderStageAlertThresholdMinutes(
+    {
+      status: input.status,
+      modality: currentOrder.modality,
+      estimatedTimeMaxMinutes: snapshot.estimatedTimeMaxMinutes,
+      promisedFulfillmentMaxAt: currentOrder.promisedUntil
+        ? new Date(currentOrder.promisedUntil)
+        : null,
+    },
+    new Date(input.statusChangedAt),
+  );
   lanes[targetLane].items.push({
     ...currentOrder,
     status: input.status,

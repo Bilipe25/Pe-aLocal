@@ -29,6 +29,10 @@ import {
   type BillingTx,
   type StoreScope,
 } from '@/server/services/store-billing-transaction';
+import {
+  notifyAfterCommit,
+  syncBillingNotifications,
+} from '@/server/services/store-notification-sources.service';
 
 // =============================================================================
 // Faturas do PedidoLocal para as lojas
@@ -56,6 +60,7 @@ async function changeInvoice(
     // Lida de novo depois da trava: outra pessoa pode ter acabado de mudar.
     change(tx, await tx.storeInvoice.findUniqueOrThrow({ where: { id: invoiceId } })),
   );
+  await notifyAfterCommit((db) => syncBillingNotifications(db, scope));
   return { ...scope, invoiceId, status };
 }
 
@@ -282,7 +287,7 @@ export async function createExtraInvoice(scope: StoreScope, input: unknown, now 
   if (dueOn < today || dueOn > addBillingDays(today, 365)) {
     throw new ValidationError('O vencimento deve ser de hoje até um ano à frente.');
   }
-  return changeStoreBilling(scope, async (tx): Promise<InvoiceChange> => {
+  const created = await changeStoreBilling(scope, async (tx): Promise<InvoiceChange> => {
     const { pixKey, pixRecipientName } = await getBillingSettings(tx);
     if (!pixKey || !pixRecipientName) {
       throw new BusinessRuleError('Cadastre a chave Pix e o recebedor antes de criar faturas.');
@@ -310,4 +315,8 @@ export async function createExtraInvoice(scope: StoreScope, input: unknown, now 
       status: invoice.status,
     };
   });
+  await notifyAfterCommit((db) =>
+    syncBillingNotifications(db, { tenantId: scope.tenantId, storeId: scope.storeId }),
+  );
+  return created;
 }

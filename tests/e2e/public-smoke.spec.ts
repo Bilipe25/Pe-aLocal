@@ -4,7 +4,7 @@ test.describe('experiência pública', () => {
   test('carrega a home e navega para o login', async ({ page }) => {
     await page.goto('/');
 
-    await expect(page).toHaveTitle(/PedidoLocal/);
+    await expect(page).toHaveTitle(/Pratoca/);
     await expect(
       page.getByRole('heading', { level: 1, name: /Venda direto pelo seu cardápio/ }),
     ).toBeVisible();
@@ -29,7 +29,7 @@ test.describe('experiência pública', () => {
     await expect(email).toBeVisible();
     await expect(password).toBeVisible();
     await expect(email).not.toBeFocused();
-    await expect(page.getByText('PedidoLocal', { exact: true })).toHaveCount(1);
+    await expect(page.getByRole('link', { name: /página inicial do Pratoca/ })).toHaveCount(1);
     await expect(password).toHaveAttribute('type', 'password');
     await passwordToggle.click();
     await expect(password).toHaveAttribute('type', 'text');

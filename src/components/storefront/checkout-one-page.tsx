@@ -379,13 +379,19 @@ export function CheckoutOnePage({
   // Aberto pela pessoa, continua aberto mesmo se ela apagar o que escreveu.
   const [addressExtraOpen, setAddressExtraOpen] = useState(false);
   const failedAttempt = submitCount > 0 && missing.length > 0;
+  // Só o prazo mudou: não dizer que o valor é outro.
+  const newDeadline =
+    changedQuote !== null &&
+    changedQuote.total === quote?.total &&
+    changedQuote.estimatedMaxMinutes !== quote.estimatedMaxMinutes;
+  const changedPart = newDeadline ? 'prazo' : 'valor';
   const status =
     errors.changeFor?.message && values.changeFor && paymentMethod === 'CASH'
       ? { text: errors.changeFor.message, error: true }
       : submitError
         ? { text: submitError, error: true }
         : changedQuote
-          ? { text: 'O pedido mudou. Aceite o novo valor para enviar.', error: true }
+          ? { text: `O pedido mudou. Aceite o novo ${changedPart} para enviar.`, error: true }
           : failedAttempt
             ? { text: `Falta: ${missing.join(', ')}.`, error: true }
             : !recognitionSettled
@@ -977,14 +983,20 @@ export function CheckoutOnePage({
               <strong>O pedido mudou antes do envio.</strong> Confira: ele ainda não foi feito.
             </p>
             <QuoteChanges previous={quote} next={changedQuote} />
-            <button
-              type="button"
-              className="storefront-primary-action"
-              disabled={!changedQuote.canCheckout}
-              onClick={onAcceptChangedQuote}
-            >
-              Aceitar {formatCurrency(changedQuote.total)}
-            </button>
+            {changedQuote.issues.some((issue) => issue.code === 'OPTION_UNAVAILABLE') ? (
+              <div className="storefront-finish-links">
+                <Link href={cartHref}>Resolver na sacola</Link>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="storefront-primary-action"
+                disabled={!changedQuote.canCheckout}
+                onClick={onAcceptChangedQuote}
+              >
+                Aceitar {newDeadline ? 'novo prazo' : formatCurrency(changedQuote.total)}
+              </button>
+            )}
           </Notice>
         )}
 
@@ -1127,7 +1139,7 @@ export function CheckoutOnePage({
                     : 'Enviando…'}
               </>
             ) : changedQuote ? (
-              'Confira o novo valor'
+              `Confira o novo ${changedPart}`
             ) : waiting ? (
               'Calculando…'
             ) : canRetry ? (

@@ -48,7 +48,16 @@ export const command = z.discriminatedUnion('kind', [
     choice: z.enum(['retry', 'return', 'received']),
   }),
   z.object({ kind: z.literal('close'), shiftId: id }),
-  z.object({ kind: z.literal('settle'), shiftId: id, amount: money, note }),
+  z.object({
+    kind: z.literal('settle'),
+    shiftId: id,
+    amount: money,
+    note,
+    /** Quanto a tela mostrou: se uma entrega entrou depois, o acerto é recusado. */
+    expected: money.optional(),
+    /** Fechamento do dia: paga o ganho do turno com o dinheiro do caixa. */
+    payFromDrawer: z.boolean().optional(),
+  }),
   z.object({
     kind: z.literal('adjust'),
     shiftId: id,

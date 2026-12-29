@@ -1,6 +1,7 @@
 import { AlertTriangle, Info } from 'lucide-react';
 import { notFound } from 'next/navigation';
 
+import { PratocaLogo } from '@/components/brand/pratoca-logo';
 import { PageHeader } from '@/components/shared/page-header';
 import { Badge } from '@/components/ui/badge';
 import { billingDayToDate, type BillingDay } from '@/domain/billing/invoice-dates';
@@ -67,6 +68,7 @@ export default async function OwnerInvoicePage({
         aria-label="Valor e vencimento"
         className="bg-surface shadow-card flex flex-col items-center rounded-xl p-5 text-center"
       >
+        <PratocaLogo className="mb-4 h-7" />
         <Badge variant={status.variant}>{status.label}</Badge>
         <p className="font-display text-text-primary mt-2 text-5xl leading-tight font-semibold">
           {formatCurrency(invoice.amountCents)}

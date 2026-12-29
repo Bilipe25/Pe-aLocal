@@ -1,13 +1,8 @@
 'use client';
 
-import * as Dialog from '@radix-ui/react-dialog';
-import { CalendarDays, X } from 'lucide-react';
-import { useEffect } from 'react';
-
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import { ORDER_ACTIVE_STATUSES, ORDER_FINISHED_STATUSES } from '@/features/orders/query-constants';
+import { ORDER_ACTIVE_STATUSES } from '@/features/orders/query-constants';
 import type { OrderBoardFilters } from '@/types/order-query';
 import { cn } from '@/lib/utils';
 
@@ -17,33 +12,22 @@ export function initialOrderBoardFilters(localDate: string): OrderBoardFilters {
 
 interface OrderFiltersProps {
   filters: OrderBoardFilters;
-  localDate: string;
   timeZone: string;
   historyMode: boolean;
-  mobileOpen: boolean;
-  /** Computador: mostra o painel de filtros avançados (o botão fica no cabeçalho do quadro). */
-  desktopOpen?: boolean;
-  onMobileOpenChange: (open: boolean) => void;
+  /** O botão que abre fica no cabeçalho do quadro. */
+  open: boolean;
   onChange: (filters: OrderBoardFilters) => void;
 }
 
-export function getAdvancedFilterCount(
-  filters: OrderBoardFilters,
-  localDate: string,
-  historyMode: boolean,
-) {
-  return [
-    filters.paymentStatus,
-    filters.modality,
-    !historyMode && filters.delayedOnly,
-    historyMode && filters.localDate !== localDate,
-  ].filter(Boolean).length;
+export function getAdvancedFilterCount(filters: OrderBoardFilters, historyMode: boolean) {
+  return [filters.paymentStatus, filters.modality, !historyMode && filters.delayedOnly].filter(
+    Boolean,
+  ).length;
 }
 
 interface OrderFilterFieldsProps {
   idPrefix: string;
   filters: OrderBoardFilters;
-  localDate: string;
   historyMode: boolean;
   filterCount: number;
   onUpdate: (patch: Partial<OrderBoardFilters>) => void;
@@ -54,7 +38,6 @@ interface OrderFilterFieldsProps {
 function OrderFilterFields({
   idPrefix,
   filters,
-  localDate,
   historyMode,
   filterCount,
   onUpdate,
@@ -63,7 +46,6 @@ function OrderFilterFields({
 }: OrderFilterFieldsProps) {
   const paymentId = `${idPrefix}-payment`;
   const modalityId = `${idPrefix}-modality`;
-  const dateId = `${idPrefix}-date`;
 
   return (
     <div className={className}>
@@ -84,6 +66,7 @@ function OrderFilterFields({
           className="border-border bg-surface text-text-primary focus-visible:ring-brand-500 min-h-11 w-full rounded-lg border px-3 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
         >
           <option value="">Todos</option>
+          <option value="TO_COLLECT">A receber</option>
           <option value="PENDING">Pendente</option>
           <option value="CUSTOMER_REPORTED_PAID">Informado pelo cliente</option>
           <option value="PAID">Pago</option>
@@ -116,33 +99,14 @@ function OrderFilterFields({
         </select>
       </div>
 
-      {historyMode ? (
-        <div className="min-w-44 flex-1 sm:max-w-52">
-          <label htmlFor={dateId} className="text-text-secondary mb-1 block text-xs font-medium">
-            Finalizados em
-          </label>
-          <div className="relative">
-            <CalendarDays
-              className="text-text-muted pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
-              aria-hidden="true"
-            />
-            <Input
-              id={dateId}
-              type="date"
-              value={filters.localDate}
-              onChange={(event) => onUpdate({ localDate: event.target.value || localDate })}
-              className="h-11 pl-9"
-            />
-          </div>
-        </div>
-      ) : (
+      {historyMode ? null : (
         <label className="text-text-primary flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium sm:self-end">
           <Switch
             checked={Boolean(filters.delayedOnly)}
             onCheckedChange={(checked) => onUpdate({ delayedOnly: checked || undefined })}
-            aria-label="Mostrar somente pedidos que precisam de atenção"
+            aria-label="Mostrar somente pedidos atrasados"
           />
-          <span>Somente com atenção</span>
+          <span>Somente atrasados</span>
         </label>
       )}
 
@@ -160,123 +124,44 @@ function OrderFilterFields({
   );
 }
 
+/** Computador: filtros avançados. No celular e no tablet é a folha `OrdersSearchSheet`. */
 export function OrderFilters({
   filters,
-  localDate,
   timeZone,
   historyMode,
-  mobileOpen,
-  desktopOpen = false,
-  onMobileOpenChange,
+  open,
   onChange,
 }: OrderFiltersProps) {
-  const filterCount = getAdvancedFilterCount(filters, localDate, historyMode);
-
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-
-    const desktopQuery = window.matchMedia('(min-width: 80rem)');
-    const closeOnDesktop = (event: MediaQueryListEvent) => {
-      if (event.matches) onMobileOpenChange(false);
-    };
-
-    desktopQuery.addEventListener('change', closeOnDesktop);
-    return () => desktopQuery.removeEventListener('change', closeOnDesktop);
-  }, [onMobileOpenChange]);
+  const filterCount = getAdvancedFilterCount(filters, historyMode);
 
   function update(patch: Partial<OrderBoardFilters>) {
-    onChange({ ...filters, ...patch, localDate: patch.localDate ?? filters.localDate });
+    onChange({ ...filters, ...patch });
   }
 
   function clearFilters() {
     onChange({
-      localDate,
-      statuses: historyMode ? [...ORDER_FINISHED_STATUSES] : [...ORDER_ACTIVE_STATUSES],
+      localDate: filters.localDate,
+      statuses: historyMode ? filters.statuses : [...ORDER_ACTIVE_STATUSES],
     });
   }
 
+  if (!open) return null;
+
   return (
-    <>
-      {desktopOpen ? (
-        <section
-          aria-label="Filtros da central de pedidos"
-          className="border-border bg-surface hidden rounded-[0.875rem] border p-3.5 xl:block"
-        >
-          <OrderFilterFields
-            idPrefix="orders-inline-filter"
-            filters={filters}
-            localDate={localDate}
-            historyMode={historyMode}
-            filterCount={filterCount}
-            onUpdate={update}
-            onClear={clearFilters}
-            className="flex flex-wrap items-end gap-3"
-          />
-          <p className="sr-only">Datas e métricas usam o fuso {timeZone}.</p>
-        </section>
-      ) : null}
-
-      <Dialog.Root open={mobileOpen} onOpenChange={onMobileOpenChange}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="orders-filter-sheet-overlay fixed inset-0 z-40 bg-[rgb(20_18_15/0.5)]" />
-          <Dialog.Content
-            id="orders-mobile-filter-sheet"
-            className="orders-filter-sheet bg-surface border-border fixed right-0 bottom-0 left-0 z-50 mx-auto w-full max-w-xl overflow-y-auto rounded-t-2xl border border-b-0 px-4 pt-2 shadow-lg focus:outline-none"
-            style={{
-              maxHeight: 'min(85dvh, 42rem)',
-              paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
-            }}
-            aria-describedby="orders-mobile-filter-description"
-            onOpenAutoFocus={(event) => {
-              event.preventDefault();
-              document.getElementById('orders-mobile-filter-payment')?.focus();
-            }}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              document.getElementById('orders-mobile-filter-trigger')?.focus();
-            }}
-          >
-            <div className="orders-filter-sheet-handle" aria-hidden="true" />
-            <header className="orders-filter-sheet-header">
-              <div>
-                <Dialog.Title className="text-text-primary text-lg font-bold">
-                  Filtros avançados
-                </Dialog.Title>
-                <Dialog.Description
-                  id="orders-mobile-filter-description"
-                  className="text-text-secondary mt-0.5 text-sm"
-                >
-                  Refine os pedidos exibidos nesta etapa.
-                </Dialog.Description>
-              </div>
-              <Dialog.Close asChild>
-                <Button type="button" variant="ghost" size="icon" aria-label="Fechar filtros">
-                  <X aria-hidden="true" />
-                </Button>
-              </Dialog.Close>
-            </header>
-
-            <OrderFilterFields
-              idPrefix="orders-mobile-filter"
-              filters={filters}
-              localDate={localDate}
-              historyMode={historyMode}
-              filterCount={filterCount}
-              onUpdate={update}
-              onClear={clearFilters}
-              className="orders-filter-sheet-fields"
-            />
-
-            <footer className="orders-filter-sheet-footer">
-              <Dialog.Close asChild>
-                <Button type="button" className="w-full">
-                  Ver pedidos
-                </Button>
-              </Dialog.Close>
-            </footer>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-    </>
+    <section
+      aria-label="Filtros da central de pedidos"
+      className="border-border bg-surface hidden rounded-[0.875rem] border p-3.5 xl:block"
+    >
+      <OrderFilterFields
+        idPrefix="orders-inline-filter"
+        filters={filters}
+        historyMode={historyMode}
+        filterCount={filterCount}
+        onUpdate={update}
+        onClear={clearFilters}
+        className="flex flex-wrap items-end gap-3"
+      />
+      <p className="sr-only">Datas e métricas usam o fuso {timeZone}.</p>
+    </section>
   );
 }

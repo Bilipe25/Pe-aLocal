@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 import {
   ORDER_BOARD_LANE_PAGE_SIZE,
+  ORDER_HISTORY_PAGE_SIZE,
+  STALE_ORDERS_MAX,
+  STALE_ORDERS_PAGE_SIZE,
   ORDER_NOTIFICATION_SEEN_EVENT_LIMIT,
 } from '@/features/orders/query-constants';
 
@@ -47,7 +50,7 @@ export const orderBoardLaneKeySchema = z.enum([
 const orderBoardFilterFields = {
   localDate: localDateSchema,
   statuses: z.array(orderStatusSchema).max(7).optional(),
-  paymentStatus: paymentStatusSchema.optional(),
+  paymentStatus: paymentStatusSchema.or(z.literal('TO_COLLECT')).optional(),
   modality: z.enum(['DELIVERY', 'PICKUP', 'DINE_IN']).optional(),
   query: z.string().trim().max(80).optional(),
   onlyActive: z.boolean().default(false),
@@ -92,11 +95,15 @@ export const orderBoardLaneInputSchema = z
       .number()
       .int()
       .min(1)
-      .max(ORDER_BOARD_LANE_PAGE_SIZE)
+      .max(ORDER_HISTORY_PAGE_SIZE)
       .default(ORDER_BOARD_LANE_PAGE_SIZE),
   })
   .strict()
   .superRefine(validateBoardQuery)
+  .refine((value) => value.lane === 'FINISHED' || value.pageSize <= ORDER_BOARD_LANE_PAGE_SIZE, {
+    path: ['pageSize'],
+    message: 'Só o histórico carrega páginas maiores.',
+  })
   .transform(normalizeBoardFilters);
 
 export const orderQueueFiltersSchema = z
@@ -133,6 +140,12 @@ export const orderQueueFiltersSchema = z
     statuses: value.statuses?.length ? [...new Set(value.statuses)] : undefined,
   }));
 
+export const staleOrdersInputSchema = z
+  .object({
+    limit: z.number().int().min(1).max(STALE_ORDERS_MAX).default(STALE_ORDERS_PAGE_SIZE),
+  })
+  .strict();
+
 export const orderDetailsInputSchema = z
   .object({
     orderId: z.string().uuid('O pedido informado é inválido.'),
@@ -151,7 +164,8 @@ export const orderInternalNotesInputSchema = orderDetailsInputSchema.extend({
 
 export const dailyMetricsInputSchema = z
   .object({
-    localDate: localDateSchema,
+    /** Sem a data, vale o dia da loja em curso. */
+    localDate: localDateSchema.optional(),
   })
   .strict();
 

@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { priceSelectedOptions } from '@/domain/catalog/option-pricing';
+import { isBlockedByStock, isOptionOutToday } from '@/domain/catalog/option-stock';
 import { applySelectedPizzaSize } from '@/domain/catalog/pizza-sizes';
 import { storeAssetUrl } from '@/features/assets/urls';
 import { getDb } from '@/server/database/client';
@@ -48,6 +49,7 @@ async function rebuildHistoricItems(
   tenantId: string,
   storeId: string,
   historicItems: HistoricRepeatItem[],
+  now: Date,
 ): Promise<PublicRepeatOrderResponseDto> {
   const productIds = [...new Set(historicItems.map((item) => item.productId))];
   const products = await getDb().product.findMany({
@@ -86,6 +88,7 @@ async function rebuildHistoricItems(
               name: true,
               price: true,
               maxFlavors: true,
+              unavailableUntil: true,
               sizePrices: { select: { sizeOptionId: true, price: true } },
             },
           },
@@ -124,7 +127,7 @@ async function rebuildHistoricItems(
       );
       continue;
     }
-    if (storedProduct.isSoldOut) {
+    if (storedProduct.isSoldOut || isBlockedByStock(storedProduct.optionGroups, now)) {
       issues.push(
         issue(
           storedProduct.id,
@@ -136,6 +139,11 @@ async function rebuildHistoricItems(
       continue;
     }
     const selectedIds = new Set(historicItem.options.map((option) => option.optionId));
+    // O que acabou hoje fica de fora e o cliente é avisado; o resto do item volta.
+    const missingOptions = storedProduct.optionGroups
+      .flatMap((group) => group.options)
+      .filter((option) => selectedIds.has(option.id) && isOptionOutToday(option, now));
+    missingOptions.forEach((option) => selectedIds.delete(option.id));
     // Preço e limite de sabores do tamanho escolhido no pedido anterior.
     const product = {
       ...storedProduct,
@@ -157,7 +165,9 @@ async function rebuildHistoricItems(
           product.id,
           product.name,
           'REVIEW_REQUIRED',
-          `As opções de ${product.name} mudaram. Escolha de novo no cardápio.`,
+          missingOptions.length > 0
+            ? `${product.name}: ${missingOptions.map((option) => option.name).join(', ')} acabou hoje. Escolha de novo no cardápio.`
+            : `As opções de ${product.name} mudaram. Escolha de novo no cardápio.`,
         ),
       );
       continue;
@@ -196,6 +206,9 @@ async function rebuildHistoricItems(
       selectedOptions: pricedOptions,
       priceChanged: unitPrice !== historicItem.unitPrice,
       previousUnitPrice: historicItem.unitPrice,
+      ...(missingOptions.length > 0
+        ? { missingOptions: missingOptions.map((option) => option.name) }
+        : {}),
     });
   }
   return { readyItems, issues };
@@ -227,7 +240,9 @@ export async function rebuildOrderIntentFromHistory(input: {
       },
     },
   });
-  return order ? rebuildHistoricItems(input.tenantId, input.storeId, order.items) : null;
+  return order
+    ? rebuildHistoricItems(input.tenantId, input.storeId, order.items, new Date())
+    : null;
 }
 
 export async function prepareOrderRepeat({
@@ -299,5 +314,5 @@ export async function prepareOrderRepeat({
   });
   if (!order) return null;
 
-  return rebuildHistoricItems(tenantId, storeId, order.items);
+  return rebuildHistoricItems(tenantId, storeId, order.items, now);
 }
